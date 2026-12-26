@@ -8,14 +8,7 @@
 #[macro_use]
 extern crate winrust_common;
 use winrust_common as i18n;
-mod cli;
-mod install;
-mod notify_ui;
-mod selection;
-mod task;
-mod ui;
-mod update;
-mod updater_ui;
+mod cli; mod install; mod notify_ui; mod selection; mod task; mod ui; mod update; mod updater_ui;
 use {cli::*, install::*, selection::*, ui::*, update::*};
 use std::{
     cell::Cell,
@@ -232,18 +225,12 @@ const PLUGINS: &[Plugin] = &[
         bulk: false, // destructive and permanent: only on request, never as part of "install everything"
         glyph: "\u{E74D}", // delete
     },
-    Plugin {
-        name: "rust-store",
+    Plugin { name: "rust-store", group: APPS,
         title: Tr("Магазин приложений", "App store", "アプリ ストア", "Loja de apps", "应用商店"),
-        group: APPS,
         desc: Tr("Магазин приложений на Rust вместо Microsoft Store: поиск, установка, обновления и список установленного через winget. Быстрый, без веб-витрины.", "An app store in Rust instead of the Microsoft Store: search, install, update and list installed apps through winget. Fast, no web storefront.", "Microsoft Store の代わりの Rust 製アプリ ストア: winget で検索、インストール、更新、インストール済み一覧。高速で Web ストアフロントなし。", "Uma loja de apps em Rust no lugar da Microsoft Store: pesquisar, instalar, atualizar e listar apps instalados pelo winget. Rápida, sem vitrine web.", "用 Rust 写的应���商店，替代微软应用商店：通过 winget 搜索、安装、更新和查看已装应用。快，没有网页货架。"),
         warn: Tr("Ничего системного не меняется: файл в Program Files и ярлык «WinRust Store» в меню Пуск. Приложения ставит winget из сообщества.", "Nothing in the system is changed: a file in Program Files and a 'WinRust Store' Start menu shortcut. Apps are installed by winget from the community source.", "システムは何も変更されません: Program Files 内のファイルと、スタート メニューの「WinRust Store」ショートカットのみです。アプリは winget がコミュニティ ソースからインストールします。", "Nada no sistema é alterado: um arquivo em Program Files e um atalho 'WinRust Store' no menu Iniciar. Os apps são instalados pelo winget, da fonte da comunidade.", "不更改系统里的任何东西：只在 Program Files 里放一个文件，并建一个「WinRust Store」开始菜单快捷方式。应用由 winget 从社区源安装。"),
-        installed: || store_dir().join("rust-store.exe").is_file(),
-        actions: Some((store_install, store_uninstall)),
-        settings: false,
-        bulk: true,
-        glyph: "\u{E719}", // shop
-    },
+        installed: || store_dir().join("rust-store.exe").is_file(), actions: Some((store_install, store_uninstall)), settings: false, bulk: true,
+        glyph: "\u{E719}" }, // shop
 ];
 
 static BUSY: AtomicBool = AtomicBool::new(false);

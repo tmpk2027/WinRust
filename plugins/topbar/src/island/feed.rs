@@ -182,8 +182,9 @@ pub(crate) fn toast(text: &str) {
 /// countdown and the ring are not lost.
 pub(crate) fn set_timer(secs: u64) {
     let secs = secs.clamp(1, 7200);
+    let m = secs / 60;
     let label = if secs.is_multiple_of(60) {
-        tf!("Таймер на {m} мин", "Timer set for {m} min", zh: "已设 {m} 分钟计时", tw: "已設定 {m} 分鐘計時", es: "Temporizador de {m} min", uk: "Таймер на {m} хв", fr: "Minuteur de {m} min", de: "Timer auf {m} Min. gestellt", tr: "{m} dakikalık zamanlayıcı kuruldu", m = secs / 60)
+        tf!("Таймер на {m} мин", "Timer set for {m} min", zh: "已设 {m} 分钟计时", tw: "已設定 {m} 分鐘計時", es: "Temporizador de {m} min", uk: "Таймер на {m} хв", fr: "Minuteur de {m} min", de: "Timer auf {m} Min. gestellt", tr: "{m} dakikalık zamanlayıcı kuruldu")
     } else {
         tf!("Таймер на {secs} с", "Timer set for {secs} s", zh: "已设 {secs} 秒计时", tw: "已設定 {secs} 秒計時", es: "Temporizador de {secs} s", uk: "Таймер на {secs} с", fr: "Minuteur de {secs} s", de: "Timer auf {secs} s gestellt", tr: "{secs} saniyelik zamanlayıcı kuruldu")
     };

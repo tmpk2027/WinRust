@@ -19,10 +19,8 @@ impl State {
     /// The answer to a key the user just pressed (the volume, the brightness, a lock key). Unlike what happens by
     /// itself (a new track, the charger, a reminder) it is shown over a fullscreen app as well: see `stays_away`.
     pub(super) fn answer(&mut self, glyph: &'static str, text: String, level: i32, ms: u64) {
-        if self.flash_prio(glyph, text, level, ms, Prio::Low) {
-            if let Some(hud) = &mut self.hud {
-                hud.key = true;
-            }
+        if self.flash_prio(glyph, text, level, ms, Prio::Low) && let Some(hud) = &mut self.hud {
+            hud.key = true;
         }
     }
 }

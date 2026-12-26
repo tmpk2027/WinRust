@@ -195,18 +195,6 @@ pub(crate) fn set_timer(secs: u64) {
     unsafe { update() };
 }
 
-#[cfg(test)]
-mod code_tests {
-    #[test]
-    fn verification_codes_are_told_from_plain_notifications() {
-        assert!(super::looks_like_code("【银行】您的验证码是 123456"));
-        assert!(super::looks_like_code("Your verification code is 123456"));
-        assert!(super::looks_like_code("OTP: 123456"));
-        assert!(!super::looks_like_code("快递已放到驿站"));
-        assert!(!super::looks_like_code("Meeting moved to 15:00"));
-    }
-}
-
 /// From the keyboard hook's thread: a volume key (0) or a lock key went down.
 pub(crate) fn keys(kind: usize) {
     let h = HWND_ISL.load(Relaxed) as HWND;
@@ -237,5 +225,17 @@ pub(super) unsafe fn lock_state(h: HWND, wp: WPARAM, lp: LPARAM) {
         };
         ST.with_borrow_mut(|s| s.answer(G_KEYS, msg.to_string(), -1, 1500));
         SetTimer(h, TIMER, FRAME_MS, None);
+    }
+}
+
+#[cfg(test)]
+mod code_tests {
+    #[test]
+    fn verification_codes_are_told_from_plain_notifications() {
+        assert!(super::looks_like_code("【银行】您的验证码是 123456"));
+        assert!(super::looks_like_code("Your verification code is 123456"));
+        assert!(super::looks_like_code("OTP: 123456"));
+        assert!(!super::looks_like_code("快递已放到驿站"));
+        assert!(!super::looks_like_code("Meeting moved to 15:00"));
     }
 }

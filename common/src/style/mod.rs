@@ -137,8 +137,11 @@ impl Style {
         matches!(self, Style::Win98 | Style::Mac | Style::Smooth)
     }
     /// Frosted glass: the bar and its panels blur what is behind them (DWM acrylic), drawn on black that DWM keys out.
+    /// Smooth is deliberately not glass: the liquid renderer captures and bends the whole wide bar every frame,
+    /// which distorted/clipped its icons, ate clicks on transparent pixels and made hover lag. Its islands are
+    /// painted cards over the cached frosted base instead (topbar paint/smooth.rs).
     pub fn glass(self) -> bool {
-        matches!(self, Style::Mac | Style::Smooth)
+        self == Style::Mac
     }
     pub fn mono(self) -> bool {
         self == Style::Terminal

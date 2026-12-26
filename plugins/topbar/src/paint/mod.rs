@@ -8,6 +8,7 @@ mod frosted;
 mod icons;
 mod logo;
 mod scope;
+mod smooth;
 mod strip;
 mod surface;
 mod vertical;

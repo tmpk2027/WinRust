@@ -18,14 +18,15 @@ impl State {
 }
 
 pub(super) fn on() -> bool {
-    crate::opt(Opt::Island) != 0
+    // the Smooth style is built around the centre pill: it is on there even without the island switch
+    crate::opt(Opt::Island) != 0 || crate::smooth()
 }
 pub(super) fn notch() -> bool {
     crate::opt(Opt::IslandNotch) != 0
 }
 /// What is left at rest: 0 the line, 1 nothing, 2 a pill with the clock.
 pub(super) fn rest_mode() -> u32 {
-    crate::opt(Opt::IslandRest).min(2)
+    if crate::smooth() { 2 } else { crate::opt(Opt::IslandRest).min(2) } // Smooth rests as a pill with the clock
 }
 /// It shows changes by itself.
 pub(crate) fn alerts_enabled(setting: u32, island: bool) -> bool {

@@ -77,9 +77,10 @@ pub enum Style {
     Mac,      // Oxid: a Liquid Glass dock hugging its icons, glass menus, Inter type
     Sakura,     // blush pink, light, with soft glows
     Lagoon,     // deep turquoise, dark, with soft glows
+    Smooth,     // floating glass islands and a centre pill, after fursonek/smooth's shell (own code, its look)
 }
 
-pub const ALL: [Style; 13] = [Style::Normal, Style::Terminal, Style::Dock, Style::Tiling, Style::Road, Style::Ruby, Style::Win98, Style::Win7, Style::Win11Light, Style::Win11Dark, Style::Mac, Style::Sakura, Style::Lagoon];
+pub const ALL: [Style; 14] = [Style::Normal, Style::Terminal, Style::Dock, Style::Tiling, Style::Road, Style::Ruby, Style::Win98, Style::Win7, Style::Win11Light, Style::Win11Dark, Style::Mac, Style::Sakura, Style::Lagoon, Style::Smooth];
 
 impl Style {
     pub fn name(self) -> &'static str {
@@ -92,6 +93,7 @@ impl Style {
             Style::Ruby => "ruby",
             Style::Sakura => "sakura",
             Style::Lagoon => "lagoon",
+            Style::Smooth => "smooth",
             Style::Win98 => "win98",
             Style::Win7 => "win7",
             Style::Win11Light => "win11-light",
@@ -115,6 +117,7 @@ impl Style {
             Style::Mac => "Oxid",
             Style::Sakura => crate::t!("Сакура", "Sakura", ja: "さくら", pt: "Sakura", zh: "樱花", es: "Sakura", tw: "櫻花", uk: "Сакура", fr: "Sakura", de: "Sakura", tr: "Sakura", ko: "벚꽃"),
             Style::Lagoon => crate::t!("Лагуна", "Lagoon", ja: "ラグーン", pt: "Lagoa", zh: "泻湖", es: "Laguna", tw: "潟湖", uk: "Лагуна", fr: "Lagon", de: "Lagune", tr: "Lagün", ko: "라군"),
+            Style::Smooth => crate::t!("Smooth (стеклянные острова)", "Smooth (glass islands)", ja: "Smooth (ガラスの島)", pt: "Smooth (ilhas de vidro)", zh: "Smooth（玻璃岛）", es: "Smooth (islas de cristal)", tw: "Smooth（玻璃島）", uk: "Smooth (скляні острови)", fr: "Smooth (îles de verre)", de: "Smooth (Glasinseln)", tr: "Smooth (cam adalar)", ko: "Smooth (유리 섬)"),
         }
     }
     /// Unknown or empty text (no file yet, a hand edit) is the normal style.
@@ -131,11 +134,11 @@ impl Style {
     }
     /// Still unfinished: the menu marks it with a red BETA.
     pub fn beta(self) -> bool {
-        matches!(self, Style::Win98 | Style::Mac)
+        matches!(self, Style::Win98 | Style::Mac | Style::Smooth)
     }
     /// Frosted glass: the bar and its panels blur what is behind them (DWM acrylic), drawn on black that DWM keys out.
     pub fn glass(self) -> bool {
-        self == Style::Mac
+        matches!(self, Style::Mac | Style::Smooth)
     }
     pub fn mono(self) -> bool {
         self == Style::Terminal
@@ -145,6 +148,7 @@ impl Style {
         match self {
             Style::Sakura => Some([rgb(255, 143, 189), rgb(196, 156, 255), rgb(255, 184, 150)]),
             Style::Lagoon => Some([rgb(20, 214, 190), rgb(36, 132, 224), rgb(110, 232, 170)]),
+            Style::Smooth => Some([rgb(94, 234, 212), rgb(167, 139, 250), rgb(125, 211, 252)]),
             _ => None,
         }
     }

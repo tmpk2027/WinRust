@@ -22,11 +22,11 @@ pub(super) fn vert() -> bool {
 /// option on (the bar then floats over windows that keep the whole screen), or otherwise only when autohide and the
 /// option are on.
 pub(super) fn floats(s: Style, side: i18n::style::Side, autohide: bool, enabled: bool, float_dock: bool) -> bool {
-    side == i18n::style::Side::Bottom && (matches!(s, Style::Dock | Style::Mac) || float_dock || (autohide && enabled))
+    side == i18n::style::Side::Bottom && (matches!(s, Style::Dock | Style::Mac | Style::Smooth) || float_dock || (autohide && enabled))
 }
 
 pub(super) fn floating_bar() -> bool {
-    !matches!(style(), Style::Dock | Style::Mac) && floats(style(), i18n::style::side(), i18n::style::autohide(), i18n::style::floating(), opt(Opt::FloatDock) != 0)
+    !matches!(style(), Style::Dock | Style::Mac | Style::Smooth) && floats(style(), i18n::style::side(), i18n::style::autohide(), i18n::style::floating(), opt(Opt::FloatDock) != 0)
 }
 
 /// The floating dock (a pill in the middle of the bottom edge); the macOS style is a dock too.
@@ -36,6 +36,10 @@ pub(super) fn dock() -> bool {
 /// The macOS style.
 pub(super) fn mac() -> bool {
     style() == Style::Mac
+}
+/// The Smooth style: floating glass islands, a centre pill, springy motion.
+pub(super) fn smooth() -> bool {
+    style() == Style::Smooth
 }
 /// The macOS dock: a glass shelf as wide as its icons, magnifying under the pointer.
 pub(super) fn mac_dock() -> bool {
@@ -65,7 +69,7 @@ pub(super) unsafe fn axis_len() -> i32 {
 
 /// Gap under the floating dock.
 pub(super) fn dock_gap() -> i32 {
-    if mac_dock() { sc(4) } else if dock() { sc(8) } else { 0 }
+    if mac_dock() { sc(4) } else if smooth() { sc(10) } else if dock() { sc(8) } else { 0 }
 }
 
 /// Screen x and width of the bar: the whole screen, the dock, or a centered bar sized to its contents.

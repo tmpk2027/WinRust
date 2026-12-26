@@ -70,9 +70,9 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     let hot = if dragging.is_some() { -1 } else { HOT.get() };
     let active_bg = mix(pal().active, pal().accent, 0.12); // the focused app's button: a hint of the accent, not plain grey
     let rad = bar_btn_rad();
-    let win98 = style() == i18n::style::Style::Win98;
-    let mark_gap = bar_mark_gap();
+    let (win98, mark_gap) = (style() == i18n::style::Style::Win98, bar_mark_gap());
 
+    super::smooth::islands(dc, &l, cr.right, h); // Smooth: a glass card under each group
     paint_lead(dc, &l, hot, f_glyph, cell);
 
     // Start, pinned apps, open windows (center)

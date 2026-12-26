@@ -67,6 +67,7 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
         }
         DEV_I if !left => fly::toggle_click(fly::Kind::Bt),
         VOL_I | BAT_I | DEV_I => fly::toggle_click(fly::Kind::Quick),
+        WIDGET | CPU_METER if left => open_task_manager(), // a CPU / RAM / network pill: straight to the task manager
         CLOCK | BELL if left => fly::toggle_click(fly::Kind::Cal), // the notifications are under the calendar
         CLOCK => clock_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), CLOCK)), // right click: date and time and notifications (#126)
         SHOWDESK if left => winrust_common::desktop::toggle(),

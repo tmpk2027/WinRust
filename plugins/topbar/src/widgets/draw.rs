@@ -203,3 +203,29 @@ impl Canvas {
         self.poly(c, &[(l, t), (r, t), (r, b), (l, b)], 0.0);
     }
 }
+
+/// The width the built-in pills take from the widgets' left edge, the CPU meter included: the part of
+/// the strip a click may open the task manager from. A mod's pill after them is not counted.
+pub(crate) fn own_width() -> i32 {
+    let t = texts();
+    let own = OWN.lock().unwrap().len().min(t.len());
+    if own == 0 || vert() {
+        return meter_width();
+    }
+    unsafe {
+        let [_, f_small, _, _] = bar_fonts();
+        let dc = CreateCompatibleDC(null_mut());
+        let w: i32 = slots(dc, f_small, &t).iter().take(own).map(|w| w + sc(GAP)).sum::<i32>() + sc(GAP);
+        DeleteDC(dc);
+        w + meter_width()
+    }
+}
+
+/// The hover text of a built-in pill: the meter reads its load out, a pill names where its click goes.
+pub(crate) fn tip(h: i32) -> String {
+    if h == CPU_METER {
+        cpu_tip()
+    } else {
+        t!("Диспетчер задач", "Task Manager", ja: "タスク マネージャー", pt: "Gerenciador de Tarefas", zh: "任务管理器", es: "Administrador de tareas", de: "Task-Manager", fr: "Gestionnaire des tâches", tr: "Görev Yöneticisi", tw: "工作管理員", uk: "Диспетчер завдань").into()
+    }
+}

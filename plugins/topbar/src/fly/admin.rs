@@ -99,7 +99,7 @@ impl Launcher {
     }
 
     pub(super) fn for_app(path: Vec<u16>, text: &str) -> Option<Self> {
-        if text.is_empty() || text.starts_with(GROUP) { return None; }
+        if text.is_empty() || text.starts_with(GROUP) || text.starts_with("cmd:") { return None; }
         if !text.starts_with("shell:") { return Some(Self::File(path)); }
         let id = text.strip_prefix(r"shell:AppsFolder\")?;
         if let Some(family) = terminal(id, "") { return Some(Self::Terminal(family, String::new())); }

@@ -26,7 +26,7 @@ mod tick;
 mod wnd;
 
 use draw::*;
-pub(crate) use feed::{keys, note, remind, update};
+pub(crate) use feed::{keys, note, remind, set_timer, shot, toast, update};
 use feed::{covered, poll_media, vol_glyph};
 use gfx::*;
 use layout::*;
@@ -111,6 +111,17 @@ enum Btn {
     Allow,
 }
 
+/// How much a change matters (the Smooth island's rule): a reminder or a verification code beats a screenshot,
+/// which beats a notification, which beats the volume / brightness readout. A lower one never covers a higher
+/// one that is still showing; an equal or higher one replaces it.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+enum Prio {
+    Low,    // volume, brightness, lock keys, a new track, the charger, the sound output
+    Note,   // a notification, a copied result
+    Shot,   // a screenshot or a recording just finished
+    Urgent, // a reminder, a finished timer, a verification code
+}
+
 /// A change the island shows for a moment: an icon with a level (0..100) or, when the level is -1, a line of text.
 struct Hud {
     glyph: &'static str,
@@ -119,6 +130,7 @@ struct Hud {
     until: u64,
     paused: Option<u64>,
     key: bool, // the answer to a key the user just pressed: shown over a fullscreen app as well (stays_away)
+    prio: Prio,
 }
 
 /// Who has the screen, as far as the island cares.
@@ -201,7 +213,7 @@ mod tests {
 
     #[test]
     fn hovering_preserves_the_remaining_alert_time() {
-        let mut hud = Hud { glyph: "", text: String::new(), level: -1, until: 300, paused: None, key: false };
+        let mut hud = Hud { glyph: "", text: String::new(), level: -1, until: 300, paused: None, key: false, prio: Prio::Note };
         hud.hold(250, true);
         hud.hold(720, true);
         assert!(!hud.expired(720));
@@ -253,6 +265,25 @@ mod tests {
             assert!(s.hud.as_ref().is_some_and(|h| h.key && h.level == 40));
             s.hud = None;
         });
+    }
+
+    #[test]
+    fn a_lower_priority_never_covers_a_higher_one_still_showing() {
+        ST.with_borrow_mut(|s| {
+            s.flash_prio(G_BELL, "reminder".into(), -1, 60_000, Prio::Urgent);
+            s.flash(G_SUN, String::new(), 40, 60_000); // brightness: dropped
+            s.flash_prio(G_SHOT, "shot".into(), -1, 60_000, Prio::Shot); // still below the reminder
+            assert_eq!(s.hud.as_ref().map(|h| h.text.as_str()), Some("reminder"));
+            s.flash_prio(G_BELL, "code".into(), -1, 60_000, Prio::Urgent); // equal replaces
+            assert_eq!(s.hud.as_ref().map(|h| h.text.as_str()), Some("code"));
+            if let Some(h) = &mut s.hud {
+                h.until = 0; // expired: anything may show again
+            }
+            s.flash(G_SUN, String::new(), 40, 60_000);
+            assert!(s.hud.as_ref().is_some_and(|h| h.prio == Prio::Low && h.level == 40));
+            s.hud = None;
+        });
+        assert!(Prio::Urgent > Prio::Shot && Prio::Shot > Prio::Note && Prio::Note > Prio::Low);
     }
 
     #[test]

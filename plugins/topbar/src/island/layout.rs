@@ -4,15 +4,25 @@ use super::*;
 
 impl State {
     pub(super) fn flash(&mut self, glyph: &'static str, text: String, level: i32, ms: u64) {
-        self.hud = Some(Hud { glyph, text, level, until: now() + ms, paused: None, key: false });
+        self.flash_prio(glyph, text, level, ms, Prio::Low);
+    }
+    /// Shows a change unless a more important one is still up (see `Prio`): the volume readout must not
+    /// cover a reminder or a verification code the user is reading.
+    pub(super) fn flash_prio(&mut self, glyph: &'static str, text: String, level: i32, ms: u64, prio: Prio) -> bool {
+        if self.hud.as_ref().is_some_and(|h| !h.expired(now()) && h.prio > prio) {
+            return false;
+        }
+        self.hud = Some(Hud { glyph, text, level, until: now() + ms, paused: None, key: false, prio });
         self.dirty = true;
+        true
     }
     /// The answer to a key the user just pressed (the volume, the brightness, a lock key). Unlike what happens by
     /// itself (a new track, the charger, a reminder) it is shown over a fullscreen app as well: see `stays_away`.
     pub(super) fn answer(&mut self, glyph: &'static str, text: String, level: i32, ms: u64) {
-        self.flash(glyph, text, level, ms);
-        if let Some(hud) = &mut self.hud {
-            hud.key = true;
+        if self.flash_prio(glyph, text, level, ms, Prio::Low) {
+            if let Some(hud) = &mut self.hud {
+                hud.key = true;
+            }
         }
     }
 }
@@ -53,7 +63,7 @@ pub(super) fn alert_scale() -> f32 {
 
 pub(crate) unsafe fn preview_size(value: u32) {
     let sample = format!("{}%", alert_percent(value));
-    ST.with_borrow_mut(|s| s.flash(G_BELL, sample, -1, 1800));
+    ST.with_borrow_mut(|s| s.flash_prio(G_BELL, sample, -1, 1800, Prio::Note));
     update();
 }
 

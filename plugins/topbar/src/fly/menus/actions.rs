@@ -20,8 +20,8 @@ pub(in crate::fly) fn safe_admin_target(path: &str) -> Option<(Vec<u16>, String)
 pub(in crate::fly) unsafe fn app_menu_of(hw: HWND, ai: usize, x: i32, y: i32) {
     let Some(lnk) = lock_apps().get(ai).map(|a| a.path.clone()) else { return };
     let path = wstr(&lnk);
-    if path.starts_with(GROUP) {
-        return;
+    if path.starts_with(GROUP) || path.starts_with("cmd:") {
+        return; // a folder row or a keyword command row: no file behind it to act on
     }
     app_menu_path_inner(hw, &path, Some(ai), x, y);
 }

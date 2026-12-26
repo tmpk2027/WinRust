@@ -1,0 +1,239 @@
+//! Start search keyword commands, in the Smooth launcher's spirit: `timer 10` sets the island timer,
+//! `calc 1+2` shows the result (Enter copies it), `gh` / `yt` / `web` plus words open a web search.
+//! A command is one synthetic row at the top of the results; anything else searches apps as before.
+//! The calculator is a small hand-written parser for + - * / % and brackets only: nothing is evaluated
+//! as code, and a malformed expression is simply not a command.
+
+use super::*;
+
+/// A parsed command: the row's label and its action, carried in the row's path as `cmd:...`.
+pub(in crate::fly) struct Cmd {
+    pub(in crate::fly) label: String,
+    pub(in crate::fly) action: String,
+}
+
+/// The command `q` asks for, if it is one.
+pub(in crate::fly) fn parse_command(q: &str) -> Option<Cmd> {
+    let (head, rest) = q.trim().split_once(char::is_whitespace)?;
+    let rest = rest.trim();
+    if rest.is_empty() {
+        return None;
+    }
+    match head.to_ascii_lowercase().as_str() {
+        "timer" => {
+            let mins: f64 = rest.trim_end_matches(['m', 'M']).trim().trim_end_matches("分钟").trim().parse().ok()?;
+            if !(mins > 0.0 && mins <= 120.0) {
+                return None;
+            }
+            let secs = (mins * 60.0).round() as u64;
+            if secs == 0 {
+                return None;
+            }
+            let m = fmt_num(mins);
+            Some(Cmd {
+                label: tf!("Таймер на {m} мин", "Timer for {m} min", zh: "设 {m} 分钟计时", tw: "設定 {m} 分鐘計時", es: "Temporizador de {m} min", uk: "Таймер на {m} хв", fr: "Minuteur de {m} min", de: "Timer für {m} Min.", tr: "{m} dakikalık zamanlayıcı"),
+                action: format!("cmd:timer:{secs}"),
+            })
+        }
+        "calc" => {
+            let v = eval(rest)?;
+            let r = fmt_num(v);
+            Some(Cmd { label: format!("= {r}"), action: format!("cmd:calc:{r}") })
+        }
+        "gh" => Some(web(tf!("Поиск на GitHub: {rest}", "Search GitHub for {rest}", zh: "在 GitHub 搜索：{rest}", tw: "在 GitHub 搜尋：{rest}", es: "Buscar en GitHub: {rest}", uk: "Пошук на GitHub: {rest}", fr: "Rechercher sur GitHub : {rest}", de: "Auf GitHub suchen: {rest}", tr: "GitHub'da ara: {rest}"), "https://github.com/search?q=", rest)),
+        "yt" => Some(web(tf!("Поиск на YouTube: {rest}", "Search YouTube for {rest}", zh: "在 YouTube 搜索：{rest}", tw: "在 YouTube 搜尋：{rest}", es: "Buscar en YouTube: {rest}", uk: "Пошук на YouTube: {rest}", fr: "Rechercher sur YouTube : {rest}", de: "Auf YouTube suchen: {rest}", tr: "YouTube'da ara: {rest}"), "https://www.youtube.com/results?search_query=", rest)),
+        "web" => Some(web(tf!("Поиск в интернете: {rest}", "Search the web for {rest}", zh: "网页搜索：{rest}", tw: "網頁搜尋：{rest}", es: "Buscar en la web: {rest}", uk: "Пошук в інтернеті: {rest}", fr: "Rechercher sur le web : {rest}", de: "Im Web suchen: {rest}", tr: "Web'de ara: {rest}"), "https://www.google.com/search?q=", rest)),
+        _ => None,
+    }
+}
+
+fn web(label: String, base: &str, q: &str) -> Cmd {
+    Cmd { label, action: format!("cmd:url:{base}{}", encode(q)) }
+}
+
+/// Percent-encoding for a search query: unreserved characters stay, everything else is %XX of its UTF-8.
+fn encode(q: &str) -> String {
+    let mut out = String::new();
+    for b in q.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+/// Runs a command row's action. None: not a command path, the caller opens it as an app as before.
+pub(in crate::fly) unsafe fn run_command(path: &str) -> Option<bool> {
+    let rest = path.strip_prefix("cmd:")?;
+    if let Some(secs) = rest.strip_prefix("timer:") {
+        if let Ok(secs) = secs.parse() {
+            crate::island::set_timer(secs);
+        }
+    } else if let Some(result) = rest.strip_prefix("calc:") {
+        crate::hist::set_text(FH.get(), result);
+        crate::island::toast(&tf!("Скопировано: {result}", "Copied: {result}", zh: "已复制：{result}", tw: "已複製：{result}", es: "Copiado: {result}", uk: "Скопійовано: {result}", fr: "Copié : {result}", de: "Kopiert: {result}", tr: "Kopyalandı: {result}"));
+    } else if let Some(url) = rest.strip_prefix("url:") {
+        open(&wide(url));
+    }
+    Some(true)
+}
+
+/// A number as the row shows it: whole numbers without a tail, the rest trimmed to 10 decimal places.
+fn fmt_num(v: f64) -> String {
+    if v == 0.0 {
+        return "0".into();
+    }
+    if v.fract() == 0.0 && v.abs() < 1e15 {
+        return format!("{}", v as i64);
+    }
+    let s = format!("{v:.10}");
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+/// + - * / % with brackets and unary signs, over decimal numbers. None for anything else.
+fn eval(src: &str) -> Option<f64> {
+    let norm: String = src.chars().map(|c| match c {
+        '×' | '✕' => '*',
+        '÷' => '/',
+        '－' | '−' => '-',
+        '＋' => '+',
+        '（' => '(',
+        '）' => ')',
+        '，' => ',',
+        c => c,
+    }).collect();
+    if norm.len() > 100 {
+        return None;
+    }
+    let chars: Vec<char> = norm.chars().filter(|c| !c.is_whitespace()).collect();
+    let mut p = Parser { chars: &chars, at: 0, depth: 0 };
+    let v = p.expr()?;
+    (p.at == chars.len() && v.is_finite()).then_some(v)
+}
+
+struct Parser<'a> {
+    chars: &'a [char],
+    at: usize,
+    depth: usize,
+}
+
+impl Parser<'_> {
+    fn peek(&self) -> Option<char> {
+        self.chars.get(self.at).copied()
+    }
+    fn expr(&mut self) -> Option<f64> {
+        let mut v = self.term()?;
+        while matches!(self.peek(), Some('+' | '-')) {
+            let op = self.peek()?;
+            self.at += 1;
+            let rhs = self.term()?;
+            v = if op == '+' { v + rhs } else { v - rhs };
+        }
+        Some(v)
+    }
+    fn term(&mut self) -> Option<f64> {
+        let mut v = self.factor()?;
+        while matches!(self.peek(), Some('*' | '/' | '%')) {
+            let op = self.peek()?;
+            self.at += 1;
+            let rhs = self.factor()?;
+            if op != '*' && rhs == 0.0 {
+                return None;
+            }
+            v = match op {
+                '*' => v * rhs,
+                '/' => v / rhs,
+                _ => v % rhs,
+            };
+        }
+        Some(v)
+    }
+    fn factor(&mut self) -> Option<f64> {
+        self.depth += 1;
+        if self.depth > 32 {
+            return None;
+        }
+        let v = match self.peek()? {
+            '-' => {
+                self.at += 1;
+                -self.factor()?
+            }
+            '+' => {
+                self.at += 1;
+                self.factor()?
+            }
+            '(' => {
+                self.at += 1;
+                let v = self.expr()?;
+                if self.peek() != Some(')') {
+                    return None;
+                }
+                self.at += 1;
+                v
+            }
+            _ => self.number()?,
+        };
+        self.depth -= 1;
+        Some(v)
+    }
+    fn number(&mut self) -> Option<f64> {
+        let start = self.at;
+        let mut dot = false;
+        while let Some(c) = self.peek() {
+            match c {
+                '0'..='9' => self.at += 1,
+                '.' | ',' if !dot => {
+                    dot = true;
+                    self.at += 1;
+                }
+                _ => break,
+            }
+        }
+        if self.at == start {
+            return None;
+        }
+        let text: String = self.chars[start..self.at].iter().collect::<String>().replace(',', ".");
+        text.parse().ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_calculator_only_does_arithmetic() {
+        assert_eq!(eval("1+2"), Some(3.0));
+        assert_eq!(eval("2*(3+4)/7"), Some(2.0));
+        assert_eq!(eval("-5 % 3"), Some(-2.0));
+        assert_eq!(eval("1.5×2＋0.5"), Some(3.5));
+        assert_eq!(eval("1/0"), None);
+        assert_eq!(eval("1+"), None);
+        assert_eq!(eval("(1+2"), None);
+        assert_eq!(eval("1;2"), None);
+        assert_eq!(eval("pow(2,3)"), None);
+        assert_eq!(eval(""), None);
+        assert_eq!(fmt_num(3.0), "3");
+        assert_eq!(fmt_num(0.1 + 0.2), "0.3");
+        assert_eq!(fmt_num(-0.0), "0");
+    }
+
+    #[test]
+    fn keyword_commands_parse_and_the_rest_does_not() {
+        let t = parse_command("timer 10").unwrap();
+        assert_eq!(t.action, "cmd:timer:600");
+        assert_eq!(parse_command("timer 1.5").unwrap().action, "cmd:timer:90");
+        assert!(parse_command("timer 0").is_none());
+        assert!(parse_command("timer abc").is_none());
+        assert!(parse_command("timer").is_none());
+        let c = parse_command("calc 1+2*3").unwrap();
+        assert_eq!((c.label.as_str(), c.action.as_str()), ("= 7", "cmd:calc:7"));
+        assert!(parse_command("calc 1/0").is_none());
+        assert_eq!(parse_command("gh rust gui").unwrap().action, "cmd:url:https://github.com/search?q=rust%20gui");
+        assert!(parse_command("yt 猫").unwrap().action.contains("%E7%8C%AB"));
+        assert!(parse_command("web hello").unwrap().action.starts_with("cmd:url:https://www.google.com/search?q=hello"));
+        assert!(parse_command("chrome").is_none());
+        assert!(parse_command("gh").is_none());
+    }
+}

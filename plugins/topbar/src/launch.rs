@@ -15,6 +15,16 @@ pub(super) unsafe fn open_purge() {
     }
 }
 
+/// The task manager: WinRust's own rtaskmgr when it is installed, else the stock one (a full path,
+/// because Explorer does not search PATH for it). A widget pill's click lands here.
+pub(super) unsafe fn open_task_manager() {
+    let own = std::env::var_os("ProgramFiles").map(|pf| PathBuf::from(pf).join(r"rtaskmgr\rtaskmgr-win32.exe")).filter(|p| p.is_file());
+    match own {
+        Some(exe) => open(&wide(&exe.to_string_lossy())),
+        None => open(&wide(&format!(r"{}\System32\taskmgr.exe", std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into())))),
+    }
+}
+
 pub(super) unsafe fn open_cleaner() {
     let Some(pf) = std::env::var_os("ProgramFiles") else { return };
     let exe = PathBuf::from(pf).join(r"rtaskmgr\rs-du.exe");

@@ -58,6 +58,9 @@ pub(super) unsafe fn pointer_target(hw: HWND) -> (bool, Option<Act>) {
 /// Starts the i-th app of the filtered Start list and counts the launch (search ranks by it). false = no such row.
 pub(super) unsafe fn launch(i: usize) -> bool {
     let Some(app) = filtered().get(i).and_then(|&ai| lock_apps().get(ai).cloned()) else { return false };
+    if let Some(done) = run_command(&app.path_str) {
+        return done; // a keyword command row (timer / calc / gh / yt / web), not an app
+    }
     if let Some(g) = app.path_str.strip_prefix(GROUP) {
         let mut open = lock_open_group();
         *open = if *open == g { String::new() } else { g.to_string() };

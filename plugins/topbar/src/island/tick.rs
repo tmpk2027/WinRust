@@ -10,7 +10,7 @@ pub(super) unsafe fn watch(t: u64) {
         let rang = s.timer_end != 0 && t >= s.timer_end;
         if rang {
             s.timer_end = 0;
-            s.flash(G_TIMER, t!("Таймер закончился", "Timer finished", tw: "計時器時間到", zh: "计时结束", es: "Temporizador terminado", uk: "Таймер завершився", fr: "Minuteur terminé", de: "Timer abgelaufen", tr: "Zamanlayıcı bitti").to_string(), -1, 6000);
+            s.flash_prio(G_TIMER, t!("Таймер закончился", "Timer finished", tw: "計時器時間到", zh: "计时结束", es: "Temporizador terminado", uk: "Таймер завершився", fr: "Minuteur terminé", de: "Timer abgelaufen", tr: "Zamanlayıcı bitti").to_string(), -1, 6000, Prio::Urgent);
         }
         rang
     });
@@ -105,6 +105,8 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
             target(s.hover || s.pinned, s.hud.is_some(), rest_mode(), timer, cov, stats())
         } else if s.hud.is_some() {
             Size::Hud
+        } else if timer {
+            Size::Compact // a timer set from Start counts down even with the island switched off
         } else {
             Size::Hidden
         };

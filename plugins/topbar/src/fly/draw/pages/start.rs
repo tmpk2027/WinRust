@@ -142,10 +142,12 @@ pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32
                 let recent = layout.horizontal_recent && *idx < layout.recent_count;
                 let icon_size = if recent { px.min(sc(28)).min((rc.right - rc.left - sc(8)).max(1)) } else { px };
                 let folder = app.path_str.strip_prefix(GROUP);
-                if folder.is_some() {
+                let cmd = app.path_str.strip_prefix("cmd:");
+                if folder.is_some() || cmd.is_some() {
                     SelectObject(dc, f_glyph);
                     let at = if *tile { RECT { top: rc.top + sc(8), bottom: rc.top + sc(16) + px, ..rc } } else { RECT { left: rc.left + sc(8), right: rc.left + sc(44), ..rc } };
-                    text(dc, if folder == Some(lock_open_group().as_str()) { "\u{E70D}" } else { "\u{E8B7}" }, at, pal().accent, DT_CENTER);
+                    let glyph = match cmd { Some(c) if c.starts_with("timer:") => "\u{E916}", Some(c) if c.starts_with("calc:") => "\u{E8EF}", Some(_) => "\u{E774}", None if folder == Some(lock_open_group().as_str()) => "\u{E70D}", None => "\u{E8B7}" };
+                    text(dc, glyph, at, pal().accent, DT_CENTER);
                     SelectObject(dc, f_txt);
                 } else {
                     let ic = cached_icon(&app.path, px);

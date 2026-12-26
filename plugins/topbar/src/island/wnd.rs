@@ -168,7 +168,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 ST.with_borrow_mut(|s| s.last_poll = t);
                 poll_media();
             }
-            if !on() && !hud_on() && alpha == 0.0 && ST.with_borrow(|s| s.hud.is_none()) {
+            if !on() && !hud_on() && alpha == 0.0 && ST.with_borrow(|s| s.hud.is_none() && s.timer_end == 0) {
                 KillTimer(h, TIMER); // switched off: nothing runs until update() is called again
             } else {
                 if ms == FRAME_MS {

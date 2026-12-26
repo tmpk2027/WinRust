@@ -111,7 +111,8 @@ fn filtered_all() -> (Vec<usize>, Seg) {
     if let Some(cached) = FILTER_CACHE.with_borrow(|c| c.as_ref().filter(|(k, ..)| *k == key).map(|(_, v, seg)| (v.clone(), *seg))) {
         return cached;
     }
-    let q = QUERY.with_borrow(|q| q.trim().to_lowercase());
+    let raw_q = QUERY.with_borrow(|q| q.clone());
+    let q = raw_q.trim().to_lowercase();
     // the tiles over the list are not recent apps a second time (asked for before APPS is held: it takes it too)
     let tiles = if recent > 0 && q.is_empty() && cfg.favorites { favorites() } else { vec![] };
     let mut seg = Seg { at: 0, n: 0, new: 0 };
@@ -176,7 +177,35 @@ fn filtered_all() -> (Vec<usize>, Seg) {
             })
             .collect());
         v.sort_unstable(); // kind of match (rank_level), then most launched, then best match, then alphabetical (the list is sorted by name)
-        v.into_iter().map(|x| x.3).collect()
+        let mut out: Vec<usize> = v.into_iter().map(|x| x.3).collect();
+        // a keyword command (timer / calc / gh / yt / web) leads the results; its row is one reused
+        // synthetic entry whose search keys match nothing, so it never shows for another query
+        if let Some(cmd) = parse_command(&raw_q) {
+            let at = match apps.iter().position(|a| a.path_str.starts_with("cmd:")) {
+                Some(i) => {
+                    let a = &mut apps[i];
+                    a.name = cmd.label;
+                    a.path = wide(&cmd.action);
+                    a.path_str = cmd.action;
+                    i
+                }
+                None => {
+                    apps.push(AppEntry::new(cmd.label, wide(&cmd.action), true));
+                    apps.len() - 1
+                }
+            };
+            let a = &mut apps[at];
+            a.lower = "\u{1}cmd".into();
+            a.initials.clear();
+            a.pinyin.clear();
+            a.is_store = false;
+            a.is_group = false;
+            a.loose = true;
+            a.group = None;
+            out.retain(|&i| i != at);
+            out.insert(0, at);
+        }
+        out
     };
     FILTER_CACHE.set(Some((key, res.clone(), seg)));
     (res, seg)

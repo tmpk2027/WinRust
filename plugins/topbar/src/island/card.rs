@@ -80,7 +80,7 @@ pub(super) fn notice() {
     let notice = agent::lock().notice.take();
     ST.with_borrow_mut(|s| {
         if let Some(n) = notice.filter(|_| hud_on()) {
-            s.flash("\u{E73E}", n, -1, 4000);
+            s.flash_prio("\u{E73E}", n, -1, 4000, Prio::Note);
         }
         s.dirty = true;
     });

@@ -71,7 +71,9 @@ pub(crate) unsafe fn upload_notice(bar: HWND) {
 /// The clipper saved a region (its file is left in `clip::DONE`): say so above the bar for a moment.
 pub(crate) unsafe fn clip_notice(bar: HWND) {
     let path = clip::DONE.lock().ok().and_then(|mut d| d.take()).unwrap_or_default();
-    notice(bar, &path, saved_text(&path));
+    let text = saved_text(&path);
+    crate::island::shot(&text);
+    notice(bar, &path, text);
 }
 
 fn saved_text(path: &str) -> String {
@@ -108,6 +110,7 @@ pub(crate) unsafe fn rec_notice(bar: HWND) {
                 Some(e) => tf!("Запись прервалась: {e}", "The recording broke off: {e}", ja: "録画が中断されました: {e}", pt: "A gravação foi interrompida: {e}", zh: "录制中断：{e}", cs: "Nahrávání se přerušilo: {e}", es: "La grabación se interrumpió: {e}", de: "Die Aufnahme brach ab: {e}", fr: "L’enregistrement s’est interrompu : {e}", tr: "Kayıt yarıda kesildi: {e}", tw: "錄影中斷：{e}", ko: "녹화가 중단됨: {e}", uk: "Запис перервався: {e}") + "\n" + &saved,
                 None => saved,
             };
+            crate::island::shot(&text);
             notice_as(bar, &path, text, true);
         }
         Err(e) => say(bar, tf!("Не удалось записать экран:\n{e}", "Could not record the screen:\n{e}", ja: "画面を録画できませんでした:\n{e}", pt: "Não foi possível gravar a tela:\n{e}", zh: "无法录制屏幕：\n{e}", cs: "Obrazovku se nepodařilo nahrát:\n{e}", es: "No se pudo grabar la pantalla:\n{e}", de: "Der Bildschirm konnte nicht aufgenommen werden:\n{e}", fr: "Impossible d’enregistrer l’écran :\n{e}", tr: "Ekran kaydedilemedi:\n{e}", tw: "無法錄製螢幕：\n{e}", ko: "화면을 녹화할 수 없습니다:\n{e}", uk: "Не вдалося записати екран:\n{e}")),
@@ -122,7 +125,11 @@ pub(super) fn is_video(file: &std::path::Path) -> bool {
 /// PrtSc pressed (`window`: with Alt): take the screenshot, then say so above the bar for a moment.
 pub(crate) unsafe fn screenshot_notice(bar: HWND, window: bool) {
     match if window { window_shot() } else { screenshot() } {
-        Some(path) => notice(bar, &path, saved_text(&path)),
+        Some(path) => {
+            let text = saved_text(&path);
+            crate::island::shot(&text);
+            notice(bar, &path, text);
+        }
         None => say(bar, t!("Не удалось сделать скриншот", "Could not take a screenshot", ja: "スクリーンショットを撮影できませんでした", pt: "Não foi possível capturar a tela", zh: "无法截图", es: "No se pudo hacer la captura de pantalla", de: "Screenshot konnte nicht erstellt werden", fr: "Impossible de prendre une capture d’écran", tr: "Ekran görüntüsü alınamadı", tw: "無法擷取螢幕畫面", uk: "Не вдалося зробити знімок екрана").to_string()),
     }
 }

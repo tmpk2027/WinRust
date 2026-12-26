@@ -11,7 +11,7 @@ pub(crate) unsafe fn update() {
         agent::pipe::serve(card::changed);
     }
     if ST.with_borrow(|s| s.hwnd.is_null()) {
-        if !on() && !hud_on() && ST.with_borrow(|s| s.hud.is_none()) {
+        if !on() && !hud_on() && ST.with_borrow(|s| s.hud.is_none() && s.timer_end == 0) {
             return; // nothing to make until it is switched on
         }
         let hi = GetModuleHandleW(null());
@@ -132,13 +132,13 @@ pub(super) unsafe fn covered() -> bool {
 }
 
 /// A change shown on the bar thread when alerts are enabled.
-pub(super) fn announce(glyph: &'static str, text: &str, ms: u64) {
+pub(super) fn announce(glyph: &'static str, text: &str, ms: u64, prio: Prio) {
     if !alerting() {
         return;
     }
     let h = ST.with_borrow_mut(|s| {
         if !s.hwnd.is_null() {
-            s.flash(glyph, text.to_string(), -1, ms);
+            s.flash_prio(glyph, text.to_string(), -1, ms, prio);
         }
         s.hwnd
     });
@@ -149,13 +149,61 @@ pub(super) fn announce(glyph: &'static str, text: &str, ms: u64) {
 
 /// A reminder fell due.
 pub(crate) fn remind(text: &str) {
-    announce(G_BELL, text, 6000);
+    announce(G_BELL, text, 6000, Prio::Urgent);
+}
+
+/// Whether a notification carries a verification code: those are read at once, so they outrank everything else.
+fn looks_like_code(text: &str) -> bool {
+    let low = text.to_lowercase();
+    ["验证码", "驗證碼", "校验码", "校驗碼", "动态码", "verification code", "security code", "one-time code", "otp", "код подтверждения"]
+        .iter()
+        .any(|w| low.contains(w))
 }
 
 /// A notification came in (the bar shows them itself when Explorer is not there to).
 pub(crate) fn note(app: &str, text: &str) {
     let line = if text.is_empty() { app.to_string() } else { format!("{app}: {}", text.lines().next().unwrap_or("")) };
-    announce(G_BELL, &line, 4000);
+    let prio = if looks_like_code(&line) { Prio::Urgent } else { Prio::Note };
+    announce(G_BELL, &line, if prio == Prio::Urgent { 8000 } else { 4000 }, prio);
+}
+
+/// A screenshot or a recording just finished: flash it on the island as well as the notice over the bar.
+pub(crate) fn shot(text: &str) {
+    announce(G_SHOT, text.lines().next().unwrap_or(text), 3000, Prio::Shot);
+}
+
+/// A short confirmation the user asked for (a copied result): over a notification, under a screenshot.
+pub(crate) fn toast(text: &str) {
+    announce(G_BELL, text, 2500, Prio::Note);
+}
+
+/// Sets the island timer for `secs` seconds (Start's `timer 10`): the countdown shows in the pill and
+/// rings at the end, like the timer button. The island is made even when it is switched off, so the
+/// countdown and the ring are not lost.
+pub(crate) fn set_timer(secs: u64) {
+    let secs = secs.clamp(1, 7200);
+    let label = if secs % 60 == 0 {
+        tf!("Таймер на {m} мин", "Timer set for {m} min", zh: "已设 {m} 分钟计时", tw: "已設定 {m} 分鐘計時", es: "Temporizador de {m} min", uk: "Таймер на {m} хв", fr: "Minuteur de {m} min", de: "Timer auf {m} Min. gestellt", tr: "{m} dakikalık zamanlayıcı kuruldu", m = secs / 60)
+    } else {
+        tf!("Таймер на {secs} с", "Timer set for {secs} s", zh: "已设 {secs} 秒计时", tw: "已設定 {secs} 秒計時", es: "Temporizador de {secs} s", uk: "Таймер на {secs} с", fr: "Minuteur de {secs} s", de: "Timer auf {secs} s gestellt", tr: "{secs} saniyelik zamanlayıcı kuruldu")
+    };
+    ST.with_borrow_mut(|s| {
+        s.timer_end = now() + secs * 1000;
+        s.flash_prio(G_TIMER, label, -1, 2500, Prio::Note); // asked for: shown even when alerts are quiet
+    });
+    unsafe { update() };
+}
+
+#[cfg(test)]
+mod code_tests {
+    #[test]
+    fn verification_codes_are_told_from_plain_notifications() {
+        assert!(super::looks_like_code("【银行】您的验证码是 123456"));
+        assert!(super::looks_like_code("Your verification code is 123456"));
+        assert!(super::looks_like_code("OTP: 123456"));
+        assert!(!super::looks_like_code("快递已放到驿站"));
+        assert!(!super::looks_like_code("Meeting moved to 15:00"));
+    }
 }
 
 /// From the keyboard hook's thread: a volume key (0) or a lock key went down.

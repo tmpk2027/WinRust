@@ -157,7 +157,7 @@ fn looks_like_code(text: &str) -> bool {
     let low = text.to_lowercase();
     ["验证码", "驗證碼", "校验码", "校驗碼", "动态码", "verification code", "security code", "one-time code", "otp", "код подтверждения"]
         .iter()
-        .any(|w| low.contains(w))
+        .any(|w| low.contains(*w))
 }
 
 /// A notification came in (the bar shows them itself when Explorer is not there to).
@@ -182,7 +182,7 @@ pub(crate) fn toast(text: &str) {
 /// countdown and the ring are not lost.
 pub(crate) fn set_timer(secs: u64) {
     let secs = secs.clamp(1, 7200);
-    let label = if secs % 60 == 0 {
+    let label = if secs.is_multiple_of(60) {
         tf!("Таймер на {m} мин", "Timer set for {m} min", zh: "已设 {m} 分钟计时", tw: "已設定 {m} 分鐘計時", es: "Temporizador de {m} min", uk: "Таймер на {m} хв", fr: "Minuteur de {m} min", de: "Timer auf {m} Min. gestellt", tr: "{m} dakikalık zamanlayıcı kuruldu", m = secs / 60)
     } else {
         tf!("Таймер на {secs} с", "Timer set for {secs} s", zh: "已设 {secs} 秒计时", tw: "已設定 {secs} 秒計時", es: "Temporizador de {secs} s", uk: "Таймер на {secs} с", fr: "Minuteur de {secs} s", de: "Timer auf {secs} s gestellt", tr: "{secs} saniyelik zamanlayıcı kuruldu")

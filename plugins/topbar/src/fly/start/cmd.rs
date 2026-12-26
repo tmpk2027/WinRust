@@ -85,7 +85,7 @@ fn fmt_num(v: f64) -> String {
         return "0".into();
     }
     if v.fract() == 0.0 && v.abs() < 1e15 {
-        return format!("{}", v as i64);
+        return (v as i64).to_string();
     }
     let s = format!("{v:.10}");
     s.trim_end_matches('0').trim_end_matches('.').to_string()

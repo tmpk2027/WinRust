@@ -141,7 +141,7 @@ unsafe fn refilter(first: bool) {
 /// query confirms its card at once, like a click (Alt masked so its release opens no menu); an
 /// out-of-range digit does nothing and the switcher stays open. No match is an empty list: Enter and
 /// the Alt release then fall back to the origin window in `alt_done`, as a cancel does.
-pub(super) unsafe fn sw_key(wp: usize) {
+pub(crate) unsafe fn sw_key(wp: usize) {
     let sw = SWWND.get();
     if IsWindowVisible(sw) == 0 {
         return; // queued behind the close that already happened

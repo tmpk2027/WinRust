@@ -79,7 +79,9 @@ pub(super) unsafe fn bar_x_w() -> (i32, i32) {
         let w = mac::width();
         (left + (cx - w) / 2, w)
     } else if dock() {
-        let default_w = (cx * 3 / 5).max(sc(720));
+        // Smooth's islands span most of the width: at the dock's 3/5 the forced widget pills and the tray
+        // squeezed the app row until icons shrank and the last ones ran under the tray (shown incomplete).
+        let default_w = if smooth_style() { (cx * 9 / 10).max(sc(960)) } else { (cx * 3 / 5).max(sc(720)) };
         let w = fit::dock_width(cx, default_w, fit_content_w(), sc(720), sc(240));
         (left + fit::centered_x(cx, w), w)
     } else if let Some(w) = fit_content_w() {
@@ -166,7 +168,10 @@ pub(super) fn bar_h() -> i32 {
         return mac::bar_height();
     }
     let d = [-6, 0, 8, -12][i18n::style::bar_size() as usize % 4]; // small / normal / large / very small
-    if vert() { sc(fit::side_width(d, side_titles())) } else { sc(BAR_H + d) }
+    // Smooth's island cards need air above and below the icons: at the plain 48 px the card edge sat
+    // 3 px from the bar edge and icons looked clipped by the rounded corners.
+    let extra = if smooth_style() && !vert() { 8 } else { 0 };
+    if vert() { sc(fit::side_width(d, side_titles())) } else { sc(BAR_H + d + extra) }
 }
 
 pub(super) fn lang_slot() -> i32 {

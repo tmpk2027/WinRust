@@ -71,7 +71,6 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     let active_bg = mix(pal().active, pal().accent, 0.12); // the focused app's button: a hint of the accent, not plain grey
     let rad = bar_btn_rad();
     let (win98, mark_gap) = (style() == i18n::style::Style::Win98, bar_mark_gap());
-
     super::smooth::islands(dc, &l, cr.right, h); // Smooth: a glass card under each group
     paint_lead(dc, &l, hot, f_glyph, cell);
 
@@ -127,7 +126,8 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
                 let isz = (icon_px().min(labeled_icon_cap()).min((bot - top - sc(8)).max(sc(12))) as f32 * (1.0 - 0.10 * tp)) as i32;
                 let (pl, gl) = bar_label_pad();
                 let ix = x + pl;
-                task_icon(dc, ic, ix, mid - isz / 2 - sc(1) - (sc(1) as f32 * th) as i32, isz, att, &b.wins);
+                let lift = if smooth_style() { 0 } else { sc(1) + (sc(1) as f32 * th) as i32 }; // Smooth: centred in the card
+                task_icon(dc, ic, ix, mid - isz / 2 - lift, isz, att, &b.wins);
                 let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
                 let tc = if act || att { pal().text } else if min { mix(pal().dim, pal().text, 0.3) } else { mix(pal().text, pal().dim, 0.15) };
                 text(dc, &b.title, RECT { left: ix + isz + gl, top, right: x + bw - pl, bottom: bot - sc(2) }, tc, DT_LEFT);
@@ -138,8 +138,10 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             } else {
                 // squeezes a little on click, lifts a pixel on hover; the size itself never changes
                 let want = bar_compact_icon();
-                let isz = (want.min(bw - sc(6)).min(bot - top - sc(4)) as f32 * (1.0 - 0.10 * tp)) as i32;
-                task_icon(dc, ic, x + (bw - isz) / 2, mid - isz / 2 - sc(2) - (sc(1) as f32 * th) as i32, isz, att, &b.wins);
+                // Smooth: 4 px of air inside the island card, icon centred (the plain styles' nudge clipped it)
+                let (air, lift) = if smooth_style() { (sc(8), 0) } else { (sc(4), sc(2) + (sc(1) as f32 * th) as i32) };
+                let isz = (want.min(bw - sc(6)).min(bot - top - air) as f32 * (1.0 - 0.10 * tp)) as i32;
+                task_icon(dc, ic, x + (bw - isz) / 2, mid - isz / 2 - lift, isz, att, &b.wins);
                 if !b.wins.is_empty() {
                     let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
                     let pw = sc(6) + (sc(12) as f32 * ta) as i32; // the running-app pill stretches when its window is active

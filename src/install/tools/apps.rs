@@ -146,3 +146,13 @@ pub(crate) fn pu_uninstall() -> Result<(), String> {
     tool_remove("purge.exe", &pu_dir(), None);
     Ok(())
 }
+
+/// The Rust app store: one exe and a Start menu shortcut, nothing in Windows changes.
+pub(crate) fn store_install() -> Result<(), String> {
+    tool_install("rust-store.exe", &store_dir(), Some("WinRust Store"))
+}
+
+pub(crate) fn store_uninstall() -> Result<(), String> {
+    tool_remove("rust-store.exe", &store_dir(), Some("WinRust Store"));
+    Ok(())
+}

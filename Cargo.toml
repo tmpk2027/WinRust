@@ -95,6 +95,7 @@ members = [
     "plugins/rust-settings",
     "plugins/rust-shortcuts",
     "plugins/wintools",
+    "plugins/rust-store",
     "plugins/oxid-settings",
     "tools/winrust-sign",
 ]

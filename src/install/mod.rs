@@ -188,6 +188,7 @@ pub(crate) fn leftovers(name: &str) -> bool {
         "rust-explorer-app" => files_dir(),
         "wintools" => wt_dir(), // Notepad and the rest are still redirected to the exe that is gone
         "purge" => pu_dir(),
+        "rust-store" => store_dir(),
         _ => return false,
     };
     dir.is_dir()

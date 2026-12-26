@@ -51,6 +51,14 @@ pub(crate) fn opt(o: Opt) -> u32 {
     opt_vals()[o as usize].load(Relaxed)
 }
 
+/// Smooth-default options: "never touched" (no file) vs "switched off" (a file holding 0, which
+/// `set_opt` writes for these): Smooth's default applies only to the former, so its switches work.
+pub(crate) fn smooth_default_opt(o: Opt) -> bool { matches!(o, Opt::Island | Opt::IslandRest | Opt::IslandStats | Opt::CpuWidget | Opt::MemWidget | Opt::NetWidget) }
+pub(super) static OPT_TOUCHED: std::sync::OnceLock<[std::sync::atomic::AtomicBool; OPTS.len()]> = std::sync::OnceLock::new();
+pub(crate) fn opt_touched(o: Opt) -> bool { OPT_TOUCHED.get_or_init(|| OPTS.map(|(_, f)| std::sync::atomic::AtomicBool::new(appdata_file(f).exists())))[o as usize].load(Relaxed) }
+/// A Smooth-default option as the user left it: their switch wins, the default fills only the untouched.
+pub(crate) fn opt_smooth(o: Opt) -> bool { opt(o) != 0 || (crate::smooth_style() && !opt_touched(o)) }
+
 /// Windows-style Start's Recent layout. The original toggle saved 1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
@@ -176,19 +184,18 @@ pub(crate) unsafe fn win_title(w: HWND) -> String {
 
 pub(crate) fn set_opt(o: Opt, v: u32) {
     opt_vals()[o as usize].store(v, Relaxed);
-    if matches!(o, Opt::Attention) {
-        let bar = BAR.load(Relaxed) as HWND;
-        if !bar.is_null() { unsafe { PostMessageW(bar, ATTENTION_CHANGED, 0, 0); } }
-    }
-    if matches!(o, Opt::DimIdle | Opt::DimStrength | Opt::DimDelay) {
-        let bar = BAR.load(Relaxed) as HWND;
-        if !bar.is_null() { unsafe { PostMessageW(bar, DIM_CHANGED, 0, 0); } }
-    }
+    let bar = BAR.load(Relaxed) as HWND;
+    if !bar.is_null() && matches!(o, Opt::Attention) { unsafe { PostMessageW(bar, ATTENTION_CHANGED, 0, 0); } }
+    if !bar.is_null() && matches!(o, Opt::DimIdle | Opt::DimStrength | Opt::DimDelay) { unsafe { PostMessageW(bar, DIM_CHANGED, 0, 0); } }
     let f = appdata_file(OPTS[o as usize].1);
-    let _ = if v == 0 { std::fs::remove_file(f) } else { std::fs::write(f, v.to_string()) };
-    if matches!(o, Opt::StartProgram) {
-        start_program::forget();
+    if smooth_default_opt(o) { // keep an explicit 0: deleting it reads as untouched, Smooth re-enables it
+        let _ = opt_touched(o);
+        OPT_TOUCHED.get().map(|t| t[o as usize].store(true, Relaxed));
+        let _ = std::fs::write(f, v.to_string());
+    } else {
+        let _ = if v == 0 { std::fs::remove_file(f) } else { std::fs::write(f, v.to_string()) };
     }
+    if matches!(o, Opt::StartProgram) { start_program::forget(); }
     // The global reset uses the same setting path as the explicit Off choice.
     if matches!(o, Opt::StartRecent) && StartRecentLayout::from_opt(v) == StartRecentLayout::Off {
         crate::fly::clear_windows_recent();

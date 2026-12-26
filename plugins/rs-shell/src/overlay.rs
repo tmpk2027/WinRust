@@ -231,6 +231,16 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
         misses += 1;
         if misses < 2 { continue; }
         if !bar.allow(Instant::now()) {
+            // A style/setting the bar cannot start with must not quietly become the system taskbar:
+            // fall back to the plain style once and give the bar a fresh budget before giving up.
+            if winrust_common::style::style() != winrust_common::style::Style::Normal {
+                log("overlay: topbar keeps dying, resetting the style to Normal and retrying");
+                winrust_common::style::set_style(winrust_common::style::Style::Normal);
+                bar = Restarts::new(Instant::now());
+                start_topbar_fast();
+                misses = 0;
+                continue;
+            }
             // the bar will not stay up: give the system's taskbar (and, if we ended it, Explorer) back and stop
             restore_and_exit(
                 replace,

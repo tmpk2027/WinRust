@@ -190,7 +190,7 @@ pub(crate) fn set_opt(o: Opt, v: u32) {
     let f = appdata_file(OPTS[o as usize].1);
     if smooth_default_opt(o) { // keep an explicit 0: deleting it reads as untouched, Smooth re-enables it
         let _ = opt_touched(o);
-        OPT_TOUCHED.get().map(|t| t[o as usize].store(true, Relaxed));
+        if let Some(t) = OPT_TOUCHED.get() { t[o as usize].store(true, Relaxed); }
         let _ = std::fs::write(f, v.to_string());
     } else {
         let _ = if v == 0 { std::fs::remove_file(f) } else { std::fs::write(f, v.to_string()) };

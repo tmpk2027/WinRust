@@ -22,7 +22,7 @@ pub(in crate::fly) fn parse_command(q: &str) -> Option<Cmd> {
     match head.to_ascii_lowercase().as_str() {
         "timer" => {
             let mins: f64 = rest.trim_end_matches(['m', 'M']).trim().trim_end_matches("分钟").trim().parse().ok()?;
-            if !(mins > 0.0 && mins <= 120.0) {
+            if !mins.is_finite() || mins <= 0.0 || mins > 120.0 {
                 return None;
             }
             let secs = (mins * 60.0).round() as u64;

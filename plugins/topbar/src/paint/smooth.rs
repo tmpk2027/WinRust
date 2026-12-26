@@ -5,7 +5,7 @@ use super::*;
 
 /// The island cards behind the bar's groups, drawn before any content.
 pub(super) unsafe fn islands(dc: HDC, l: &Layout, w: i32, h: i32) {
-    if !smooth() {
+    if !smooth_style() {
         return;
     }
     let (top, bot) = (sc(3), h - sc(3));

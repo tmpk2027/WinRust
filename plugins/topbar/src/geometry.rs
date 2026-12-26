@@ -38,7 +38,7 @@ pub(super) fn mac() -> bool {
     style() == Style::Mac
 }
 /// The Smooth style: floating glass islands, a centre pill, springy motion.
-pub(super) fn smooth() -> bool {
+pub(super) fn smooth_style() -> bool {
     style() == Style::Smooth
 }
 /// The macOS dock: a glass shelf as wide as its icons, magnifying under the pointer.
@@ -69,7 +69,7 @@ pub(super) unsafe fn axis_len() -> i32 {
 
 /// Gap under the floating dock.
 pub(super) fn dock_gap() -> i32 {
-    if mac_dock() { sc(4) } else if smooth() { sc(10) } else if dock() { sc(8) } else { 0 }
+    if mac_dock() { sc(4) } else if smooth_style() { sc(10) } else if dock() { sc(8) } else { 0 }
 }
 
 /// Screen x and width of the bar: the whole screen, the dock, or a centered bar sized to its contents.

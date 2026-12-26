@@ -52,7 +52,7 @@ fn speed() -> f32 {
     [1.0, 1.8, 0.55][crate::opt(Opt::IslandSpeed).min(2) as usize]
 }
 fn stats() -> bool {
-    crate::opt(Opt::IslandStats) != 0 || crate::smooth()
+    crate::opt(Opt::IslandStats) != 0 || crate::smooth_style()
 }
 const GRACE_MS: u64 = 220; // and may leave an open island this long without closing it
 const IDLE_MS: u64 = 5000; // a pointer that lies still on the open island this long closes it: a player hides the pointer where it was left

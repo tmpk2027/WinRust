@@ -190,7 +190,7 @@ fn own() -> (Vec<String>, bool) {
     let mut changed = false;
     let mut v = Vec::new();
     let mut cpu: Option<String> = None;
-    if crate::opt(Opt::CpuWidget) != 0 || crate::smooth() {
+    if crate::opt(Opt::CpuWidget) != 0 || crate::smooth_style() {
         let now = cpu_times();
         let was = std::mem::replace(&mut *TIMES.lock().unwrap(), now);
         let pct = busy(was, now) as u8;
@@ -201,7 +201,7 @@ fn own() -> (Vec<String>, bool) {
         }
     }
     let mut ram: Option<String> = None;
-    if crate::opt(Opt::MemWidget) != 0 || crate::smooth() {
+    if crate::opt(Opt::MemWidget) != 0 || crate::smooth_style() {
         ram = Some(format!("RAM {}%", mem_load()));
     }
     // compact (the default off): CPU and RAM share one pill, CPU over RAM, instead of two pills of the row
@@ -215,7 +215,7 @@ fn own() -> (Vec<String>, bool) {
     if crate::opt(Opt::GpuWidget) != 0 {
         v.push(format!("GPU {}%", gpu_load()));
     }
-    if crate::opt(Opt::NetWidget) != 0 || crate::smooth() {
+    if crate::opt(Opt::NetWidget) != 0 || crate::smooth_style() {
         v.push(net_text());
     }
     (v, changed)

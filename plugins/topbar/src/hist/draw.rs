@@ -1,6 +1,7 @@
 //! Clipboard history GDI card and DIB preview painting.
 
 use super::*;
+use super::classify::{Kind, classify, link_host, path_name};
 use super::pack::stretch;
 use super::store::dib_dims;
 use super::layout::*;
@@ -40,6 +41,29 @@ unsafe fn draw_dib_preview(dc: HDC, thumb: &[u8], w: i32, h: i32, dst: RECT) {
     }
     stretch(dc, thumb, tw, th, img_rc);
     RestoreDC(dc, saved);
+}
+
+/// The footer of a text card that is a colour, a link, or a path: a swatch and its hex, the site, or the file name.
+unsafe fn draw_kind(dc: HDC, kind: Kind, s: &str, r: RECT, f_small: HFONT, f_glyph: HFONT, dim: u32, accent: u32, edge: u32) {
+    let foot = RECT { top: r.bottom - crate::sc(18), ..r };
+    let label = RECT { left: r.left + crate::sc(30), ..foot };
+    SelectObject(dc, f_small);
+    match kind {
+        Kind::Color(c) => {
+            let swatch = RECT { left: r.left, top: foot.top + crate::sc(2), right: r.left + crate::sc(24), bottom: foot.bottom - crate::sc(2) };
+            crate::fill(dc, swatch, edge, crate::sc(4));
+            crate::fill(dc, RECT { left: swatch.left + 1, top: swatch.top + 1, right: swatch.right - 1, bottom: swatch.bottom - 1 }, c, crate::sc(3));
+            crate::text(dc, &format!("#{:02X}{:02X}{:02X}", c & 255, c >> 8 & 255, c >> 16 & 255), label, dim, DT_LEFT);
+        }
+        Kind::Link | Kind::Path => {
+            SelectObject(dc, f_glyph);
+            crate::text(dc, if kind == Kind::Link { "\u{E774}" } else { "\u{E8B7}" }, RECT { right: r.left + crate::sc(24), ..foot }, accent, DT_CENTER);
+            SelectObject(dc, f_small);
+            let name = if kind == Kind::Link { link_host(s) } else { path_name(s) };
+            crate::text(dc, &name, label, dim, DT_LEFT);
+        }
+        Kind::Text => {}
+    }
 }
 
 pub(super) unsafe fn paint(hw: HWND) {
@@ -141,16 +165,27 @@ pub(super) unsafe fn paint(hw: HWND) {
             let (b_col, b_px) = if is_sel { (p.accent, crate::sc(2).max(2)) } else { (card_edge, 1) };
             draw_card_border(dc, card, bg_c, b_col, b_px, crate::sc(10));
 
-            let content_r = RECT {
+            let mut content_r = RECT {
                 left: card.left + crate::sc(12),
                 top: card.top + crate::sc(9),
             right: lock_rc.left - crate::sc(8),
                 bottom: card.bottom - crate::sc(9),
             };
+            // The first nine cards carry their Ctrl+digit number; the content steps aside for it.
+            if i < 9 {
+                let badge = RECT { left: content_r.left, top: content_r.top, right: content_r.left + crate::sc(16), bottom: content_r.top + crate::sc(16) };
+                crate::fill(dc, badge, if is_sel { p.accent } else { crate::mix(bg_c, p.accent, 0.35) }, crate::sc(5));
+                SelectObject(dc, f_small);
+                crate::text(dc, &(i + 1).to_string(), badge, if is_sel { winrust_common::style::on_accent() } else { p.text }, DT_CENTER);
+                content_r.left += crate::sc(22);
+            }
             match &entry.content {
                 Content::Text(s) => {
+                    let kind = classify(s);
+                    let text_r = if kind == Kind::Text { content_r } else { RECT { bottom: content_r.bottom - crate::sc(20), ..content_r } };
                     SelectObject(dc, f_body);
-                    winrust_common::dwrite::draw_text(dc, &preview_text(s), content_r, p.text, DT_LEFT | DT_TOP | DT_WORDBREAK | DT_END_ELLIPSIS | DT_NOPREFIX);
+                    winrust_common::dwrite::draw_text(dc, &preview_text(s), text_r, p.text, DT_LEFT | DT_TOP | DT_WORDBREAK | DT_END_ELLIPSIS | DT_NOPREFIX);
+                    draw_kind(dc, kind, s, content_r, f_small, f_glyph, p.dim, p.accent, card_edge);
                 }
                 Content::Image { thumb, w: iw, h: ih, .. } => {
                     let img_area = RECT { bottom: content_r.bottom - crate::sc(16), ..content_r };

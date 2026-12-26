@@ -79,9 +79,13 @@ fn read_opt_in(dir: &std::path::Path, name: &str) -> Option<u32> {
     std::fs::read_to_string(dir.join(name)).ok().and_then(|s| s.trim().parse().ok())
 }
 
+/// Smooth-default options in topbar (`smooth_default_opt` in its options.rs): no file means Smooth turns them on,
+/// so "off" must be an explicit 0 file, never a deletion, or they switch themselves back on at the next start.
+const SMOOTH_DEFAULT_FILES: [&str; 6] = ["topbar-island.txt", "topbar-island-rest.txt", "topbar-island-stats.txt", "topbar-widget-cpu.txt", "topbar-widget-memory.txt", "topbar-widget-network.txt"];
+
 fn write_opt_in(dir: &std::path::Path, name: &str, v: u32) {
     let f = dir.join(name);
-    let _ = if v == 0 { std::fs::remove_file(f) } else { std::fs::write(f, v.to_string()) };
+    let _ = if v == 0 && !SMOOTH_DEFAULT_FILES.contains(&name) { std::fs::remove_file(f) } else { winrust_common::style::write_atomic_bytes(&f, v.to_string().as_bytes()) };
 }
 
 pub(super) fn read_opt(name: &str) -> u32 {
@@ -307,14 +311,20 @@ mod tests {
     }
 
     #[test]
-    fn opt_file_zero_deletes_and_nonzero_writes() {
+    fn opt_file_zero_deletes_except_smooth_defaults() {
         let dir = std::env::temp_dir().join(format!("wr_opt_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        write_opt_in(&dir, "topbar-island.txt", 1);
-        assert_eq!(read_opt_in(&dir, "topbar-island.txt"), Some(1));
-        write_opt_in(&dir, "topbar-island.txt", 0);
-        assert_eq!(read_opt_in(&dir, "topbar-island.txt"), None);
+        write_opt_in(&dir, "topbar-no-search.txt", 1);
+        assert_eq!(read_opt_in(&dir, "topbar-no-search.txt"), Some(1));
+        write_opt_in(&dir, "topbar-no-search.txt", 0);
+        assert_eq!(read_opt_in(&dir, "topbar-no-search.txt"), None);
+        // Smooth defaults keep an explicit 0: a missing file would read as untouched and Smooth would re-enable them.
+        for name in SMOOTH_DEFAULT_FILES {
+            write_opt_in(&dir, name, 1);
+            write_opt_in(&dir, name, 0);
+            assert_eq!(read_opt_in(&dir, name), Some(0), "{name}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

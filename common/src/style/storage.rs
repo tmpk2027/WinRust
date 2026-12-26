@@ -93,7 +93,9 @@ pub(super) fn write_tmp(dir: &Path, name: &std::ffi::OsStr, bytes: &[u8]) -> io:
     tmp_name.push(format!(".{}.{}.tmp", std::process::id(), SEQ.fetch_add(1, Relaxed)));
     let tmp = dir.join(tmp_name);
     let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
-    if let Err(e) = f.write_all(bytes) {
+    // One sync of the finished temp file before the rename, so a power cut cannot leave the renamed
+    // target empty or half-written; callers that write often pay it once per write, never per chunk.
+    if let Err(e) = f.write_all(bytes).and_then(|()| f.sync_all()) {
         drop(f);
         let _ = std::fs::remove_file(&tmp);
         return Err(e);

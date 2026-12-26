@@ -9,10 +9,11 @@
 use super::*;
 use std::sync::Mutex;
 
+mod disk;
 mod draw;
 mod net;
 mod parts;
-pub(crate) use {draw::{own_width, tip}, net::island_stats};
+pub(crate) use {draw::{disk_span, own_width, tip}, net::island_stats};
 use net::{Rates, net_octets, rates};
 use parts::sample;
 
@@ -23,6 +24,9 @@ fn file() -> Option<PathBuf> {
     winrust_common::mods::widgets_file()
 }
 
+/// Hit-test id of the disk pill (the other built-in pills share `WIDGET` and open the task manager):
+/// clear of `WIDGET` (-32), the ids grow downwards. In bar_state's table it would sit beside it.
+pub(crate) const DISK: i32 = -33;
 static OWN: Mutex<Vec<String>> = Mutex::new(Vec::new()); // the built-in ones, left of the mods'
 static TIMES: Mutex<(u64, u64)> = Mutex::new((0, 0)); // (idle, total) processor time at the last look
 
@@ -218,6 +222,11 @@ fn own() -> (Vec<String>, bool) {
     if crate::opt_smooth(Opt::NetWidget) {
         v.push(net_text());
     }
+    // last of the built-in pills, so its span is the tail of `own_width` (see draw::disk_span); off by
+    // default even in Smooth (not in smooth_default_opt): one more pill would crowd the bar
+    if crate::opt(Opt::DiskWidget) != 0 {
+        v.extend(disk::disk_text());
+    }
     (v, changed)
 }
 
@@ -389,6 +398,7 @@ mod tests {
         assert_eq!(super::sample("CPU 9%"), "CPU 100%");
         assert_eq!(super::sample("RAM 7%"), "RAM 100%");
         assert_eq!(super::sample("CPU 100%"), "CPU 100%");
+        assert_eq!(super::sample("C: 72%"), "C: 100%");
         assert_eq!(super::sample("12:30"), "12:30"); // a mod's own text is taken as it is
     }
 

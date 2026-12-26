@@ -64,7 +64,7 @@ fn list_manager(file: &std::path::Path, unpin: bool) -> bool {
     }
     let mut text: String = text.lines().filter(|l| *l != file_manager::UNPINNED).map(|l| format!("{l}\n")).collect();
     if unpin { text.push_str(file_manager::UNPINNED); text.push('\n'); }
-    file.parent().is_some_and(|d| std::fs::create_dir_all(d).is_ok()) && std::fs::write(file, text).is_ok()
+    file.parent().is_some_and(|d| std::fs::create_dir_all(d).is_ok()) && winrust_common::style::write_atomic_bytes(file, text.as_bytes()).is_ok()
 }
 
 /// Adds an app to the unpinned list, unless the list cannot be read: writing it would forget every other unpinned app.
@@ -72,7 +72,7 @@ fn list_unpinned(file: &std::path::Path, key: &(String, String)) {
     let Ok(mut t) = winrust_common::style::read_or_missing(file) else { return };
     t.push_str(&key_line(key));
     t.push('\n');
-    let _ = std::fs::write(file, t);
+    let _ = winrust_common::style::write_atomic_bytes(file, t.as_bytes());
 }
 
 pub(super) unsafe fn unpin(i: usize) {
@@ -125,7 +125,7 @@ fn free_pin_file(name: &str) -> Option<PathBuf> {
 fn forget_unpinned(key: &(String, String)) {
     let line = key_line(key);
     if let Ok(t) = std::fs::read_to_string(unpinned_file()) {
-        let _ = std::fs::write(unpinned_file(), t.lines().filter(|l| *l != line).map(|l| format!("{l}\n")).collect::<String>());
+        let _ = winrust_common::style::write_atomic_bytes(&unpinned_file(), t.lines().filter(|l| *l != line).map(|l| format!("{l}\n")).collect::<String>().as_bytes());
     }
 }
 

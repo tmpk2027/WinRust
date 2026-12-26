@@ -102,6 +102,13 @@ pub(super) unsafe fn draw_drag_ghost(dc: HDC, d: PinDrag, pin_items: &[crate::st
 }
 
 pub(super) unsafe fn draw_start_footer(dc: HDC, w: i32, h: i32, f_glyph: HFONT, f_small: HFONT, over: Option<Act>) {
+    // the app store capsule in the foot's empty upper half; its rectangle is `app_store_rect`, the hit one
+    let rc = app_store_rect(w, h);
+    glow(dc, rc.top * 4096 + rc.left + 1_000_000, over == Some(Act::AppStore), rc, pal().bg, pal().hover, sc(20));
+    SelectObject(dc, f_glyph);
+    text(dc, "\u{E719}", RECT { left: rc.left + sc(8), right: rc.left + sc(44), ..rc }, pal().accent, DT_CENTER);
+    SelectObject(dc, f_small);
+    text(dc, t!("Магазин приложений", "App store", ja: "アプリストア", pt: "Loja de apps", zh: "应用商店", cs: "Obchod s aplikacemi", es: "Tienda de apps", de: "App-Store", fr: "Boutique d’applications", tr: "Uygulama mağazası", tw: "應用程式商店", ko: "앱 스토어", uk: "Магазин застосунків"), RECT { left: rc.left + sc(44), right: rc.right - sc(12), ..rc }, pal().text, DT_LEFT);
     let n = power_order().len() as i32;
     for (rc, a) in power_rects(w, h) {
         let key = rc.top * 4096 + rc.left + 1_000_000;

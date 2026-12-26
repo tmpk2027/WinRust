@@ -94,7 +94,7 @@ pub fn push(v: &mut Vec<Entry>, content: Content) {
     trim(v);
 }
 
-fn by_recency(v: &mut [Entry]) {
+pub(super) fn by_recency(v: &mut [Entry]) {
     v.sort_by_key(|e| std::cmp::Reverse((e.pinned, e.order)));
 }
 

@@ -131,6 +131,7 @@ enum Act {
     Media(u8),  // quick settings' player: 0 previous, 1 play / pause, 2 next
     Keyboard,   // the on-screen keyboard button in the Start search field
     Store,      // the mod store banner, always at the top of Start
+    AppStore,   // the app store capsule in Start's foot (rust-store, else Microsoft Store)
     Fav(usize), // a favourite of Start's quick access row (macOS style): index into APPS
     Link(u8),   // a place or a tool at the right of Start (macOS style): index into START_LINKS
     Tool(i32),  // Win7 tools dropdown: the bar key of the tool (SEARCH, TASKVIEW, TRASH, GEAR)

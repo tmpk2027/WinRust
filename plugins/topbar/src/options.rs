@@ -183,18 +183,18 @@ pub(crate) unsafe fn win_title(w: HWND) -> String {
 }
 
 pub(crate) fn set_opt(o: Opt, v: u32) {
+    let v = match o { Opt::FontPct if v != 0 => v.clamp(50, 200), Opt::HideDelay => v.min(30_000), Opt::ShotQuality if v != 0 => v.clamp(1, 100), _ => v };
     opt_vals()[o as usize].store(v, Relaxed);
     let bar = BAR.load(Relaxed) as HWND;
     if !bar.is_null() && matches!(o, Opt::Attention) { unsafe { PostMessageW(bar, ATTENTION_CHANGED, 0, 0); } }
     if !bar.is_null() && matches!(o, Opt::DimIdle | Opt::DimStrength | Opt::DimDelay) { unsafe { PostMessageW(bar, DIM_CHANGED, 0, 0); } }
-    let f = appdata_file(OPTS[o as usize].1);
+    let dir = std::env::var_os("APPDATA").filter(|d| !d.is_empty()).map(PathBuf::from); // no %APPDATA%: in-memory only, never a bare file name in the working directory
+    let f = dir.as_ref().map(|d| d.join(OPTS[o as usize].1));
     if smooth_default_opt(o) { // keep an explicit 0: deleting it reads as untouched, Smooth re-enables it
         let _ = opt_touched(o);
         if let Some(t) = OPT_TOUCHED.get() { t[o as usize].store(true, Relaxed); }
-        let _ = std::fs::write(f, v.to_string());
-    } else {
-        let _ = if v == 0 { std::fs::remove_file(f) } else { std::fs::write(f, v.to_string()) };
-    }
+        if let Some(f) = &f { let _ = winrust_common::style::write_atomic_bytes(f, v.to_string().as_bytes()); }
+    } else if let Some(f) = &f { let _ = if v == 0 { std::fs::remove_file(f) } else { winrust_common::style::write_atomic_bytes(f, v.to_string().as_bytes()) }; }
     if matches!(o, Opt::StartProgram) { start_program::forget(); }
     // The global reset uses the same setting path as the explicit Off choice.
     if matches!(o, Opt::StartRecent) && StartRecentLayout::from_opt(v) == StartRecentLayout::Off {
@@ -204,7 +204,7 @@ pub(crate) fn set_opt(o: Opt, v: u32) {
     if matches!(o, Opt::IslandRest) {
         for legacy in [Opt::IslandSlim, Opt::IslandKeepOpen] {
             opt_vals()[legacy as usize].store(0, Relaxed);
-            let _ = std::fs::remove_file(appdata_file(OPTS[legacy as usize].1));
+            if let Some(d) = &dir { let _ = std::fs::remove_file(d.join(OPTS[legacy as usize].1)); }
         }
     }
 }

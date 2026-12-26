@@ -25,6 +25,25 @@ pub(super) unsafe fn open_task_manager() {
     }
 }
 
+/// The app store: WinRust's own rust-store when it is installed, else Microsoft Store (the fallback
+/// chosen over a note: the capsule always opens a store). Not the mod store (`Act::Store` in fly).
+pub(crate) unsafe fn open_app_store() {
+    let own = std::env::var_os("ProgramFiles").map(|pf| PathBuf::from(pf).join(r"rust-store\rust-store.exe")).filter(|p| p.is_file());
+    match own {
+        Some(exe) => open(&wide(&exe.to_string_lossy())),
+        None => open(&wide("ms-windows-store:")),
+    }
+}
+
+/// WinRust Disk (wiztree) when it is installed, else This PC. The disk widget pill's click lands here.
+pub(crate) unsafe fn open_disk_tool() {
+    let own = std::env::var_os("ProgramFiles").map(|pf| PathBuf::from(pf).join(r"winrust-disk\wiztree.exe")).filter(|p| p.is_file());
+    match own {
+        Some(exe) => open(&wide(&exe.to_string_lossy())),
+        None => open(&wide(winrust_common::THIS_PC)),
+    }
+}
+
 pub(super) unsafe fn open_cleaner() {
     let Some(pf) = std::env::var_os("ProgramFiles") else { return };
     let exe = PathBuf::from(pf).join(r"rtaskmgr\rs-du.exe");

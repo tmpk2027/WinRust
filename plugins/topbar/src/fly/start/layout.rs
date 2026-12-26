@@ -70,6 +70,8 @@ pub(in crate::fly) unsafe fn link_go(i: usize) {
     match to {
         "!term" => crate::open_terminal(),
         "!run" => crate::run_box(),
+        // the Microsoft Store link (Mac/Win7 right column) opens rust-store when it is installed
+        "ms-windows-store:" => crate::open_app_store(),
         _ => match to.strip_prefix("folder:") {
             // the user's own folder, wherever it was moved to: as a path, so the file manager in use opens it
             Some(name) => {

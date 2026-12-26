@@ -2,6 +2,12 @@
 
 use super::*;
 
+/// The app store capsule in the upper half of Start's foot (the power buttons and the name sit in the
+/// lower half): drawn by `draw_start_footer`, hit-tested through `rects`, one rectangle for both.
+pub(super) fn app_store_rect(_w: i32, h: i32) -> RECT {
+    r(24, h - 104, 224, h - 64)
+}
+
 pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
     let (w, h) = size(k);
     match k {
@@ -228,6 +234,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                     v.extend(links().into_iter().enumerate().map(|(j, i)| (r(w - SIDE_W, top + LINK_H * j as i32, w - 12, top + LINK_H * (j as i32 + 1)), Act::Link(i as u8))));
                 }
                 v.extend(power_rects(w, h));
+                if !crate::mac() { v.push((app_store_rect(w, h), Act::AppStore)); } // the default style's foot capsule
                 if show_start_search() { v.push((r(w - 58, 24, w - 26, 52), Act::Keyboard)); } // inside the search field, at its right end
                 if fav_on() {
                     let tw = (w - 32) / FAV_N as i32;

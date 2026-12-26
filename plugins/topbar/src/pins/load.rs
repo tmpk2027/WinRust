@@ -69,12 +69,18 @@ fn has_link_header(mut input: impl std::io::Read) -> bool {
 }
 
 fn copy_pin(source: &std::path::Path, dest: &std::path::Path) {
+    use std::io::{Read, Seek};
     use std::os::windows::fs::OpenOptionsExt;
     use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
     // Hold the source against writes and renames from the header check until the copy finishes.
     let Ok(mut file) = std::fs::File::options().read(true).share_mode(FILE_SHARE_READ).open(source) else { return };
     if has_link_header(&mut file) {
-        let _ = std::fs::copy(source, dest);
+        // Read the held file and replace dest atomically: a plain copy truncates dest first, and dest is
+        // often the only backup, so a crash mid-copy would destroy the very copy meant for restoring.
+        let mut bytes = Vec::new();
+        if file.seek(std::io::SeekFrom::Start(0)).is_ok() && file.read_to_end(&mut bytes).is_ok() {
+            let _ = winrust_common::style::write_atomic_bytes(dest, &bytes);
+        }
     }
 }
 
@@ -137,7 +143,7 @@ unsafe fn taskband_links() -> Vec<((String, String), PathBuf)> {
         let stem: String = base.chars().map(|c| if c.is_alphanumeric() || "._-".contains(c) { c } else { '_' }).take(40).collect();
         let h = key_line(&key).bytes().fold(5381u32, |h, c| h.wrapping_mul(33) ^ c as u32);
         let file = dir.join(format!("{stem}-{h:08x}.lnk"));
-        if std::fs::copy(&tmp, &file).is_ok() {
+        if winrust_common::style::write_atomic_bytes(&file, &blob[a..b]).is_ok() {
             out.push((key, file));
         }
     }

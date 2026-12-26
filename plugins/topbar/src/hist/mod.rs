@@ -1,6 +1,8 @@
 //! Win+V without Explorer (#171): the bar listens to the clipboard and keeps the last texts and images copied;
 //! Win+V opens a Windows 11-style clipboard panel with multi-line text cards, image previews, pin/unpin,
-//! individual remove, and clear all (preserving pinned and protected entries). In memory only: nothing is written to disk,
+//! individual remove, and clear all (preserving pinned and protected entries); Ctrl+1..9 pastes one of the
+//! first nine cards straight away. Pinned texts are written to `%APPDATA%\topbar-clip-pins.txt` (JSON, capped,
+//! see `persist.rs`) so they survive a restart; everything else — pinned images included — stays in memory only,
 //! and copies a password manager marks as private are not kept.
 use std::{
     cell::{Cell, RefCell},
@@ -22,6 +24,8 @@ pub(super) const MAX_RAW_IMAGE_BYTES: usize = 128 * 1024 * 1024; // as copied: a
 pub(super) const MAX_IMAGE_BYTES: usize = 24 * 1024 * 1024; // as kept: packed
 pub(super) const MAX_TOTAL_IMAGE_BYTES: usize = 32 * 1024 * 1024; // as kept: packed
 pub(super) const MAX_TEXT_UNITS: usize = 1024 * 1024; // UTF-16 units; a longer copy is left out of history, not cut
+/// Set on a forwarded key (`forward_key`) to say Ctrl was held: Ctrl+1..9 arrives as `CTRL_KEY | VK_1..=VK_9`.
+pub(crate) const CTRL_KEY: u16 = 0x8000;
 
 // Panel layout in logical pixels (scaled by crate::sc).
 pub(super) const PANEL_W: i32 = 356;
@@ -92,8 +96,9 @@ thread_local! {
     pub(super) static CLASS_READY: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Starts listening (WM_CLIPBOARDUPDATE comes to `bar`).
+/// Starts listening (WM_CLIPBOARDUPDATE comes to `bar`), with the saved pinned texts loaded first.
 pub unsafe fn init(bar: HWND) {
+    persist::load_into();
     AddClipboardFormatListener(bar);
 }
 
@@ -130,12 +135,14 @@ pub(super) fn empty_hint(snip: winrust_common::shortcuts::Shortcut) -> String {
     }
 }
 
+mod classify;
 mod clipboard;
 mod draw;
 mod layout;
 pub(crate) use layout::clamp_to_work;
 mod pack;
 mod panel;
+mod persist;
 mod store;
 mod wnd;
 #[cfg(test)]

@@ -187,9 +187,10 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
         return if d < lw { LANG } else if ww > 0 && d < lw + ww { WIFI_I } else if vw > 0 && d < vol_end { VOL_I } else if BAT.get().0 >= 0 && (d < bat_end || !devs) { BAT_I } else if devs { DEV_I } else { NONE };
     }
     if x >= l.wid.0 {
-        // the built-in pills (and the CPU meter) open the task manager; a mod's pill and the Argus
-        // strip after them stay inert, and none of this reaches the app buttons or the tray
-        return if x < l.wid.0 + widgets::meter_width() { CPU_METER } else if x < l.wid.0 + widgets::own_width() { WIDGET } else { NONE };
+        // the built-in pills (and the CPU meter) open the task manager, the disk pill WinRust Disk; a
+        // mod's pill and the Argus strip after them stay inert, none of this reaches the app buttons
+        let disk = widgets::disk_span().is_some_and(|(a, b)| x >= l.wid.0 + a && x < l.wid.0 + b);
+        return if x < l.wid.0 + widgets::meter_width() { CPU_METER } else if disk { widgets::DISK } else if x < l.wid.0 + widgets::own_width() { WIDGET } else { NONE };
     }
     if x >= l.apps.0 {
         // no chevron when nothing is hidden: the first kept icon then sits in its slot

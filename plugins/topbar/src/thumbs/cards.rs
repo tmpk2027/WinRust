@@ -4,13 +4,15 @@ use super::*;
 use super::icons::{Thumbnail, card_icon};
 
 /// Paints the cards (background, title row with icon and close box, big icon where DWM shows no preview) of `host`.
-/// `sel` gets the accent ring; a separately hovered Alt+Tab card also shows its close box.
-pub(crate) unsafe fn paint(host: HWND, wins: &[HWND], rects: &[RECT], ids: &[Option<Thumbnail>], sel: Option<usize>, hover: Option<usize>) {
-    paint_cards(host, wins, rects, ids, sel, hover, &[], None);
+/// `sel` gets the accent ring; a separately hovered Alt+Tab card also shows its close box. This is the
+/// switcher only (hover previews paint in preview_draw.rs), so the cards carry their 1-9 jump badges
+/// and, while typing, the query pill under them.
+pub(crate) unsafe fn paint(host: HWND, wins: &[HWND], rects: &[RECT], ids: &[Option<Thumbnail>], sel: Option<usize>, hover: Option<usize>, query: &str) {
+    paint_cards(host, wins, rects, ids, sel, hover, &[], None, query);
 }
 
 /// `media` says which cards belong to the playing media session and carry the transport strip (#572).
-unsafe fn paint_cards(host: HWND, wins: &[HWND], rects: &[RECT], ids: &[Option<Thumbnail>], sel: Option<usize>, hover: Option<usize>, media: &[bool], media_hot: Option<(usize, u8)>) {
+unsafe fn paint_cards(host: HWND, wins: &[HWND], rects: &[RECT], ids: &[Option<Thumbnail>], sel: Option<usize>, hover: Option<usize>, media: &[bool], media_hot: Option<(usize, u8)>, query: &str) {
     let mut ps: PAINTSTRUCT = zeroed();
     let dc = BeginPaint(host, &mut ps);
     let mut r: RECT = zeroed();
@@ -44,7 +46,15 @@ unsafe fn paint_cards(host: HWND, wins: &[HWND], rects: &[RECT], ids: &[Option<T
         let t = sc(TITLE);
         DrawIconEx(mem, c.left + sc(8), c.top + (t - sc(16)) / 2, ic, sc(16), sc(16), 0, null_mut(), DI_NORMAL);
         let x = close_rect(c);
-        text(mem, &win_title(w), RECT { left: c.left + sc(30), top: c.top, right: x.left - sc(4), bottom: c.top + t }, pal().text, 0);
+        // the number key that jumps straight to this card, in the title row (a DWM preview would cover
+        // anything drawn over the card body); the title makes room for it on the first nine cards
+        let badge = RECT { left: x.left - sc(24), top: c.top + (t - sc(18)) / 2, right: x.left - sc(6), bottom: c.top + (t + sc(18)) / 2 };
+        text(mem, &win_title(w), RECT { left: c.left + sc(30), top: c.top, right: if k < 9 { badge.left - sc(4) } else { x.left - sc(4) }, bottom: c.top + t }, pal().text, 0);
+        if k < 9 {
+            fill(mem, badge, pal().accent, sc(9));
+            frame.opaque(badge, sc(9));
+            text(mem, &(k + 1).to_string(), badge, on_accent(), DT_CENTER);
+        }
         if on || pointed {
             // red under the pointer, like every Windows close box (#610)
             let hot = close_hot(host, c);
@@ -88,6 +98,16 @@ unsafe fn paint_cards(host: HWND, wins: &[HWND], rects: &[RECT], ids: &[Option<T
             SelectObject(mem, f);
             DeleteObject(fg);
         }
+    }
+    if !query.is_empty() {
+        // what was typed, in the strip the layout reserved under the cards (the user's own input, no
+        // text of ours to translate); with no match this pill is all the switcher shows
+        let w = sc(460).min(r.right - sc(40)).max(sc(120));
+        let pill = RECT { left: (r.right - w) / 2, top: r.bottom - sc(40), right: (r.right + w) / 2, bottom: r.bottom - sc(10) };
+        fill(mem, pill, pal().accent, sc(15));
+        frame.opaque(pill, sc(15));
+        fill(mem, RECT { left: pill.left + 1, top: pill.top + 1, right: pill.right - 1, bottom: pill.bottom - 1 }, pal().active, sc(14));
+        text(mem, query, RECT { left: pill.left + sc(14), top: pill.top, right: pill.right - sc(14), bottom: pill.bottom }, pal().text, DT_CENTER);
     }
     SelectObject(mem, of);
     DeleteObject(f);

@@ -286,6 +286,7 @@ pub(super) unsafe fn run_act(a: Act, rect: RECT, x: i32) {
             link_go(i as usize);
             close();
         }
+        Act::AppStore => { crate::open_app_store(); close(); }
         Act::Store => {
             if open_store() {
                 close();

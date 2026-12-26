@@ -13,6 +13,8 @@ pub(super) fn sample(s: &str) -> &str {
         "RAM 100%"
     } else if s.starts_with("GPU ") {
         "GPU 100%"
+    } else if super::disk::is_disk_text(s) {
+        "C: 100%" // the disk pill ("C: 72%"): any drive letter, measured at three digits
     } else if s.starts_with('↓') {
         "↓999M ↑999M"
     } else {

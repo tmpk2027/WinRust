@@ -204,6 +204,28 @@ impl Canvas {
     }
 }
 
+/// The disk pill's span from the widgets' left edge, the CPU meter included, or None without it. The
+/// disk pill is appended last in `own`, so it is the tail of the built-in pills however the other
+/// switches stand; the text's shape ("C: 72%") is checked too, in case a poll has not landed yet.
+pub(crate) fn disk_span() -> Option<(i32, i32)> {
+    let t = texts();
+    let own = OWN.lock().unwrap();
+    let is_disk = own.last().is_some_and(|s| super::disk::is_disk_text(s));
+    if vert() || own.is_empty() || own.len() > t.len() || !is_disk {
+        return None;
+    }
+    let n = own.len();
+    drop(own);
+    unsafe {
+        let [_, f_small, _, _] = bar_fonts();
+        let dc = CreateCompatibleDC(null_mut());
+        let ws = slots(dc, f_small, &t);
+        DeleteDC(dc);
+        let left = meter_width() + sc(GAP) + ws.iter().take(n - 1).map(|w| w + sc(GAP)).sum::<i32>();
+        Some((left, left + ws.get(n - 1).copied().unwrap_or(0)))
+    }
+}
+
 /// The width the built-in pills take from the widgets' left edge, the CPU meter included: the part of
 /// the strip a click may open the task manager from. A mod's pill after them is not counted.
 pub(crate) fn own_width() -> i32 {
@@ -225,6 +247,10 @@ pub(crate) fn own_width() -> i32 {
 pub(crate) fn tip(h: i32) -> String {
     if h == CPU_METER {
         cpu_tip()
+    } else if h == DISK && std::env::var_os("ProgramFiles").is_some_and(|pf| PathBuf::from(pf).join(r"winrust-disk\wiztree.exe").is_file()) {
+        t!("Анализ диска", "Disk analysis", ja: "ディスク分析", pt: "Análise de disco", zh: "磁盘分析", es: "Análisis de disco", de: "Datenträgeranalyse", fr: "Analyse de disque", tr: "Disk analizi", tw: "磁碟分析", ko: "디스크 분석", uk: "Аналіз диска").into()
+    } else if h == DISK {
+        t!("Этот компьютер", "This PC", ja: "PC", pt: "Este Computador", zh: "此电脑", es: "Este equipo", de: "Dieser PC", fr: "Ce PC", tr: "Bu Bilgisayar", tw: "本機", ko: "내 PC", uk: "Цей комп’ютер").into()
     } else {
         t!("Диспетчер задач", "Task Manager", ja: "タスク マネージャー", pt: "Gerenciador de Tarefas", zh: "任务管理器", es: "Administrador de tareas", de: "Task-Manager", fr: "Gestionnaire des tâches", tr: "Görev Yöneticisi", tw: "工作管理員", uk: "Диспетчер завдань").into()
     }

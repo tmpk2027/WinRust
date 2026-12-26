@@ -5,6 +5,7 @@ use super::clipboard::*;
 use super::draw::paint;
 use super::layout::*;
 use super::panel::*;
+use super::persist;
 use super::store::*;
 
 unsafe fn current_hit(x: i32, y: i32) -> Option<Hit> {
@@ -15,8 +16,25 @@ unsafe fn current_hit(x: i32, y: i32) -> Option<Hit> {
     })
 }
 
+/// A pin, remove, or clear, saved to the pins file and repainted. (Protection is not saved.)
+unsafe fn mutate(hw: HWND, f: impl FnOnce(&mut Vec<Entry>)) {
+    HIST.with_borrow_mut(|v| {
+        f(v);
+        persist::save(v);
+    });
+    resize_and_repaint(hw);
+}
+
 unsafe fn on_key(hw: HWND, vk: u16) {
     let len = HIST.with_borrow(Vec::len);
+    // Ctrl+1..9 (forwarded with CTRL_KEY set) pastes that card at once; past the end, nothing happens.
+    if vk & CTRL_KEY != 0 {
+        let digit = vk & !CTRL_KEY;
+        if (VK_1..=VK_9).contains(&digit) && ((digit - VK_1) as usize) < len {
+            paste_index((digit - VK_1) as usize);
+        }
+        return;
+    }
     match vk {
         VK_ESCAPE => close_panel(),
         VK_UP if len > 0 => {
@@ -48,8 +66,7 @@ unsafe fn on_key(hw: HWND, vk: u16) {
         }
         VK_DELETE if len > 0 => {
             if let Some(s) = PANEL.with_borrow(|p| p.as_ref().map(|st| st.sel)) {
-                HIST.with_borrow_mut(|v| remove(v, s));
-                resize_and_repaint(hw);
+                mutate(hw, |v| remove(v, s));
             }
         }
         _ => {}
@@ -140,22 +157,13 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
         WM_LBUTTONUP => {
             match current_hit(x, y) {
                 Some(Hit::Close) => close_panel(),
-                Some(Hit::Clear) => {
-                    HIST.with_borrow_mut(clear);
-                    resize_and_repaint(hw);
-                }
-                Some(Hit::Remove(i)) => {
-                    HIST.with_borrow_mut(|v| remove(v, i));
-                    resize_and_repaint(hw);
-                }
+                Some(Hit::Clear) => mutate(hw, clear),
+                Some(Hit::Remove(i)) => mutate(hw, |v| remove(v, i)),
                 Some(Hit::Protect(i)) => {
                     HIST.with_borrow_mut(|v| toggle_protection(v, i));
                     resize_and_repaint(hw);
                 }
-                Some(Hit::Pin(i)) => {
-                    HIST.with_borrow_mut(|v| toggle_pin(v, i));
-                    resize_and_repaint(hw);
-                }
+                Some(Hit::Pin(i)) => mutate(hw, |v| toggle_pin(v, i)),
                 Some(Hit::Card(i)) => paste_index(i),
                 None => {}
             }
@@ -167,15 +175,13 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
                 HIST.with_borrow_mut(|v| toggle_protection(v, i));
                 resize_and_repaint(hw);
             } else if let Some(Hit::Card(i) | Hit::Pin(i) | Hit::Remove(i)) = hit {
-                HIST.with_borrow_mut(|v| toggle_pin(v, i));
-                resize_and_repaint(hw);
+                mutate(hw, |v| toggle_pin(v, i));
             }
             0
         }
         WM_MBUTTONUP => {
             if let Some(Hit::Card(i) | Hit::Pin(i) | Hit::Remove(i) | Hit::Protect(i)) = current_hit(x, y) {
-                HIST.with_borrow_mut(|v| remove(v, i));
-                resize_and_repaint(hw);
+                mutate(hw, |v| remove(v, i));
             }
             0
         }

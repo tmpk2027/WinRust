@@ -17,27 +17,24 @@ pub(crate) fn menu_labels() -> [&'static str; 9] {
     ]
 }
 
-/// topbar's Start list: one path per line (the same file topbar reads when its Start panel opens).
-pub(crate) fn start_file() -> std::path::PathBuf {
-    std::path::PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("topbar-start.txt")
+/// topbar's Start list (the file its Start panel reads): unindented paths, `[Group]` headers with indented members.
+/// Only top-level lines are toggled here; group lines pass through untouched, and an unreadable file is never rewritten.
+pub(crate) fn start_file() -> Option<std::path::PathBuf> {
+    std::env::var_os("APPDATA").filter(|d| !d.is_empty()).map(|d| std::path::PathBuf::from(d).join("topbar-start.txt"))
 }
-
-pub(crate) fn start_pins() -> Vec<String> {
-    fs::read_to_string(start_file()).map(|s| s.lines().filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default()
+fn start_lines() -> Option<Vec<String>> { // None = no %APPDATA% or unreadable (absent is an empty list, not an error)
+    winrust_common::style::read_or_missing(&start_file()?).ok().map(|s| s.lines().map(String::from).collect())
 }
-
-pub(crate) fn start_pinned(p: &str) -> bool {
-    start_pins().iter().any(|x| x.eq_ignore_ascii_case(p))
-}
-
+fn start_name(l: &str) -> &str { l.trim().trim_start_matches('\u{feff}') } // a BOM may sit on the first line
+fn start_is(l: &str, p: &str) -> bool { let n = start_name(l); !(n.starts_with('[') && n.ends_with(']')) && n.eq_ignore_ascii_case(p) }
+pub(crate) fn start_pinned(p: &str) -> bool { start_lines().is_some_and(|v| v.iter().any(|l| start_is(l, p))) } // group members count
 pub(crate) fn start_toggle(p: &str) {
-    let mut v = start_pins();
-    match v.iter().position(|x| x.eq_ignore_ascii_case(p)) {
-        Some(i) => drop(v.remove(i)),
-        None => v.push(p.to_string()),
-    }
-    let _ = fs::write(start_file(), v.join("\n"));
+    let (Some(f), Some(mut v)) = (start_file(), start_lines()) else { return };
+    let top = |l: &String| !l.starts_with([' ', '\t']) && start_is(l, p);
+    if v.iter().any(top) { v.retain(|l| !top(l)); } else if !v.iter().any(|l| start_is(l, p)) { v.push(p.to_string()); } // already in a group: leave it there
+    let _ = winrust_common::style::write_atomic_bytes(&f, v.join("\n").as_bytes());
 }
+
 pub(crate) const MENU_W: i32 = 270;
 pub(crate) const MENU_ITEM_H: i32 = 32;
 pub(crate) const MENU_PAD: i32 = 6;

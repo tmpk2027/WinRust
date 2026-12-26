@@ -3,7 +3,9 @@
 
 use super::*;
 
+pub(crate) mod filter; // type-to-filter + number jump: pure key/match rules and the snapshot they drive
 mod load; // the cards' icons and previews, one at a time
+pub(super) use filter::sw_key; // ALT_KEY on the bar thread (bar_proc)
 
 thread_local! {
     pub(super) static SWWND: Cell<HWND> = const { Cell::new(null_mut()) }; // the Alt+Tab switcher
@@ -72,13 +74,13 @@ pub(super) unsafe fn alt_tab(back: bool) {
             if GetAsyncKeyState(VK_MENU as i32) < 0 {
                 keys(&[0xE8]); // the hook ate the Tab: a lone Alt release would open the active app's menu bar
             }
-            return SWITCHING.store(false, Relaxed);
+            SWITCHING.store(false, Relaxed); filter::clear(); return;
         }
         // Filtering preserves z-order within each tier. Only query topmost styles for
         // windows that made the grid, then move overlays behind normal windows (#549).
         let with_topmost: Vec<_> = v.iter().map(|&w| (w, GetWindowLongW(w, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0)).collect();
         v = alt_order::switcher_order(&with_topmost, Some(front));
-        SW.set((v, if n == 1 { 0 } else if back { n - 1 } else { 1 }));
+        filter::snapshot(&v); SW.set((v, if n == 1 { 0 } else if back { n - 1 } else { 1 })); // snapshot the full list; SW is the shown (filtered) one
         SW_MON.set(mon);
         // a game in mouse-look clips the pointer to a pixel at its center and re-clips it while it keeps the focus, so the
         // pointer snaps back the moment it leaves the cards. Take the focus (as the system switcher does) so the game lets
@@ -97,7 +99,7 @@ pub(super) unsafe fn alt_tab(back: bool) {
         // Own the foreground until the handoff, even when the cursor was not clipped.
         force_fg(sw);
     } else {
-        SW.with_borrow_mut(|(v, i)| *i = if back { (*i + v.len() - 1) % v.len() } else { (*i + 1) % v.len() });
+        SW.with_borrow_mut(|(v, i)| if !v.is_empty() { *i = if back { (*i + v.len() - 1) % v.len() } else { (*i + 1) % v.len() } }); // empty: a query matched nothing
         switcher_hover::cancel(sw);
     }
     InvalidateRect(sw, null(), 0);
@@ -115,7 +117,7 @@ pub(super) unsafe fn sw_layout(sw: HWND) {
     let k = if opt(Opt::BigAltTab) != 0 { 5 } else { 3 }; // halves: bigger than the hover previews (#190)
     let (mut rects, tw, th) = thumbs::grid(wins.len(), scr * 9 / 10 - 2 * pad, sch * 8 / 10 - 2 * pad, sc(thumbs::CARD_W * k / 2), sc(thumbs::CARD_H * k / 2), sc(thumbs::GAP));
     rects.iter_mut().for_each(|r| *r = RECT { left: r.left + pad, top: r.top + pad, right: r.right + pad, bottom: r.bottom + pad });
-    let (w, h) = (tw + 2 * pad, th + 2 * pad);
+    let (w, h) = filter::size(tw + 2 * pad, th + 2 * pad); // + a strip under the cards for the query pill, while typing
     SW_CARDS.with_borrow_mut(|(_, ids)| thumbs::unregister(sw, ids));
     SetWindowRgn(sw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(18), rr(18)), 1);
     SetWindowPos(sw, HWND_TOPMOST, mon.left + (scr - w) / 2, mon.top + (sch - h) / 2, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
@@ -134,7 +136,7 @@ pub(super) unsafe fn alt_close(index: usize) {
 }
 
 pub(super) unsafe fn sw_remove_window(w: HWND) {
-    let empty = SW.with_borrow_mut(|(v, i)| {
+    filter::forget(w); let empty = SW.with_borrow_mut(|(v, i)| { // out of the snapshot too: a refilter must not bring the card back
         let index = v.iter().position(|&candidate| candidate == w)?;
         v.remove(index);
         *i = (*i - usize::from(index < *i)).min(v.len().saturating_sub(1));
@@ -215,7 +217,7 @@ pub(super) unsafe fn alt_done(cancel: bool) {
         thumbs::unregister(sw, ids);
         r.clear();
     });
-    SW.take();
+    SW.take(); filter::clear(); // snapshot, query and the hook's sticky/query counters back to rest
     if let Some((c, fg)) = SW_CLIP.take() {
         if GetForegroundWindow() == fg { ClipCursor(&c); }
     }
@@ -239,7 +241,7 @@ pub(super) unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
     });
     let close_shown = |k| SW_HOVER.get() == Some(k) || SW.with_borrow(|(_, i)| *i == k);
     match msg {
-        WM_PAINT => SW.with_borrow(|(v, sel)| SW_CARDS.with_borrow(|(r, ids)| thumbs::paint(hwnd, v, r, ids, Some(*sel), SW_HOVER.get()))),
+        WM_PAINT => SW.with_borrow(|(v, sel)| SW_CARDS.with_borrow(|(r, ids)| thumbs::paint(hwnd, v, r, ids, Some(*sel), SW_HOVER.get(), &filter::query()))),
         thumbs::CARD_ICON_READY => thumbs::take_exe_icons(),
         load::SW_LOAD => load::card(hwnd, wp, lp),
         WM_MOUSEACTIVATE => return MA_NOACTIVATE as isize,

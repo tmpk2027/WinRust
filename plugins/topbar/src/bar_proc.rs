@@ -159,7 +159,8 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         NEXT_LANG => next_lang(hwnd, wp == 1),
         TILE_WINDOWS => tile_windows(), TILER => tiler::command(wp),
         ALT_UP if wp == 2 => alt_close(SW.with_borrow(|(_, i)| *i)),
-        ALT_UP => alt_done(wp == 1),
+        ALT_KEY => sw_key(wp), // typed into the switcher / a digit jump (switcher/filter.rs)
+        ALT_UP => if IsWindowVisible(SWWND.get()) != 0 { alt_done(wp == 1) }, // a digit jump may have closed it already
         VOLUME_READ => { take_volume(); repaint_if_changed(hwnd, false); }
         BRIGHTNESS_READ => popups::brightness_osd_read(hwnd, wp, lp),
         TOAST => {
@@ -278,6 +279,8 @@ unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
     next[Opt::Attention as usize] = attention::Mode::from_opt(next[Opt::Attention as usize]) as u32;
     let vals = options::opt_vals();
     let old = std::array::from_fn::<u32, { OPTS.len() }, _>(|i| vals[i].swap(next[i], Relaxed));
+    // An explicit 0 file written by Settings is "touched" too: without this, Smooth would keep the option on until restart.
+    if let Some(t) = options::OPT_TOUCHED.get() { for (i, (_, f)) in OPTS.iter().enumerate() { t[i].store(options::appdata_file(*f).exists(), Relaxed); } }
     let diff = |o: Opt| old[o as usize] != next[o as usize];
     let clock_changed = settings::clock_format::reload();
     snap::reload_stick(); tiler::reload();
@@ -288,7 +291,7 @@ unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
     if diff(Opt::StartAll) { crate::shared::spawn(fly::load_apps); }
     if diff(Opt::StartRecent) && next[Opt::StartRecent as usize] == 0 { fly::clear_windows_recent(); }
     if diff(Opt::NoEmoji) && next[Opt::NoEmoji as usize] != 0 { emoji::close(); }
-    if diff(Opt::CpuWidget) || diff(Opt::MemWidget) || diff(Opt::GpuWidget) || diff(Opt::NetWidget) || diff(Opt::CompactStats) { widgets::poll(); }
+    if diff(Opt::CpuWidget) || diff(Opt::MemWidget) || diff(Opt::GpuWidget) || diff(Opt::NetWidget) || diff(Opt::DiskWidget) || diff(Opt::CompactStats) { widgets::poll(); }
     if diff(Opt::AppIconPx) { reload_icons(); }
     if hint == 1 { island::preview_size(next[Opt::IslandAlertSize as usize]); } else { island::update(); }
     if diff(Opt::NeverCombine) || diff(Opt::SideTitles) || diff(Opt::AppIconPx) { refresh_buttons(); }

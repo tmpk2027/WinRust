@@ -285,10 +285,8 @@ pub(super) unsafe fn buttons_rows() -> Vec<Row> {
             flip(Opt::GpuWidget);
             crate::widgets::poll();
         })),
-        toggle(t!("Скорость сети", "Network speed", ja: "ネットワーク速度", pt: "Velocidade da rede", zh: "网速", es: "Velocidad de red", de: "Netzwerkgeschwindigkeit", fr: "Débit réseau", tr: "Ağ hızı", tw: "網路速度", ko: "네트워크 속도", uk: "Швидкість мережі"), crate::opt(Opt::NetWidget) != 0, tb(|| {
-            flip(Opt::NetWidget);
-            crate::widgets::poll();
-        })),
+        toggle(t!("Скорость сети", "Network speed", ja: "ネットワーク速度", pt: "Velocidade da rede", zh: "网速", es: "Velocidad de red", de: "Netzwerkgeschwindigkeit", fr: "Débit réseau", tr: "Ağ hızı", tw: "網路速度", ko: "네트워크 속도", uk: "Швидкість мережі"), crate::opt(Opt::NetWidget) != 0, tb(|| { flip(Opt::NetWidget); crate::widgets::poll(); })),
+        toggle(t!("Системный диск", "System drive", ja: "システムドライブ", pt: "Unidade do sistema", zh: "系统盘占用", cs: "Systémový disk", es: "Unidad del sistema", de: "Systemlaufwerk", fr: "Lecteur système", tr: "Sistem sürücüsü", tw: "系統磁碟機", ko: "시스템 드라이브", uk: "Системний диск"), crate::opt(Opt::DiskWidget) != 0, tb(|| { flip(Opt::DiskWidget); crate::widgets::poll(); })),
         // compact: the two readings share one pill, CPU over RAM, instead of two pills of the row
         toggle(t!("CPU и RAM в одной кнопке", "Compact CPU and RAM", ja: "CPU と RAM を 1 枚に", pt: "CPU e RAM compactos", zh: "CPU 与 RAM 合并为一张卡片", es: "CPU y RAM compactos", de: "CPU und RAM kompakt", fr: "CPU et RAM compacts", tr: "Kompakt CPU ve RAM", tw: "CPU 與 RAM 合併為一張卡片", ko: "CPU·RAM 한 장으로", uk: "CPU і RAM в одній кнопці"), crate::opt(Opt::CompactStats) != 0, tb(|| {
             flip(Opt::CompactStats);

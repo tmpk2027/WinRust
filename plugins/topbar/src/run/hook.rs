@@ -5,6 +5,7 @@ use super::desktops::lock_pressed;
 use super::hook_match::{InjectedAction, held_after, match_touchpad_gesture, step_injected_gesture};
 use super::hook_shortcuts::handle_shortcuts;
 use super::synth::{dispatch_touchpad_gesture, mask_injected_win_release, note_suppress, queue_mask, queue_release, remote_win, should_probe_win, stuck_win, win_down_after};
+use crate::switcher::filter::{Act, decide};
 
 /// Win key on its own opens our Start. Runs on its own thread so a busy bar can never stall the system keyboard.
 pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -133,17 +134,21 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
             }
             // The clipboard panel is WS_EX_NOACTIVATE: it never owns the focus, so its navigation keys
             // must be routed here instead of arriving as WM_KEYDOWN. Eat them so the window behind it
-            // (Start's search box, an input field) does not act on the same press.
-            if down0
-                && crate::hist::is_open()
-                && GetAsyncKeyState(VK_LWIN as i32) >= 0
-                && GetAsyncKeyState(VK_RWIN as i32) >= 0
-                && GetAsyncKeyState(VK_CONTROL as i32) >= 0
-                && GetAsyncKeyState(VK_MENU as i32) >= 0
-                && matches!(k.vkCode as u16, VK_UP | VK_DOWN | VK_RETURN | VK_DELETE | VK_ESCAPE)
-            {
-                crate::hist::forward_key(k.vkCode as u16);
-                return 1;
+            // (Start's search box, an input field) does not act on the same press. Ctrl+1..9 (numpad
+            // too) pastes that card at once, forwarded with CTRL_KEY set to tell it from a bare digit.
+            let digit = match k.vkCode as u16 { VK_1..=VK_9 => Some(k.vkCode as u16), VK_NUMPAD1..=VK_NUMPAD9 => Some(VK_1 + k.vkCode as u16 - VK_NUMPAD1), _ => None };
+            if down0 && digit.is_some() && SWALLOWED_KEYS.with_borrow(|keys| keys.contains(&k.vkCode)) {
+                return 1; // auto-repeat of a forwarded Ctrl+digit: the panel has closed, the app must not get it
+            }
+            if down0 && crate::hist::is_open() && GetAsyncKeyState(VK_LWIN as i32) >= 0 && GetAsyncKeyState(VK_RWIN as i32) >= 0 && GetAsyncKeyState(VK_MENU as i32) >= 0 {
+                let ctrl = GetAsyncKeyState(VK_CONTROL as i32) < 0;
+                let jump = ctrl && GetAsyncKeyState(VK_SHIFT as i32) >= 0;
+                let fwd = if jump { digit.map(|d| d | crate::hist::CTRL_KEY) } else if !ctrl && matches!(k.vkCode as u16, VK_UP | VK_DOWN | VK_RETURN | VK_DELETE | VK_ESCAPE) { Some(k.vkCode as u16) } else { None };
+                if let Some(fwd) = fwd {
+                    crate::hist::forward_key(fwd);
+                    if jump { SWALLOWED_KEYS.with_borrow_mut(|keys| if !keys.contains(&k.vkCode) { keys.push(k.vkCode) }); }
+                    return 1;
+                }
             }
             if down0
                 && crate::emoji::is_open()
@@ -167,11 +172,37 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                     }
                 }
             }
+            let bar = BAR.load(Relaxed) as HWND;
+            // The open switcher owns its keys before the shortcuts can take them (Alt+letter is typing
+            // into its filter, not a chord); Ctrl/Win held hands the typing keys back (decide, filter.rs).
+            if SWITCHING.load(Relaxed) {
+                let ctrl_win = [VK_CONTROL, VK_LWIN, VK_RWIN].iter().any(|&v| GetAsyncKeyState(v as i32) < 0) || WIN_DOWN.load(Relaxed) != 0;
+                let (act, qlen, sticky) = decide(k.vkCode, down0, SW_QLEN.load(Relaxed), SW_STICKY.load(Relaxed), ctrl_win, GetAsyncKeyState(VK_SHIFT as i32) < 0);
+                SW_QLEN.store(qlen, Relaxed);
+                SW_STICKY.store(sticky, Relaxed);
+                match act {
+                    Act::Pass => {}
+                    Act::Eat => return 1,
+                    Act::Post => { PostMessageW(bar, ALT_KEY, k.vkCode as usize, 0); return 1; }
+                    Act::Cycle(back) => { PostMessageW(bar, ALT_TAB, back as usize, 0); return 1; }
+                    Act::CloseSel => { PostMessageW(bar, ALT_UP, 2, 0); return 1; }
+                    Act::Confirm => { SWITCHING.store(false, Relaxed); PostMessageW(bar, ALT_UP, 0, 0); queue_mask(0); return 1; } // Enter: the Alt release after it opens no menu
+                    Act::Cancel => { SWITCHING.store(false, Relaxed); PostMessageW(bar, ALT_UP, 1, 0); return 1; }
+                    Act::AltUp(stay) => {
+                        if !stay { SWITCHING.store(false, Relaxed); }
+                        // Swallow the real Alt release and send [0xE8, Alt-up] atomically off-hook so the
+                        // real Alt-up cannot outrun the mask and open the target app's menu bar. Sticky
+                        // (typed): the same mask, but the switcher stays open for Enter/Esc/a click.
+                        let queued = queue_release(k.vkCode as u16, k.vkCode as u16 == VK_RMENU);
+                        if !stay { PostMessageW(bar, ALT_UP, 0, 0); }
+                        if queued || stay { return 1; }
+                    }
+                }
+            }
             if handle_shortcuts(k, down0) {
                 return 1;
             }
             let down = w == WM_KEYDOWN as usize || w == WM_SYSKEYDOWN as usize;
-            let bar = BAR.load(Relaxed) as HWND;
             // Alt+Tab: our own switcher. Without explorer Windows only flips to the next window blindly, and a fullscreen
             // game often takes the focus straight back.
             if k.vkCode == VK_TAB as u32 && k.flags & LLKHF_ALTDOWN != 0 && GetAsyncKeyState(VK_CONTROL as i32) >= 0 {
@@ -180,40 +211,6 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                     PostMessageW(bar, ALT_TAB, (GetAsyncKeyState(VK_SHIFT as i32) < 0) as usize, 0);
                 }
                 return 1;
-            }
-            if SWITCHING.load(Relaxed) {
-                if k.vkCode == VK_ESCAPE as u32 && down {
-                    SWITCHING.store(false, Relaxed);
-                    PostMessageW(bar, ALT_UP, 1, 0);
-                    return 1;
-                }
-                // the switcher owns these keys while open (they must not reach the app behind it, #92)
-                if matches!(k.vkCode as u16, VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN | VK_DELETE | VK_RETURN) {
-                    if down {
-                        match k.vkCode as u16 {
-                            VK_LEFT | VK_UP => { PostMessageW(bar, ALT_TAB, 1, 0); }
-                            VK_RIGHT | VK_DOWN => { PostMessageW(bar, ALT_TAB, 0, 0); }
-                            VK_DELETE => { PostMessageW(bar, ALT_UP, 2, 0); }
-                            _ => {
-                                // Enter: switch now; the Alt release afterwards must not open the menu bar
-                                SWITCHING.store(false, Relaxed);
-                                PostMessageW(bar, ALT_UP, 0, 0);
-                                queue_mask(0);
-                            }
-                        }
-                    }
-                    return 1;
-                }
-                if matches!(k.vkCode as u16, VK_LMENU | VK_RMENU | VK_MENU) && !down {
-                    SWITCHING.store(false, Relaxed);
-                    // Swallow the real Alt release and send [0xE8, Alt-up] atomically off-hook so the real Alt-up
-                    // cannot outrun the mask and open the target app's menu bar.
-                    let queued = queue_release(k.vkCode as u16, k.vkCode as u16 == VK_RMENU);
-                    PostMessageW(bar, ALT_UP, 0, 0);
-                    if queued {
-                        return 1;
-                    }
-                }
             }
             if k.vkCode == VK_LWIN as u32 || k.vkCode == VK_RWIN as u32 {
                 let win_bit = if k.vkCode == VK_LWIN as u32 { 1 } else { 2 };

@@ -91,8 +91,8 @@ pub fn activate_existing(title: &str) -> bool {
     unsafe { EnumWindows(Some(find_cb), &mut f as *mut Find as LPARAM) };
     // помеченного окна нет (экземпляр старой сборки) — берём по заголовку
     let hwnd = if f.found.is_null() { unsafe { FindWindowW(ptr::null(), wide(title).as_ptr()) } } else { f.found };
-    if hwnd.is_null() {
-        return false;
+    if hwnd.is_null() || unsafe { IsHungAppWindow(hwnd) } != 0 {
+        return false; // hung: the caller must not exit believing the window was shown
     }
     unsafe {
         if IsIconic(hwnd) != 0 {
@@ -103,6 +103,7 @@ pub fn activate_existing(title: &str) -> bool {
         }
         // просим приложение показать себя «по-своему» (свежие цифры, сброс таймера); из процесса с низкой
         // целостностью UIPI это сообщение может не дойти — тогда работает ShowWindow выше
+        ensure_on_screen(hwnd); // restored onto a monitor that is gone: bring it back
         let m = RegisterWindowMessageW(wide(ACTIVATE).as_ptr());
         if m != 0 {
             PostMessageW(hwnd, m, 0, 0);

@@ -189,19 +189,11 @@ fn shot(file: &str, app: &mut Glass, (w, h): (f32, f32)) -> Result<(), String> {
 /// Brings the window that is already open to the front. A second one would write its own copy of all the settings over
 /// what was changed in the first.
 fn show_open_window() -> bool {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, IsIconic, SW_RESTORE, SetForegroundWindow, ShowWindow};
+    use windows_sys::Win32::UI::WindowsAndMessaging::FindWindowW;
     let w = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    unsafe {
-        let h = FindWindowW(w("Window Class").as_ptr(), w(TITLE).as_ptr()); // winit's own class name
-        if h.is_null() {
-            return false;
-        }
-        if IsIconic(h) != 0 {
-            ShowWindow(h, SW_RESTORE);
-        }
-        SetForegroundWindow(h);
-        true
-    }
+    let h = unsafe { FindWindowW(w("Window Class").as_ptr(), w(TITLE).as_ptr()) }; // winit's own class name
+    // restore/show/reposition/foreground properly; false (none, or hung) opens a new window instead
+    winrust_common::fg::show_existing(h)
 }
 
 const TITLE: &str = "Oxid";

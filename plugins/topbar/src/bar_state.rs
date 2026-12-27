@@ -205,7 +205,7 @@ pub(crate) const OPTS: [(Opt, &str); 97] = [
     (Opt::PowerOrder, "topbar-power-order.txt"), // the pill's power buttons, left to right: 0 Restart, Hibernate, Shut down; 1 Restart, Shut down, Hibernate; 2 Hibernate, Restart, Shut down; 3 Hibernate, Shut down, Restart; 4 Shut down, Hibernate, Restart; 5 Shut down, Restart, Hibernate
     (Opt::MidNew, "topbar-mid-click.txt"), // middle click on a button: 0 close the window (default), 1 open a new instance, 2 do nothing
     (Opt::CompactStats, "topbar-compact-stats.txt"), // 1: the CPU and RAM pills share one pill, CPU over RAM, so the row keeps its air
-    (Opt::IslandStats, "topbar-island-stats.txt"), // 1: the clock pill also shows the processor, the memory and the network
+    (Opt::IslandStats, "topbar-island-stats.txt"), // 1: the clock pill also shows the processor, the memory, the graphics card and the network
     (Opt::IslandSpeed, "topbar-island-speed.txt"), // how fast it opens and closes: 0 normal, 1 fast, 2 slow
     (Opt::IslandDelay, "topbar-island-delay.txt"), // how long the pointer rests on the edge first: 0 normal, 1 short, 2 long
     (Opt::IslandFullscreen, "topbar-island-fullscreen.txt"), // 1: it stays over full-screen apps too

@@ -84,10 +84,11 @@ fn bring_running_forward(hidden: bool) -> bool {
         }
         let title = w(t!("Диспетчер задач", "Task Manager", ja: "タスク マネージャー", pt: "Gerenciador de Tarefas", zh: "任务管理器", es: "Administrador de tareas", de: "Task-Manager", fr: "Gestionnaire des tâches", tr: "Görev Yöneticisi", tw: "工作管理員", uk: "Диспетчер завдань"));
         let h = FindWindowW(w("NativeWindowsGuiWindow").as_ptr(), title.as_ptr());
-        if h.is_null() {
-            return false; // окна не нашли (у первой копии другой язык): лучше второе окно, чем никакого
+        if h.is_null() || IsHungAppWindow(h) != 0 {
+            return false; // окна не нашли или оно зависло: лучше второе окно, чем никакого
         }
         ShowWindow(h, if IsIconic(h) != 0 { SW_RESTORE } else { SW_SHOWNA }); // SW_SHOW: see single::activate_existing
+        single::ensure_on_screen(h);
         winrust_common::fg::force(h as _); // a plain SetForegroundWindow is refused over another app's window (#272)
         true
     }

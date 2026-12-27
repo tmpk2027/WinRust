@@ -101,14 +101,37 @@ pub(super) unsafe fn draw_drag_ghost(dc: HDC, d: PinDrag, pin_items: &[crate::st
     draw_pin_tile(dc, ghost, &item, apps, card, f_small, f_txt, px);
 }
 
+/// The store banners at the top of Start: the mod store's (when it is on), the app store's directly under it.
+/// Their rectangles are the hit ones in `rects` (`app_store_rect` for the app store's).
+pub(super) unsafe fn draw_store_banners(dc: HDC, w: i32, card: u32, over: Option<Act>, f_glyph: HFONT, f_txt: HFONT, f_small: HFONT) {
+    let banners = [
+        (Act::Store, store_on(), t!("Магазин модов", "Mod store", ja: "MOD ストア", pt: "Loja de mods", zh: "模组商店", es: "Tienda de mods", de: "Mod-Store", fr: "Boutique de mods", tr: "Mod mağazası", tw: "模組商店", uk: "Магазин модів"), t!("Фишки от сообщества, проверенные модератором", "Features from the community, checked by a moderator", ja: "コミュニティ製の機能、モデレーター確認済み", pt: "Recursos da comunidade, verificados por um moderador", zh: "社区制作的功能，经审核员审核", es: "Funciones de la comunidad, revisadas por un moderador", de: "Funktionen aus der Community, von einem Moderator geprüft", fr: "Fonctionnalités proposées par la communauté et vérifiées par un modérateur", tr: "Topluluk özellikleri, moderatör kontrolünden geçmiş", tw: "社群製作的功能，經審核員審查", uk: "Фішки від спільноти, перевірені модератором")),
+        (Act::AppStore, true, t!("Магазин приложений", "App store", ja: "アプリストア", pt: "Loja de apps", zh: "应用商店", cs: "Obchod s aplikacemi", es: "Tienda de apps", de: "App-Store", fr: "Boutique d’applications", tr: "Uygulama mağazası", tw: "應用程式商店", ko: "앱 스토어", uk: "Магазин застосунків"), t!("Поиск, установка и обновление приложений", "Search, install and update apps", ja: "アプリの検索、インストール、更新", pt: "Pesquisar, instalar e atualizar apps", zh: "搜索、安装和更新应用", cs: "Hledání, instalace a aktualizace aplikací", es: "Buscar, instalar y actualizar aplicaciones", de: "Apps suchen, installieren und aktualisieren", fr: "Rechercher, installer et mettre à jour des applications", tr: "Uygulamaları ara, yükle ve güncelle", tw: "搜尋、安裝與更新應用程式", ko: "앱 검색, 설치 및 업데이트", uk: "Пошук, встановлення й оновлення програм")),
+    ];
+    for (act, on, title, sub) in banners {
+        if !on {
+            continue;
+        }
+        let sr = if act == Act::Store { r(20, start_top(), w - 20, start_top() + STORE_BANNER_H) } else { app_store_rect(w) };
+        if RectVisible(dc, &sr) == 0 {
+            continue;
+        }
+        let tint = mix(card, pal().accent, 0.16);
+        row_glow(dc, sr.top * 4096 + sr.left + 1_000_000, over == Some(act), sr, tint, mix(tint, pal().accent, 0.12), sc(12)); // only the banner repaints while its highlight fades
+        fill(dc, RECT { left: sr.left, top: sr.top + sc(12), right: sr.left + sc(3), bottom: sr.bottom - sc(12) }, pal().accent, sc(3));
+        SelectObject(dc, f_glyph);
+        text(dc, "\u{E719}", RECT { left: sr.left + sc(14), right: sr.left + sc(46), ..sr }, pal().accent, DT_CENTER);
+        SelectObject(dc, f_txt);
+        text(dc, title, RECT { left: sr.left + sc(56), top: sr.top + sc(6), right: sr.right - sc(40), bottom: sr.top + sc(28) }, pal().text, DT_LEFT);
+        SelectObject(dc, f_small);
+        text(dc, sub, RECT { left: sr.left + sc(56), top: sr.top + sc(27), right: sr.right - sc(40), bottom: sr.bottom - sc(6) }, pal().dim, DT_LEFT);
+        SelectObject(dc, f_txt);
+        text(dc, "›", RECT { left: sr.right - sc(36), right: sr.right - sc(12), ..sr }, pal().dim, DT_CENTER);
+    }
+    SelectObject(dc, f_txt);
+}
+
 pub(super) unsafe fn draw_start_footer(dc: HDC, w: i32, h: i32, f_glyph: HFONT, f_small: HFONT, over: Option<Act>) {
-    // the app store capsule in the foot's empty upper half; its rectangle is `app_store_rect`, the hit one
-    let rc = app_store_rect(w, h);
-    glow(dc, rc.top * 4096 + rc.left + 1_000_000, over == Some(Act::AppStore), rc, pal().bg, pal().hover, sc(20));
-    SelectObject(dc, f_glyph);
-    text(dc, "\u{E719}", RECT { left: rc.left + sc(8), right: rc.left + sc(44), ..rc }, pal().accent, DT_CENTER);
-    SelectObject(dc, f_small);
-    text(dc, t!("Магазин приложений", "App store", ja: "アプリストア", pt: "Loja de apps", zh: "应用商店", cs: "Obchod s aplikacemi", es: "Tienda de apps", de: "App-Store", fr: "Boutique d’applications", tr: "Uygulama mağazası", tw: "應用程式商店", ko: "앱 스토어", uk: "Магазин застосунків"), RECT { left: rc.left + sc(44), right: rc.right - sc(12), ..rc }, pal().text, DT_LEFT);
     let n = power_order().len() as i32;
     for (rc, a) in power_rects(w, h) {
         let key = rc.top * 4096 + rc.left + 1_000_000;

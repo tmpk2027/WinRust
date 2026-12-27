@@ -142,10 +142,10 @@ mod fly_tests {
             assert_eq!(rows_in(66 + 8 * 36 + 26 + 72, 66), 8, "a search: the rows the caption's room does not make nine");
             return;
         }
-        assert_eq!(rows_in(640, 128), ROWS); // the usual panel: ten rows under the store banner
-        assert_eq!(rows_in(640, 66), ROWS, "no banner: still ten, the panel keeps its size");
-        assert_eq!(rows_in(480, 128), 6); // 1600x1200 at 200 %: a shorter panel, the search field stays on screen
-        assert_eq!(rows_in(128 + 112 + 3 * 40, 128), 3);
+        assert_eq!(rows_in(654, 190), ROWS); // the usual panel: ten rows under the two store banners
+        assert_eq!(rows_in(654, 128), ROWS, "mod store off, app store banner alone: still ten, the panel keeps its size");
+        assert_eq!(rows_in(480, 190), 5); // 1600x1200 at 200 %: a shorter panel, the search field stays on screen
+        assert_eq!(rows_in(190 + 64 + 3 * 40, 190), 3);
         assert_eq!(rows_in(100, 128), 0, "nonsense in, nothing out");
     }
 

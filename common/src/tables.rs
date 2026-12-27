@@ -483,6 +483,8 @@ pub fn text(l: Lang, en: &str) -> Option<&'static str> {
             "Settings in Rust: display (resolution, refresh rate), sound (volume), theme, about. Win+I and the bar menus open it instead of Windows Settings, so Explorer is not needed. Other pages open the system ones." => "用 Rust 開發的設定：顯示器（解析度、更新率）、音效（音量）、佈景主題、關於。Win+I 與工作列選單會開啟此視窗而非 Windows 設定，因此不需要檔案總管。其餘頁面仍會開啟系統內建設定。",
             "Nothing in the system is changed: a file in Program Files and a 'WinRust Settings' Start menu shortcut. Win+I starts opening this window; uninstall the plugin and it goes back." => "不會更動任何系統設定：僅在 Program Files 放入檔案並建立開始功能表捷徑「WinRust Settings」。按下 Win+I 將開啟此視窗；解除安裝此元件即可還原。",
             "App store" => "應用程式商店",
+            "Search, install and update apps" => "搜尋、安裝與更新應用程式",
+            "Show the processor, memory, graphics card and network" => "顯示處理器、記憶體、顯示卡和網路",
             "An app store in Rust instead of the Microsoft Store: search, install, update and list installed apps through winget. Fast, no web storefront." => "用 Rust 開發的應用程式商店，取代 Microsoft Store：透過 winget 搜尋、安裝、更新並列出已安裝的應用程式。速度快，沒有網頁店面。",
             "Nothing in the system is changed: a file in Program Files and a 'WinRust Store' Start menu shortcut. Apps are installed by winget from the community source." => "不會更動任何系統設定：僅在 Program Files 放入檔案並建立「WinRust Store」開始功能表捷徑。應用程式由 winget 從社群來源安裝。",
             "Just the rust-explorer file manager: a 'WinRust Explorer' Start menu shortcut next to the regular Windows taskbar. Explorer is not replaced, topbar is not needed." => "僅安裝 rust-explorer 檔案管理器：在開始功能表新增「WinRust Explorer」捷徑，與傳統 Windows 工作列並行使用。不會取代檔案總管，也不需要 topbar。",
@@ -618,6 +620,10 @@ pub fn text(l: Lang, en: &str) -> Option<&'static str> {
             "WinRust Disk Management" => "WinRust 磁碟管理",
             "WinRust Player" => "WinRust 媒體播放器",
             "WinRust Notifications" => "WinRust 通知",
+            // Personalization: region rows (plugins/rust-settings/src/rows/pages.rs)
+            "Region" => "國家或地區",
+            "Regional format" => "地區格式",
+            "Language & region in Windows Settings…" => "在 Windows 設定中開啟語言與地區…",
             _ => return None,
         },
         Lang::Ja => match en {

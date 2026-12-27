@@ -131,7 +131,7 @@ enum Act {
     Media(u8),  // quick settings' player: 0 previous, 1 play / pause, 2 next
     Keyboard,   // the on-screen keyboard button in the Start search field
     Store,      // the mod store banner, always at the top of Start
-    AppStore,   // the app store capsule in Start's foot (rust-store, else Microsoft Store)
+    AppStore,   // the app store banner directly under it (rust-store, else Microsoft Store)
     Fav(usize), // a favourite of Start's quick access row (macOS style): index into APPS
     Link(u8),   // a place or a tool at the right of Start (macOS style): index into START_LINKS
     Tool(i32),  // Win7 tools dropdown: the bar key of the tool (SEARCH, TASKVIEW, TRASH, GEAR)
@@ -181,8 +181,9 @@ const ICON_TIMER: usize = 7; // icons that finished loading are shown together, 
 const RECLAIM_TIMER: usize = 8; // reclaims focus from stock Start when it briefly steals activation
 const WM_APP_APPS: u32 = WM_APP + 21;
 
-/// Start's height below its app list: the gap and the power buttons.
-const START_FOOT: i32 = 112;
+/// Start's height below its app list: the gap and the power buttons (the app store banner sits at the top now,
+/// under the mod store's, so the foot no longer keeps an upper half for its capsule).
+const START_FOOT: i32 = 64;
 const GRID_COLS: usize = 6;
 const GRID_H: i32 = 82;
 

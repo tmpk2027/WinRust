@@ -5,8 +5,18 @@ use super::catalog::group_of;
 use super::favorites::{FAV_ROWS, fav_show};
 
 pub(in crate::fly) fn list_y() -> i32 { fav_y() + fav_h() + cap_h() }
-/// Where the favourites row would start: under the store banner, or in its place.
-pub(in crate::fly) fn fav_y() -> i32 { start_top() + if store_on() { 62 } else { 0 } }
+/// One store banner at the top of Start, and the step to the next thing under it (the banner and its gap).
+pub(in crate::fly) const STORE_BANNER_H: i32 = 52;
+const STORE_BANNER_STEP: i32 = STORE_BANNER_H + 10;
+/// The room the store banners take: the mod store's (when it is on) with the app store's directly under it.
+/// The app store is always there (Win7 keeps its right-column link instead and has neither banner), so with
+/// the mod store off its banner takes the top place rather than vanishing with it.
+fn banners_h(mod_on: bool) -> i32 { (i32::from(mod_on) + 1) * STORE_BANNER_STEP }
+pub(in crate::fly) fn store_banners_h() -> i32 { banners_h(store_on()) }
+/// Where the app store banner starts: right under the mod store banner, or at the top without it.
+pub(in crate::fly) fn app_store_y() -> i32 { start_top() + if store_on() { STORE_BANNER_STEP } else { 0 } }
+/// Where the favourites row would start: under the store banners.
+pub(in crate::fly) fn fav_y() -> i32 { start_top() + store_banners_h() }
 
 pub(super) fn search_visible(hide_empty: bool, empty: bool, composing: bool) -> bool {
     !hide_empty || !empty || composing
@@ -44,8 +54,10 @@ pub(in crate::fly) const LINK_H: i32 = 30;
 pub(in crate::fly) const LINK_PAD: i32 = 8; // above the first link and under the last
 
 /// The links at the right of Start, as places in `START_LINKS`: the ones switched on, as many as Start is tall for.
+/// The Microsoft Store link is left out: the app store banner under the mod store banner is that entry now, and
+/// the same panel must not carry it twice (Win7, which has no banners, keeps the link: see `win7_links`).
 pub(in crate::fly) fn links() -> Vec<usize> {
-    let mut v = i18n::style::start_links(i18n::style::glass_cfg().links);
+    let mut v: Vec<usize> = i18n::style::start_links(i18n::style::glass_cfg().links).into_iter().filter(|&i| i18n::style::START_LINKS.get(i).is_none_or(|l| l.6 != "ms-windows-store:")).collect();
     v.truncate(((start_h() - fav_y() - fav_full() - foot() - LINK_PAD) / LINK_H).max(0) as usize);
     v
 }
@@ -141,7 +153,7 @@ pub(in crate::fly) fn start_h() -> i32 {
     if crate::mac() {
         // as tall as its favourites and eight rows under their caption need (ten links fit beside those); the same
         // while a search is typed
-        let top = 66 + (if store_on() { 62 } else { 0 }) + fav_full();
+        let top = 66 + store_banners_h() + fav_full();
         return room.min(top + CAP_H + MAC_ROWS * row_h() + foot()).max(top + CAP_H + row_h() * 3 + foot());
     }
     if style() == i18n::style::Style::Win7 {
@@ -150,7 +162,9 @@ pub(in crate::fly) fn start_h() -> i32 {
         let hi = room.min(win7::WIN7_MAX_H);
         return hi.max(win7::WIN7_MIN_H.min(hi)).max(1);
     }
-    room.min(640 + fav_h()).max(list_y() + 40 * 3 + START_FOOT)
+    // 654, not the old 640: the app store banner under the mod store's takes 62 more at the top, the foot
+    // (no capsule in it any more) gives 48 back, and these 14 keep the list's room what it was
+    room.min(654 + fav_h()).max(list_y() + 40 * 3 + START_FOOT)
 }
 
 /// App rows that fit in Start; in the grid, the tiles that fit.
@@ -204,3 +218,14 @@ pub(in crate::fly) fn has_exe_suffix(path: &str) -> bool {
 }
 
 // Shell objects stay on the thread that created them, including on early returns.
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_app_store_banner_sits_under_the_mod_store_one() {
+        // both on: two banners and their gaps; the app store's starts one step under the mod store's top
+        assert_eq!(super::banners_h(true), 2 * (super::STORE_BANNER_H + 10));
+        // mod store off: the app store banner alone still takes its step, at the top
+        assert_eq!(super::banners_h(false), super::STORE_BANNER_H + 10);
+    }
+}

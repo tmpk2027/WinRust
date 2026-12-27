@@ -1,5 +1,5 @@
 //! topbar: widgets: the network speed, read away from the bar's thread.
-use super::{busy, cpu_times, mem_load, rate};
+use super::{busy, cpu_times, gpu_load, mem_load, rate};
 use std::sync::Mutex;
 
 pub(super) type Octets = (std::time::Instant, u64, u64); // when, bytes in, bytes out
@@ -61,8 +61,17 @@ fn rates_need_two_readings_and_stay_until_the_next() {
     assert_eq!(rates(&mut last, at(3, 0, 700)), Some((0, 0))); // an adapter went away
 }
 
-/// The island's line, "CPU 12%  RAM 40%  ↓2K ↑15K", read at most once a second. It keeps its own last readings: the
-/// bar's pills keep theirs, and two readers of one pair would each measure only part of the interval.
+/// The island's line as drawn: the percents, then the network rates.
+fn stats_text(load: &str, mem: u32, gpu: Option<u32>, down: &str, up: &str) -> String {
+    let gpu = gpu.map_or("–".into(), |g| format!("{g}%"));
+    format!("CPU {load}   RAM {mem}%   GPU {gpu}   ↓{down} ↑{up}")
+}
+
+/// The island's line, "CPU 12%  RAM 40%  GPU 34%  ↓2K ↑15K", read at most once a second. It keeps its own last
+/// readings: the bar's pills keep theirs, and two readers of one pair would each measure only part of the interval.
+/// The GPU percent is the bar pill's own `gpu_load`: the same cached worker sample, asked for only when this line
+/// is rebuilt (once a second at most), so the island adds no polling of its own. It follows the island stats
+/// switch alone, like the processor, memory and network here; `Opt::GpuWidget` still governs only the bar's pill.
 pub(crate) fn island_stats() -> String {
     type Last = (std::time::Instant, (u64, u64), String);
     static NET: Mutex<Rates> = Mutex::new(None);
@@ -72,11 +81,20 @@ pub(crate) fn island_stats() -> String {
     if let Some(l) = last.as_ref().filter(|l| now.duration_since(l.0).as_millis() < 1000) {
         return l.2.clone();
     }
-    let (cpu, net, mem) = (cpu_times(), rates(&mut NET.lock().unwrap(), net_octets()), mem_load());
+    let (cpu, net, mem, gpu) = (cpu_times(), rates(&mut NET.lock().unwrap(), net_octets()), mem_load(), gpu_load());
     // a rate needs two readings
     let load = last.as_ref().map_or("–".into(), |l| format!("{}%", busy(l.1, cpu)));
     let (down, up) = net.map_or(("–".into(), "–".into()), |(d, u)| (rate(d), rate(u)));
-    let text = format!("CPU {load}   RAM {mem}%   ↓{down} ↑{up}");
+    let text = stats_text(&load, mem, gpu, &down, &up);
     *last = Some((now, cpu, text.clone()));
     text
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_island_line_carries_the_gpu_beside_the_rest() {
+        assert_eq!(super::stats_text("12%", 40, Some(34), "2K", "15K"), "CPU 12%   RAM 40%   GPU 34%   ↓2K ↑15K");
+        assert_eq!(super::stats_text("–", 100, None, "–", "–"), "CPU –   RAM 100%   GPU –   ↓– ↑–");
+    }
 }

@@ -152,16 +152,14 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 let (slot, dir) = *Box::from_raw(wp as *mut (usize, PathBuf));
                 ui::clear_remote_tab_drag(h);
                 tab_insert(h, slot, dir, true);
-                if IsIconic(h) != 0 { ShowWindow(h, SW_RESTORE); }
-                winrust_common::fg::force(h);
+                winrust_common::fg::show_existing(h); // hidden/minimized/off-screen all come back
                 0
             }
             WM_TAB => {
                 let s = wm::TAB.take(wp);
                 if let Some((dir, name)) = parse_tab(s.strip_suffix('\0').unwrap_or(&s)) {
                     tab_open_front(h, dir, move || if let Some(n) = name { select_row(&n) });
-                    if IsIconic(h) != 0 { ShowWindow(h, SW_RESTORE); }
-                    winrust_common::fg::force(h); // a plain SetForegroundWindow is refused when the asking app is not in front (#272)
+                    winrust_common::fg::show_existing(h); // hidden/minimized/off-screen all come back (#272)
                 }
                 0
             }

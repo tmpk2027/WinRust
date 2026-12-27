@@ -69,9 +69,10 @@ fn gpu_sample() -> u32 {
     }
 }
 
-/// The GPU percent as the bar shows it: `gpu_sample` runs on a worker, this hands back the last answer. PDH costs
-/// about a millisecond and grows with the number of GPU processes, so the bar's thread must not pay it every second.
-fn gpu_load() -> u32 {
+/// The GPU percent as the bar and the island show it: `gpu_sample` runs on a worker, this hands back the last
+/// answer (None until the first one lands, so the island can say "–" instead of a made-up 0%). PDH costs about
+/// a millisecond and grows with the number of GPU processes, so the bar's thread must not pay it every second.
+fn gpu_load() -> Option<u32> {
     static LAST: Mutex<Option<u32>> = Mutex::new(None);
     static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     cached_sample(&LAST, &BUSY, gpu_sample)
@@ -79,12 +80,12 @@ fn gpu_load() -> u32 {
 
 /// Hand back `last`'s cached value while a worker runs `sample` to refresh it; `busy` keeps the refreshes from
 /// overlapping. The same shape as the network widget's `net_octets`: a slow system read stays off the caller's thread.
-fn cached_sample(last: &'static Mutex<Option<u32>>, busy: &'static std::sync::atomic::AtomicBool, sample: impl Fn() -> u32 + Send + 'static) -> u32 {
+fn cached_sample(last: &'static Mutex<Option<u32>>, busy: &'static std::sync::atomic::AtomicBool, sample: impl Fn() -> u32 + Send + 'static) -> Option<u32> {
     crate::shared::spawn_one(busy, move || {
         let v = sample();
         *last.lock().unwrap() = Some(v);
     });
-    last.lock().unwrap().unwrap_or(0)
+    *last.lock().unwrap()
 }
 
 /// Instances are "pid_1_luid_A_B_phys_0_eng_3_engtype_3D": one engine is everything after the process id.
@@ -112,7 +113,7 @@ mod gpu_tests {
         *LAST.lock().unwrap() = Some(7); // as if an earlier sample had landed
         let start = std::time::Instant::now();
         let v = super::cached_sample(&LAST, &BUSY, || { std::thread::sleep(std::time::Duration::from_millis(60)); 9 });
-        assert_eq!(v, 7, "the cached answer, not the slow sample");
+        assert_eq!(v, Some(7), "the cached answer, not the slow sample");
         assert!(start.elapsed() < std::time::Duration::from_millis(60), "the read did not wait for the slow sampler");
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
         while *LAST.lock().unwrap() != Some(9) && std::time::Instant::now() < deadline {
@@ -217,7 +218,7 @@ fn own() -> (Vec<String>, bool) {
         }
     }
     if crate::opt(Opt::GpuWidget) != 0 {
-        v.push(format!("GPU {}%", gpu_load()));
+        v.push(format!("GPU {}%", gpu_load().unwrap_or(0)));
     }
     if crate::opt_smooth(Opt::NetWidget) {
         v.push(net_text());

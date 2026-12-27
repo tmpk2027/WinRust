@@ -172,7 +172,7 @@ pub(super) fn dims(s: Size, wide: bool, has_media: bool) -> (f32, f32) {
         Size::Hud => return alert_dims(alert_scale(), notch()),
         Size::Expanded if has_media => EXPANDED,
         Size::Expanded => EXPANDED_IDLE,
-        Size::Agent => COMPACT_STATS,
+        Size::Agent => COMPACT_AGENT,
         Size::Card => card::SIZE,
     };
     // the notch's extra height is for what it shows; the line at rest stays as thin as it is

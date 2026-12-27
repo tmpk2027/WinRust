@@ -15,7 +15,7 @@ use windows_sys::Win32::{
     UI::{
         Input::KeyboardAndMouse::SetFocus,
         WindowsAndMessaging::{
-            BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, IsHungAppWindow, SMTO_ABORTIFHUNG, SW_RESTORE, SendMessageTimeoutW, SetForegroundWindow, ShowWindow, SwitchToThisWindow,
+            AllowSetForegroundWindow, BringWindowToTop, FLASHW_ALL, FLASHW_TIMERNOFG, FLASHWINFO, FlashWindowEx, GetForegroundWindow, GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible, SMTO_ABORTIFHUNG, SW_RESTORE, SW_SHOWNA, SendMessageTimeoutW, SetForegroundWindow, ShowWindow, SwitchToThisWindow,
         },
     },
 };
@@ -135,6 +135,47 @@ pub fn force_restore_async(h: HWND) {
     }
 }
 
+/// How a window that is already open has to be shown again: restore a minimized one, show a hidden one
+/// (`SW_SHOWNA`, so a maximized window stays maximized), nothing for one already on screen.
+fn show_cmd(iconic: bool, visible: bool) -> Option<i32> {
+    if iconic { Some(SW_RESTORE) } else if visible { None } else { Some(SW_SHOWNA) }
+}
+
+/// Shows a window of ours that is already open (another launch of the same program) and brings it to the front:
+/// a minimized window is restored, a hidden one shown, one stranded off every monitor (display unplugged, RDP)
+/// is moved back on screen, and the foreground is asked for properly instead of one `SetForegroundWindow`
+/// Windows usually refuses a background process — that refusal left only a taskbar icon and no window.
+/// False when there is no such window or it is hung: the caller then opens its own instead of exiting silently.
+pub fn show_existing(h: HWND) -> bool {
+    if h.is_null() {
+        return false;
+    }
+    unsafe {
+        if IsWindow(h) == 0 || IsHungAppWindow(h) != 0 {
+            return false;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(h, &mut pid);
+        if pid != 0 {
+            AllowSetForegroundWindow(pid); // let the other process take the foreground when it gets our message
+        }
+        if let Some(cmd) = show_cmd(IsIconic(h) != 0, IsWindowVisible(h) != 0) {
+            ShowWindow(h, cmd);
+        }
+        crate::place::reposition_dialog(h, false);
+        BringWindowToTop(h);
+        force(h);
+        if GetForegroundWindow() != h {
+            SwitchToThisWindow(h, 1); // also switches to its virtual desktop when it is cloaked there
+        }
+        if GetForegroundWindow() != h {
+            let mut fi = FLASHWINFO { cbSize: size_of::<FLASHWINFO>() as u32, hwnd: h, dwFlags: FLASHW_ALL | FLASHW_TIMERNOFG, uCount: 2, dwTimeout: 0 };
+            FlashWindowEx(&mut fi);
+        }
+        true
+    }
+}
+
 /// The receiving side of `WM_FORCE`, for a window proc: take the foreground, then let the caller continue.
 pub fn take_foreground(h: HWND) {
     unsafe {
@@ -167,6 +208,14 @@ mod tests {
     fn should_attach_skips_zero_thread() {
         assert!(!should_attach(100, 0, false));
         assert!(!should_attach(0, 0, false));
+    }
+
+    #[test]
+    fn a_reopened_window_is_restored_or_shown_never_left_hidden() {
+        assert_eq!(super::show_cmd(true, true), Some(super::SW_RESTORE));
+        assert_eq!(super::show_cmd(true, false), Some(super::SW_RESTORE));
+        assert_eq!(super::show_cmd(false, false), Some(super::SW_SHOWNA));
+        assert_eq!(super::show_cmd(false, true), None);
     }
 
     #[test]

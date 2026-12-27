@@ -187,7 +187,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             text(dc, G_TIMER, RECT { left: sc(8), top: top_pad, right: sc(32), bottom: h }, accent, DT_CENTER);
             SelectObject(dc, fonts.semi);
             text(dc, &mmss(left_ms), RECT { left: sc(30), top: top_pad, right: w - sc(10), bottom: h }, white, DT_CENTER);
-        } else if let Some(line) = status.filter(|_| lw > (COMPACT.0 + COMPACT_STATS.0) / 2.0) {
+        } else if let Some(line) = status.filter(|_| lw > (COMPACT.0 + COMPACT_AGENT.0) / 2.0) {
             round_fill(dc, RECT { left: sc(12), top: mid - sc(4), right: sc(20), bottom: mid + sc(4) }, accent, sc(8) as f32);
             SelectObject(dc, fonts.small);
             text(dc, &line, RECT { left: sc(28), top: top_pad, right: w - sc(12), bottom: h }, white, DT_LEFT);
@@ -197,7 +197,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             SelectObject(dc, fonts.small);
             text(dc, &m.title, RECT { left: sc(38), top: top_pad, right: w - sc(12), bottom: h }, white, DT_LEFT);
         } else if stats() && lw > (COMPACT.0 + COMPACT_STATS.0) / 2.0 {
-            // the clock, then the processor, the memory and the network
+            // the clock, then the processor, the memory, the graphics card and the network
             SelectObject(dc, fonts.semi);
             text(dc, &time, RECT { left: sc(14), top: top_pad, right: sc(70), bottom: h }, white, DT_LEFT);
             SelectObject(dc, fonts.small);

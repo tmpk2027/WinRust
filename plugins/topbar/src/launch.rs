@@ -26,7 +26,7 @@ pub(super) unsafe fn open_task_manager() {
 }
 
 /// The app store: WinRust's own rust-store when it is installed, else Microsoft Store (the fallback
-/// chosen over a note: the capsule always opens a store). Not the mod store (`Act::Store` in fly).
+/// chosen over a note: the banner always opens a store). Not the mod store (`Act::Store` in fly).
 pub(crate) unsafe fn open_app_store() {
     let own = std::env::var_os("ProgramFiles").map(|pf| PathBuf::from(pf).join(r"rust-store\rust-store.exe")).filter(|p| p.is_file());
     match own {

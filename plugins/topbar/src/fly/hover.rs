@@ -10,10 +10,10 @@ thread_local! {
     static WHOLE: Cell<bool> = const { Cell::new(false) }; // something else moves too: the next frame is the whole panel
 }
 
-/// Whether going from `old` to `new` under the pointer changes nothing but the highlight of rows of the list or pinned
-/// tiles (a power button also changes the hint beside it).
+/// Whether going from `old` to `new` under the pointer changes nothing but the highlight of rows of the list, pinned
+/// tiles or the store banners (a power button also changes the hint beside it).
 fn rows_only(old: Option<Act>, new: Option<Act>) -> bool {
-    [old, new].iter().all(|a| matches!(a, None | Some(Act::App(_) | Act::PinItem(_))))
+    [old, new].iter().all(|a| matches!(a, None | Some(Act::App(_) | Act::PinItem(_) | Act::Store | Act::AppStore)))
 }
 
 /// The pointer went from `old` to `new`: repaints what that changes.
@@ -72,7 +72,8 @@ mod tests {
         assert!(rows_only(None, Some(Act::PinItem(0))));
         assert!(rows_only(Some(Act::PinItem(3)), Some(Act::App(0))));
         assert!(!rows_only(Some(Act::App(1)), Some(Act::Power(3)))); // the hint beside the buttons changes too
-        assert!(!rows_only(Some(Act::Store), None));
+        assert!(rows_only(Some(Act::Store), Some(Act::AppStore))); // a store banner's highlight is its own rectangle
+        assert!(rows_only(Some(Act::AppStore), None));
         assert!(!rows_only(Some(Act::App(1)), Some(Act::PinGroupBackdrop)));
     }
 

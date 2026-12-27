@@ -42,16 +42,15 @@ pub(crate) fn wide(s: &str) -> Vec<u16> {
 fn focus_existing(arg: &str) -> bool {
     unsafe {
         let h = FindWindowW(wide(CLASS).as_ptr(), null());
-        if h.is_null() {
-            return false;
+        if h.is_null() || !winrust_common::fg::show_existing(h) {
+            return false; // none, or hung: open our own instead of exiting with nothing on screen
         }
         if !arg.is_empty() {
             let bytes = arg.as_bytes();
             let cds = COPYDATASTRUCT { dwData: 0, cbData: bytes.len() as u32, lpData: bytes.as_ptr() as *mut _ };
-            SendMessageW(h, WM_COPYDATA, 0, &cds as *const _ as isize);
+            let mut r = 0usize;
+            SendMessageTimeoutW(h, WM_COPYDATA, 0, &cds as *const _ as isize, SMTO_ABORTIFHUNG, 2000, &mut r);
         }
-        ShowWindow(h, if IsIconic(h) != 0 { SW_RESTORE } else { SW_SHOW });
-        SetForegroundWindow(h);
         true
     }
 }

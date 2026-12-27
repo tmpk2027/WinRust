@@ -18,6 +18,8 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
+mod single;
+
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[derive(Clone)]
@@ -196,6 +198,9 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
 }
 
 fn gui() {
+    if single::show_existing() {
+        return;
+    }
     unsafe {
         let hinst = GetModuleHandleW(std::ptr::null());
         let class = wide("RustStore");
@@ -248,7 +253,8 @@ fn gui() {
         LIST_BOX = mk("LISTBOX", "", WS_BORDER | WS_VSCROLL | LBS_NOTIFY as u32, 16, 96, 714, 400, 3);
         SetFocus(SEARCH_BOX);
         let mut msg: MSG = std::mem::zeroed();
-        while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
+        // not `> 0`: one failed call (a UAC prompt) must not end the program
+        while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) != 0 {
             if msg.message == WM_KEYDOWN && msg.wParam == VK_RETURN as usize {
                 SendMessageW(hwnd, WM_COMMAND, ID_SEARCH, 0);
                 continue;

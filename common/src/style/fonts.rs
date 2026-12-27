@@ -9,7 +9,7 @@ fn font_file(name: &str) -> bool {
 
 /// Extracts the target font face from a Windows `FontSubstitutes` value (stripping any `,charset` suffix).
 pub(super) fn parse_font_substitute(raw: &str) -> Option<&str> {
-    let face = raw.split(',').next().unwrap_or("").trim();
+    let face = raw.split(',').next().unwrap_or("").trim().trim_start_matches('@').trim(); // a vertical CJK face would rotate labels
     (!face.is_empty() && !face.eq_ignore_ascii_case("Segoe UI")).then_some(face)
 }
 
@@ -26,9 +26,21 @@ pub fn system_font_substitute() -> Option<&'static str> {
 
 static CUSTOM_FONT: Cached<Option<String>> = Cached::new("ui-font.txt", None);
 
-/// Custom UI font explicitly chosen in WinRust Settings (%ProgramData%\WinRust\ui-font.txt), re-read once a second.
+/// %APPDATA%\WinRust\ui-font.txt: where the choice goes when %ProgramData% is not writable for this user
+/// (the shared file was never created, so no per-file ACL lets a non-elevated Settings write it). Without
+/// this the picker silently did nothing on such an install.
+fn user_font_path() -> Option<PathBuf> {
+    std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("WinRust").join("ui-font.txt"))
+}
+
+fn read_user_font() -> Option<String> {
+    parse_font_substitute(&std::fs::read_to_string(user_font_path()?).ok()?).map(str::to_string)
+}
+
+/// Custom UI font explicitly chosen in WinRust Settings (%ProgramData%\WinRust\ui-font.txt, or the per-user
+/// file above when that one is not writable), re-read once a second.
 pub fn custom_ui_font() -> Option<String> {
-    CUSTOM_FONT.get(|t| t.and_then(|s| parse_font_substitute(s).map(str::to_string)))
+    CUSTOM_FONT.get(|t| t.and_then(|s| parse_font_substitute(s).map(str::to_string)).or_else(read_user_font))
 }
 
 fn intern_face(face: &str) -> &'static str {
@@ -81,7 +93,29 @@ pub(super) fn set_custom_ui_font_in(
 /// Sets (or clears when empty) the custom UI font. When setting a custom font, also switches Oxid's font selector
 /// to `3` ("Other") so both settings apps stay in sync, and broadcasts `msg()` for instant repaint.
 pub fn set_custom_ui_font(face: &str) -> Result<(), String> {
-    set_custom_ui_font_in(data_dir().as_deref(), &CUSTOM_FONT, &GLASS, face)?;
+    let clean = parse_font_substitute(face).map(str::to_string);
+    match set_custom_ui_font_in(data_dir().as_deref(), &CUSTOM_FONT, &GLASS, face) {
+        Ok(()) => {
+            if let Some(p) = user_font_path() {
+                let _ = std::fs::remove_file(p); // the shared file wins again; no stale per-user choice
+            }
+        }
+        Err(e) => {
+            // %ProgramData% refused (see user_font_path): keep the choice per user instead of losing it.
+            // Clearing also lands here when the shared file cannot be deleted: an empty shared file
+            // parses as no font, and the per-user file goes, so the reset still takes effect.
+            let Some(p) = user_font_path() else { return Err(e) };
+            let done = match &clean {
+                Some(name) => p.parent().map_or(Err(e.clone()), |d| std::fs::create_dir_all(d).and_then(|()| std::fs::write(&p, name)).map_err(|x| x.to_string())),
+                None => {
+                    let _ = std::fs::remove_file(&p);
+                    data_dir().map_or(Err(e.clone()), |d| write_file_in(Some(&d), "ui-font.txt", "").map_err(|_| e.clone()))
+                }
+            };
+            done?;
+            CUSTOM_FONT.store(clean);
+        }
+    }
     broadcast();
     Ok(())
 }
@@ -163,6 +197,11 @@ pub fn load_private_fonts() {
 
 /// The UI font of the current style.
 pub fn ui_face() -> &'static str {
+    // an explicitly chosen font wins over every style: the mono and Win98 styles used to ignore it,
+    // so the Personalization picker looked broken there
+    if let Some(custom) = custom_ui_font() {
+        return intern_face(&custom);
+    }
     match style() {
         s if s.mono() => "Consolas",
         Style::Win98 => "Tahoma",

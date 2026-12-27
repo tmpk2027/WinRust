@@ -27,8 +27,13 @@ pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn 
         fill(dc, r(0, 66 - 4, w, 66 - 4 + 1), line, 0);
     }
     let sel = SEL.get();
-    // the mod store: a row like an app's, its tile in the accent
-    if let Some((sr, sa)) = rs.iter().copied().find(|(_, a)| *a == Act::Store) {
+    // the store banners: rows like an app's, their tiles in the accent; the app store's directly under the mod store's
+    for (sr, sa) in rs.iter().copied().filter(|(_, a)| matches!(a, Act::Store | Act::AppStore)) {
+        let (title, sub) = if sa == Act::Store {
+            (t!("Магазин модов", "Mod store", ja: "MOD ストア", pt: "Loja de mods", zh: "模组商店", es: "Tienda de mods", tw: "模組商店", uk: "Магазин модів", fr: "Boutique de mods", de: "Mod-Store", tr: "Mod mağazası"), t!("Фишки от сообщества", "Features from the community", ja: "コミュニティ製の機能", pt: "Recursos da comunidade", zh: "社区制作的功能", es: "Funciones de la comunidad", tw: "社群製作的功能", uk: "Фішки від спільноти", fr: "Des fonctions de la communauté", de: "Funktionen aus der Community", tr: "Topluluktan özellikler"))
+        } else {
+            (t!("Магазин приложений", "App store", ja: "アプリストア", pt: "Loja de apps", zh: "应用商店", cs: "Obchod s aplikacemi", es: "Tienda de apps", de: "App-Store", fr: "Boutique d’applications", tr: "Uygulama mağazası", tw: "應用程式商店", ko: "앱 스토어", uk: "Магазин застосунків"), t!("Поиск, установка и обновление приложений", "Search, install and update apps", ja: "アプリの検索、インストール、更新", pt: "Pesquisar, instalar e atualizar apps", zh: "搜索、安装和更新应用", cs: "Hledání, instalace a aktualizace aplikací", es: "Buscar, instalar y actualizar aplicaciones", de: "Apps suchen, installieren und aktualisieren", fr: "Rechercher, installer et mettre à jour des applications", tr: "Uygulamaları ara, yükle ve güncelle", tw: "搜尋、安裝與更新應用程式", ko: "앱 검색, 설치 및 업데이트", uk: "Пошук, встановлення й оновлення програм"))
+        };
         let sr = RECT { top: sr.top + sc(4), bottom: sr.bottom - sc(4), ..sr };
         crate::mac::wash(dc, sr, if hot(sa) { 0.08 } else { 0.0 }, sc(10));
         let tile = RECT { left: sr.left + sc(10), top: (sr.top + sr.bottom) / 2 - sc(14), right: sr.left + sc(38), bottom: (sr.top + sr.bottom) / 2 + sc(14) };
@@ -36,9 +41,9 @@ pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn 
         SelectObject(dc, f_glyph);
         text(dc, "\u{E719}", tile, white, DT_CENTER);
         SelectObject(dc, f_semi);
-        text(dc, t!("Магазин модов", "Mod store", ja: "MOD ストア", pt: "Loja de mods", zh: "模组商店", es: "Tienda de mods", tw: "模組商店", uk: "Магазин модів", fr: "Boutique de mods", de: "Mod-Store", tr: "Mod mağazası"), RECT { left: sr.left + sc(50), top: sr.top, right: sr.right - sc(30), bottom: (sr.top + sr.bottom) / 2 + sc(1) }, pal().text, DT_LEFT);
+        text(dc, title, RECT { left: sr.left + sc(50), top: sr.top, right: sr.right - sc(30), bottom: (sr.top + sr.bottom) / 2 + sc(1) }, pal().text, DT_LEFT);
         SelectObject(dc, f_small);
-        text(dc, t!("Фишки от сообщества", "Features from the community", ja: "コミュニティ製の機能", pt: "Recursos da comunidade", zh: "社区制作的功能", es: "Funciones de la comunidad", tw: "社群製作的功能", uk: "Фішки від спільноти", fr: "Des fonctions de la communauté", de: "Funktionen aus der Community", tr: "Topluluktan özellikler"), RECT { left: sr.left + sc(50), top: (sr.top + sr.bottom) / 2 - sc(1), right: sr.right - sc(30), bottom: sr.bottom }, pal().dim, DT_LEFT);
+        text(dc, sub, RECT { left: sr.left + sc(50), top: (sr.top + sr.bottom) / 2 - sc(1), right: sr.right - sc(30), bottom: sr.bottom }, pal().dim, DT_LEFT);
         SelectObject(dc, f_gs);
         text(dc, "\u{E76C}", RECT { left: sr.right - sc(30), right: sr.right - sc(8), ..sr }, pal().dim, DT_CENTER);
     }

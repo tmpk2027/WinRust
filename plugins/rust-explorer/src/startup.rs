@@ -144,10 +144,7 @@ pub(super) fn shell_select(h: isize, p: PathBuf) {
     // search results list other rows than the folder itself
     let name = name.to_string_lossy().into_owned();
     if ui::searching() || !cur_dir().as_os_str().eq_ignore_ascii_case(dir.as_os_str()) { go_then(h, dir.to_path_buf(), move || select_row(&name)); } else { select_row(&name); }
-    unsafe {
-        if IsIconic(h) != 0 { ShowWindow(h, SW_RESTORE); }
-        winrust_common::fg::force(h); // a plain SetForegroundWindow is refused when the asking app is not in front (#272)
-    }
+    winrust_common::fg::show_existing(h); // hidden/minimized/off-screen all come back (#272)
 }
 
 /// Selects and scrolls to the row called `name` in the current folder.

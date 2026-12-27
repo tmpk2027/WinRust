@@ -112,7 +112,7 @@ fn rect_union(a: RECT, b: RECT) -> RECT {
     if rect_empty(a) { b } else if rect_empty(b) { a } else { RECT { left: a.left.min(b.left), top: a.top.min(b.top), right: a.right.max(b.right), bottom: a.bottom.max(b.bottom) } }
 }
 
-fn label_lines(selected: bool) -> u8 { if selected { u8::MAX } else { 2 } }
+fn label_lines(selected: bool) -> u8 { if selected { u8::MAX } else { crate::desktop_label_lines() } }
 /// Square-proportioned Win11 tile rect hugging the icon and actual wrapped label height.
 pub fn compute_tile_rect(cx: i32, iy: i32, icon_px: i32, cell_w: i32, text_h: i32, pad_top: i32, gap: i32, pad_bot: i32, cw: i32, ch: i32) -> (RECT, i32, i32) {
     let max_w = (icon_px + (icon_px * 11) / 10).max(icon_px + 34);

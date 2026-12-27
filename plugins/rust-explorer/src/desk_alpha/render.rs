@@ -1,12 +1,11 @@
 use super::*;
 use std::result::Result::Ok;
-use super::font::{label_font_px};
+use super::font::label_font_px;
 use super::label::{draw_crisp_marquee, ensure_label, request_render, surface_extent};
 use super::edit_box::draw_edit_text;
 use super::rename::{blink_on, blink_start, blink_stop, box_for_text};
 use std::{mem::size_of, ptr};
 use crate::{ST, WALL, desk, put, shown_name, ui, desk_icons::{self, PX_PARGB, argb, draw_rounded_rect}};
-
 // ---------- Dirty-Rect Compositor ----------
 
 struct RenderGuard;
@@ -64,7 +63,7 @@ unsafe fn refresh_layout(list: HWND, cw: i32, ch: i32) {
         let (_, tw, _) = compute_tile_rect(cx, iy, icon_px, cell_w, 20, pad_top, gap, pad_bot, cw, ch);
         let max_lbl_w = (tw - pad_x * 2).max(24);
         let (ref raw, ref name, is_dir, hdr, sys_idx) = rows_snap[i];
-        let link = crate::desk_arrow::is_shortcut_name(raw); let clip = if hdr || !crate::clipcue::any() { crate::clipcue::NONE } else { crate::clipcue::state(&dir.join(raw.as_str())) };
+        let link = crate::desktop_arrow_shown() && crate::desk_arrow::is_shortcut_name(raw); let clip = if hdr || !crate::clipcue::any() { crate::clipcue::NONE } else { crate::clipcue::state(&dir.join(raw.as_str())) };
         let text_h = ensure_label(name, max_lbl_w, font_px, label_lines(sel)).map_or((font_px * 1.4).ceil() as i32, |v| v.3);
         let (tile, _, lbl_top) = compute_tile_rect(cx, iy, icon_px, cell_w, text_h, pad_top, gap, pad_bot, cw, ch);
         let thumb_path = crate::desk_thumbs::thumb_path(&dir, raw, is_dir, hdr);
@@ -212,16 +211,17 @@ pub(super) unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: 
                 GdipSetClipRectI(g, eff.left, eff.top, eff.right - eff.left, eff.bottom - eff.top, CombineModeReplace);
                 GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
                 GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
-                let (accent, rad) = (ui::pal().accent, ui::sc(4) as f32);
+                let (accent, style) = (ui::pal().accent, crate::desktop_icon_style());
+                let rad = ui::sc([4, 10, 2][style.min(2) as usize]) as f32;
 
                 // Draw expanded labels over the neighbouring rows, without disturbing index order.
                 for it in items.iter().filter(|it| !it.sel).chain(items.iter().filter(|it| it.sel)) {
                     if !rects_intersect(rect_inflate(it.tile, 6), eff) { continue; }
                     let is_hot = hot == it.idx as isize;
                     if it.drop_lit { draw_rounded_rect(g, it.tile, rad, argb(96, accent), Some((argb(215, accent), 1.5))); }
+                    else if style == 2 && (it.sel || is_hot) { draw_rounded_rect(g, it.tile, rad, 0, Some((argb(if it.sel { 200 } else { 110 }, accent), 1.0))); }
                     else if it.sel && is_hot { draw_rounded_rect(g, it.tile, rad, 0x4DFF_FFFF, Some((0x9EFF_FFFF, 1.0))); }
-                    else if it.sel { draw_rounded_rect(g, it.tile, rad, 0x3DFF_FFFF, Some((0x7AFF_FFFF, 1.0))); }
-                    else if is_hot { draw_rounded_rect(g, it.tile, rad, 0x24FF_FFFF, Some((0x3DFF_FFFF, 1.0))); }
+                    else if it.sel || is_hot || style == 1 { let a = if it.sel { 0x3D } else if is_hot { 0x24 } else { 0x1A }; draw_rounded_rect(g, it.tile, rad, (a << 24) | 0xFF_FFFF, Some((((a * 2) << 24) | 0xFF_FFFF, 1.0))); }
 
                     let (ix, iy) = (it.cx - icon_px / 2, it.iy);
                     let gp_thumb = it.thumb_path.as_ref().map_or(ptr::null_mut(), |p| crate::desk_thumbs::get(p, icon_px));

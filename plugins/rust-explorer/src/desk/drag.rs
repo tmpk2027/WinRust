@@ -45,7 +45,7 @@ pub fn drag_preview_begin(list: HWND) {
         cell: pos(list, row),
         icon: icon_top_left(list, row, px),
         sys_idx: row_icon(row),
-        link: ST.with_borrow(|st| st.rows.get(row).is_some_and(|r| desk_arrow::is_shortcut_name(&r.name))),
+        link: crate::desktop_arrow_shown() && ST.with_borrow(|st| st.rows.get(row).is_some_and(|r| desk_arrow::is_shortcut_name(&r.name))),
     }).collect();
     PREVIEW.with_borrow_mut(|p| *p = Some(DragPreview { grid, items, taken }));
 }

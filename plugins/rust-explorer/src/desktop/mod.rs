@@ -7,6 +7,8 @@ mod background;
 pub(super) use background::*;
 
 mod app_menu;
+pub(crate) mod options;
+pub(super) use options::*;
 mod menu;
 pub(crate) mod shadow;
 pub(super) use menu::bg_menu;
@@ -107,7 +109,7 @@ pub(super) fn bin_hidden_marker() -> PathBuf { icons_marker().with_file_name("de
 pub(super) fn bin_hidden() -> bool { bin_hidden_marker().exists() }
 
 /// The desktop sizes, smallest first: the "Desktop size" menu and Ctrl+wheel step through them.
-pub(super) const DESKTOP_SIZES: [u32; 4] = [75, 85, 100, 125];
+pub(super) const DESKTOP_SIZES: [u32; 7] = [60, 75, 85, 100, 115, 125, 150];
 
 pub(super) fn desktop_scale() -> u32 {
     fs::read_to_string(desktop_scale_file()).ok().and_then(|s| s.trim().parse::<u32>().ok())
@@ -116,7 +118,7 @@ pub(super) fn desktop_scale() -> u32 {
 }
 
 /// The label sizes in percent of the system's icon font, smallest first: the "Icon label size" menu (#1112).
-pub(super) const LABEL_SIZES: [u32; 3] = [85, 100, 125];
+pub(super) const LABEL_SIZES: [u32; 6] = [70, 85, 100, 115, 125, 150];
 
 fn desktop_label_file() -> PathBuf { icons_marker().with_file_name("desktop-label-size.txt") }
 
@@ -126,23 +128,19 @@ pub(super) fn desktop_label_size() -> u32 {
 
 /// Saves the label size and draws the desktop with it; a reload after it, as for `set_desktop_scale`.
 pub(super) fn set_desktop_label_size(size: u32) {
-    let k = desktop_label_file();
-    if let Some(parent) = k.parent() { let _ = fs::create_dir_all(parent); }
-    let _ = fs::write(k, size.to_string());
+    write_desktop_option("desktop-label-size.txt", &size.to_string());
     unsafe { apply_icon_size(ST.with_borrow(|st| st.list)) };
 }
 
 /// The next desktop size up or down from `size`, staying at the ends.
 pub(super) fn desktop_size_step(size: u32, bigger: bool) -> u32 {
-    let i = DESKTOP_SIZES.iter().position(|&s| s == size).unwrap_or(2);
+    let i = DESKTOP_SIZES.iter().position(|&s| s == size).unwrap_or(3);
     DESKTOP_SIZES[if bigger { (i + 1).min(DESKTOP_SIZES.len() - 1) } else { i.saturating_sub(1) }]
 }
 
 /// Saves the desktop size and resizes icons, labels and grid; a reload after it maps the saved positions to the new grid.
 pub(super) fn set_desktop_scale(size: u32) {
-    let k = desktop_scale_file();
-    if let Some(parent) = k.parent() { let _ = fs::create_dir_all(parent); }
-    let _ = fs::write(k, size.to_string());
+    write_desktop_option("desktop-scale.txt", &size.to_string());
     unsafe { apply_icon_size(ST.with_borrow(|st| st.list)) };
 }
 
@@ -169,13 +167,17 @@ pub(super) fn desktop_row_spacing(height: i32, desired: i32) -> i32 {
 
 pub(super) fn set_desktop_spacing(list: HWND) -> bool {
     if list.is_null() { return false; }
-    let (_, desired_cx, desired_cy) = desk_metrics::desktop_metrics(desktop_scale());
+    let (icon_dip, cell_cx, cell_cy) = desk_metrics::desktop_metrics(desktop_scale());
+    let spacing = desktop_spacing();
+    let desired_cx = desk_metrics::spaced_cell(cell_cx, icon_dip, spacing);
+    let desired_cy = desk_metrics::spaced_cell(cell_cy, icon_dip, spacing);
     // the list spans every monitor (#125): cells are fitted to the primary monitor's free area, where desk::Grid starts
     let (left, right) = desk_sides();
     let width = (unsafe { GetSystemMetrics(SM_CXSCREEN) }) - left - right;
     let height = (unsafe { GetSystemMetrics(SM_CYSCREEN) }) - desk_top() - desk_bottom();
     let cx = desktop_col_spacing(width, ui::sc(desired_cx));
-    let cy = desktop_row_spacing(height, ui::sc(desired_cy + desk_metrics::label_cell_extra(desktop_label_size())));
+    let lines_extra = (desktop_label_lines() as i32 - 2).max(0) * desk_metrics::scaled_label_px(16, desktop_label_size());
+    let cy = desktop_row_spacing(height, ui::sc(desired_cy + desk_metrics::label_cell_extra(desktop_label_size()) + lines_extra));
     let want = ((cy as isize & 0xFFFF) << 16) | (cx as isize & 0xFFFF);
     if put(list, LVM_GETITEMSPACING, 0, 0) == want { return false; }
     put(list, LVM_SETICONSPACING, 0, want);

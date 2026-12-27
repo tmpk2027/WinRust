@@ -121,6 +121,7 @@ pub(crate) enum Op {
     BarOpt(u8), // a %APPDATA% choice of topbar, see topbar_opts
     BarFlag(u8), // a %APPDATA% toggle of topbar, see topbar_opts
     Region, // the Windows Geo location (region.rs)
+    DeskIcon(u8), // a desktop-icon choice (desk_icons.rs)
     PictureScreen, LiveScreen, // which display "Choose a picture…" and the video rows act on
     LiveVolume,
     LiveSpeed,

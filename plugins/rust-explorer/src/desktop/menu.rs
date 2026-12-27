@@ -1,6 +1,6 @@
 //! Desktop background right-click menu.
 use crate::*;
-use super::{bin_hidden, bin_hidden_marker, desktop_label_size, desktop_scale, icons_hidden, set_desktop_label_size, set_desktop_scale, set_icons_hidden, desktop_menu_theme, DESKTOP_SIZES, LABEL_SIZES};
+use super::{bin_hidden, bin_hidden_marker, desktop_arrow_shown, desktop_icon_style, desktop_label_lines, desktop_label_size, desktop_scale, desktop_spacing, icons_hidden, set_desktop_arrow_shown, set_desktop_icon_style, set_desktop_label_lines, set_desktop_label_size, set_desktop_scale, set_desktop_spacing_pct, set_icons_hidden, desktop_menu_theme, DESKTOP_LABEL_LINES, DESKTOP_SIZES, DESKTOP_SPACINGS, DESKTOP_STYLES, LABEL_SIZES};
 
 /// "Show the full Windows menu on right-click" replaces WinRust's background menu with Windows'
 /// on the desktop (#2584) and on right-clicked real folders (#2882); the 3-lines toolbar button
@@ -139,20 +139,39 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         let view = CreatePopupMenu();
         let sizes = CreatePopupMenu();
         // Explorer's three names, plus the step between that only we have
-        for (id, size, name) in [(43usize, 125, Some(viewmode::large_label())), (42, 100, Some(viewmode::medium_label())), (41, 85, None), (40, 75, Some(viewmode::small_label()))] {
+        for (id, size, name) in [(70usize, 150, None), (43, 125, Some(viewmode::large_label())), (69, 115, None), (42, 100, Some(viewmode::medium_label())), (41, 85, None), (40, 75, Some(viewmode::small_label())), (68, 60, None)] {
             menu::item(sizes, id, "\u{E8A9}", &name.map_or_else(|| format!("{size}%"), |n| format!("{n} ({size}%)")), desktop_scale() == size);
         }
         menu::submenu(view, "\u{E8A9}", t!("Размер значков рабочего стола", "Desktop icon size", ja: "デスクトップ アイコンのサイズ", pt: "Tamanho dos ícones da área de trabalho", zh: "桌面图标大小", es: "Tamaño de los iconos del escritorio", de: "Größe der Desktopsymbole", fr: "Taille des icônes du bureau", tr: "Masaüstü simge boyutu", tw: "桌面圖示大小", uk: "Розмір значків робочого стола"), sizes);
         let labels = CreatePopupMenu();
-        for (id, size, name) in [
-            (62usize, 125, t!("Крупный", "Large", ja: "大", pt: "Grande", zh: "大", cs: "Velká", es: "Grande", de: "Groß", fr: "Grande", tr: "Büyük", tw: "大", ko: "크게", uk: "Великий")),
-            (61, 100, t!("Обычный", "Normal", ja: "標準", pt: "Normal", zh: "正常", cs: "Normální", es: "Normal", de: "Normal", fr: "Normale", tr: "Normal", tw: "標準", ko: "보통", uk: "Звичайний")),
-            (60, 85, t!("Мелкий", "Small", ja: "小", pt: "Pequeno", zh: "小", cs: "Malá", es: "Pequeño", de: "Klein", fr: "Petite", tr: "Küçük", tw: "小", ko: "작게", uk: "Дрібний")),
-        ] {
+        for (id, size) in [(76usize, 150u32), (75, 125), (74, 115), (73, 100), (72, 85), (71, 70)] {
+            let name = format!("{size}%");
+            let name = &name;
             menu::item(labels, id, "\u{E8D2}", name, desktop_label_size() == size);
         }
         menu::submenu(view, "\u{E8D2}", t!("Размер подписей значков", "Icon label size", ja: "アイコン名の文字サイズ", pt: "Tamanho do texto dos ícones", zh: "图标文字大小", cs: "Velikost popisků ikon", es: "Tamaño del texto de los iconos", de: "Größe der Symbolbeschriftung", fr: "Taille du texte des icônes", tr: "Simge yazısı boyutu", tw: "圖示文字大小", ko: "아이콘 글자 크기", uk: "Розмір підписів значків"), labels);
         menu::item(view, 67, "\u{E8D2}", super::shadow::label(), super::shadow::desktop_label_shadows());
+        let spacings = CreatePopupMenu();
+        for (i, spacing) in DESKTOP_SPACINGS.iter().enumerate() {
+            menu::item(spacings, 77 + i, "\u{E80A}", &format!("{spacing}%"), desktop_spacing() == *spacing);
+        }
+        menu::submenu(view, "\u{E80A}", t!("Интервал между значками", "Desktop icon spacing", zh: "桌面图标间距", tw: "桌面圖示間距"), spacings);
+        let styles = CreatePopupMenu();
+        for (i, name) in [
+            t!("Классический", "Classic", zh: "经典", tw: "經典"),
+            t!("Стеклянный", "Glass", zh: "玻璃", tw: "玻璃"),
+            t!("Минимальный", "Minimal", zh: "极简", tw: "極簡"),
+        ].iter().enumerate() {
+            menu::item(styles, 81 + i, "\u{E790}", name, desktop_icon_style() as usize == i);
+        }
+        let _ = DESKTOP_STYLES;
+        menu::submenu(view, "\u{E790}", t!("Стиль значков рабочего стола", "Desktop icon style", zh: "桌面图标样式", tw: "桌面圖示樣式"), styles);
+        let lines = CreatePopupMenu();
+        for (i, n) in DESKTOP_LABEL_LINES.iter().enumerate() {
+            menu::item(lines, 84 + i, "\u{E8D2}", &n.to_string(), desktop_label_lines() as u32 == *n);
+        }
+        menu::submenu(view, "\u{E8D2}", t!("Строк в подписи значка", "Icon label lines", zh: "图标文字行数", tw: "圖示文字行數"), lines);
+        menu::item(view, 87, "\u{E71B}", t!("Стрелка ярлыка", "Shortcut arrow", zh: "快捷方式箭头", tw: "捷徑箭頭"), desktop_arrow_shown());
         menu::item(view, 11, "\u{E80A}", t!("Выровнять значки", "Arrange icons", ja: "アイコンの整列", pt: "Alinhar ícones", zh: "排列图标", es: "Organizar íconos", de: "Symbole anordnen", fr: "Organiser les icônes", tr: "Simgeleri düzenle", tw: "排列圖示", uk: "Упорядкувати значки"), false);
         let lbl = if icons_hidden() { t!("Показать значки рабочего стола", "Show desktop icons", ja: "デスクトップ アイコンを表示", pt: "Mostrar ícones da área de trabalho", zh: "显示桌面图标", es: "Mostrar íconos del escritorio", de: "Desktopsymbole anzeigen", fr: "Afficher les icônes du bureau", tr: "Masaüstü simgelerini göster", tw: "顯示桌面圖示", uk: "Показувати значки робочого стола") } else { t!("Скрыть значки рабочего стола", "Hide desktop icons", ja: "デスクトップ アイコンを非表示", pt: "Ocultar ícones da área de trabalho", zh: "隐藏桌面图标", es: "Ocultar íconos del escritorio", de: "Desktopsymbole ausblenden", fr: "Masquer les icônes du bureau", tr: "Masaüstü simgelerini gizle", tw: "隱藏桌面圖示", uk: "Приховати значки робочого стола") };
         menu::item(view, 7, "\u{E7B3}", lbl, false);
@@ -222,8 +241,18 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         18 => open_term(h, &dir),
         19 => open_code(h, std::slice::from_ref(&dir)),
         32 => flip_marker(&single_marker()),
-        40..=43 => set_desktop_scale(DESKTOP_SIZES[id as usize - 40]), // keep saved icon positions, mapped to the new grid
-        60..=62 if desk() => set_desktop_label_size(LABEL_SIZES[id as usize - 60]),
+        40 => set_desktop_scale(75), // keep saved icon positions, mapped to the new grid
+        41 => set_desktop_scale(85),
+        42 => set_desktop_scale(100),
+        43 => set_desktop_scale(125),
+        68 => set_desktop_scale(60),
+        69 => set_desktop_scale(115),
+        70 => set_desktop_scale(150),
+        71..=76 if desk() => set_desktop_label_size(LABEL_SIZES[id as usize - 71]),
+        77..=80 if desk() => set_desktop_spacing_pct(DESKTOP_SPACINGS[id as usize - 77]),
+        81..=83 if desk() => return set_desktop_icon_style((id - 81) as u32),
+        84..=86 if desk() => set_desktop_label_lines(DESKTOP_LABEL_LINES[id as usize - 84]),
+        87 if desk() => return set_desktop_arrow_shown(!desktop_arrow_shown()),
         67 if desk() => return super::shadow::toggle(h, ST.with_borrow(|st| st.list)),
         8..=12 => { // the saved cells are dropped: reload lays every icon out again, down the columns in sort order
             let list = ST.with_borrow(|st| st.list);

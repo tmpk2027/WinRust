@@ -48,6 +48,7 @@ mod overview;
 mod power;
 mod power_mode;
 mod region;
+mod desk_icons;
 mod window_state;
 mod sys;
 mod wall;

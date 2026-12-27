@@ -8,10 +8,13 @@
 /// the cell only grows with the icon plus the label it has to fit, not linearly with the preset.
 pub(crate) fn desktop_metrics(scale: u32) -> (i32, i32, i32) {
     match scale {
-        75 => (32, 76, 78),   // Small
-        85 => (40, 76, 88),   // Compact-Medium (kept for the old preset)
-        125 => (64, 92, 114), // Large
-        _ => (48, 78, 98),    // 100: Medium, the Windows 11 default
+        60 => (24, 68, 68),    // Extra small
+        75 => (32, 76, 78),    // Small
+        85 => (40, 76, 88),    // Compact-Medium (kept for the old preset)
+        115 => (56, 86, 106),  // Medium-large
+        125 => (64, 92, 114),  // Large
+        150 => (80, 108, 134), // Extra large
+        _ => (48, 78, 98),     // 100: Medium, the Windows 11 default
     }
 }
 
@@ -33,6 +36,11 @@ pub(crate) fn scaled_label_px(px: i32, label: u32) -> i32 {
     (px * label as i32 + 50) / 100
 }
 
+/// A grid cell dimension at the user's spacing choice (percent); never below the icon plus a margin.
+pub(crate) fn spaced_cell(cell: i32, icon: i32, spacing: u32) -> i32 {
+    ((cell * spacing as i32 + 50) / 100).max(icon + 18)
+}
+
 /// What a bigger label adds to the cell height, in DIP: the cell is made for two 16 DIP lines at 100%.
 pub(crate) fn label_cell_extra(label: u32) -> i32 {
     (32 * (label as i32 - 100) / 100).max(0)
@@ -46,10 +54,13 @@ mod tests {
     fn windows_11_sizes() {
         // Medium, the Windows 11 default: 48 DIP icons in a 78x98 cell
         assert_eq!(desktop_metrics(100), (48, 78, 98));
-        // Small, Compact-Medium, Large
+        // Extra small through extra large
+        assert_eq!(desktop_metrics(60), (24, 68, 68));
         assert_eq!(desktop_metrics(75), (32, 76, 78));
         assert_eq!(desktop_metrics(85), (40, 76, 88));
+        assert_eq!(desktop_metrics(115), (56, 86, 106));
         assert_eq!(desktop_metrics(125), (64, 92, 114));
+        assert_eq!(desktop_metrics(150), (80, 108, 134));
         // an unknown value falls back to the default instead of a tiny icon
         assert_eq!(desktop_metrics(37), (48, 78, 98));
     }
@@ -68,6 +79,14 @@ mod tests {
             cy125 - i125 <= cy100 - i100,
             "cell padding grew with the icon size"
         );
+    }
+
+    #[test]
+    fn spacing_scales_cells_but_never_crushes_the_icon() {
+        assert_eq!(spaced_cell(78, 48, 100), 78);
+        assert_eq!(spaced_cell(78, 48, 85), 66);
+        assert_eq!(spaced_cell(78, 48, 130), 101);
+        assert_eq!(spaced_cell(68, 80, 85), 98);
     }
 
     #[test]

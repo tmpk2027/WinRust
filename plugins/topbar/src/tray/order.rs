@@ -85,18 +85,16 @@ pub(crate) fn tray_dupes() -> TrayDupes {
     if crate::opt(Opt::ShowTrayDupes) != 0 {
         return dupes;
     }
-    let Ok(btns) = BTNS.try_borrow() else { return dupes }; // mid-refresh: no dedupe this frame
-    for b in btns.iter().filter(|b| !b.wins.is_empty()) {
-        for &w in &b.wins {
-            let exe = unsafe { exe_of(w) };
-            let name = exe.rsplit('\\').next().unwrap_or_default();
-            if !name.is_empty() && !dupes.names.iter().any(|x| x == name) {
-                dupes.names.push(name.to_string());
-            }
-            let pid = unsafe { window_pid(w) };
-            if pid != 0 && !dupes.pids.contains(&pid) {
-                dupes.pids.push(pid);
-            }
+    let Ok(wins) = BTNS.with(|b| b.try_borrow().map(|btns| btns.iter().flat_map(|b| b.wins.iter().copied()).collect::<Vec<_>>())) else { return dupes }; // mid-refresh: no dedupe this frame
+    for &w in &wins {
+        let exe = unsafe { exe_of(w) };
+        let name = exe.rsplit('\\').next().unwrap_or_default();
+        if !name.is_empty() && !dupes.names.iter().any(|x| x == name) {
+            dupes.names.push(name.to_string());
+        }
+        let pid = unsafe { window_pid(w) };
+        if pid != 0 && !dupes.pids.contains(&pid) {
+            dupes.pids.push(pid);
         }
     }
     dupes

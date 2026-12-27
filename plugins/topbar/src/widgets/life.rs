@@ -1,6 +1,6 @@
-//! Solis-inspired life widgets: weather, to-do count and day progress. Each is off by default and
+//! Life widgets: weather, to-do count, day progress and countdowns. Ideas from Solis / Lumedesktop only: no code of theirs. Each is off by default and
 //! reads only its own small file (weather also asks Open-Meteo, on a worker, at most twice an hour);
-//! a failure keeps the last text or a dash, never the bar. Ideas only: no Solis code (GPL-3.0).
+//! a failure keeps the last text or a dash, never the bar.
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 pub(super) fn weather_file() -> PathBuf { crate::appdata_file("topbar-weather.txt") }
 pub(super) fn todo_file() -> PathBuf { crate::appdata_file("topbar-todo.txt") }
+pub(super) fn countdown_file() -> PathBuf { crate::appdata_file("topbar-countdown.txt") }
 
 /// The sun by day, the moon by night, and how much of the day is gone: "☀ 62%".
 pub(super) fn day_text() -> String {
@@ -172,6 +173,106 @@ pub(crate) fn fetch(url: &str) -> Option<String> {
     }
 }
 
+/// The countdown pill: the nearest date from `topbar-countdown.txt`, one per line —
+/// `2027-01-01 New Year` once, `*-01-01 New Year` every year (a name may carry its own emoji).
+/// Read at most once in 5 s (the bar polls every second); no dates, a dash.
+pub(super) fn countdown_text() -> String {
+    static LAST: Mutex<Option<(Instant, String)>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap();
+    if let Some((at, s)) = &*last && at.elapsed() < Duration::from_secs(5) {
+        return s.clone();
+    }
+    let t = unsafe { crate::display_now() };
+    let today = (t.wYear as i32, t.wMonth as u32, t.wDay as u32);
+    let text = std::fs::read_to_string(countdown_file()).unwrap_or_default();
+    let s = countdown_pick(&parse_countdown(&text, today)).map_or_else(|| "📅 –".into(), |(name, days)| countdown_label(&name, days));
+    *last = Some((Instant::now(), s.clone()));
+    s
+}
+
+/// (name, signed days from today) per valid line; `#` notes and blank lines are skipped, a bad date
+/// is skipped too (one typo must not blank the pill). A yearly 29 February falls on 28 February in
+/// a common year.
+fn parse_countdown(s: &str, today: (i32, u32, u32)) -> Vec<(String, i32)> {
+    let now = crate::lunar::days_from_civil(today.0, today.1, today.2);
+    s.lines().filter_map(|line| {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            return None;
+        }
+        let (date, name) = line.split_once(char::is_whitespace)?;
+        let name = name.trim();
+        if name.is_empty() {
+            return None;
+        }
+        let mut it = date.split('-');
+        let (y, m, d) = (it.next()?, it.next()?, it.next()?);
+        if it.next().is_some() {
+            return None;
+        }
+        let (m, d) = (m.parse::<u32>().ok()?, d.parse::<u32>().ok()?);
+        if d == 0 || d > 31 {
+            return None;
+        }
+        let days = if y == "*" {
+            // this year's date, or next year's once it has passed
+            let at = |year: i32| Some(crate::lunar::days_from_civil(year, m, d.min(days_in_month(year, m)?)));
+            let this = at(today.0)?;
+            if this >= now { this - now } else { at(today.0 + 1)? - now }
+        } else {
+            let y = y.parse::<i32>().ok()?;
+            if d > days_in_month(y, m)? {
+                return None;
+            }
+            crate::lunar::days_from_civil(y, m, d) - now
+        };
+        Some((name.to_string(), days))
+    }).collect()
+}
+
+fn days_in_month(y: i32, m: u32) -> Option<u32> {
+    Some(match m {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 => 29,
+        2 => 28,
+        _ => return None,
+    })
+}
+
+/// The one the pill shows: today first, then the nearest ahead; only when every date has passed,
+/// the one that passed most recently (an anniversary counting up).
+fn countdown_pick(items: &[(String, i32)]) -> Option<(String, i32)> {
+    items.iter().filter(|(_, d)| *d >= 0).min_by_key(|(_, d)| *d)
+        .or_else(|| items.iter().max_by_key(|(_, d)| *d))
+        .cloned()
+}
+
+/// "🎂 Birthday 12d", "🎉 New Year today", "📅 Wedding 300d ago" — a name that already starts with
+/// an emoji keeps its own.
+fn countdown_label(name: &str, days: i32) -> String {
+    let own = name.chars().next().is_some_and(|c| !c.is_alphanumeric() && c as u32 > 0x2000);
+    let icon = if own { "" } else if name.contains("生日") || name.to_lowercase().contains("birthday") { "🎂 " }
+        else if days == 0 { "🎉 " } else { "📅 " };
+    if days > 0 {
+        tf!("{icon}{name}: {days} дн.", "{icon}{name} in {days}d", zh: "{icon}{name} {days}天", tw: "{icon}{name} {days}天", es: "{icon}{name} en {days} d", uk: "{icon}{name}: {days} дн.")
+    } else if days == 0 {
+        tf!("{icon}{name}: сегодня", "{icon}{name} today", zh: "{icon}{name} 今天", tw: "{icon}{name} 今天", es: "{icon}{name} hoy", uk: "{icon}{name}: сьогодні")
+    } else {
+        let days = -days;
+        tf!("{icon}{name}: {days} дн. назад", "{icon}{name} {days}d ago", zh: "{icon}{name} 已过{days}天", tw: "{icon}{name} 已過{days}天", es: "{icon}{name} hace {days} d", uk: "{icon}{name}: {days} дн. тому")
+    }
+}
+
+/// Clicking the countdown pill opens its file (made with examples first time).
+pub(crate) fn open_countdown_file() {
+    let path = countdown_file();
+    if !path.exists() {
+        let _ = std::fs::write(&path, "# One date per line: YYYY-MM-DD name, or *-MM-DD name for every year.\n# 2027-01-01 New Year\n# *-01-01 New Year\n# *-06-15 Birthday\n");
+    }
+    unsafe { crate::open(&crate::wide(&path.to_string_lossy())) };
+}
+
 /// Clicking the weather or to-do pill opens its file (made with a hint first time), so setting the
 /// city or writing tasks needs no hunting through AppData.
 pub(crate) fn open_life_file(weather: bool) {
@@ -188,7 +289,7 @@ pub(crate) fn open_life_file(weather: bool) {
 
 #[cfg(test)]
 mod tests {
-    use super::{count_todo, day_progress, encode, json_num, weather_icon};
+    use super::{count_todo, countdown_label, countdown_pick, day_progress, encode, json_num, parse_countdown, weather_icon};
 
     #[test]
     fn day_progress_runs_sun_to_moon() {
@@ -214,5 +315,29 @@ mod tests {
         assert_eq!(weather_icon(61), "🌧");
         assert_eq!(weather_icon(999), "☁");
         assert_eq!(encode("San José"), "San%20Jos%C3%A9");
+    }
+    #[test]
+    fn countdown_dates_parse_and_pick_the_nearest() {
+        let today = (2026, 12, 28);
+        let items = parse_countdown("# note\n\n2027-01-01 New Year\n*-06-15 Birthday\n2026-12-25 Christmas\nbad line\n2027-02-30 Nope\n2027-13-01 Nope\n", today);
+        assert_eq!(items, vec![("New Year".into(), 4), ("Birthday".into(), 169), ("Christmas".into(), -3)]);
+        assert_eq!(countdown_pick(&items), Some(("New Year".into(), 4))); // the nearest ahead wins over the one just past
+        assert_eq!(countdown_pick(&parse_countdown("2026-12-28 Today\n2027-01-01 Later\n", today)), Some(("Today".into(), 0)));
+        // every date past: the most recent one counts up
+        assert_eq!(countdown_pick(&parse_countdown("2020-01-01 Old\n2026-12-25 Near\n", today)), Some(("Near".into(), -3)));
+        assert_eq!(countdown_pick(&[]), None);
+        // a yearly date that already passed this year rolls to the next; 29 February lands on the 28th
+        assert_eq!(parse_countdown("*-12-25 Christmas\n", today), vec![("Christmas".into(), 362)]);
+        assert_eq!(parse_countdown("*-02-29 Leap\n", (2027, 2, 27)), vec![("Leap".into(), 1)]);
+        assert_eq!(parse_countdown("*-02-29 Leap\n", (2028, 2, 28)), vec![("Leap".into(), 1)]);
+    }
+
+    #[test]
+    fn countdown_labels_carry_an_icon() {
+        // the unit-test language is Russian; the shape is what matters here
+        assert!(countdown_label("Birthday", 12).starts_with("🎂 Birthday"));
+        assert!(countdown_label("New Year", 0).starts_with("🎉 New Year"));
+        assert!(countdown_label("🎓 Graduation", 5).starts_with("🎓 Graduation"));
+        assert!(countdown_label("Wedding", -30).contains("30"));
     }
 }

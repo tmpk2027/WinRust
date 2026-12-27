@@ -52,6 +52,7 @@ pub(crate) use state::{menu_row_h, menu_width};
 pub(crate) use sync::{bt_changed, radios_changed, wifi_changed};
 use reads::ReadSlot;
 pub(crate) use appicons::*;
+pub(crate) use state::ICONS;
 pub(crate) use start::*;
 use radio::*;
 use bt::*;

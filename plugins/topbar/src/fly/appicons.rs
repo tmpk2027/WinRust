@@ -62,7 +62,7 @@ fn icon_worker() -> &'static (Mutex<IconQueue>, Condvar) {
     })
 }
 
-pub(super) fn enqueue_icon(path: Vec<u16>, px: i32) {
+pub(crate) fn enqueue_icon(path: Vec<u16>, px: i32) {
     let (lock, cvar) = icon_worker();
     let mut q = lock.lock().unwrap();
     if q.queued.insert(path.clone()) {
@@ -112,7 +112,7 @@ pub unsafe fn clear_icons() {
     }
 }
 
-pub(super) unsafe fn drain_ready_icons() -> bool {
+pub(crate) unsafe fn drain_ready_icons() -> bool {
     let ready: Vec<(Vec<u16>, isize)> = {
         let mut g = ICON_DONE.lock().unwrap();
         if g.is_empty() {

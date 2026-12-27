@@ -254,6 +254,8 @@ pub(crate) fn tip(h: i32) -> String {
         t!("Погода · нажмите, чтобы выбрать город", "Weather · click to pick the city", zh: "天气 · 点击设置城市", tw: "天氣 · 按一下設定城市", es: "Clima · clic para elegir la ciudad", uk: "Погода · натисніть, щоб вибрати місто").into()
     } else if h == TODO {
         t!("Задачи · нажмите, чтобы открыть список", "To-dos · click to open the list", zh: "待办 · 点击打开清单", tw: "待辦 · 按一下開啟清單", es: "Tareas · clic para abrir la lista", uk: "Завдання · натисніть, щоб відкрити список").into()
+    } else if h == COUNTDOWN {
+        t!("Обратный отсчёт · нажмите, чтобы открыть даты", "Countdown · click to open the dates", zh: "倒数日 · 点击打开日期清单", tw: "倒數日 · 按一下開啟日期清單", es: "Cuenta atrás · clic para abrir las fechas", uk: "Зворотний відлік · натисніть, щоб відкрити дати").into()
     } else if h == DAY {
         t!("Сколько дня прошло · нажмите, чтобы открыть календарь", "How much of the day is gone · click for the calendar", zh: "今天已过多少 · 点击打开日历", tw: "今天已過多少 · 按一下開啟行事曆", es: "Cuánto del día ha pasado · clic para el calendario", uk: "Скільки дня минуло · натисніть для календаря").into()
     } else {

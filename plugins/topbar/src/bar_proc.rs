@@ -157,6 +157,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         0x031D => hist::on_update(hwnd), // WM_CLIPBOARDUPDATE
         hist::READ => hist::read_done(),
         NEXT_LANG => next_lang(hwnd, wp == 1),
+        crate::launchpad::MSG => { crate::launchpad::toggle(); dim::wake(hwnd); } crate::desk_icons::MSG => crate::desk_icons::toggle_icons(),
         TILE_WINDOWS => tile_windows(), TILER => tiler::command(wp), crate::assist::MSG => crate::assist::on_action(hwnd, wp),
         ALT_UP if wp == 2 => alt_close(SW.with_borrow(|(_, i)| *i)),
         ALT_KEY => sw_key(wp), // typed into the switcher / a digit jump (switcher/filter.rs)
@@ -270,7 +271,6 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
     }
     0
 }
-
 unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
     let rd = |f: &str| std::fs::read_to_string(options::appdata_file(f)).ok().and_then(|s| s.trim().parse::<u32>().ok());
     let raw = OPTS.map(|(_, f)| rd(f));
@@ -291,7 +291,7 @@ unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
     if diff(Opt::StartAll) { crate::shared::spawn(fly::load_apps); }
     if diff(Opt::StartRecent) && next[Opt::StartRecent as usize] == 0 { fly::clear_windows_recent(); }
     if diff(Opt::NoEmoji) && next[Opt::NoEmoji as usize] != 0 { emoji::close(); }
-    if diff(Opt::CpuWidget) || diff(Opt::MemWidget) || diff(Opt::GpuWidget) || diff(Opt::NetWidget) || diff(Opt::DiskWidget) || diff(Opt::WeatherWidget) || diff(Opt::TodoWidget) || diff(Opt::DayWidget) || diff(Opt::CompactStats) { widgets::poll(); }
+    if diff(Opt::CpuWidget) || diff(Opt::MemWidget) || diff(Opt::GpuWidget) || diff(Opt::NetWidget) || diff(Opt::DiskWidget) || diff(Opt::WeatherWidget) || diff(Opt::TodoWidget) || diff(Opt::DayWidget) || diff(Opt::CountdownWidget) || diff(Opt::CompactStats) { widgets::poll(); }
     if diff(Opt::AppIconPx) { reload_icons(); }
     if hint == 1 { island::preview_size(next[Opt::IslandAlertSize as usize]); } else { island::update(); }
     if diff(Opt::NeverCombine) || diff(Opt::SideTitles) || diff(Opt::AppIconPx) { refresh_buttons(); }

@@ -48,6 +48,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `gesture.rs` | three-finger touchpad swipes: which gesture a stream of contacts (in mm) is, per direction the bar takes (pure, tested). |
 | `geometry.rs` | where the bar and its parts go: sides, floating mode, DPI scaling and widths. |
 | `grouping.rs` | Which taskbar buttons windows share. One button per app, but a generic host process (Store apps in Application |
+| `launchpad/` | Launchpad (Ctrl+Alt+L, `BarLaunchpad`): a full-screen app grid over Start's own app list and icon cache (`fly::pad_apps`), typing filters with Start's ranking; `grid.rs` is pure. Ctrl+Alt+H (`BarDesktopIcons`) hides/shows Explorer's desktop icons (`desk_icons::toggle_icons`). The countdown pill is a life widget (`widgets/life.rs`, `topbar-countdown.txt`). |
 | `hist/` | Win+V without Explorer (#171): the bar listens to the clipboard and keeps the last texts and images copied (`mod.rs`, `clipboard.rs`, `draw.rs`, `layout.rs`, `pack.rs` (images packed without loss, their previews), `panel.rs`, `store.rs`, `wnd.rs`, `hist_tests.rs`). |
 | `icon_contrast.rs` | readable variants of tray and app icons |
 | `island/` | the Dynamic Island (`mod.rs`, `draw.rs`, `feed.rs`, `gfx.rs`, `layout.rs`, `tick.rs`, `wnd.rs`): a pill (or a notch hanging from the top edge) in the middle of the top of the primary screen. HUD changes carry a priority (`Prio` in `mod.rs`): reminder / verification code > screenshot > notification > volume / brightness; a lower one never covers a higher one still showing |

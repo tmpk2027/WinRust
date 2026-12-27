@@ -263,6 +263,16 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
             return true;
         }
     }
+    // Launchpad (Ctrl+Alt+L) and desktop icons (Ctrl+Alt+H): the bar thread does the work, the hook only posts.
+    for (action, msg) in [(Action::BarLaunchpad, crate::launchpad::MSG), (Action::BarDesktopIcons, crate::desk_icons::MSG)] {
+        if is(action) {
+            if first_press(&WIN_HELD, k.vkCode, down0) {
+                eat_win();
+                PostMessageW(BAR.load(Relaxed) as HWND, msg, 0, 0);
+            }
+            return true;
+        }
+    }
     // Win+A / Win+N / Win+P panels while the shell is absent (configurable: BarQuickSettings and friends).
     // Ignore auto-repeat.
     if let Some(panel) = match_panel(&sc::cached_table(), cur, k.vkCode, EXPLORER_UP.load(Relaxed)) {

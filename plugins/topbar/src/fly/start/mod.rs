@@ -122,6 +122,24 @@ pub fn touch_keyboard() {
     let _ = std::process::Command::new(exe).spawn();
 }
 
+/// One app as the Launchpad grid shows it: a snapshot of Start's own list (never a second
+/// enumeration), without folder rows, loose search-only exes or keyword-command rows.
+pub(crate) struct PadApp {
+    pub(crate) name: String,
+    pub(crate) lower: String,
+    pub(crate) initials: String,
+    pub(crate) pinyin: Vec<(String, String)>,
+    pub(crate) path: Vec<u16>,
+    pub(crate) is_store: bool,
+}
+
+pub(crate) fn pad_apps() -> Vec<PadApp> {
+    APPS.lock().unwrap_or_else(|e| e.into_inner()).iter()
+        .filter(|a| !a.is_group && !a.loose && !a.path_str.starts_with("cmd:"))
+        .map(|a| PadApp { name: a.name.clone(), lower: a.lower.clone(), initials: a.initials.clone(), pinyin: a.pinyin.clone(), path: a.path.clone(), is_store: a.is_store })
+        .collect()
+}
+
 mod catalog;
 mod cmd;
 mod convert;

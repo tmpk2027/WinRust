@@ -188,3 +188,21 @@ mod tests {
         assert_eq!(t(list_area(full, full, false).unwrap()), t(full)); // auto-hide switched on: same
     }
 }
+
+pub(crate) const MSG: u32 = WM_APP + 94; // posted by the keyboard hook: hide/show the desktop icons (Ctrl+Alt+H)
+
+/// One key hides or shows Explorer's desktop icons: the list window itself for now, and the
+/// `HideIcons` value Explorer reads at logon so the choice survives a restart. WinRust's own
+/// desktop (rust-explorer) keeps its icons its own way and is left alone; with no Explorer list
+/// at all this does nothing rather than failing.
+pub(crate) fn toggle_icons() {
+    unsafe {
+        let lv = desktop_list();
+        if lv.is_null() || !is_explorer(lv) {
+            return;
+        }
+        let hide = IsWindowVisible(lv) != 0;
+        ShowWindow(lv, if hide { SW_HIDE } else { SW_SHOW });
+        winrust_common::reg::set_dword(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "HideIcons", hide as u32);
+    }
+}

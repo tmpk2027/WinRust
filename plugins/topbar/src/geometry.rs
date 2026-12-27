@@ -53,17 +53,38 @@ pub(super) fn mac_dock() -> bool {
 
 /// Screen x of a side bar's current left edge, slid away by the show/hide animation.
 pub(super) unsafe fn bar_x() -> i32 {
+    if let Some((x, _)) = dragbar::free_clamped((bar_h(), barmon::height())) {
+        return x;
+    }
     let left = barmon::left();
     if i18n::style::side() == i18n::style::Side::Left { left - bar_off() } else { left + barmon::width() - bar_h() + bar_off() }
 }
 
 /// Top-left of the bar window now.
 pub(super) unsafe fn bar_pos() -> (i32, i32) {
-    if vert() { (bar_x(), barmon::top()) } else { (bar_x_w().0, bar_y()) }
+    if vert() {
+        (bar_x(), dragbar::free_clamped((bar_h(), barmon::height())).map_or(barmon::top(), |p| p.1))
+    } else {
+        (bar_x_w().0, bar_y())
+    }
+}
+
+/// A floating bar's panels open toward the roomier half of the screen; an edge bar's away from its edge.
+pub(super) unsafe fn pop_down() -> bool {
+    match dragbar::free_clamped((bar_x_w().1, bar_h())) {
+        Some((_, y)) => y + bar_h() / 2 < barmon::top() + barmon::height() / 2,
+        None => at_top(),
+    }
 }
 
 /// Screen x of a popup of width `w` next to a side bar.
 pub(super) unsafe fn side_x(w: i32) -> i32 {
+    if let Some((x, _)) = dragbar::free_clamped((bar_h(), barmon::height())) {
+        // floating vertical bar: panels open toward the roomier side, kept on screen
+        let right = x + bar_h() / 2 < barmon::left() + barmon::width() / 2;
+        let px = if right { x + bar_h() + sc(8) } else { x - sc(8) - w };
+        return px.clamp(barmon::left() + sc(4), (barmon::left() + barmon::width() - w - sc(4)).max(barmon::left() + sc(4)));
+    }
     if i18n::style::side() == i18n::style::Side::Left { barmon::left() + bar_h() + sc(8) } else { barmon::left() + barmon::width() - bar_h() - sc(8) - w }
 }
 
@@ -80,20 +101,21 @@ pub(super) fn dock_gap() -> i32 {
 /// Screen x and width of the bar: the whole screen, the dock, or a centered bar sized to its contents.
 pub(super) unsafe fn bar_x_w() -> (i32, i32) {
     let (cx, left) = (barmon::width(), barmon::left());
+    let free_x = |w: i32| dragbar::free_clamped((w, bar_h())).map_or(left + fit::centered_x(cx, w), |p| p.0);
     if mac_dock() {
         let w = mac::width();
-        (left + (cx - w) / 2, w)
+        (dragbar::free_clamped((w, bar_h())).map_or(left + (cx - w) / 2, |p| p.0), w)
     } else if dock() {
         // Smooth's islands span most of the width: at the dock's 3/5 the forced widget pills and the tray
         // squeezed the app row until icons shrank and the last ones ran under the tray (shown incomplete).
         let default_w = if smooth_style() { (cx * 9 / 10).max(sc(960)) } else { (cx * 3 / 5).max(sc(720)) };
         let w = fit::dock_width(cx, default_w, fit_content_w(), sc(720), sc(240));
-        (left + fit::centered_x(cx, w), w)
+        (free_x(w), w)
     } else if let Some(w) = fit_content_w() {
         let w = fit::fitted_width(cx, w, sc(240));
-        (left + fit::centered_x(cx, w), w)
+        (free_x(w), w)
     } else {
-        (left, cx)
+        (dragbar::free_clamped((cx, bar_h())).map_or(left, |p| p.0), cx)
     }
 }
 
@@ -132,18 +154,21 @@ pub(super) unsafe fn fit_content_w() -> Option<i32> {
 
 /// Screen y of the bar's current top edge, slid away by the show/hide animation.
 pub(super) unsafe fn bar_y() -> i32 {
+    if let Some((_, y)) = dragbar::free_clamped((bar_x_w().1, bar_h())) {
+        return y; // floating: no slide-off offset, it stays where it was left
+    }
     if at_top() { barmon::top() - bar_off() } else { bar_top() + bar_off() }
 }
 
 /// Screen y of a popup of height `h` next to the bar: above it, or below it when the bar is at the top.
 pub(super) unsafe fn pop_y(h: i32) -> i32 {
-    if vert() { barmon::top() + barmon::height() - sc(8) - h } else if at_top() { barmon::top() + bar_h() + sc(8) } else { bar_top() - sc(8) - h }
+    if vert() { barmon::top() + barmon::height() - sc(8) - h } else if pop_down() { bar_top() + bar_h() + sc(8) } else { bar_top() - sc(8) - h }
 }
 
 /// Height in px a popup next to the bar can take without leaving the screen (8 px kept free at both ends).
 pub(super) unsafe fn pop_room() -> i32 {
     let sh = barmon::height();
-    if vert() { sh - sc(16) } else if at_top() { sh - bar_h() - sc(16) } else { bar_top() - barmon::top() - sc(16) }
+    if vert() { sh - sc(16) } else if pop_down() { barmon::top() + sh - bar_top() - bar_h() - sc(16) } else { bar_top() - barmon::top() - sc(16) }
 }
 
 pub(super) fn display_scale() -> f32 {
@@ -248,6 +273,9 @@ pub(super) fn clock_cell_w(tw: i32, dw: i32) -> i32 {
 
 /// Screen y of the bar's top edge when it is in place (bottom of its monitor, or its top in the tiling style).
 pub(super) unsafe fn bar_top() -> i32 {
+    if let Some((_, y)) = dragbar::free_clamped((bar_x_w().1, bar_h())) {
+        return y;
+    }
     if at_top() { barmon::top() } else { barmon::top() + barmon::height() - bar_h() - dock_gap() }
 }
 

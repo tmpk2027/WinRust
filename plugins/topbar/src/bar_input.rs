@@ -55,6 +55,9 @@ fn hover_delay_is_unchanged_by_default_and_ordered() {
 pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
     match msg {
         WM_MOUSEMOVE => {
+            if dragbar::track(hwnd) {
+                return; // dragging the bar itself by an empty spot
+            }
             if dim::amount(hwnd) > 0 {
                 dim::wake(BAR.load(Relaxed) as HWND);
             }
@@ -137,6 +140,12 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
                     return;
                 }
             }
+            // an empty spot drags the whole bar (past a few px): to another edge, or left floating
+            if msg == WM_LBUTTONDOWN && h == NONE && dragbar::press(hwnd) {
+                hide_tip(hwnd);
+                thumbs::hide_preview();
+                return;
+            }
             // a tray icon can be dragged to another place (#821): its click waits for the release
             if msg == WM_LBUTTONDOWN && GetAsyncKeyState(VK_CONTROL as i32) >= 0 {
                 if let Some(key) = tray_key(h) {
@@ -164,6 +173,9 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
             InvalidateRect(hwnd, null(), 0);
         }
         WM_LBUTTONUP => {
+            if dragbar::release(hwnd).is_some() {
+                return; // a bar drag, or a plain click on an empty spot (which does nothing)
+            }
             if let Some(key) = TRAY_DRAG.take() {
                 ReleaseCapture();
                 let h = hit(hwnd, (lp & 0xffff) as i16 as i32, (lp >> 16) as i16 as i32);
@@ -188,7 +200,7 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
                 InvalidateRect(hwnd, null(), 0);
             }
         }
-        WM_CAPTURECHANGED => { TRAY_DRAG.take(); if BUTTON_DRAG.take().is_some_and(|d| d.moved) { save_button_order(); } }
+        WM_CAPTURECHANGED => { dragbar::release(hwnd); TRAY_DRAG.take(); if BUTTON_DRAG.take().is_some_and(|d| d.moved) { save_button_order(); } }
         _ => {}
     }
 }

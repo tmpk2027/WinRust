@@ -200,6 +200,10 @@ pub(super) unsafe fn top_y() -> i32 {
 
 /// The y the island's zone starts at: the screen's top edge, or the lower edge of a bar that is there.
 pub(super) unsafe fn edge_y() -> i32 {
+    // a bar floated against the top pushes the island under it, like a bar snapped there
+    if crate::dragbar::free_pos().is_some() && !vert() && bar_top() <= crate::barmon::top() + bar_h() {
+        return bar_top() + bar_h();
+    }
     crate::barmon::top() + if at_top() { bar_h() } else { 0 }
 }
 

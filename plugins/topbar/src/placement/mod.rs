@@ -31,7 +31,7 @@ pub(super) unsafe fn place(hwnd: HWND) {
     // the macOS dock keeps its strip like a Mac's Dock: windows (maximized ones too) stop above it, nothing is covered
     // (or, with "full screen" chosen in Oxid's settings, floats over them: mac::fit_app then sizes the exceptions)
     let over = if mac_dock() { mac::floats() } else { dock() && opt(Opt::DockSpace) == 0 };
-    let strip = workarea::strip(bar_h(), dock_gap(), i18n::style::autohide() || over);
+    let strip = workarea::strip(bar_h(), dock_gap(), dragbar::free_pos().is_some() || i18n::style::autohide() || over); // floating reserves nothing
     if vert() {
         let left = i18n::style::side() == i18n::style::Side::Left;
         ab.uEdge = if left { ABE_LEFT } else { ABE_RIGHT };
@@ -76,7 +76,7 @@ pub(super) unsafe fn place(hwnd: HWND) {
     mac_glass(hwnd);
     SetWindowRgn(hwnd, if dock() && !frameless && !style().square() && !dwm { CreateRoundRectRgn(0, 0, w + 1, bar_h() + 1, bar_h(), bar_h()) } else { null_mut() }, 1);
     if vert() {
-        SetWindowPos(hwnd, HWND_TOPMOST, bar_x(), my, bar_h(), cy, SWP_NOACTIVATE | SWP_NOZORDER);
+        SetWindowPos(hwnd, HWND_TOPMOST, bar_x(), bar_pos().1, bar_h(), cy, SWP_NOACTIVATE | SWP_NOZORDER);
     } else {
         // SWP_NOZORDER: the bar is topmost from its creation on. Raising it again here (this runs on every display change, which
         // a game switching into fullscreen causes) put it over the game and knocked that out of fullscreen, in a loop.

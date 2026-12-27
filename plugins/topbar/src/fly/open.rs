@@ -120,13 +120,13 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             let [ml, mt, mr, mb] = mon;
             let (sw, sh) = (mr - ml, mb - mt);
             let bh = bar_h();
-            let bar_top_y = if at_top() { mt } else { mb - bh - dock_gap() };
-            let room = if vert() { sh - sc(16) } else if at_top() { sh - bh - sc(16) } else { bar_top_y - mt - sc(16) };
+            let bar_top_y = map_coord(crate::bar_top(), sys_mon[1], sys_mon[3], mt, mb); // the bar where it stands, floating included
+            let room = if vert() { sh - sc(16) } else if crate::pop_down() { mb - bar_top_y - bh - sc(16) } else { bar_top_y - mt - sc(16) };
             BAR_ROOM.set(room.max(1));
             let (w, h) = size(k);
             let (w, h) = (sc(w), sc(h));
             let x = if vert() {
-                if i18n::style::side() == i18n::style::Side::Left { ml + bh + sc(8) } else { mr - bh - sc(8) - w }
+                map_coord(crate::side_x(w), sys_mon[0], sys_mon[2], ml, mr)
             } else {
                 let bx = map_coord(sys_bx, sys_mon[0], sys_mon[2], ml, mr);
                 let br = map_coord(sys_bx + sys_bw, sys_mon[0], sys_mon[2], ml, mr);
@@ -144,8 +144,8 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
                 side_start_y(map_coord(sys_start_y, sys_mon[1], sys_mon[3], mt, mb), h, mt, mb, sc(8)) // beside its button (#1641)
             } else if vert() {
                 (mb - sc(8) - h).max(mt + sc(8))
-            } else if at_top() {
-                mt + bh + if w7 { 0 } else { sc(8) }
+            } else if crate::pop_down() {
+                bar_top_y + bh + if w7 { 0 } else { sc(8) }
             } else {
                 (bar_top_y - if w7 { 0 } else { sc(8) } - h).max(mt + sc(8))
             };
@@ -173,7 +173,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
                 }
             }
             FIN.set((x, fy));
-            FIN_TOP.set(at_top());
+            FIN_TOP.set(crate::pop_down());
             T0.set(now_ms());
             ICON_WAIT.set(false);
             if !glass {

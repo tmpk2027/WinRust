@@ -76,6 +76,7 @@ mod wmi;
 mod grouping; // which windows share one taskbar button
 mod discord; // Discord's unread count from its window title
 mod geometry;
+mod dragbar; // dragging the bar by an empty spot: snap to an edge or leave it floating
 mod options;
 mod popups;
 mod outside_click;

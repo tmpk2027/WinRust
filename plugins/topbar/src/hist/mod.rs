@@ -1,6 +1,6 @@
 //! Win+V without Explorer (#171): the bar listens to the clipboard and keeps the last texts and images copied;
 //! Win+V opens a Windows 11-style clipboard panel with multi-line text cards, image previews, pin/unpin,
-//! individual remove, and clear all (preserving pinned and protected entries); Ctrl+1..9 pastes one of the
+//! individual remove, and clear all (preserving pinned and protected entries) — removed cards land in a trash view first (see `trash.rs`) and can be restored from there; Ctrl+1..9 pastes one of the
 //! first nine cards straight away. Pinned texts are written to `%APPDATA%\topbar-clip-pins.txt` (JSON, capped,
 //! see `persist.rs`) so they survive a restart; everything else — pinned images included — stays in memory only,
 //! and copies a password manager marks as private are not kept.
@@ -73,6 +73,7 @@ impl Entry {
 pub(super) enum Hit {
     Close,
     Clear,
+    TrashToggle,
     Card(usize),
     Remove(usize),
     Protect(usize),
@@ -88,6 +89,7 @@ pub(super) struct PanelState {
     pub(super) hover: Option<Hit>,
     pub(super) tracking: bool,
     pub(super) dragging: bool,
+    pub(super) trash_view: bool,
 }
 
 thread_local! {
@@ -99,6 +101,7 @@ thread_local! {
 /// Starts listening (WM_CLIPBOARDUPDATE comes to `bar`), with the saved pinned texts loaded first.
 pub unsafe fn init(bar: HWND) {
     persist::load_into();
+    trash::load_into();
     AddClipboardFormatListener(bar);
 }
 
@@ -144,6 +147,7 @@ mod pack;
 mod panel;
 mod persist;
 mod store;
+mod trash;
 mod wnd;
 #[cfg(test)]
 mod hist_tests;

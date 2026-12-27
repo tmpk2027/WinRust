@@ -249,7 +249,7 @@ pub(super) fn run() {
         island::update(); dim::sync(hwnd); // Dynamic Island (when on) and idle dimming
         bar_anim(hwnd); // the bar slides in (it starts hidden above the screen)
         mac::welcome(); // a first install of Oxid: its welcome page, once
-        SetTimer(hwnd, 3, 250, None); // fullscreen watch
+        SetTimer(hwnd, 3, 250, None); hotcorner::sync(hwnd); // fullscreen watch; the hot-corner poll, while any corner is on
         windows_sys::Win32::UI::Accessibility::SetWinEventHook(0x000A, 0x000B, null_mut(), Some(snap_proc), 0, 0, 0); // EVENT_SYSTEM_MOVESIZESTART..END
         // Foreground includes our own popups, so opening Start or another panel dismisses the tray.
         windows_sys::Win32::UI::Accessibility::SetWinEventHook(0x0003, 0x0003, null_mut(), Some(win_event), 0, 0, 0);

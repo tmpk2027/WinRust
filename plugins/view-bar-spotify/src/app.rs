@@ -182,7 +182,7 @@ fn handle(a: &mut App, all: &mut Vec<Widget>, h: HWND, msg: u32, wp: WPARAM, lp:
             WM_VOLUME => { let v = (lp.0 >= 0).then_some(lp.0 as f32 / 1000.0); for w in all.iter_mut() { w.show_volume(a, v) } }
             WM_KEEP => a.keep_backdrop(true),
             WM_TIMER if wp.0 == SLOW => {
-                a.keep_backdrop(false);
+                hotkeys::sync(a.main); a.keep_backdrop(false); // message-only: sem broadcast, o registro e relido aqui
                 make_bars(a, all);
                 if !all.iter().any(|w| w.shown) { return ok }
                 relook(a, all);

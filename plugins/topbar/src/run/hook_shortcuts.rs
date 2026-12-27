@@ -3,7 +3,7 @@
 use super::*;
 use super::desktops::switch_desktop;
 use super::hook::held_mods;
-use super::hook_match::{ShellHook, ctrl_esc_start, first_press, match_shell_hook, match_window_mgmt_hook, matches_emoji_hook, matches_win_q_fallback, owns_shell_hook};
+use super::hook_match::{ShellHook, ctrl_esc_start, first_press, match_panel, match_shell_hook, match_window_mgmt_hook, matches_emoji_hook, matches_task_view, matches_win_q_fallback, owns_shell_hook};
 use super::synth::{queue_mask, suppress_start};
 
 pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool {
@@ -231,8 +231,9 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
         }
         return true;
     }
-    // Win+Tab: Task View lives in Explorer; without it, our window grid, like the bar's button (#1424)
-    if !EXPLORER_UP.load(Relaxed) && k.vkCode == VK_TAB as u32 && held_win() && !held(VK_CONTROL) && !held(VK_MENU) {
+    // Win+Tab: Task View lives in Explorer; without it, our window grid, like the bar's button (#1424).
+    // The binding is configurable (BarTaskView); Win+Shift+Tab stays its guarded fallback.
+    if matches_task_view(&sc::cached_table(), cur, k.vkCode, EXPLORER_UP.load(Relaxed)) {
         if down0 && WIN_HELD.swap(k.vkCode, Relaxed) != k.vkCode {
             eat_win();
             PostMessageW(BAR.load(Relaxed) as HWND, WIN_TAB, 0, 0);
@@ -247,15 +248,17 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
         }
         return true;
     }
-    // Win+A / Win+N / Win+P while the shell is absent. Ignore auto-repeat.
-    if cur == sc::MOD_WIN && panel_key(&sc::cached_table(), cur, k.vkCode, EXPLORER_UP.load(Relaxed)) {
+    // Win+A / Win+N / Win+P panels while the shell is absent (configurable: BarQuickSettings and friends).
+    // Ignore auto-repeat.
+    if let Some(panel) = match_panel(&sc::cached_table(), cur, k.vkCode, EXPLORER_UP.load(Relaxed)) {
         if down0 && WIN_HELD.swap(k.vkCode, Relaxed) != k.vkCode {
             eat_win();
-            PostMessageW(BAR.load(Relaxed) as HWND, WIN_PANEL, k.vkCode as usize, 0);
+            PostMessageW(BAR.load(Relaxed) as HWND, WIN_PANEL, panel as usize, 0);
         }
         return true;
     }
-    // Ctrl+Esc is Windows' other key for Start: it opened the stock one, and the bar crashed (#2711)
+    // Ctrl+Esc is Windows' other key for Start: it opened the stock one, and the bar crashed (#2711).
+    // Configurable as BarStartCtrlEsc; disabled, the key goes back to Windows.
     if ctrl_esc_start(&sc::cached_table(), cur, k.vkCode) {
         if first_press(&WIN_HELD, k.vkCode, down0) {
             queue_mask(0); // our own input: Start may take the focus, as after Win
@@ -266,20 +269,3 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
     false
 }
 
-// Leave Explorer's bindings and any explicit global remap alone.
-fn panel_key(table: &sc::Table, mods: u32, vk: u32, explorer: bool) -> bool {
-    !explorer && mods == sc::MOD_WIN && matches!(vk, 0x41 | 0x4E | 0x50)
-        && !sc::ALL.iter().any(|a| a.global() && table[*a as usize].matches(mods, vk))
-}
-
-#[test]
-fn panel_keys_yield_to_explorer_and_remaps() {
-    let mut table = sc::ALL.map(|a| a.default());
-    for key in [0x41, 0x4E, 0x50] {
-        assert!(panel_key(&table, sc::MOD_WIN, key, false));
-        assert!(!panel_key(&table, sc::MOD_WIN, key, true));
-        assert!(!panel_key(&table, sc::MOD_WIN | sc::MOD_SHIFT, key, false));
-    }
-    table[Action::BarClip as usize] = sc::Shortcut::new(sc::MOD_WIN, 0x41);
-    assert!(!panel_key(&table, sc::MOD_WIN, 0x41, false));
-}

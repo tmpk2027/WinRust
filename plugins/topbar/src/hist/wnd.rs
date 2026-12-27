@@ -9,11 +9,34 @@ use super::persist;
 use super::store::*;
 
 unsafe fn current_hit(x: i32, y: i32) -> Option<Hit> {
-    HIST.with_borrow(|v| {
+    super::trash::with_list(|v| {
         let (_, ph) = content_and_panel_h(v);
         let scroll = PANEL.with_borrow(|p| p.as_ref().map_or(0, |s| s.scroll));
-        hit_test(v, scroll, ph, x, y)
+        hit_test(v, super::trash::showing(), scroll, ph, x, y)
     })
+}
+
+/// History <-> trash view, back to the top of the other list.
+unsafe fn toggle_trash(hw: HWND) {
+    PANEL.with_borrow_mut(|p| {
+        if let Some(st) = p.as_mut() {
+            st.trash_view = !st.trash_view;
+            st.scroll = 0;
+            st.sel = 0;
+            st.hover = None;
+        }
+    });
+    resize_and_repaint(hw);
+}
+
+/// Remove / clear in the history (into the trash), or purge / empty in the trash view.
+unsafe fn delete_at(hw: HWND, idx: usize) {
+    if super::trash::showing() {
+        super::trash::purge(idx);
+        resize_and_repaint(hw);
+    } else {
+        mutate(hw, |v| { super::trash::remove_to_trash(v, idx); });
+    }
 }
 
 /// A pin, remove, or clear, saved to the pins file and repainted. (Protection is not saved.)
@@ -26,16 +49,18 @@ unsafe fn mutate(hw: HWND, f: impl FnOnce(&mut Vec<Entry>)) {
 }
 
 unsafe fn on_key(hw: HWND, vk: u16) {
-    let len = HIST.with_borrow(Vec::len);
+    let trash_view = super::trash::showing();
+    let len = super::trash::with_list(|v| v.len());
     // Ctrl+1..9 (forwarded with CTRL_KEY set) pastes that card at once; past the end, nothing happens.
     if vk & CTRL_KEY != 0 {
         let digit = vk & !CTRL_KEY;
-        if (VK_1..=VK_9).contains(&digit) && ((digit - VK_1) as usize) < len {
+        if !trash_view && (VK_1..=VK_9).contains(&digit) && ((digit - VK_1) as usize) < len {
             paste_index((digit - VK_1) as usize);
         }
         return;
     }
     match vk {
+        VK_ESCAPE if trash_view => toggle_trash(hw), // first Esc leaves the trash, the next closes
         VK_ESCAPE => close_panel(),
         VK_UP if len > 0 => {
             let next = PANEL.with_borrow_mut(|p| {
@@ -61,12 +86,17 @@ unsafe fn on_key(hw: HWND, vk: u16) {
         }
         VK_RETURN if len > 0 => {
             if let Some(s) = PANEL.with_borrow(|p| p.as_ref().map(|st| st.sel)) {
-                paste_index(s);
+                if trash_view {
+                    super::trash::restore(s);
+                    resize_and_repaint(hw);
+                } else {
+                    paste_index(s);
+                }
             }
         }
         VK_DELETE if len > 0 => {
             if let Some(s) = PANEL.with_borrow(|p| p.as_ref().map(|st| st.sel)) {
-                mutate(hw, |v| remove(v, s));
+                delete_at(hw, s);
             }
         }
         _ => {}
@@ -155,12 +185,23 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
             0
         }
         WM_LBUTTONUP => {
+            let trash_view = super::trash::showing();
             match current_hit(x, y) {
                 Some(Hit::Close) => close_panel(),
-                Some(Hit::Clear) => mutate(hw, clear),
-                Some(Hit::Remove(i)) => mutate(hw, |v| remove(v, i)),
+                Some(Hit::TrashToggle) => toggle_trash(hw),
+                Some(Hit::Clear) if trash_view => {
+                    super::trash::empty();
+                    resize_and_repaint(hw);
+                }
+                Some(Hit::Clear) => mutate(hw, super::trash::clear_to_trash),
+                Some(Hit::Remove(i)) => delete_at(hw, i),
                 Some(Hit::Protect(i)) => {
                     HIST.with_borrow_mut(|v| toggle_protection(v, i));
+                    resize_and_repaint(hw);
+                }
+                // In the trash the pin slot is Restore, and clicking the card restores too.
+                Some(Hit::Pin(i) | Hit::Card(i)) if trash_view => {
+                    super::trash::restore(i);
                     resize_and_repaint(hw);
                 }
                 Some(Hit::Pin(i)) => mutate(hw, |v| toggle_pin(v, i)),
@@ -175,19 +216,24 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
                 HIST.with_borrow_mut(|v| toggle_protection(v, i));
                 resize_and_repaint(hw);
             } else if let Some(Hit::Card(i) | Hit::Pin(i) | Hit::Remove(i)) = hit {
-                mutate(hw, |v| toggle_pin(v, i));
+                if super::trash::showing() {
+                    super::trash::restore(i);
+                    resize_and_repaint(hw);
+                } else {
+                    mutate(hw, |v| toggle_pin(v, i));
+                }
             }
             0
         }
         WM_MBUTTONUP => {
             if let Some(Hit::Card(i) | Hit::Pin(i) | Hit::Remove(i) | Hit::Protect(i)) = current_hit(x, y) {
-                mutate(hw, |v| remove(v, i));
+                delete_at(hw, i);
             }
             0
         }
         WM_MOUSEWHEEL => {
             let delta = (wp >> 16) as i16 as i32;
-            HIST.with_borrow(|v| {
+            super::trash::with_list(|v| {
                 let (_, ph) = content_and_panel_h(v);
                 let ms = max_scroll(v, ph);
                 PANEL.with_borrow_mut(|p| {
@@ -206,7 +252,7 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
         winrust_common::touch::WM_GESTURE => {
             if let Some(dy) = winrust_common::touch::vertical_pan_logical(hw, lp, crate::sc(96).max(96) as u32) {
                 if dy != 0 {
-                    HIST.with_borrow(|v| {
+                    super::trash::with_list(|v| {
                         let (_, ph) = content_and_panel_h(v);
                         let ms = max_scroll(v, ph);
                         PANEL.with_borrow_mut(|p| {

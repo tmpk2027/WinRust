@@ -84,6 +84,11 @@ pub(super) fn clear_btn_rect() -> RECT {
     rc(PANEL_W - PAD_X - 88, 30, PANEL_W - PAD_X, 56)
 }
 
+/// The trash toggle: an icon button just left of "Clear all" (back arrow while in the trash).
+pub(super) fn trash_btn_rect() -> RECT {
+    rc(PANEL_W - PAD_X - 88 - 34, 30, PANEL_W - PAD_X - 92, 56)
+}
+
 /// Logical `(top, bottom)` of each card inside the scroll container (before scroll offset).
 pub(super) fn card_spans(v: &[Entry]) -> Vec<(i32, i32)> {
     let mut y = 2;
@@ -108,11 +113,15 @@ pub(super) fn card_rects(top: i32, bottom: i32, scroll: i32) -> (RECT, RECT, REC
     (card, rem, pin, lock)
 }
 
-pub(super) fn hit_test(v: &[Entry], scroll: i32, panel_h: i32, x: i32, y: i32) -> Option<Hit> {
+pub(super) fn hit_test(v: &[Entry], trash_view: bool, scroll: i32, panel_h: i32, x: i32, y: i32) -> Option<Hit> {
     if pt_in(close_btn_rect(), x, y) {
         return Some(Hit::Close);
     }
-    if v.iter().any(|e| !e.kept()) && pt_in(clear_btn_rect(), x, y) {
+    if (trash_view || super::trash::count() > 0) && pt_in(trash_btn_rect(), x, y) {
+        return Some(Hit::TrashToggle);
+    }
+    // In the trash the same button empties it, so any card at all makes it live.
+    if (if trash_view { !v.is_empty() } else { v.iter().any(|e| !e.kept()) }) && pt_in(clear_btn_rect(), x, y) {
         return Some(Hit::Clear);
     }
     let view_top = crate::sc(HEAD_H);
@@ -131,7 +140,7 @@ pub(super) fn hit_test(v: &[Entry], scroll: i32, panel_h: i32, x: i32, y: i32) -
         if pt_in(pin, x, y) {
             return Some(Hit::Pin(i));
         }
-        if pt_in(lock, x, y) { return Some(Hit::Protect(i)); }
+        if !trash_view && pt_in(lock, x, y) { return Some(Hit::Protect(i)); }
         if pt_in(card, x, y) {
             return Some(Hit::Card(i));
         }

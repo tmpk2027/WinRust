@@ -64,7 +64,7 @@ unsafe fn apply_window_style(hw: HWND, pw_px: i32, ph_px: i32) {
 
 /// Resizes the panel in place, preserving any position the user dragged it to (only clamping if growth overflows).
 pub(super) unsafe fn resize_and_repaint(hw: HWND) {
-    let ph = HIST.with_borrow(|v| {
+    let ph = super::trash::with_list(|v| {
         let (_, ph) = content_and_panel_h(v);
         PANEL.with_borrow_mut(|p| {
             let Some(st) = p.as_mut() else { return };
@@ -103,7 +103,7 @@ pub(super) unsafe fn resize_and_repaint(hw: HWND) {
 }
 
 pub(super) unsafe fn ensure_visible(sel: usize) {
-    HIST.with_borrow(|v| {
+    super::trash::with_list(|v| {
         let spans = card_spans(v);
         let Some(&(top, bottom)) = spans.get(sel) else { return };
         let (_, ph) = content_and_panel_h(v);
@@ -173,7 +173,7 @@ pub unsafe fn show(bar: HWND, _cx: i32) {
     }
     apply_window_style(hw, pw_px, ph_px);
 
-    PANEL.set(Some(PanelState { hwnd: hw, bar, target, scroll: 0, sel: 0, hover: None, tracking: false, dragging: false }));
+    PANEL.set(Some(PanelState { hwnd: hw, bar, target, scroll: 0, sel: 0, hover: None, tracking: false, dragging: false, trash_view: false }));
     PANEL_HW.store(hw as isize, Ordering::SeqCst);
     ShowWindow(hw, SW_SHOWNOACTIVATE); // never take the foreground: Start (or any input window) stays active
     clicked(); // forget the clicks before

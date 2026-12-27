@@ -114,18 +114,38 @@ pub(super) unsafe fn paint(hw: HWND) {
     SelectObject(dc, f_glyph);
     crate::text(dc, "\u{E711}", close_rc, if hover == Some(Hit::Close) { p.text } else { p.dim }, DT_CENTER);
 
-    // Header row: Clipboard icon + title on left, "Clear all" flush with card right edge.
+    // Header row: icon + title on left, trash toggle and "Clear all" flush with the card right edge.
+    // In the trash view the title carries the count and the toggle becomes a back arrow.
+    let trash_view = super::trash::showing();
+    let trash_n = super::trash::count();
     SelectObject(dc, f_glyph_lg);
-    crate::text(dc, "\u{E77F}", rc(PAD_X, 30, PAD_X + 22, 56), p.accent, DT_CENTER);
+    crate::text(dc, if trash_view { "\u{E74D}" } else { "\u{E77F}" }, rc(PAD_X, 30, PAD_X + 22, 56), p.accent, DT_CENTER);
     SelectObject(dc, f_title);
-    let title = winrust_common::t!("Буфер обмена", "Clipboard", ja: "クリップボード", pt: "Área de transferência", zh: "剪贴板", es: "Portapapeles", de: "Zwischenablage", fr: "Presse-papiers", tr: "Pano", tw: "剪貼簿", uk: "Буфер обміну");
-    crate::text(dc, title, rc(PAD_X + 26, 30, PANEL_W - PAD_X - 96, 56), p.text, DT_LEFT);
+    let title = if trash_view {
+        let n = trash_n;
+        winrust_common::tf!("Корзина ({n})", "Trash ({n})", ja: "ごみ箱 ({n})", pt: "Lixeira ({n})", zh: "回收站 ({n})", es: "Papelera ({n})", de: "Papierkorb ({n})", fr: "Corbeille ({n})", tr: "Geri Dönüşüm Kutusu ({n})", tw: "資源回收筒 ({n})", uk: "Кошик ({n})")
+    } else {
+        winrust_common::t!("Буфер обмена", "Clipboard", ja: "クリップボード", pt: "Área de transferência", zh: "剪贴板", es: "Portapapeles", de: "Zwischenablage", fr: "Presse-papiers", tr: "Pano", tw: "剪貼簿", uk: "Буфер обміну").into()
+    };
+    crate::text(dc, &title, rc(PAD_X + 26, 30, PANEL_W - PAD_X - 130, 56), p.text, DT_LEFT);
 
-    HIST.with_borrow(|v| {
+    if trash_view || trash_n > 0 {
+        let tr_rc = trash_btn_rect();
+        let tr_hot = hover == Some(Hit::TrashToggle);
+        if tr_hot { crate::fill(dc, tr_rc, crate::mix(bg, p.accent, 0.22), crate::sc(6)); }
+        SelectObject(dc, f_glyph);
+        crate::text(dc, if trash_view { "\u{E72B}" } else { "\u{E74D}" }, tr_rc, if tr_hot { p.accent } else { p.dim }, DT_CENTER);
+    }
+
+    super::trash::with_list(|v| {
         if !v.is_empty() {
             let clr_rc = clear_btn_rect();
-            let has_unpinned = v.iter().any(|e| !e.kept());
-            let clr_label = winrust_common::t!("Очистить всё", "Clear all", ja: "すべてクリア", pt: "Limpar tudo", zh: "全部清除", es: "Borrar todo", de: "Alle löschen", fr: "Tout effacer", tr: "Hepsini temizle", tw: "全部清除", uk: "Очистити все");
+            let has_unpinned = if trash_view { true } else { v.iter().any(|e| !e.kept()) };
+            let clr_label = if trash_view {
+                winrust_common::t!("Опустошить", "Empty trash", ja: "ごみ箱を空に", pt: "Esvaziar lixeira", zh: "清空回收站", es: "Vaciar papelera", de: "Papierkorb leeren", fr: "Vider la corbeille", tr: "Kutuyu boşalt", tw: "清空資源回收筒", uk: "Очистити кошик")
+            } else {
+                winrust_common::t!("Очистить всё", "Clear all", ja: "すべてクリア", pt: "Limpar tudo", zh: "全部清除", es: "Borrar todo", de: "Alle löschen", fr: "Tout effacer", tr: "Hepsini temizle", tw: "全部清除", uk: "Очистити все")
+            };
             let hot = has_unpinned && hover == Some(Hit::Clear);
             let cfill = if hot { crate::mix(card_bg, p.text, 0.08) } else { card_bg };
             draw_card_border(dc, clr_rc, cfill, card_edge, 1, crate::sc(6));
@@ -136,12 +156,20 @@ pub(super) unsafe fn paint(hw: HWND) {
         let (_, panel_h) = content_and_panel_h(v);
         if v.is_empty() {
             SelectObject(dc, f_glyph_lg);
-            crate::text(dc, "\u{E77F}", rc(0, HEAD_H + 30, PANEL_W, HEAD_H + 62), p.dim, DT_CENTER);
+            crate::text(dc, if trash_view { "\u{E74D}" } else { "\u{E77F}" }, rc(0, HEAD_H + 30, PANEL_W, HEAD_H + 62), p.dim, DT_CENTER);
             SelectObject(dc, f_title);
-            let empty_t = winrust_common::t!("Буфер обмена пуст", "Nothing here yet", ja: "履歴は空です", pt: "Nada aqui ainda", zh: "剪贴板为空", es: "El portapapeles está vacío", de: "Zwischenablage ist leer", fr: "Presse-papiers vide", tr: "Pano geçmişi boş", tw: "剪貼簿是空的", uk: "Буфер обміну порожній");
+            let empty_t = if trash_view {
+                winrust_common::t!("Корзина пуста", "Trash is empty", ja: "ごみ箱は空です", pt: "A lixeira está vazia", zh: "回收站是空的", es: "La papelera está vacía", de: "Papierkorb ist leer", fr: "La corbeille est vide", tr: "Geri Dönüşüm Kutusu boş", tw: "資源回收筒是空的", uk: "Кошик порожній")
+            } else {
+                winrust_common::t!("Буфер обмена пуст", "Nothing here yet", ja: "履歴は空です", pt: "Nada aqui ainda", zh: "剪贴板为空", es: "El portapapeles está vacío", de: "Zwischenablage ist leer", fr: "Presse-papiers vide", tr: "Pano geçmişi boş", tw: "剪貼簿是空的", uk: "Буфер обміну порожній")
+            };
             crate::text(dc, empty_t, rc(PAD_X, HEAD_H + 66, PANEL_W - PAD_X, HEAD_H + 92), p.text, DT_CENTER);
             SelectObject(dc, f_small);
-            let empty_s = empty_hint(winrust_common::shortcuts::get(winrust_common::shortcuts::Action::BarSnip));
+            let empty_s = if trash_view {
+                winrust_common::t!("Удалённые карточки попадут сюда, их можно вернуть", "Deleted cards land here and can be restored", ja: "削除したカードはここに入り、復元できます", pt: "Cartões excluídos vêm para cá e podem ser restaurados", zh: "删除的卡片会先到这里，可以恢复", es: "Las tarjetas borradas llegan aquí y se pueden restaurar", de: "Gelöschte Karten landen hier und lassen sich wiederherstellen", fr: "Les cartes supprimées arrivent ici et peuvent être restaurées", tr: "Silinen kartlar buraya gelir ve geri yüklenebilir", tw: "刪除的卡片會先到這裡，可以還原", uk: "Видалені картки потраплять сюди, їх можна повернути").into()
+            } else {
+                empty_hint(winrust_common::shortcuts::get(winrust_common::shortcuts::Action::BarSnip))
+            };
             let sr = rc(PAD_X + 12, HEAD_H + 96, PANEL_W - PAD_X - 12, HEAD_H + 146);
             winrust_common::dwrite::draw_text(dc, &empty_s, sr, p.dim, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX);
             return;
@@ -168,11 +196,11 @@ pub(super) unsafe fn paint(hw: HWND) {
             let mut content_r = RECT {
                 left: card.left + crate::sc(12),
                 top: card.top + crate::sc(9),
-            right: lock_rc.left - crate::sc(8),
+            right: if trash_view { pin_rc.left - crate::sc(8) } else { lock_rc.left - crate::sc(8) },
                 bottom: card.bottom - crate::sc(9),
             };
             // The first nine cards carry their Ctrl+digit number; the content steps aside for it.
-            if i < 9 {
+            if !trash_view && i < 9 {
                 let badge = RECT { left: content_r.left, top: content_r.top, right: content_r.left + crate::sc(16), bottom: content_r.top + crate::sc(16) };
                 crate::fill(dc, badge, if is_sel { p.accent } else { crate::mix(bg_c, p.accent, 0.35) }, crate::sc(5));
                 SelectObject(dc, f_small);
@@ -184,7 +212,7 @@ pub(super) unsafe fn paint(hw: HWND) {
                     let kind = classify(s);
                     let text_r = if kind == Kind::Text { content_r } else { RECT { bottom: content_r.bottom - crate::sc(20), ..content_r } };
                     SelectObject(dc, f_body);
-                    winrust_common::dwrite::draw_text(dc, &preview_text(s), text_r, p.text, DT_LEFT | DT_TOP | DT_WORDBREAK | DT_END_ELLIPSIS | DT_NOPREFIX);
+                    winrust_common::dwrite::draw_text(dc, &preview_text(s), text_r, if trash_view { p.dim } else { p.text }, DT_LEFT | DT_TOP | DT_WORDBREAK | DT_END_ELLIPSIS | DT_NOPREFIX);
                     draw_kind(dc, kind, s, content_r, f_small, f_glyph, p.dim, p.accent, card_edge);
                 }
                 Content::Image { thumb, w: iw, h: ih, .. } => {
@@ -206,21 +234,28 @@ pub(super) unsafe fn paint(hw: HWND) {
             crate::text(dc, "\u{E711}", rem_rc, if rem_hot { crate::BAD } else { p.dim }, DT_CENTER);
 
             let pin_hot = hover == Some(Hit::Pin(i));
-            if entry.pinned {
+            if trash_view {
+                if pin_hot { crate::fill(dc, pin_rc, crate::mix(bg_c, p.accent, 0.28), crate::sc(6)); }
+                SelectObject(dc, f_glyph);
+                crate::text(dc, "\u{E7A7}", pin_rc, if pin_hot { p.accent } else { p.dim }, DT_CENTER);
+            } else if entry.pinned {
                 crate::fill(dc, pin_rc, crate::mix(bg_c, p.accent, if pin_hot { 0.28 } else { 0.16 }), crate::sc(6));
             } else if pin_hot {
                 crate::fill(dc, pin_rc, crate::mix(bg_c, p.text, 0.10), crate::sc(6));
             }
             // \u{E718} = Pin (angled), \u{E840} = Pinned (solid/upright) in Segoe MDL2 / Fluent Icons.
-            crate::text(dc, if entry.pinned { "\u{E840}" } else { "\u{E718}" }, pin_rc, if entry.pinned { p.accent } else if pin_hot { p.text } else { p.dim }, DT_CENTER);
-        let lock_hot = hover == Some(Hit::Protect(i));
-        if entry.protected || lock_hot {
+            if !trash_view { crate::text(dc, if entry.pinned { "\u{E840}" } else { "\u{E718}" }, pin_rc, if entry.pinned { p.accent } else if pin_hot { p.text } else { p.dim }, DT_CENTER); }
+        let lock_hot = !trash_view && hover == Some(Hit::Protect(i));
+        if !trash_view && (entry.protected || lock_hot) {
             crate::fill(dc, lock_rc, crate::mix(bg_c, p.accent, if lock_hot { 0.28 } else { 0.16 }), crate::sc(6));
         }
-        let lock = if entry.protected { "\u{E72E}" } else { "\u{E785}" };
-        crate::text(dc, lock, lock_rc, if entry.protected { p.accent } else { p.dim }, DT_CENTER);
+        if !trash_view {
+            crate::text(dc, if entry.protected { "\u{E72E}" } else { "\u{E785}" }, lock_rc, if entry.protected { p.accent } else { p.dim }, DT_CENTER);
+        }
         if lock_hot || pin_hot {
-            let label = if lock_hot {
+            let label = if trash_view {
+                winrust_common::t!("Вернуть в историю", "Restore to history", zh: "恢复到剪贴板历史", tw: "還原到剪貼簿歷史", ja: "履歴に戻す", pt: "Restaurar para o histórico", cs: "Obnovit do historie", es: "Restaurar al historial", de: "In Verlauf wiederherstellen", fr: "Restaurer dans l’historique", tr: "Geçmişe geri yükle", ko: "기록으로 복원", uk: "Повернути в історію")
+            } else if lock_hot {
                 winrust_common::t!("Защита от очистки", "Keep on clear", zh: "防清空，保留原位", tw: "清除時保留", ja: "クリア時に残す", pt: "Manter ao limpar", cs: "Ponechat při vymazání", es: "Conservar al borrar", de: "Beim Leeren behalten", fr: "Garder à l’effacement", tr: "Temizlerken koru", ko: "지울 때 유지", uk: "Захист від очищення")
             } else {
                 winrust_common::t!("Закрепить вверху", "Pin to top", zh: "置顶并防清空", tw: "置頂並保留", ja: "先頭に固定", pt: "Fixar no topo", cs: "Připnout nahoru", es: "Fijar arriba", de: "Oben anheften", fr: "Épingler en haut", tr: "Üste sabitle", ko: "맨 위에 고정", uk: "Закріпити вгорі")

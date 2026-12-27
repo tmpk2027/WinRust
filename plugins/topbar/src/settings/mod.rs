@@ -118,7 +118,7 @@ mod rows_extra;
 mod rows_look;
 mod screenshots;
 mod snapshot;
-mod wnd;
+mod wnd; mod hotcorner_rows;
 #[cfg(test)]
 mod tests;
 

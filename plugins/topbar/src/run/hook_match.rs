@@ -73,9 +73,11 @@ pub(super) fn step_injected_gesture(
     }
 }
 
-/// Ctrl+Esc and nothing else held (Ctrl+Shift+Esc is the Task Manager), unless the user gave it to an action of their own.
+/// The configurable Start key (default Ctrl+Esc; Ctrl+Shift+Esc stays the Task Manager), unless the user gave the
+/// same key to another global action of their own. Disabled or remapped, Ctrl+Esc itself goes back to Windows.
 pub(super) fn ctrl_esc_start(table: &sc::Table, mods: u32, vk: u32) -> bool {
-    mods == sc::MOD_CONTROL && vk == VK_ESCAPE as u32 && !sc::ALL.iter().any(|a| a.global() && table[*a as usize].matches(mods, vk))
+    table[Action::BarStartCtrlEsc as usize].matches(mods, vk)
+        && !sc::ALL.iter().any(|&a| a != Action::BarStartCtrlEsc && a.global() && table[a as usize].matches(mods, vk))
 }
 
 #[test]
@@ -88,7 +90,73 @@ fn ctrl_esc_opens_start_and_its_neighbours_stay_windows_own() {
     }
     assert!(!ctrl_esc_start(&table, sc::MOD_CONTROL, VK_TAB as u32));
     table[Action::BarClip as usize] = sc::Shortcut::new(sc::MOD_CONTROL, ESC);
+    assert!(!ctrl_esc_start(&table, sc::MOD_CONTROL, ESC), "another global action on the key wins");
+    table = sc::ALL.map(|a| a.default());
+    table[Action::BarStartCtrlEsc as usize] = sc::NONE;
+    assert!(!ctrl_esc_start(&table, sc::MOD_CONTROL, ESC), "disabled: Ctrl+Esc is Windows' again");
+    table[Action::BarStartCtrlEsc as usize] = sc::Shortcut::new(sc::MOD_CONTROL | sc::MOD_ALT, ESC);
     assert!(!ctrl_esc_start(&table, sc::MOD_CONTROL, ESC));
+    assert!(ctrl_esc_start(&table, sc::MOD_CONTROL | sc::MOD_ALT, ESC), "the remap opens Start");
+}
+
+/// Task View (default Win+Tab): Explorer's while it runs and the binding is the default, ours without it or on a
+/// remap. Win+Shift+Tab stays a guarded fallback of the default, as before it was registered.
+pub(super) fn matches_task_view(table: &sc::Table, mods: u32, vk: u32, explorer_up: bool) -> bool {
+    let configured = table[Action::BarTaskView as usize];
+    if configured.is_none() {
+        return false;
+    }
+    if configured.matches(mods, vk) {
+        return !explorer_up || configured != Action::BarTaskView.default();
+    }
+    !explorer_up
+        && configured == Action::BarTaskView.default()
+        && mods == sc::MOD_WIN | sc::MOD_SHIFT
+        && vk == VK_TAB as u32
+        && !sc::ALL.iter().any(|&a| a.global() && table[a as usize].matches(mods, vk))
+}
+
+#[test]
+fn task_view_defers_to_explorer_only_on_the_default() {
+    const TAB: u32 = VK_TAB as u32;
+    let mut table = sc::ALL.map(|a| a.default());
+    assert!(matches_task_view(&table, sc::MOD_WIN, TAB, false));
+    assert!(!matches_task_view(&table, sc::MOD_WIN, TAB, true), "Explorer's Task View");
+    assert!(matches_task_view(&table, sc::MOD_WIN | sc::MOD_SHIFT, TAB, false), "the old fallback");
+    assert!(!matches_task_view(&table, sc::MOD_WIN | sc::MOD_SHIFT, TAB, true));
+    assert!(!matches_task_view(&table, sc::MOD_WIN | sc::MOD_CONTROL, TAB, false));
+    table[Action::BarTaskView as usize] = sc::Shortcut::new(sc::MOD_WIN, 0x55); // Win+U
+    assert!(matches_task_view(&table, sc::MOD_WIN, 0x55, true), "a remap is ours also next to Explorer");
+    assert!(!matches_task_view(&table, sc::MOD_WIN, TAB, false), "the old default stops matching");
+    assert!(!matches_task_view(&table, sc::MOD_WIN | sc::MOD_SHIFT, TAB, false), "and so does its fallback");
+    table[Action::BarTaskView as usize] = sc::NONE;
+    assert!(!matches_task_view(&table, sc::MOD_WIN, TAB, false));
+}
+
+/// Win+A / Win+N / Win+P panels (quick settings, notifications, project): Explorer's while it runs and the binding
+/// is the default, ours without it or on a remap. Returns the panel's own key for the WIN_PANEL message.
+pub(super) fn match_panel(table: &sc::Table, mods: u32, vk: u32, explorer_up: bool) -> Option<u32> {
+    [(Action::BarQuickSettings, 0x41), (Action::BarNotifications, 0x4E), (Action::BarProject, 0x50)]
+        .into_iter()
+        .find_map(|(act, panel)| {
+            let configured = table[act as usize];
+            (configured.matches(mods, vk) && (!explorer_up || configured != act.default())).then_some(panel)
+        })
+}
+
+#[test]
+fn panels_defer_to_explorer_only_on_the_default() {
+    let mut table = sc::ALL.map(|a| a.default());
+    for key in [0x41, 0x4E, 0x50] {
+        assert_eq!(match_panel(&table, sc::MOD_WIN, key, false), Some(key));
+        assert_eq!(match_panel(&table, sc::MOD_WIN, key, true), None, "Explorer's panel");
+        assert_eq!(match_panel(&table, sc::MOD_WIN | sc::MOD_SHIFT, key, false), None);
+    }
+    table[Action::BarQuickSettings as usize] = sc::Shortcut::new(sc::MOD_WIN | sc::MOD_ALT, 0x41);
+    assert_eq!(match_panel(&table, sc::MOD_WIN | sc::MOD_ALT, 0x41, true), Some(0x41), "a remap is ours also next to Explorer");
+    assert_eq!(match_panel(&table, sc::MOD_WIN, 0x41, false), None, "the old default stops matching");
+    table[Action::BarNotifications as usize] = sc::NONE;
+    assert_eq!(match_panel(&table, sc::MOD_WIN, 0x4E, false), None);
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

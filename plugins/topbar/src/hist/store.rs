@@ -108,7 +108,8 @@ pub(super) fn toggle_pin(v: &mut [Entry], idx: usize) {
     }
 }
 
-/// Removes a single entry by index.
+/// Removes a single entry by index. (The panel deletes into the trash now; tests use this.)
+#[cfg(test)]
 pub fn remove(v: &mut Vec<Entry>, idx: usize) {
     if idx < v.len() {
         v.remove(idx);
@@ -116,6 +117,7 @@ pub fn remove(v: &mut Vec<Entry>, idx: usize) {
 }
 
 /// Clear only ordinary history. An explicit removal still works for every card.
+#[cfg(test)]
 pub fn clear(v: &mut Vec<Entry>) {
     v.retain(Entry::kept);
 }

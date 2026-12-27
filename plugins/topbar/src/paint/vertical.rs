@@ -63,6 +63,7 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
                 let px = if left { sc(1) } else { cr.right - sc(4) };
                 app_mark(dc, RECT { left: px, top: mid - pl / 2, right: px + sc(3), bottom: mid + pl / 2 }, l.bw, &b.wins, col, act || att, true);
             }
+            if !att { min_frame(dc, r, sc(8), &b.wins); }
         }
     });
 

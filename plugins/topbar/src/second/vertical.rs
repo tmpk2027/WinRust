@@ -206,6 +206,7 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
                 let px = if left { sc(1) } else { cr.right - sc(4) };
                 app_mark(dc, RECT { left: px, top: mid - pl / 2, right: px + sc(3), bottom: mid + pl / 2 }, bh, &b.wins, col, act || att, true);
             }
+            if !att && !away { crate::paint::min_frame(dc, r, rad, &b.wins); }
         }
     });
 

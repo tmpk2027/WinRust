@@ -119,6 +119,7 @@ unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
                     app_pill(dc, RECT { left: x + (bw - pw) / 2, top: bot - bar_mark_gap(), right: x + (bw + pw) / 2, bottom: bot - sc(1) }, bw, &b.wins, if act || att { pal().accent } else { pal().dim }, act || att);
                 }
             }
+            if !att && !away { crate::paint::min_frame(dc, r, rad, &b.wins); }
         }
     });
 

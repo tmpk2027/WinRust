@@ -96,6 +96,7 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
                 let (c, a) = if att { (pal().accent, 1.0) } else { (ink, if act { 0.78 } else if min { 0.3 } else { 0.46 }) };
                 fill_round(dc, cx - w / 2.0, h as f32 - sc(5) as f32 * 0.5 - t, w, t, t / 2.0, c, a);
             }
+            if !att { crate::paint::min_frame(dc, tile(x, l.bw), sc(18), &b.wins); }
         }
     });
     RestoreDC(dc, saved);

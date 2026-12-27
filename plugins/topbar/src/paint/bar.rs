@@ -150,6 +150,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
                     app_pill(dc, RECT { left: x + (bw - pw) / 2, top: py, right: x + (bw + pw) / 2, bottom: py + sc(3) }, bw, &b.wins, col, act || att);
                 }
             }
+            if !att { min_frame(dc, r, rad, &b.wins); } // minimized: green frame; attention keeps its own blink
         }
         if !settled {
             SLIDE.with_borrow_mut(|v| {

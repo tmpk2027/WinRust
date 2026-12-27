@@ -102,8 +102,8 @@ pub(crate) const CLOSE_HOST: u32 = WM_APP + 27; // sent by close_bar: wp 0 = rel
 pub(crate) const HOST_TIMER: usize = 48; // tray host gone with explorer: is the new explorer the shell yet (host_back)
 pub(crate) const EJECT_TIMER: usize = 60; // USB removal: deferred Safely Remove leftover prune (not FLASH_TIMER=47)
 pub(crate) const SNIP: u32 = WM_APP + 13; // posted by the keyboard hook: PrtSc / Win+Shift+S with no explorer to handle them
-pub(crate) static EXPLORER_UP: AtomicBool = AtomicBool::new(true); // explorer's taskbar exists (it handles PrtSc itself then); refreshed by the bar pub(crate) static TRY_MODE: AtomicBool = AtomicBool::new(false); // --try
-
+pub(crate) static EXPLORER_UP: AtomicBool = AtomicBool::new(true); // explorer's taskbar exists (it handles PrtSc itself then); refreshed by the bar
+pub(crate) static TRY_MODE: AtomicBool = AtomicBool::new(false); // --try: a second bar beside Explorer's, changing nothing
 /// Windows' own Win+Space switcher lives in Explorer (#400: seen as the shell with no taskbar but ours).
 pub(crate) fn system_switcher() -> bool {
     EXPLORER_UP.load(Relaxed) || SHELL_EXPLORER.load(Relaxed)

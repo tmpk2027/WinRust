@@ -30,7 +30,7 @@ mod tick;
 mod wnd;
 
 use draw::*;
-pub(crate) use feed::{keys, natural_reminder, note, remind, set_timer, shot, shot_file, toast, update};
+pub(crate) use feed::{keys, natural_reminder, note, remind, set_timer, shot_file, toast, update};
 use feed::{covered, poll_media, vol_glyph};
 use gfx::*;
 use layout::*;
@@ -38,7 +38,7 @@ pub(crate) use layout::{alerting, alerts_enabled, hud_on, preview_size, SIZES};
 use layout::hit;
 use tick::*;
 pub(crate) use wnd::wake;
-use wnd::proc;
+use wnd::{next_output, proc};
 
 const CLASS: &str = "topbar_island";
 const TIMER: usize = 1;

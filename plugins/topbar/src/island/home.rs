@@ -56,7 +56,7 @@ pub(super) fn short_name(path: &str) -> String {
 /// Blocks until the drag ends, like every OLE drag source. False when the file is gone.
 pub(super) unsafe fn drag_out(hwnd: HWND, path: &str) -> bool {
     use windows::{Win32::{System::{Com::IDataObject, Ole::{DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE}}, UI::Shell::{BHID_DataObject, IShellItem, SHCreateItemFromParsingName, SHDoDragDrop}}, core::HSTRING};
-    let Ok(item) = SHCreateItemFromParsingName::<_, IShellItem>(&HSTRING::from(path), None) else { return false };
+    let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(path), None) else { return false };
     let Ok(data) = item.BindToHandler::<IDataObject>(None, &BHID_DataObject) else { return false };
     SHDoDragDrop(Some(windows::Win32::Foundation::HWND(hwnd)), &data, None, DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK).is_ok()
 }
@@ -110,7 +110,7 @@ pub(super) fn peak() -> f32 {
     v
 }
 fn read_peak() -> Option<f32> {
-    use windows::Win32::{Media::Audio::{IAudioMeterInformation, IMMDeviceEnumerator, MMDeviceEnumerator, eConsole, eRender}, System::Com::{CLSCTX_ALL, CoCreateInstance}};
+    use windows::Win32::{Media::Audio::{Endpoints::IAudioMeterInformation, IMMDeviceEnumerator, MMDeviceEnumerator, eConsole, eRender}, System::Com::{CLSCTX_ALL, CoCreateInstance}};
     unsafe {
         let all: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
         let dev = all.GetDefaultAudioEndpoint(eRender, eConsole).ok()?;

@@ -4,7 +4,7 @@
 
 use super::*;
 
-pub(super) fn rows() -> Vec<Row> {
+pub(super) unsafe fn rows() -> Vec<Row> {
     let tb = |f: fn()| move || { f(); relook(true); };
     vec![
         toggle(t!("Квота ИИ", "AI quota", zh: "AI 额度", tw: "AI 額度", es: "Cuota de IA", uk: "Квота ШІ"), crate::opt(Opt::AiWidget) != 0, tb(|| { flip(Opt::AiWidget); crate::widgets::poll(); })).hint(t!("строки «имя использовано/всего» — в topbar-ai-quota.txt, нажмите на виджет", "lines of name used/total live in topbar-ai-quota.txt, click the widget", zh: "每行「名称 已用/总量」写在 topbar-ai-quota.txt，点小部件打开", tw: "每行「名稱 已用/總量」寫在 topbar-ai-quota.txt，按一下小工具開啟", es: "líneas nombre usado/total en topbar-ai-quota.txt, clic en el widget", uk: "рядки «ім'я використано/всього» — у topbar-ai-quota.txt, натисніть віджет")),

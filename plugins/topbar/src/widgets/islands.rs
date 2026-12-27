@@ -110,7 +110,8 @@ fn parse_screen(s: &str, today: &str) -> BTreeMap<String, u64> {
     s.lines().filter_map(|l| {
         let mut it = l.split('\t');
         let (date, app, secs) = (it.next()?, it.next()?, it.next()?);
-        (date == today && !app.is_empty()).then(|| (app.to_string(), secs.parse().ok()?))
+        let secs: u64 = secs.parse().ok()?;
+        (date == today && !app.is_empty()).then(|| (app.to_string(), secs))
     }).collect()
 }
 

@@ -71,7 +71,7 @@ pub(super) fn natural_event(input: &str, today: (i32, i32, i32)) -> Option<((i32
     let low = s.to_lowercase();
     let mut day: Option<(i32, i32, i32)> = None;
     let mut rest = s.to_string();
-    let mut cut = |rest: &mut String, word: &str| {
+    let cut = |rest: &mut String, word: &str| {
         match rest.to_lowercase().find(word) {
             Some(i) if rest.is_char_boundary(i) && rest.is_char_boundary(i + word.len()) => { rest.replace_range(i..i + word.len(), " "); true }
             _ => false,

@@ -48,9 +48,14 @@ thread_local! {
 }
 
 pub(super) fn offset() -> i32 {
-    OFFSET.with(|o| *o.get_or_insert_with(|| {
-        std::fs::read_to_string(crate::appdata_file("topbar-island-x.txt")).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0)
-    }))
+    OFFSET.with(|o| match o.get() {
+        Some(v) => v,
+        None => {
+            let v = std::fs::read_to_string(crate::appdata_file("topbar-island-x.txt")).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
+            o.set(Some(v));
+            v
+        }
+    })
 }
 
 pub(super) fn set_offset(v: i32, save: bool) {

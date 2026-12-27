@@ -162,6 +162,9 @@ pub fn native_uri(page: &str) -> &'static str {
 pub fn open(uri: &str) {
     open_with(uri, !native());
 }
+/// WinRust's own page for `uri` whatever the "Win+I opens" choice is (the desktop menu's Display settings /
+/// Personalize name our pages); Windows' own Settings only when rust-settings is missing or will not start.
+pub fn open_own(uri: &str) { open_with(uri, true); }
 
 /// Windows' own Settings at `uri`, whatever the "Win+I opens" choice is.
 pub fn open_native(uri: &str) {

@@ -42,8 +42,27 @@ pub(super) unsafe fn hide(host: HWND) {
     each(host, |h, _| { ShowWindow(h, SW_HIDE); });
 }
 
+thread_local! {
+    /// How far the user dragged the island from the centre, kept in topbar-island-x.txt.
+    static OFFSET: Cell<Option<i32>> = const { Cell::new(None) };
+}
+
+pub(super) fn offset() -> i32 {
+    OFFSET.with(|o| *o.get_or_insert_with(|| {
+        std::fs::read_to_string(crate::appdata_file("topbar-island-x.txt")).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0)
+    }))
+}
+
+pub(super) fn set_offset(v: i32, save: bool) {
+    OFFSET.with(|o| o.set(Some(v)));
+    if save {
+        let _ = std::fs::write(crate::appdata_file("topbar-island-x.txt"), v.to_string());
+    }
+}
+
 pub(super) fn origin(area: [i32; 4], width: i32, gap: i32) -> POINT {
-    POINT { x: area[0] + (area[2] - area[0] - width) / 2, y: area[1] + gap }
+    let room = ((area[2] - area[0] - width) / 2).max(0);
+    POINT { x: area[0] + room + offset().clamp(-room, room), y: area[1] + gap }
 }
 
 #[cfg(test)]

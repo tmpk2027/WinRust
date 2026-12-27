@@ -121,6 +121,7 @@ pub(super) unsafe fn ensure_visible(sel: usize) {
 }
 
 pub(super) unsafe fn paste_index(idx: usize) {
+    let idx = super::trash::real_index(idx);
     let picked = HIST.with_borrow(|v| v.get(idx).cloned());
     let ctx = PANEL.with_borrow(|p| p.as_ref().map(|s| (s.bar, s.target)));
     close_panel();
@@ -129,6 +130,17 @@ pub(super) unsafe fn paste_index(idx: usize) {
             crate::force_fg(target);
             crate::keys(&[VK_CONTROL, b'V' as u16]);
         }
+    }
+}
+
+/// Ctrl+Enter: put the picked card on the clipboard and close, without pasting it anywhere.
+pub(super) unsafe fn copy_index(idx: usize) {
+    let idx = super::trash::real_index(idx);
+    let picked = HIST.with_borrow(|v| v.get(idx).cloned());
+    let bar = PANEL.with_borrow(|p| p.as_ref().map(|s| s.bar));
+    close_panel();
+    if let (Some(entry), Some(bar)) = (picked, bar) {
+        set_entry(bar, &entry);
     }
 }
 
@@ -173,7 +185,7 @@ pub unsafe fn show(bar: HWND, _cx: i32) {
     }
     apply_window_style(hw, pw_px, ph_px);
 
-    PANEL.set(Some(PanelState { hwnd: hw, bar, target, scroll: 0, sel: 0, hover: None, tracking: false, dragging: false, trash_view: false }));
+    PANEL.set(Some(PanelState { hwnd: hw, bar, target, scroll: 0, sel: 0, hover: None, tracking: false, dragging: false, trash_view: false, filter: 0 }));
     PANEL_HW.store(hw as isize, Ordering::SeqCst);
     ShowWindow(hw, SW_SHOWNOACTIVATE); // never take the foreground: Start (or any input window) stays active
     clicked(); // forget the clicks before

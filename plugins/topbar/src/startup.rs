@@ -39,7 +39,7 @@ pub(crate) unsafe fn apply_main_scale(s: f32) -> bool {
 pub(super) fn run() {
     unsafe {
         // `topbar --activate <app id>`: the short-lived helper of an elevated bar (see activate_app); no bar, no hooks
-        let argv: Vec<String> = winrust_common::launch::args().collect();
+        let argv: Vec<String> = winrust_common::launch::args().collect(); TRY_MODE.store(argv.iter().any(|a| a == "--try"), Relaxed);
         if crate::agent::command_line(&argv) {
             return;
         }
@@ -162,8 +162,8 @@ pub(super) fn run() {
             return;
         }
         // Atomic single-instance guard (FindWindow alone raced when two launchers started us at once); the handle lives until exit.
-        let m = windows_sys::Win32::System::Threading::CreateMutexW(null(), 0, wide("Local\\topbar-single").as_ptr());
-        if m.is_null() || GetLastError() == ERROR_ALREADY_EXISTS || !FindWindowW(wide("topbar").as_ptr(), null()).is_null() {
+        let m = windows_sys::Win32::System::Threading::CreateMutexW(null(), 0, wide(if TRY_MODE.load(Relaxed) { "Local\\topbar-try" } else { "Local\\topbar-single" }).as_ptr());
+        if m.is_null() || GetLastError() == ERROR_ALREADY_EXISTS || (!TRY_MODE.load(Relaxed) && !FindWindowW(wide("topbar").as_ptr(), null()).is_null()) {
             return; // already running
         }
         // our Shell_TrayWnd up before Explorer's kept a sign-in Explorer from becoming the shell (no Settings, no Win+I)
@@ -200,7 +200,7 @@ pub(super) fn run() {
         RegisterClassW(&wc);
         let [bx, by, br, _] = barmon::rect();
         let hwnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_LAYERED, class.as_ptr(), class.as_ptr(), WS_POPUP, bx, by, br - bx, bar_h(), null_mut(), null_mut(), hi, null());
-        create_host();
+        if !TRY_MODE.load(Relaxed) { create_host(); } // --try leaves the tray icons with Explorer
         // The bar may run elevated while apps and explorer do not; UIPI would drop their messages to us (appbar callbacks).
         ChangeWindowMessageFilterEx(hwnd, SH_MSG.get(), MSGFLT_ALLOW, null_mut());
         for m in [CALLBACK, i18n::style::bar_settings_msg()] { ChangeWindowMessageFilterEx(hwnd, m, MSGFLT_ALLOW, null_mut()); }
@@ -220,29 +220,29 @@ pub(super) fn run() {
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(thumbs::pv_proc), hInstance: hi, hCursor: LoadCursorW(null_mut(), IDC_ARROW), lpszClassName: pvc.as_ptr(), ..zeroed() });
         thumbs::PVWND.set(CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, pvc.as_ptr(), null(), WS_POPUP, 0, 0, 1, 1, null_mut(), null_mut(), hi, null()));
         OLD_STATE.set(remember_taskbar_state());
-        appbar_new(hwnd);
+        if !TRY_MODE.load(Relaxed) { appbar_new(hwnd); }
         // Without explorer nobody is the "taskman" window, so Windows treats minimized windows as loose icons and leaves
         // them as caption stubs on the desktop. Becoming that window (what explorer's taskbar does) makes them hide properly
         // and gets us HSHELL_GETMINRECT. Only when explorer's taskbar is absent: with it running its own registration stays.
-        if find_other("Shell_TrayWnd").is_null() {
+        if !TRY_MODE.load(Relaxed) && find_other("Shell_TrayWnd").is_null() {
             if let Some(f) = GetProcAddress(GetModuleHandleW(wide("user32.dll").as_ptr()), b"SetTaskmanWindow\0".as_ptr()) {
                 std::mem::transmute::<_, unsafe extern "system" fn(HWND) -> i32>(f)(hwnd);
             }
         }
         // window events for the shell (minimize target, HSHELL_FLASH): also next to explorer, whose taskbar we hide
         RegisterShellHookWindow(hwnd);
-        hide_taskbar();
+        if !TRY_MODE.load(Relaxed) { hide_taskbar(); } // --try changes nothing
         lang::init(hwnd); refresh_lang();
         listen_unlock(hwnd);
         place(hwnd);
         tiler::load(); refresh(); // the tiler first: before the first look at the windows
         update_remote_fg(GetForegroundWindow());
         quick::refresh();
-        announce(); // apps already running re-add their icons to us
+        if !TRY_MODE.load(Relaxed) { announce(); } // apps already running re-add their icons to us
         SetTimer(hwnd, 1, 1000, None); // status poll; windows come from win_event
         SetTimer(hwnd, LANG_TIMER, lang::LANG_FAST_MS, None); // lang_ready slows it down when nothing needs the fast tick
         BAR.store(hwnd as isize, Relaxed);
-        touchpad::start(hwnd); // the three-finger swipes Explorer cannot do (or does with its own switcher) without its taskbar
+        if !TRY_MODE.load(Relaxed) { touchpad::start(hwnd); } // the three-finger swipes Explorer cannot do (or does with its own switcher) without its taskbar
         i18n::shortcuts::allow_broadcast(hwnd as _); // the bar may run elevated, rust-shortcuts does not
         shared::let_users_write();
         hist::init(hwnd);
@@ -267,7 +267,7 @@ pub(super) fn run() {
             set_opt(Opt::ShotKey, 0);
         }
         snip::watch_external_capture();
-        thread::spawn(|| {
+        if !TRY_MODE.load(Relaxed) { thread::spawn(|| {
             // every key waits for this thread: a game using all cores must not delay it (#308)
             windows_sys::Win32::System::Threading::SetThreadPriority(windows_sys::Win32::System::Threading::GetCurrentThread(), 15); // THREAD_PRIORITY_TIME_CRITICAL
             let mut hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb_hook), GetModuleHandleW(null()), 0);
@@ -289,7 +289,7 @@ pub(super) fn run() {
                     }
                 }
             }
-        });
+        }); }
         let mut m: MSG = zeroed();
         while winrust_common::msg::next(&mut m) {
             if fly::start_admin_key(&m) { continue; }

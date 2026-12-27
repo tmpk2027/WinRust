@@ -280,7 +280,6 @@ fn port_move_cards() {
 }
 
 pub(super) unsafe fn begin_drag(hwnd: HWND, x: i32, y: i32) {
-    if i18n::reg::get_dword(r"HKCU\Software\WinRust\Enhancements", "DragPreviews") != Some(1) { return; }
     let source = PV.with_borrow(|p| {
         let k = card_at(&p.rects, x, y)?;
         let rect = p.rects.get(k)?;

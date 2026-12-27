@@ -158,6 +158,9 @@ pub(crate) unsafe fn fly_toggle() {
     SetForegroundWindow(w); // Escape dismisses the panel while it has focus
 }
 
+/// Win+B: open the overflow with its first icon focused for the arrows.
+pub(crate) unsafe fn fly_focus_first() { let w = TRAYFLY.get(); if IsWindowVisible(w) == 0 { fly_toggle(); } FHOT.set(if over_idx().is_empty() { -1 } else { 0 }); SetForegroundWindow(w); InvalidateRect(w, null(), 0); }
+
 /// The open tray flyout goes above `cx` (screen x) of another monitor's bar, where its chevron was clicked.
 pub(crate) unsafe fn fly_over(bar: HWND, cx: i32) {
     let w = TRAYFLY.get();

@@ -122,8 +122,8 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
         0 if left => if !start_program::open_chosen() { fly::toggle_click(fly::Kind::Start) },
         0 => start_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), 0)),
         1.. => {
-            if mid && opt(Opt::MidNew) == 2 { return; }
-            if mid && opt(Opt::MidNew) == 1 {
+            if mid && crate::mid_click() == 2 { return; }
+            if mid && crate::mid_click() == 1 {
                 if let Some(button) = button_key(h) {
                     launch_instance(button);
                 }

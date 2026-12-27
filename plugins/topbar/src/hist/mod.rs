@@ -90,6 +90,18 @@ pub(super) struct PanelState {
     pub(super) tracking: bool,
     pub(super) dragging: bool,
     pub(super) trash_view: bool,
+    /// Ctrl+Tab filter: 0 all, 1 pictures, 2 texts, 3 files (paths).
+    pub(super) filter: u8,
+}
+
+/// Whether an entry belongs to Ctrl+Tab filter `f` (0 all, 1 pictures, 2 texts, 3 files).
+pub(super) fn in_filter(e: &Entry, f: u8) -> bool {
+    match f {
+        1 => matches!(e.content, Content::Image { .. }),
+        2 => matches!(&e.content, Content::Text(s) if classify::classify(s) != classify::Kind::Path),
+        3 => matches!(&e.content, Content::Text(s) if classify::classify(s) == classify::Kind::Path),
+        _ => true,
+    }
 }
 
 thread_local! {
@@ -115,11 +127,6 @@ pub unsafe fn invalidate() {
 
 /// True while the no-activate panel is open; the keyboard hook thread calls this to decide
 /// whether to route navigation keys to it instead of the focused window underneath.
-/// The newest copied text (the island's home panel shows it; Win+V has the whole list).
-pub(crate) fn recent_text() -> Option<String> {
-    HIST.with_borrow(|v| v.iter().find_map(|e| match &e.content { Content::Text(t) => Some(t.clone()), Content::Image { .. } => None }))
-}
-
 pub fn is_open() -> bool {
     PANEL_HW.load(Ordering::SeqCst) != 0
 }

@@ -57,7 +57,7 @@ pub(crate) fn smooth_default_opt(o: Opt) -> bool { matches!(o, Opt::Island | Opt
 pub(super) static OPT_TOUCHED: std::sync::OnceLock<[std::sync::atomic::AtomicBool; OPTS.len()]> = std::sync::OnceLock::new();
 pub(crate) fn opt_touched(o: Opt) -> bool { OPT_TOUCHED.get_or_init(|| OPTS.map(|(_, f)| std::sync::atomic::AtomicBool::new(appdata_file(f).exists())))[o as usize].load(Relaxed) }
 /// A Smooth-default option as the user left it: their switch wins, the default fills only the untouched.
-pub(crate) fn opt_smooth(o: Opt) -> bool { opt(o) != 0 || (crate::smooth_style() && !opt_touched(o)) }
+pub(crate) fn opt_smooth(o: Opt) -> bool { opt(o) != 0 || (crate::smooth_style() && !opt_touched(o)) } pub(crate) fn mid_click() -> u32 { if opt_touched(Opt::MidNew) { opt(Opt::MidNew) } else { 1 } } // middle click: 0 close, 1 new window (default), 2 nothing
 
 /// Windows-style Start's Recent layout. The original toggle saved 1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

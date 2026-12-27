@@ -110,7 +110,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
                 fill(dc, r, base, rad);
             }
             if att {
-                fill(dc, r, mix(pal().bg, pal().accent, 0.4), rad);
+                fill(dc, r, mix(pal().bg, crate::attention::AMBER, 0.45), rad); // wants attention: amber, not the accent
             }
             if i == 0 {
                 // Windows logo in four tiles, lit from the top left; grows a little on hover, squeezes on click
@@ -140,8 +140,10 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
                 let want = bar_compact_icon();
                 // Smooth: 4 px of air inside the island card, icon centred (the plain styles' nudge clipped it)
                 let (air, lift) = if smooth_style() { (sc(8), 0) } else { (sc(4), sc(2) + (sc(1) as f32 * th) as i32) };
-                let isz = (want.min(bw - sc(6)).min(bot - top - air) as f32 * (1.0 - 0.10 * tp)) as i32;
-                task_icon(dc, ic, x + (bw - isz) / 2, mid - isz / 2 - lift, isz, att, &b.wins);
+                let grow = if winrust_common::motion::enabled() { 1.0 + 0.18 * th } else { 1.0 }; // grow on hover; hop on click
+                let isz = (((want as f32 * grow) as i32).min(bw - sc(2)).min(bot - top - sc(2)) as f32 * (1.0 - 0.06 * tp)) as i32;
+                let hop = ((tp * std::f32::consts::PI).sin() * sc(3) as f32) as i32;
+                task_icon(dc, ic, x + (bw - isz) / 2, mid - isz / 2 - lift - hop, isz, att, &b.wins);
                 if !b.wins.is_empty() {
                     let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
                     let pw = sc(6); // fixed short pill: active shows by colour (accent), never by stretching

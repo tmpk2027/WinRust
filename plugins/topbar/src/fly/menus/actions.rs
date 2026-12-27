@@ -123,9 +123,31 @@ pub(crate) unsafe fn output_menu(back: bool) {
     let bar = if back { second_bar() } else { None };
     MENU_ADD.set((if devices.iter().any(|d| d.name.chars().count() > 26) { 80 } else { 0 }, 0));
     let head = (null_mut(), "\u{E767}", output_title().into(), String::new());
-    let rows = output_items(&devices);
+    let mut rows = output_items(&devices);
+    // per-app volume under the outputs: a click steps that app down (100 -> 75 -> 50 -> 25 -> 0 -> 100)
+    let apps = audio::app_volumes();
+    if !apps.is_empty() {
+        rows.push(MItem::head(t!("Громкость приложений", "App volume", ja: "アプリの音量", pt: "Volume dos apps", zh: "应用音量", es: "Volumen de apps", de: "App-Lautstärke", fr: "Volume des applications", tr: "Uygulama sesi", tw: "應用程式音量", uk: "Гучність застосунків")));
+        for a in &apps {
+            let name = i18n::proc::exe_name(a.pid).unwrap_or_else(|| a.pid.to_string());
+            let pct = (a.volume * 100.0).round() as i32;
+            rows.push(MItem::new(format!("{name} · {pct}%{}", if a.muted { " (muted)" } else { "" })));
+        }
+    }
+    let ndev = devices.len();
     // Keep the original IDs even if a headset disconnects while the menu is open.
     let pick = move |i: usize| {
+        if i > ndev {
+            // an app-volume row (ndev is the separator): step it down, wrapping back to full
+            if let Some(a) = apps.get(i - ndev - 1) {
+                let next = if a.volume > 0.99 { 0.75 } else if a.volume > 0.74 { 0.5 } else if a.volume > 0.49 { 0.25 } else if a.volume > 0.24 { 0.0 } else { 1.0 };
+                audio::set_app_volume(a.pid, next);
+            }
+            if back {
+                toggle_on(Kind::Quick, bar);
+            }
+            return;
+        }
         let Some(dev) = devices.get(i) else { return };
         let current = audio::default_device(false).and_then(|d| audio::dev_id(&d));
         if current.as_ref() != Some(&dev.id) && !audio::set_default(&dev.id) {

@@ -125,7 +125,11 @@ pub(super) unsafe fn paint(hw: HWND) {
         let n = trash_n;
         winrust_common::tf!("Корзина ({n})", "Trash ({n})", ja: "ごみ箱 ({n})", pt: "Lixeira ({n})", zh: "回收站 ({n})", es: "Papelera ({n})", de: "Papierkorb ({n})", fr: "Corbeille ({n})", tr: "Geri Dönüşüm Kutusu ({n})", tw: "資源回收筒 ({n})", uk: "Кошик ({n})")
     } else {
-        winrust_common::t!("Буфер обмена", "Clipboard", ja: "クリップボード", pt: "Área de transferência", zh: "剪贴板", es: "Portapapeles", de: "Zwischenablage", fr: "Presse-papiers", tr: "Pano", tw: "剪貼簿", uk: "Буфер обміну").into()
+        let base = winrust_common::t!("Буфер обмена", "Clipboard", ja: "クリップボード", pt: "Área de transferência", zh: "剪贴板", es: "Portapapeles", de: "Zwischenablage", fr: "Presse-papiers", tr: "Pano", tw: "剪貼簿", uk: "Буфер обміну");
+        match PANEL.with_borrow(|p| p.as_ref().map_or(0, |s| s.filter)) { // Ctrl+Tab filter in the title
+            1 => format!("{base} · {}", winrust_common::t!("картинки", "pictures", ja: "画像", pt: "imagens", zh: "图片", es: "imágenes", de: "Bilder", fr: "images", tr: "resimler", tw: "圖片", uk: "зображення")), 2 => format!("{base} · {}", winrust_common::t!("тексты", "texts", ja: "テキスト", pt: "textos", zh: "文本", es: "textos", de: "Texte", fr: "textes", tr: "metinler", tw: "文字", uk: "тексти")),
+            3 => format!("{base} · {}", winrust_common::t!("файлы", "files", ja: "ファイル", pt: "arquivos", zh: "文件", es: "archivos", de: "Dateien", fr: "fichiers", tr: "dosyalar", tw: "檔案", uk: "файли")), _ => base.into(),
+        }
     };
     crate::text(dc, &title, rc(PAD_X + 26, 30, PANEL_W - PAD_X - 130, 56), p.text, DT_LEFT);
 

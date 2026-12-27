@@ -211,6 +211,10 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
         }
         return true;
     }
+    if (!EXPLORER_UP.load(Relaxed) || sc::cached(Action::BarTrayFocus) != Action::BarTrayFocus.default()) && is(Action::BarTrayFocus) {
+        if first_press(&WIN_HELD, k.vkCode, down0) { eat_win(); PostMessageW(BAR.load(Relaxed) as HWND, WIN_PANEL, 0x42, 0); }
+        return true;
+    }
     // Win+. / Win+;: emoji picker is Explorer's; without it, ours (#581)
     // (a shortcut of the user's own is ours also while Explorer runs: Explorer does not know it)
     if matches_emoji_hook(&sc::cached_table(), cur, k.vkCode, EXPLORER_UP.load(Relaxed), opt(Opt::NoEmoji) != 0) {

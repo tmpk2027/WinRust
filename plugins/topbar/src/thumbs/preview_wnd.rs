@@ -184,7 +184,14 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
         }
         WM_LBUTTONUP | WM_MBUTTONUP => release(hwnd, msg, x, y),
         WM_TIMER if wp == 1 => {
-            if DRAG_CARD.get().is_some() && GetCapture() == hwnd { return 0; }
+            if DRAG_CARD.get().is_some() && GetCapture() == hwnd {
+                if GetAsyncKeyState(VK_ESCAPE as i32) < 0 {
+                    DRAG_CARD.set(None); // Esc puts it back: nothing has moved yet
+                    ReleaseCapture();
+                    hide_preview();
+                }
+                return 0;
+            }
             let mut pt = POINT { x: 0, y: 0 };
             GetCursorPos(&mut pt);
             let mut wr: RECT = zeroed();

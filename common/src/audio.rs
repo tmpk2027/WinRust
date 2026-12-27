@@ -86,3 +86,59 @@ pub fn set_default(id: &str) -> bool {
         [eConsole, eMultimedia, eCommunications].iter().all(|r| pc.SetDefaultEndpoint(PCWSTR(w.as_ptr()), r.0).is_ok())
     }
 }
+
+/// One app's playback session on the default output: its process, volume 0..1 and mute.
+pub struct AppVol {
+    pub pid: u32,
+    pub volume: f32,
+    pub muted: bool,
+}
+
+fn sessions() -> Vec<(u32, windows::Win32::Media::Audio::ISimpleAudioVolume)> {
+    use windows::Win32::Media::Audio::{IAudioSessionControl2, IAudioSessionManager2, ISimpleAudioVolume};
+    use windows::core::Interface;
+    let Some(dev) = default_device(false) else { return vec![] };
+    let Ok(mgr) = (unsafe { dev.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) }) else { return vec![] };
+    let Ok(en) = (unsafe { mgr.GetSessionEnumerator() }) else { return vec![] };
+    let n = unsafe { en.GetCount() }.unwrap_or(0);
+    let mut out = Vec::new();
+    for i in 0..n {
+        let Ok(s) = (unsafe { en.GetSession(i) }) else { continue };
+        let Ok(c2) = s.cast::<IAudioSessionControl2>() else { continue };
+        let pid = unsafe { c2.GetProcessId() }.unwrap_or(0);
+        if pid == 0 || pid == std::process::id() {
+            continue; // the system sounds session and our own
+        }
+        if let Ok(v) = s.cast::<ISimpleAudioVolume>() {
+            out.push((pid, v));
+        }
+    }
+    out
+}
+
+/// Every app playing (or ready to play) on the default output, one row per process.
+pub fn app_volumes() -> Vec<AppVol> {
+    let mut out: Vec<AppVol> = Vec::new();
+    for (pid, v) in sessions() {
+        if out.iter().any(|a: &AppVol| a.pid == pid) {
+            continue;
+        }
+        out.push(AppVol {
+            pid,
+            volume: unsafe { v.GetMasterVolume() }.unwrap_or(1.0).clamp(0.0, 1.0),
+            muted: unsafe { v.GetMute() }.map(|b| b.as_bool()).unwrap_or(false),
+        });
+    }
+    out
+}
+
+/// Sets one app's volume (0..1) on the default output; false when it has no session there.
+pub fn set_app_volume(pid: u32, volume: f32) -> bool {
+    let mut any = false;
+    for (p, v) in sessions() {
+        if p == pid {
+            any |= unsafe { v.SetMasterVolume(volume.clamp(0.0, 1.0), std::ptr::null()) }.is_ok();
+        }
+    }
+    any
+}

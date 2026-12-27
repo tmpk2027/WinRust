@@ -147,7 +147,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
                 fly::toggle(fly::Kind::Cal);
                 dim::wake(hwnd);
             }
-            0x50 => fly::project(),
+            0x50 => fly::project(), 0x42 => { popups::fly_focus_first(); dim::wake(hwnd); } // Win+B: tray focus
             _ => {}
         },
         WIN_EMOJI => {

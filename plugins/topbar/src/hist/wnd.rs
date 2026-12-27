@@ -35,6 +35,7 @@ unsafe fn delete_at(hw: HWND, idx: usize) {
         super::trash::purge(idx);
         resize_and_repaint(hw);
     } else {
+        let idx = super::trash::real_index(idx);
         mutate(hw, |v| { super::trash::remove_to_trash(v, idx); });
     }
 }
@@ -53,9 +54,20 @@ unsafe fn on_key(hw: HWND, vk: u16) {
     let len = super::trash::with_list(|v| v.len());
     // Ctrl+1..9 (forwarded with CTRL_KEY set) pastes that card at once; past the end, nothing happens.
     if vk & CTRL_KEY != 0 {
-        let digit = vk & !CTRL_KEY;
-        if !trash_view && (VK_1..=VK_9).contains(&digit) && ((digit - VK_1) as usize) < len {
-            paste_index((digit - VK_1) as usize);
+        let key = vk & !CTRL_KEY;
+        let sel = PANEL.with_borrow(|p| p.as_ref().map_or(0, |st| st.sel));
+        if trash_view {
+            return;
+        }
+        match key {
+            VK_1..=VK_9 if ((key - VK_1) as usize) < len => paste_index((key - VK_1) as usize),
+            VK_RETURN if len > 0 => copy_index(sel), // Ctrl+Enter: copy only, no paste
+            VK_P if len > 0 => { let idx = super::trash::real_index(sel); mutate(hw, |v| toggle_pin(v, idx)); } // Ctrl+P: keep / unkeep
+            VK_TAB => { // Ctrl+Tab: all -> pictures -> texts -> files -> all
+                PANEL.with_borrow_mut(|p| if let Some(st) = p.as_mut() { st.filter = (st.filter + 1) % 4; st.sel = 0; st.scroll = 0; st.hover = None; });
+                resize_and_repaint(hw);
+            }
+            _ => {}
         }
         return;
     }
@@ -196,7 +208,7 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
                 Some(Hit::Clear) => mutate(hw, super::trash::clear_to_trash),
                 Some(Hit::Remove(i)) => delete_at(hw, i),
                 Some(Hit::Protect(i)) => {
-                    HIST.with_borrow_mut(|v| toggle_protection(v, i));
+                    let i = super::trash::real_index(i); HIST.with_borrow_mut(|v| toggle_protection(v, i));
                     resize_and_repaint(hw);
                 }
                 // In the trash the pin slot is Restore, and clicking the card restores too.
@@ -204,7 +216,7 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
                     super::trash::restore(i);
                     resize_and_repaint(hw);
                 }
-                Some(Hit::Pin(i)) => mutate(hw, |v| toggle_pin(v, i)),
+                Some(Hit::Pin(i)) => { let i = super::trash::real_index(i); mutate(hw, |v| toggle_pin(v, i)); }
                 Some(Hit::Card(i)) => paste_index(i),
                 None => {}
             }
@@ -213,13 +225,14 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
         WM_RBUTTONUP => {
             let hit = current_hit(x, y);
             if let Some(Hit::Protect(i)) = hit {
-                HIST.with_borrow_mut(|v| toggle_protection(v, i));
+                let i = super::trash::real_index(i); HIST.with_borrow_mut(|v| toggle_protection(v, i));
                 resize_and_repaint(hw);
             } else if let Some(Hit::Card(i) | Hit::Pin(i) | Hit::Remove(i)) = hit {
                 if super::trash::showing() {
                     super::trash::restore(i);
                     resize_and_repaint(hw);
                 } else {
+                    let i = super::trash::real_index(i);
                     mutate(hw, |v| toggle_pin(v, i));
                 }
             }

@@ -187,6 +187,100 @@ pub fn bmp(changed: bool) -> Option<PathBuf> {
     dst.is_file().then_some(dst)
 }
 
+/// The wallpaper's own colour as a COLORREF: sampled on a grid, saturated pixels weigh most, so a
+/// grey photo gives its one coloured subject and a plain grey one gives None. Cached by the
+/// picture's stamp, so calling it on every paint costs a registry read at most.
+pub fn accent() -> Option<u32> {
+    use std::sync::Mutex;
+    static CACHE: Mutex<Option<((Option<PathBuf>, Option<SystemTime>), Option<u32>)>> = Mutex::new(None);
+    static CHECKED: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+    if let Ok(mut at) = CHECKED.lock() {
+        // pal() asks on every paint: re-read the stamp at most every two seconds
+        if at.is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(2)) {
+            if let Ok(c) = CACHE.lock() {
+                if let Some((_, v)) = &*c {
+                    return *v;
+                }
+            }
+        }
+        *at = Some(std::time::Instant::now());
+    }
+    let stamp = stamp();
+    if let Ok(c) = CACHE.lock() {
+        if let Some((s, v)) = &*c {
+            if *s == stamp {
+                return *v;
+            }
+        }
+    }
+    let v = stamp.0.as_deref().and_then(sample_accent);
+    if let Ok(mut c) = CACHE.lock() {
+        *c = Some((stamp, v));
+    }
+    v
+}
+
+fn sample_accent(p: &Path) -> Option<u32> {
+    use windows_sys::Win32::Graphics::GdiPlus::*;
+    unsafe {
+        let (mut token, mut input): (usize, GdiplusStartupInput) = (0, std::mem::zeroed());
+        input.GdiplusVersion = 1;
+        if GdiplusStartup(&mut token, &input, ptr::null_mut()) != 0 {
+            return None;
+        }
+        let mut img = ptr::null_mut();
+        let mut out = None;
+        if GdipCreateBitmapFromFile(wide(&p.to_string_lossy()).as_ptr(), &mut img) == 0 && !img.is_null() {
+            let (mut w, mut h) = (0u32, 0u32);
+            GdipGetImageWidth(img.cast(), &mut w);
+            GdipGetImageHeight(img.cast(), &mut h);
+            if w > 0 && h > 0 {
+                let mut px = Vec::with_capacity(32 * 32);
+                for gy in 0..32 {
+                    for gx in 0..32 {
+                        let mut argb = 0u32;
+                        if GdipBitmapGetPixel(img, (gx * w / 32) as i32, (gy * h / 32) as i32, &mut argb) == 0 {
+                            px.push(argb);
+                        }
+                    }
+                }
+                out = accent_of(&px);
+            }
+            GdipDisposeImage(img.cast());
+        }
+        GdiplusShutdown(token);
+        out
+    }
+}
+
+/// Saturation-weighted average of ARGB pixels, lifted to a readable accent; None when the picture
+/// is (nearly) grey. Pure, so it is tested on any host.
+fn accent_of(px: &[u32]) -> Option<u32> {
+    let (mut r, mut g, mut b, mut wsum) = (0f64, 0f64, 0f64, 0f64);
+    for &p in px {
+        let (pr, pg, pb) = ((p >> 16 & 255) as f64, (p >> 8 & 255) as f64, (p & 255) as f64);
+        let (hi, lo) = (pr.max(pg).max(pb), pr.min(pg).min(pb));
+        let sat = if hi > 0.0 { (hi - lo) / hi } else { 0.0 };
+        let w = sat * sat;
+        if w < 0.02 {
+            continue;
+        }
+        r += pr * w;
+        g += pg * w;
+        b += pb * w;
+        wsum += w;
+    }
+    if wsum < 1.0 {
+        return None;
+    }
+    let (r, g, b) = (r / wsum, g / wsum, b / wsum);
+    // lift toward a bright accent while keeping the hue: scale so the strongest channel is 235
+    let hi = r.max(g).max(b).max(1.0);
+    let k = 235.0 / hi;
+    let c = |v: f64| (v * k).clamp(0.0, 255.0) as u32;
+    Some(c(r) | c(g) << 8 | c(b) << 16)
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -196,6 +290,18 @@ mod tests {
         assert_eq!(list, [("A".to_owned(), PathBuf::from(r"C:\a b.png")), ("B".to_owned(), PathBuf::from(r"C:\b.jpg"))]);
         let list = super::with_screen(list, "a", Path::new(r"C:\new.png"));
         assert_eq!(list, [("B".to_owned(), PathBuf::from(r"C:\b.jpg")), ("a".to_owned(), PathBuf::from(r"C:\new.png"))]);
+    }
+
+    #[test]
+    fn the_accent_follows_the_coloured_part_of_the_wallpaper() {
+        let blue = 0xFF20_60C0u32;
+        let grey = 0xFF80_8080u32;
+        let px: Vec<u32> = std::iter::repeat_n(grey, 900).chain(std::iter::repeat_n(blue, 124)).collect();
+        let a = super::accent_of(&px).unwrap();
+        let (r, g, b) = (a & 255, a >> 8 & 255, a >> 16 & 255);
+        assert!(b > g && g > r && b >= 230, "blue lifted: {r} {g} {b}");
+        assert_eq!(super::accent_of(&[grey; 64]), None); // a grey picture keeps the style accent
+        assert_eq!(super::accent_of(&[]), None);
     }
 
     #[test]

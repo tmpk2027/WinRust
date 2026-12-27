@@ -143,7 +143,8 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
             if down0 && crate::hist::is_open() && GetAsyncKeyState(VK_LWIN as i32) >= 0 && GetAsyncKeyState(VK_RWIN as i32) >= 0 && GetAsyncKeyState(VK_MENU as i32) >= 0 {
                 let ctrl = GetAsyncKeyState(VK_CONTROL as i32) < 0;
                 let jump = ctrl && GetAsyncKeyState(VK_SHIFT as i32) >= 0;
-                let fwd = if jump { digit.map(|d| d | crate::hist::CTRL_KEY) } else if !ctrl && matches!(k.vkCode as u16, VK_UP | VK_DOWN | VK_RETURN | VK_DELETE | VK_ESCAPE) { Some(k.vkCode as u16) } else { None };
+                let ctrl_key = jump && matches!(k.vkCode as u16, VK_RETURN | VK_TAB | 0x50); // Ctrl+Enter copy only, Ctrl+Tab filter, Ctrl+P pin
+                let fwd = if jump { digit.map(|d| d | crate::hist::CTRL_KEY).or_else(|| ctrl_key.then_some(k.vkCode as u16 | crate::hist::CTRL_KEY)) } else if !ctrl && matches!(k.vkCode as u16, VK_UP | VK_DOWN | VK_RETURN | VK_DELETE | VK_ESCAPE) { Some(k.vkCode as u16) } else { None };
                 if let Some(fwd) = fwd {
                     crate::hist::forward_key(fwd);
                     if jump { SWALLOWED_KEYS.with_borrow_mut(|keys| if !keys.contains(&k.vkCode) { keys.push(k.vkCode) }); }

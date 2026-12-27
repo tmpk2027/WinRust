@@ -17,9 +17,7 @@ use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeyState};
 
 mod card;
-mod home;
-mod input;
-mod pure;
+mod drag;
 mod draw;
 mod feed;
 mod gfx;
@@ -29,7 +27,7 @@ mod tick;
 mod wnd;
 
 use draw::*;
-pub(crate) use feed::{keys, natural_reminder, note, remind, set_timer, shot, shot_file, toast, update};
+pub(crate) use feed::{keys, note, remind, set_timer, shot, toast, update};
 use feed::{covered, poll_media, vol_glyph};
 use gfx::*;
 use layout::*;
@@ -72,8 +70,8 @@ const COMPACT_WIDE: (f32, f32) = (172.0, 24.0); // the clock pill while music pl
 const COMPACT_STATS: (f32, f32) = (360.0, 24.0); // the clock pill with the PC's stats (IslandStats): wide enough for CPU, RAM, GPU and the network at their widest
 const COMPACT_AGENT: (f32, f32) = (300.0, 24.0); // the Claude Code status pill: its own width, not the stats pill's
 const HUD: (f32, f32) = (196.0, 28.0); // a change, shown for a moment
-const EXPANDED: (f32, f32) = (340.0, 168.0); // with a player: track, waveform, home lines, position, controls
-const EXPANDED_IDLE: (f32, f32) = (324.0, 146.0); // nothing playing: the time, the home lines, the buttons, the date
+const EXPANDED: (f32, f32) = (304.0, 106.0); // with a player: track, position, controls
+const EXPANDED_IDLE: (f32, f32) = (288.0, 82.0); // nothing playing: the time, the buttons, the date
 const TOP_GAP: f32 = 5.0; // above a floating island
 const NOTCH_EXTRA: f32 = 4.0; // a notch is a little taller: its top half sits under the screen edge
 const NUB_ALPHA: f32 = 0.5;
@@ -109,8 +107,6 @@ enum Btn {
     Output,
     Shot,
     Timer,
-    Focus, // focus mode: 25 min work / 5 min break, alerts held back while working
-    Stash, // files dropped on the pill: drag the newest back out, right click clears
     Date, // the date under the clock: opens the month
     Deny,
     Term,
@@ -129,13 +125,6 @@ enum Prio {
 }
 
 /// A change the island shows for a moment: an icon with a level (0..100) or, when the level is -1, a line of text.
-/// What clicking (or dragging) a shown change does.
-#[derive(Clone, PartialEq, Debug)]
-enum HudAction {
-    Code(String), // a login code from a local notification: click copies it, it never leaves the machine
-    Shot(String), // a fresh screenshot/recording file: drag it out, click opens the editor (annotate)
-}
-
 struct Hud {
     glyph: &'static str,
     text: String,
@@ -144,7 +133,6 @@ struct Hud {
     paused: Option<u64>,
     key: bool, // the answer to a key the user just pressed: shown over a fullscreen app as well (stays_away)
     prio: Prio,
-    action: Option<HudAction>,
 }
 
 /// Who has the screen, as far as the island cares.
@@ -198,10 +186,6 @@ struct State {
     last_top: u64,
     burst: u64,     // a volume key was pressed: look often until this tick
     timer_end: u64, // the tick the timer runs out at, 0 = no timer
-    focus_on: bool, focus_break: bool, focus_round: u32, // focus mode riding on the timer
-    priv_seen: (bool, bool), // microphone / camera in use as last announced
-    drag: Option<(String, i32, i32)>, // a file pressed on the island, drags out past a few px
-    seek_drag: bool, // the pointer is scrubbing the track position
     // what watch() saw last, to notice a change
     vol: Option<(i32, bool)>,
     out: String,
@@ -215,7 +199,7 @@ thread_local! {
     static ST: RefCell<State> = const { RefCell::new(State {
         hwnd: null_mut(), w: 0.0, h: 0.0, vw: 0.0, vh: 0.0, alpha: 0.0, hover: false, pinned: false, block: false, enter: 0, left: 0, pt: (0, 0), moved: 0,
         hot: None, hud: None, track: String::new(), phase: 0.0, shown: false, through: true, dirty: false, last_frame: None, last_draw: 0,
-        last_poll: 0, last_watch: 0, last_top: 0, burst: 0, timer_end: 0, focus_on: false, focus_break: false, focus_round: 0, priv_seen: (false, false), drag: None, seek_drag: false, vol: None, out: String::new(), ac: None, bright: None,
+        last_poll: 0, last_watch: 0, last_top: 0, burst: 0, timer_end: 0, vol: None, out: String::new(), ac: None, bright: None,
         last_bright: 0, out_until: 0,
     }) };
 }
@@ -231,7 +215,7 @@ mod tests {
 
     #[test]
     fn hovering_preserves_the_remaining_alert_time() {
-        let mut hud = Hud { glyph: "", text: String::new(), level: -1, until: 300, paused: None, key: false, prio: Prio::Note, action: None };
+        let mut hud = Hud { glyph: "", text: String::new(), level: -1, until: 300, paused: None, key: false, prio: Prio::Note };
         hud.hold(250, true);
         hud.hold(720, true);
         assert!(!hud.expired(720));
@@ -361,7 +345,7 @@ mod tests {
                 let (w, h) = (sc(size.0 as i32), sc(size.1 as i32));
                 let b = buttons(w, h, has_media, timer, date_w);
                 // the date is a button only without a player, and only once it has been drawn
-                assert_eq!(b.len(), if has_media { 10 } else if date_w > 0 { 7 } else { 6 });
+                assert_eq!(b.len(), if has_media { 8 } else if date_w > 0 { 5 } else { 4 });
                 assert!(b.iter().all(|(r, _)| r.left >= 0 && r.right <= w && r.top >= 0 && r.bottom <= h && r.left < r.right));
                 for (i, (a, _)) in b.iter().enumerate() {
                     for (c, _) in &b[i + 1..] {

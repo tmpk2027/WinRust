@@ -290,7 +290,9 @@ pub(super) unsafe fn bar_top() -> i32 {
     if let Some((_, y)) = dragbar::free_clamped((bar_x_w().1, bar_h())) {
         return y;
     }
-    if at_top() { barmon::top() } else { barmon::top() + barmon::height() - bar_h() - dock_gap() }
+    // --try sits beside the Windows taskbar: on the work area's bottom edge, above it
+    let mut work: RECT = zeroed();
+    if at_top() { barmon::top() } else if TRY_MODE.load(Relaxed) && SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut work as *mut _ as *mut _, 0) != 0 && work.bottom > barmon::top() { work.bottom - bar_h() - dock_gap() } else { barmon::top() + barmon::height() - bar_h() - dock_gap() }
 }
 
 #[cfg(test)]

@@ -59,7 +59,16 @@ pub const BAD: u32 = rgb(255, 69, 58);
 
 pub fn pal() -> &'static Pal {
     let base = if style() == Style::Mac && mac_light() { &MAC_LIGHT } else { &PALS[ALL.iter().position(|&s| s == style()).unwrap_or(0)] };
-    let Some(o) = custom_colors() else { return base };
+    // the Smooth family takes its accent from the wallpaper, unless the user picked a colour
+    let mut o = custom_colors().unwrap_or([u32::MAX; 7]);
+    if matches!(style(), Style::Smooth | Style::Glow) && o[4] == u32::MAX {
+        if let Some(a) = crate::wallpaper::accent() {
+            o[4] = a;
+        }
+    }
+    if o.iter().all(|&v| v == u32::MAX) {
+        return base;
+    }
     // one leaked copy per (style, overrides): a handful at most, and pal() has to hand out a reference
     static CACHE: std::sync::Mutex<Vec<(usize, [u32; 7], &'static Pal)>> = std::sync::Mutex::new(Vec::new());
     let key = base as *const Pal as usize;

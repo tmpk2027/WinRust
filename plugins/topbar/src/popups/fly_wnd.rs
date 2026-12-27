@@ -124,6 +124,42 @@ pub(crate) unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
             hide_tray_flyout(hwnd);
             0
         }
+        // Win+B keyboard: arrows choose an icon, Enter/Space opens it, Shift+F10 / Menu its menu
+        WM_KEYDOWN | WM_SYSKEYDOWN if matches!(wp as u16, VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN | VK_RETURN | VK_SPACE | VK_F10 | VK_APPS) => {
+            let over = over_idx();
+            if !over.is_empty() {
+                let cols = fly_cols(over.len()) as i32;
+                let cur = FHOT.get().clamp(0, over.len() as i32 - 1);
+                let next = match wp as u16 {
+                    VK_LEFT => (cur - 1).max(0),
+                    VK_RIGHT => (cur + 1).min(over.len() as i32 - 1),
+                    VK_UP => (cur - cols).max(0),
+                    VK_DOWN => (cur + cols).min(over.len() as i32 - 1),
+                    _ => cur,
+                };
+                FHOT.set(next);
+                if matches!(wp as u16, VK_RETURN | VK_SPACE | VK_F10 | VK_APPS) {
+                    let menu = wp as u16 == VK_F10 || wp as u16 == VK_APPS;
+                    if !menu || wp as u16 == VK_APPS || GetAsyncKeyState(VK_SHIFT as i32) < 0 {
+                        if let Some(&i) = over.get(next as usize) {
+                            let (t, pid) = TAPPS.with_borrow(|icons| {
+                                let t = &icons[i];
+                                let mut pid = 0;
+                                GetWindowThreadProcessId(t.hwnd, &mut pid);
+                                ((t.hwnd, t.uid, t.cb, t.ver), pid)
+                            });
+                            if menu {
+                                TRAY_MENU_OWNER.set(pid);
+                                TRAY_MENU_UNTIL.set(now_ms() + 700);
+                            }
+                            tray_click(t, !menu);
+                        }
+                    }
+                }
+                InvalidateRect(hwnd, null(), 0);
+            }
+            0
+        }
         WM_TIMER => {
             let (_, x, y) = TF_ANIM.get();
             let e = tf_progress(0);

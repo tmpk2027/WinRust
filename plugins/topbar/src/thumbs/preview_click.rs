@@ -4,15 +4,26 @@ use super::*;
 use super::preview_state::{DRAG_CARD, PV, PV_AWAY, PV_BAR, PV_HOLD, PreviewCard, PreviewHold, move_card};
 use super::preview_wnd::layout_cards;
 use super::thumbbar;
+use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
 
 pub(super) unsafe fn release(hwnd: HWND, msg: u32, x: i32, y: i32) {
     if msg == WM_LBUTTONUP && let Some((source, sx, sy)) = DRAG_CARD.take() {
         if GetCapture() == hwnd { ReleaseCapture(); }
         if (sx - x).abs() >= sc(4) || (sy - y).abs() >= sc(4) {
             let (mut cards, cx, to) = PV.with_borrow(|p| (p.cards.clone(), p.cx, card_at(&p.rects, x, y)));
-            if to.is_some_and(|k| move_card(&mut cards, source, k)) {
-                crate::buttons::order_previews(&cards.iter().filter_map(PreviewCard::window_hwnd).collect::<Vec<_>>());
-                layout_cards(hwnd, cards, cx);
+            if to.is_some() {
+                // dropped on another card: reorder, as before
+                if to.is_some_and(|k| move_card(&mut cards, source, k)) {
+                    crate::buttons::order_previews(&cards.iter().filter_map(PreviewCard::window_hwnd).collect::<Vec<_>>());
+                    layout_cards(hwnd, cards, cx);
+                }
+            } else {
+                // dragged out of the preview: move the window itself there (any screen), size kept;
+                // Esc during the drag cancels before anything moves
+                let mut pt = POINT { x, y };
+                ClientToScreen(hwnd, &mut pt);
+                move_window_to(source, pt);
+                hide_preview();
             }
             return;
         }
@@ -110,5 +121,46 @@ pub(super) unsafe fn release(hwnd: HWND, msg: u32, x: i32, y: i32) {
                 bring(w);
             }
         }
+    }
+}
+
+/// Where a window of width `w` lands when its preview is dropped at `pt`: centred on the pointer,
+/// clamped so a title-bar strip stays on the work area it was dropped on.
+pub(super) fn drop_pos(pt: (i32, i32), w: i32, work: RECT) -> (i32, i32) {
+    let x = (pt.0 - w / 2).clamp(work.left - w + 80, (work.right - 80).max(work.left - w + 80));
+    let y = (pt.1 - 20).clamp(work.top, (work.bottom - 40).max(work.top));
+    (x, y)
+}
+
+unsafe fn move_window_to(w: HWND, pt: POINT) {
+    if IsWindow(w) == 0 {
+        return;
+    }
+    if IsZoomed(w) != 0 || IsIconic(w) != 0 {
+        ShowWindowAsync(w, SW_RESTORE); // a maximized/minimized window ignores the move
+    }
+    let mut r: RECT = zeroed();
+    if GetWindowRect(w, &mut r) == 0 {
+        return;
+    }
+    let mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+    let mut mi: MONITORINFO = zeroed();
+    mi.cbSize = size_of::<MONITORINFO>() as u32;
+    let work = if GetMonitorInfoW(mon, &mut mi) != 0 { mi.rcWork } else { r };
+    let (x, y) = drop_pos((pt.x, pt.y), r.right - r.left, work);
+    SetWindowPos(w, null_mut(), x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+    bring(w);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_dropped_preview_centres_on_the_pointer_and_stays_reachable() {
+        let work = RECT { left: 1920, top: 0, right: 3840, bottom: 1040 }; // the second screen
+        assert_eq!(drop_pos((2880, 520), 800, work), (2480, 500));
+        assert_eq!(drop_pos((1920, 0), 800, work), (1920 - 720, 0)); // title strip still on screen
+        assert_eq!(drop_pos((9999, 9999), 800, work), (3840 - 80, 1000));
     }
 }

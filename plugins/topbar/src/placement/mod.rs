@@ -31,7 +31,7 @@ pub(super) unsafe fn place(hwnd: HWND) {
     // the macOS dock keeps its strip like a Mac's Dock: windows (maximized ones too) stop above it, nothing is covered
     // (or, with "full screen" chosen in Oxid's settings, floats over them: mac::fit_app then sizes the exceptions)
     let over = if mac_dock() { mac::floats() } else { dock() && opt(Opt::DockSpace) == 0 };
-    let strip = workarea::strip(bar_h(), dock_gap(), dragbar::free_pos().is_some() || i18n::style::autohide() || over); // floating reserves nothing
+    let strip = workarea::strip(bar_h(), dock_gap(), TRY_MODE.load(Relaxed) || dragbar::free_pos().is_some() || i18n::style::autohide() || over); // floating / --try reserves nothing
     if vert() {
         let left = i18n::style::side() == i18n::style::Side::Left;
         ab.uEdge = if left { ABE_LEFT } else { ABE_RIGHT };

@@ -59,13 +59,35 @@ pub(crate) unsafe fn tray_click(t: (HWND, u32, u32, u32), left: bool) {
     }
 }
 
-fn with_tray<R>(f: impl FnOnce(&[TIcon], &[String], bool) -> R) -> R {
+fn with_tray<R>(f: impl FnOnce(&[TIcon], &[String], bool, &[String]) -> R) -> R {
     let all = show_all_icons();
-    SHOWN.with_borrow(|shown| TAPPS.with_borrow(|icons| f(icons, shown.as_deref().unwrap_or_default(), all)))
+    let dupes = tray_dupes();
+    SHOWN.with_borrow(|shown| TAPPS.with_borrow(|icons| f(icons, shown.as_deref().unwrap_or_default(), all, &dupes)))
 }
 
-fn kept(icon: &TIcon, shown: &[String], all: bool) -> bool {
-    all || shown.contains(&icon.key)
+/// Exe names of apps that already have a taskbar button (a running window): their tray icon would be the
+/// same app twice on one bar (WeChat's button plus its tray icon), so it rests in the overflow instead.
+/// An app minimised to the tray alone has no button and keeps its icon. Opt::ShowTrayDupes turns this off.
+pub(crate) fn tray_dupes() -> Vec<String> {
+    if crate::opt(Opt::ShowTrayDupes) != 0 {
+        return Vec::new();
+    }
+    let Ok(btns) = BTNS.try_borrow() else { return Vec::new() }; // mid-refresh: no dedupe this frame
+    let mut v: Vec<String> = Vec::new();
+    for b in btns.iter().filter(|b| !b.wins.is_empty()) {
+        for &w in &b.wins {
+            let exe = unsafe { exe_of(w) };
+            let name = exe.rsplit('\\').next().unwrap_or_default();
+            if !name.is_empty() && !v.iter().any(|x| x == name) {
+                v.push(name.to_string());
+            }
+        }
+    }
+    v
+}
+
+fn kept(icon: &TIcon, shown: &[String], all: bool, dupes: &[String]) -> bool {
+    (all || shown.contains(&icon.key)) && !dupes.contains(&icon.key)
 }
 
 /// Indices into TAPPS of the icons kept on the bar; the rest live in the chevron flyout ("every icon" keeps none there).
@@ -73,8 +95,8 @@ pub(crate) fn bar_idx() -> Vec<usize> {
     if second::hides().tray {
         return Vec::new();
     }
-    with_tray(|t, shown, all| {
-        let mut v: Vec<usize> = t.iter().enumerate().filter(|(_, x)| !x.hidden && kept(x, shown, all)).map(|(i, _)| i).collect();
+    with_tray(|t, shown, all, dupes| {
+        let mut v: Vec<usize> = t.iter().enumerate().filter(|(_, x)| !x.hidden && kept(x, shown, all, dupes)).map(|(i, _)| i).collect();
         // the saved list is also the order (#821); icons not in it keep the order they registered in, after the others
         v.sort_by_key(|&i| shown.iter().position(|k| *k == t[i].key).unwrap_or(usize::MAX));
         v
@@ -126,18 +148,18 @@ pub(crate) fn windows_promoted() -> Option<Vec<String>> {
 }
 /// True when the chevron has something to show: at least one tray icon lives only in its flyout.
 pub(crate) fn chevron_shown() -> bool {
-    !second::hides().tray && with_tray(|icons, shown, all| !all && icons.iter().any(|x| !x.hidden && !kept(x, shown, all)))
+    !second::hides().tray && with_tray(|icons, shown, all, dupes| icons.iter().any(|x| !x.hidden && !kept(x, shown, all, dupes)))
 }
 
 /// Bar slots of the tray: the icons kept on the bar, plus the chevron when it is shown.
 pub(crate) fn tray_count() -> usize {
     if second::hides().tray { return 0; } // as `bar_idx`: the slots of icons this dock does not draw would stay as a clickable gap
     // Layout needs only the slot count. Leave both saved orders untouched.
-    with_tray(|icons, shown, all| {
+    with_tray(|icons, shown, all, dupes| {
         let mut count = 0;
         let mut overflow = false;
         for icon in icons.iter().filter(|x| !x.hidden) {
-            if kept(icon, shown, all) { count += 1; } else { overflow = true; }
+            if kept(icon, shown, all, dupes) { count += 1; } else { overflow = true; }
         }
         count + usize::from(overflow)
     })
@@ -226,9 +248,8 @@ pub(crate) fn drag_overflow(keys: impl IntoIterator<Item = String>, key: &str, t
 
 /// Indices into TAPPS of the icons only the flyout shows (everything not kept on the bar).
 pub(crate) fn over_idx() -> Vec<usize> {
-    with_tray(|t, shown, all| {
-        if all { return Vec::new(); }
-        let mut cells: Vec<_> = (0..t.len()).filter(|&i| !t[i].hidden && !kept(&t[i], shown, all)).collect();
+    with_tray(|t, shown, all, dupes| {
+        let mut cells: Vec<_> = (0..t.len()).filter(|&i| !t[i].hidden && !kept(&t[i], shown, all, dupes)).collect();
         OVER_ORDER.with_borrow(|order| {
             if !order.keys.is_empty() {
                 cells.sort_by_key(|&i| order.keys.iter().position(|k| *k == t[i].overflow_key).unwrap_or(usize::MAX));

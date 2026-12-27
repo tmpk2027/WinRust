@@ -156,10 +156,10 @@ pub(crate) fn bar_gap() -> i32 {
     sc(if side_titles() { 2 } else if win7() { 3 } else { 4 })
 }
 
-/// Whether app buttons get a label and a wide slot: the never-combine option on any style, and always in Win7,
-/// where grouped icons are the one thing Windows 7's own taskbar never showed.
+/// Whether app buttons get a label and a wide slot: never-combine on any style, always in Win7 (never grouped there).
 pub(super) fn show_labels() -> bool {
-    (uncombine() || win7()) && !vert()
+    // Smooth/Colour glow: every button stays compact, a running app shows by colour, never a wide labeled pane
+    (uncombine() || win7()) && !vert() && !smooth_style()
 }
 
 /// The width the show-desktop strip at the bar's right end takes in logical px (12 like Windows 7's own).

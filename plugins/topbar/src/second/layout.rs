@@ -116,7 +116,8 @@ pub(super) fn monitor_of(hwnd: HWND) -> [i32; 4] {
 /// Indices into TAPPS of the running icons this bar shows.
 pub(super) fn icons(hwnd: HWND) -> Vec<usize> {
     let keys = kept(&kept_file(), monitor_of(hwnd));
-    TAPPS.with_borrow(|t| (0..t.len()).filter(|&i| !t[i].hidden && keys.contains(&t[i].key)).collect())
+    let dupes = crate::tray::tray_dupes(); // one icon per app here too: no tray twin of a taskbar button
+    TAPPS.with_borrow(|t| (0..t.len()).filter(|&i| !t[i].hidden && keys.contains(&t[i].key) && !dupes.contains(&t[i].key)).collect())
 }
 
 /// This bar's end group at the scale in effect, and the TAPPS indices of the tray icons it shows (none with the tray hidden).

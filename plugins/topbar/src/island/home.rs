@@ -147,7 +147,7 @@ pub(super) fn home_lines() -> Vec<(&'static str, String)> {
     let held = stash();
     if !held.is_empty() {
         let (n, name) = (held.len(), short_name(&held[0]));
-        out.push(("\u{E8B7}", tf!("В тайнике: {n} · {name}", "Stashed: {n} · {name}", tw: "暫存 {n} 個檔案 · {name}（拖出即可用）", zh: "暂存 {n} 个文件 · {name}（拖出即可用）", es: "Guardados: {n} · {name}", uk: "У сховку: {n} · {name}"))));
+        out.push(("\u{E8B7}", tf!("В тайнике: {n} · {name}", "Stashed: {n} · {name}", tw: "暫存 {n} 個檔案 · {name}（拖出即可用）", zh: "暂存 {n} 个文件 · {name}（拖出即可用）", es: "Guardados: {n} · {name}", uk: "У сховку: {n} · {name}")));
     }
     if let Some(text) = crate::hist::recent_text() {
         let one = text.lines().next().unwrap_or("").trim().to_string();

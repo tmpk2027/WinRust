@@ -117,7 +117,7 @@ unsafe fn paint(hwnd: HWND) {
     let un = btn_update_now();
     let un_bg = if hover == Some(ID_UPDATE_NOW) { lerp(ACCENT, TEXT, 0.14) } else { ACCENT };
     n_round_box(g, un, 6.0, s, un_bg, un_bg);
-    n_text(mem, label_update_now(&ver), un, s, 12.0, 600, rgb(18, 18, 18), DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+    n_text(mem, label_update_now(&ver), un, s, 12.0, 600, rgb(255, 255, 255), DT_CENTER | DT_SINGLELINE | DT_VCENTER);
 
     GdipDeleteGraphics(g);
     BitBlt(dc, 0, 0, cw, ch, mem, 0, 0, SRCCOPY);

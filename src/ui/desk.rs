@@ -1,10 +1,10 @@
 //! The page: a small Windows desktop. Every component is a window on it (topbar is the taskbar): a click swaps the grey
 use super::*;
 
-pub(crate) const LIT: u32 = rgb(255, 150, 125); // the accent as text on a dark ground
-pub(crate) const SOFT: u32 = rgb(222, 232, 242); // small text on the desktop and the footer
-pub(crate) const INK: u32 = rgb(52, 59, 66); // text on a grey, not chosen part
-pub(crate) const GREY: u32 = rgb(154, 163, 173);
+pub(crate) const LIT: u32 = rgb(125, 211, 252); // the glow's cyan as text on a dark ground
+pub(crate) const SOFT: u32 = rgb(226, 228, 232); // small text on the desktop and the footer
+pub(crate) const INK: u32 = rgb(56, 56, 60); // text on a grey, not chosen part
+pub(crate) const GREY: u32 = rgb(158, 160, 165);
 
 /// How a component looks now.
 pub(crate) struct Look {
@@ -120,7 +120,7 @@ pub(super) fn secondary() -> Option<(usize, &'static str)> {
 
 pub(super) unsafe fn paint(ui: &Ui, hover: Option<usize>) {
     let s = State::read();
-    ui.gradient([0.0, 0.0, DESK_W, DESK_H], rgb(15, 42, 71), rgb(40, 112, 160));
+    ui.gradient([0.0, 0.0, DESK_W, DESK_H], rgb(24, 16, 48), rgb(6, 6, 12)); // colour-glow gradient: deep violet to black
     for i in rows().filter(|&i| place(PLUGINS[i].name).is_some()) {
         window(ui, i, &s.look(i), hover == Some(ID_CHECK + i));
         if PLUGINS[i].settings && s.page == 0 && !s.upd {
@@ -180,7 +180,7 @@ pub(crate) unsafe fn window(ui: &Ui, i: usize, l: &Look, hot: bool) {
         ui.text(word, [b[0] + 6.0, b[3] - 21.0, b[2] - 6.0, b[3] - 4.0], 11.0, 600, word_color(l.on, bad), DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
     }
     if l.faded {
-        ui.shape(b, 7.0, argb(rgb(22, 62, 98), 170));
+        ui.shape(b, 7.0, argb(rgb(52, 32, 92), 170));
     }
 }
 
@@ -217,7 +217,7 @@ pub(crate) unsafe fn taskbar(ui: &Ui, i: usize, s: &State, hover: Option<usize>)
         ui.text(word, [600.0, b[1], gear[0] - 8.0, b[3]], 12.0, 600, word_color(l.on, bad), DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     }
     if l.faded {
-        ui.shape(b, 0.0, argb(rgb(22, 62, 98), 170));
+        ui.shape(b, 0.0, argb(rgb(52, 32, 92), 170));
     }
     if s.page == 0 && !s.upd {
         ui.text_in("\u{E713}", gear, 15.0, 400, if hover == Some(ID_GEAR + i) { ACCENT } else { fg }, DT_CENTER | DT_VCENTER | DT_SINGLELINE, icons);

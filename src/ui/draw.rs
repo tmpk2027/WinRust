@@ -1,8 +1,9 @@
 //! Colours, the painter and the small controls.
 use super::*;
 
-/// The installer window's accent, Rust's own colour. It shadows the crate's lime one, which the update windows keep.
-pub(crate) const ACCENT: u32 = rgb(206, 66, 43);
+/// The installer window's accent: the violet of the colour-glow gradient every WinRust surface
+/// wears. It shadows the crate's lime one, which the update windows keep.
+pub(crate) const ACCENT: u32 = rgb(139, 92, 246);
 
 // ---------- drawing ----------
 //
@@ -118,7 +119,7 @@ impl Ui {
 pub(crate) unsafe fn button(ui: &Ui, b: Box4, label: &str, kind: u8, hot: bool) {
     let (fill, line, fg, wt) = match kind {
         0 => (ACCENT, ACCENT, ON_ACCENT, 700),
-        1 => (rgb(38, 46, 56), rgb(110, 124, 140), TEXT, 600),
+        1 => (rgb(38, 36, 56), rgb(110, 104, 140), TEXT, 600),
         2 => (BAD, BAD, rgb(255, 255, 255), 700),
         _ => (rgb(52, 52, 52), rgb(52, 52, 52), lerp(DIM, BG, 0.3), 600),
     };

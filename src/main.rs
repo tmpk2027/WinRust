@@ -39,12 +39,12 @@ use windows_sys::Win32::{
     UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
 
-const BG: u32 = rgb(32, 32, 32); // the dialogs, charcoal
-const PANEL: u32 = rgb(40, 40, 40);
-const BORDER: u32 = rgb(62, 62, 62);
+const BG: u32 = rgb(10, 10, 14); // the dialogs, deep black under the colour glow
+const PANEL: u32 = rgb(24, 22, 34);
+const BORDER: u32 = rgb(72, 66, 96);
 const TEXT: u32 = rgb(240, 240, 240);
 const DIM: u32 = rgb(160, 160, 160);
-const ACCENT: u32 = rgb(118, 185, 0);
+const ACCENT: u32 = rgb(167, 139, 250); // colour-glow violet (updater and notification windows)
 const GOOD: u32 = winrust_common::style::GOOD;
 const BAD: u32 = winrust_common::style::BAD;
 const WM_DONE: u32 = WM_APP + 1;

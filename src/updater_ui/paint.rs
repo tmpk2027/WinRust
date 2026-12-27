@@ -92,7 +92,7 @@ unsafe fn draw_txt(dc: HDC, s: &str, b: Box4, size: f32, wt: i32, color: u32, fl
 unsafe fn draw_check(g: *mut GpGraphics, dc: HDC, b: Box4, checked: bool) {
     if checked {
         round_box(g, b, 3.0, ACCENT, ACCENT);
-        draw_txt(dc, "\u{2713}", b, 11.0, 700, rgb(18, 18, 18), DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+        draw_txt(dc, "\u{2713}", b, 11.0, 700, rgb(255, 255, 255), DT_CENTER | DT_SINGLELINE | DT_VCENTER);
     } else {
         round_box(g, b, 3.0, rgb(32, 32, 32), rgb(110, 110, 110));
     }

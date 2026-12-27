@@ -124,9 +124,9 @@ pub(crate) fn uncombine() -> bool {
     opt(Opt::NeverCombine) != 0 || side_titles()
 }
 
-/// The wide side bar: a row with the title for every window.
+/// The wide side bar: a row with the title for every window (island styles: compact buttons only).
 pub(crate) fn side_titles() -> bool {
-    opt(Opt::SideTitles) != 0 && vert()
+    opt(Opt::SideTitles) != 0 && vert() && !smooth_style()
 }
 
 /// Windows 7 style: every taskbar button is a wide pane with the app's name on it, a two-column Start menu and a dark
@@ -157,7 +157,7 @@ pub(crate) fn bar_gap() -> i32 {
 }
 
 /// Whether app buttons get a label and a wide slot: never-combine on any style, always in Win7 (never grouped there).
-pub(super) fn show_labels() -> bool {
+pub(crate) fn show_labels() -> bool {
     // Smooth/Colour glow: every button stays compact, a running app shows by colour, never a wide labeled pane
     (uncombine() || win7()) && !vert() && !smooth_style()
 }

@@ -59,35 +59,51 @@ pub(crate) unsafe fn tray_click(t: (HWND, u32, u32, u32), left: bool) {
     }
 }
 
-fn with_tray<R>(f: impl FnOnce(&[TIcon], &[String], bool, &[String]) -> R) -> R {
+fn with_tray<R>(f: impl FnOnce(&[TIcon], &[String], bool, &TrayDupes) -> R) -> R {
     let all = show_all_icons();
     let dupes = tray_dupes();
     SHOWN.with_borrow(|shown| TAPPS.with_borrow(|icons| f(icons, shown.as_deref().unwrap_or_default(), all, &dupes)))
 }
 
-/// Exe names of apps that already have a taskbar button (a running window): their tray icon would be the
-/// same app twice on one bar (WeChat's button plus its tray icon), so it rests in the overflow instead.
-/// An app minimised to the tray alone has no button and keeps its icon. Opt::ShowTrayDupes turns this off.
-pub(crate) fn tray_dupes() -> Vec<String> {
-    if crate::opt(Opt::ShowTrayDupes) != 0 {
-        return Vec::new();
+/// Apps that already have a taskbar button (a running window), by exe name and by process: their tray
+/// icon would be the same app twice on one bar, so it rests in the overflow instead. Every app, not a
+/// list: the pid match also catches a tray icon owned by a helper window of the same process.
+pub(crate) struct TrayDupes {
+    names: Vec<String>,
+    pids: Vec<u32>,
+}
+
+impl TrayDupes {
+    pub(crate) fn contains(&self, icon: &TIcon) -> bool {
+        self.names.contains(&icon.key) || (icon.pid != 0 && self.pids.contains(&icon.pid))
     }
-    let Ok(btns) = BTNS.try_borrow() else { return Vec::new() }; // mid-refresh: no dedupe this frame
-    let mut v: Vec<String> = Vec::new();
+}
+
+/// An app minimised to the tray alone has no button and keeps its icon. Opt::ShowTrayDupes turns this off.
+pub(crate) fn tray_dupes() -> TrayDupes {
+    let mut dupes = TrayDupes { names: Vec::new(), pids: Vec::new() };
+    if crate::opt(Opt::ShowTrayDupes) != 0 {
+        return dupes;
+    }
+    let Ok(btns) = BTNS.try_borrow() else { return dupes }; // mid-refresh: no dedupe this frame
     for b in btns.iter().filter(|b| !b.wins.is_empty()) {
         for &w in &b.wins {
             let exe = unsafe { exe_of(w) };
             let name = exe.rsplit('\\').next().unwrap_or_default();
-            if !name.is_empty() && !v.iter().any(|x| x == name) {
-                v.push(name.to_string());
+            if !name.is_empty() && !dupes.names.iter().any(|x| x == name) {
+                dupes.names.push(name.to_string());
+            }
+            let pid = unsafe { window_pid(w) };
+            if pid != 0 && !dupes.pids.contains(&pid) {
+                dupes.pids.push(pid);
             }
         }
     }
-    v
+    dupes
 }
 
-fn kept(icon: &TIcon, shown: &[String], all: bool, dupes: &[String]) -> bool {
-    (all || shown.contains(&icon.key)) && !dupes.contains(&icon.key)
+fn kept(icon: &TIcon, shown: &[String], all: bool, dupes: &TrayDupes) -> bool {
+    (all || shown.contains(&icon.key)) && !dupes.contains(icon)
 }
 
 /// Indices into TAPPS of the icons kept on the bar; the rest live in the chevron flyout ("every icon" keeps none there).

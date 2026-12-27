@@ -15,13 +15,37 @@ pub(super) unsafe fn open_purge() {
     }
 }
 
+/// A bar icon that stands for one single-instance program (the gear, the task-manager pill): like an app
+/// button, a click while its window is in front minimizes it, a click while minimized or behind raises it,
+/// and only a click with no window at all launches it. Launching unconditionally never minimized, because
+/// the running instance's single-instance path just brings its window forward again. False only when the
+/// launch itself failed, so the caller can fall back.
+pub(crate) unsafe fn toggle_or_launch(exe: &std::path::Path) -> bool {
+    let target = exe.to_string_lossy().to_lowercase();
+    let fg = GetForegroundWindow();
+    // the foreground window first (the button list can lag a window swap), then any button's window of the exe
+    let win = if !fg.is_null() && exe_of(fg) == target {
+        Some(fg)
+    } else {
+        BTNS.with_borrow(|b| b.iter().flat_map(|b| b.wins.iter().copied()).find(|&w| exe_of(w) == target))
+    };
+    match win {
+        Some(w) => {
+            let active = !fg.is_null() && exe_of(fg) == target;
+            toggle_window(w, fg, active && IsIconic(fg) == 0);
+            true
+        }
+        None => i18n::launch::program(&exe.to_string_lossy()),
+    }
+}
+
 /// The task manager: WinRust's own rtaskmgr when it is installed, else the stock one (a full path,
 /// because Explorer does not search PATH for it). A widget pill's click lands here.
 pub(super) unsafe fn open_task_manager() {
     let own = std::env::var_os("ProgramFiles").map(|pf| PathBuf::from(pf).join(r"rtaskmgr\rtaskmgr-win32.exe")).filter(|p| p.is_file());
     match own {
-        Some(exe) => open(&wide(&exe.to_string_lossy())),
-        None => open(&wide(&format!(r"{}\System32\taskmgr.exe", std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into())))),
+        Some(exe) => { toggle_or_launch(&exe); }
+        None => { toggle_or_launch(&PathBuf::from(format!(r"{}\System32\taskmgr.exe", std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into())))); }
     }
 }
 

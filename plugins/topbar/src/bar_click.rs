@@ -5,7 +5,9 @@ use super::*;
 
 pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
     liquid::note(&format!("click {h} left {left}"));
-    if h <= 0 || !left || mid {
+    // the gear and the widget pills toggle a window like app buttons do, so their left clicks keep the
+    // pending-toggle record that makes rapid clicks alternate minimize/restore
+    if (h <= 0 && !(left && matches!(h, GEAR | WIDGET | CPU_METER))) || !left || mid {
         clear_toggle();
     }
     match h {
@@ -86,6 +88,11 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
         // WinRust Settings, as asked (#852); the bar's own settings are on right-click. Without it: the bar's.
         TOOLS if left => fly::toggle_click(fly::Kind::Tools),
         TOOLS => {}
+        // left click toggles like an app button: in front -> minimize, minimized/behind -> raise, none -> open
+        GEAR if left => match winrust_settings().map(|exe| toggle_or_launch(&exe)) {
+            Some(true) => {}
+            _ => bar_settings(),
+        },
         GEAR => match winrust_settings().map(|exe| i18n::launch::program(&exe.to_string_lossy())) {
             Some(true) => {}
             _ => bar_settings(),

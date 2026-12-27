@@ -10,10 +10,11 @@ use super::*;
 use std::sync::Mutex;
 
 mod disk;
+mod life; // weather / to-dos / day progress
 mod draw;
 mod net;
 mod parts;
-pub(crate) use {draw::{disk_span, own_width, tip}, net::island_stats};
+pub(crate) use {draw::{disk_span, own_width, pill_span, tip}, life::{fetch as fetch_text, json_num as json_number, open_life_file}, net::island_stats};
 use net::{Rates, net_octets, rates};
 use parts::sample;
 
@@ -26,8 +27,10 @@ fn file() -> Option<PathBuf> {
 
 /// Hit-test id of the disk pill (the other built-in pills share `WIDGET` and open the task manager):
 /// clear of `WIDGET` (-32), the ids grow downwards. In bar_state's table it would sit beside it.
-pub(crate) const DISK: i32 = -33;
+pub(crate) const DISK: i32 = -33; // and the life pills: WEATHER, TODO, DAY below
+pub(crate) const WEATHER: i32 = -34; pub(crate) const TODO: i32 = -35; pub(crate) const DAY: i32 = -36;
 static OWN: Mutex<Vec<String>> = Mutex::new(Vec::new()); // the built-in ones, left of the mods'
+static OWN_KINDS: Mutex<Vec<i32>> = Mutex::new(Vec::new()); // their hit ids, parallel to OWN
 static TIMES: Mutex<(u64, u64)> = Mutex::new((0, 0)); // (idle, total) processor time at the last look
 
 /// Percent busy between two (idle, total) readings.
@@ -191,9 +194,10 @@ fn mem_load() -> u32 {
     m.dwMemoryLoad
 }
 
-fn own() -> (Vec<String>, bool) {
+fn own() -> (Vec<String>, Vec<i32>, bool) {
     let mut changed = false;
     let mut v = Vec::new();
+    let mut kinds = Vec::new();
     let mut cpu: Option<String> = None;
     if crate::opt_smooth(Opt::CpuWidget) {
         let now = cpu_times();
@@ -211,24 +215,26 @@ fn own() -> (Vec<String>, bool) {
     }
     // compact (the default off): CPU and RAM share one pill, CPU over RAM, instead of two pills of the row
     match (cpu, ram) {
-        (Some(c), Some(r)) if crate::opt(Opt::CompactStats) != 0 => v.push(format!("{c}\n{r}")),
+        (Some(c), Some(r)) if crate::opt(Opt::CompactStats) != 0 => { v.push(format!("{c}\n{r}")); kinds.push(WIDGET); }
         (c, r) => {
+            if c.is_some() { kinds.push(WIDGET); }
+            if r.is_some() { kinds.push(WIDGET); }
             v.extend(c);
             v.extend(r);
         }
     }
-    if crate::opt(Opt::GpuWidget) != 0 {
-        v.push(format!("GPU {}%", gpu_load().unwrap_or(0)));
-    }
-    if crate::opt_smooth(Opt::NetWidget) {
-        v.push(net_text());
+    if crate::opt(Opt::GpuWidget) != 0 { v.push(format!("GPU {}%", gpu_load().unwrap_or(0))); kinds.push(WIDGET); }
+    if crate::opt_smooth(Opt::NetWidget) { v.push(net_text()); kinds.push(WIDGET); }
+    // Solis-style life widgets, before the disk pill so it stays the tail (see draw::disk_span)
+    let life_pills: [(Opt, fn() -> String, i32); 3] = [(Opt::WeatherWidget, life::weather_text, WEATHER),
+        (Opt::TodoWidget, life::todo_text, TODO), (Opt::DayWidget, life::day_text, DAY)];
+    for (on, text, kind) in life_pills {
+        if crate::opt(on) != 0 { v.push(text()); kinds.push(kind); }
     }
     // last of the built-in pills, so its span is the tail of `own_width` (see draw::disk_span); off by
     // default even in Smooth (not in smooth_default_opt): one more pill would crowd the bar
-    if crate::opt(Opt::DiskWidget) != 0 {
-        v.extend(disk::disk_text());
-    }
-    (v, changed)
+    if crate::opt(Opt::DiskWidget) != 0 && let Some(s) = disk::disk_text() { v.push(s); kinds.push(DISK); }
+    (v, kinds, changed)
 }
 
 /// What the bar being drawn or measured shows: nothing on another monitor's dock whose widgets are hidden.
@@ -243,8 +249,9 @@ fn texts() -> Vec<String> {
 
 /// Once a second: true when a widget's text changed.
 pub(crate) fn poll() -> bool {
-    let (new, meter_changed) = own();
-    let changed = std::mem::replace(&mut *OWN.lock().unwrap(), new.clone()) != new;
+    let (new, kinds, meter_changed) = own();
+    let kinds_changed = std::mem::replace(&mut *OWN_KINDS.lock().unwrap(), kinds.clone()) != kinds;
+    let changed = std::mem::replace(&mut *OWN.lock().unwrap(), new.clone()) != new || kinds_changed;
     poll_mods() | changed | meter_changed
 }
 

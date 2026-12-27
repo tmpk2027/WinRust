@@ -124,6 +124,7 @@ pub fn touch_keyboard() {
 
 mod catalog;
 mod cmd;
+mod convert;
 mod favorites;
 mod filter;
 mod layout;

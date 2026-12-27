@@ -15,6 +15,12 @@ pub(super) fn sample(s: &str) -> &str {
         "GPU 100%"
     } else if super::disk::is_disk_text(s) {
         "C: 100%" // the disk pill ("C: 72%"): any drive letter, measured at three digits
+    } else if s.ends_with('°') || s.ends_with("–") && s.starts_with('☁') {
+        "🌤 100°" // the weather pill, whatever the sky and the temperature
+    } else if s.starts_with('☑') {
+        "☑ 99+"
+    } else if s.starts_with('☀') || s.starts_with('🌙') {
+        "🌙 100%" // day progress
     } else if s.starts_with('↓') {
         "↓999M ↑999M"
     } else {

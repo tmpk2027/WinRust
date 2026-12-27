@@ -208,21 +208,27 @@ impl Canvas {
 /// disk pill is appended last in `own`, so it is the tail of the built-in pills however the other
 /// switches stand; the text's shape ("C: 72%") is checked too, in case a poll has not landed yet.
 pub(crate) fn disk_span() -> Option<(i32, i32)> {
+    pill_span(DISK)
+}
+
+/// The span of the built-in pill with hit id `kind`, from the widgets' left edge (meter included).
+pub(crate) fn pill_span(kind: i32) -> Option<(i32, i32)> {
     let t = texts();
     let own = OWN.lock().unwrap();
-    let is_disk = own.last().is_some_and(|s| super::disk::is_disk_text(s));
-    if vert() || own.is_empty() || own.len() > t.len() || !is_disk {
+    let kinds = OWN_KINDS.lock().unwrap();
+    let at = kinds.iter().position(|&k| k == kind)?;
+    if vert() || own.is_empty() || own.len() > t.len() || at >= own.len() {
         return None;
     }
-    let n = own.len();
+    drop(kinds);
     drop(own);
     unsafe {
         let [_, f_small, _, _] = bar_fonts();
         let dc = CreateCompatibleDC(null_mut());
         let ws = slots(dc, f_small, &t);
         DeleteDC(dc);
-        let left = meter_width() + sc(GAP) + ws.iter().take(n - 1).map(|w| w + sc(GAP)).sum::<i32>();
-        Some((left, left + ws.get(n - 1).copied().unwrap_or(0)))
+        let left = meter_width() + sc(GAP) + ws.iter().take(at).map(|w| w + sc(GAP)).sum::<i32>();
+        Some((left, left + ws.get(at).copied().unwrap_or(0)))
     }
 }
 
@@ -251,6 +257,12 @@ pub(crate) fn tip(h: i32) -> String {
         t!("Анализ диска", "Disk analysis", ja: "ディスク分析", pt: "Análise de disco", zh: "磁盘分析", es: "Análisis de disco", de: "Datenträgeranalyse", fr: "Analyse de disque", tr: "Disk analizi", tw: "磁碟分析", ko: "디스크 분석", uk: "Аналіз диска").into()
     } else if h == DISK {
         t!("Этот компьютер", "This PC", ja: "PC", pt: "Este Computador", zh: "此电脑", es: "Este equipo", de: "Dieser PC", fr: "Ce PC", tr: "Bu Bilgisayar", tw: "本機", ko: "내 PC", uk: "Цей комп’ютер").into()
+    } else if h == WEATHER {
+        t!("Погода · нажмите, чтобы выбрать город", "Weather · click to pick the city", zh: "天气 · 点击设置城市", tw: "天氣 · 按一下設定城市", es: "Clima · clic para elegir la ciudad", uk: "Погода · натисніть, щоб вибрати місто").into()
+    } else if h == TODO {
+        t!("Задачи · нажмите, чтобы открыть список", "To-dos · click to open the list", zh: "待办 · 点击打开清单", tw: "待辦 · 按一下開啟清單", es: "Tareas · clic para abrir la lista", uk: "Завдання · натисніть, щоб відкрити список").into()
+    } else if h == DAY {
+        t!("Сколько дня прошло · нажмите, чтобы открыть календарь", "How much of the day is gone · click for the calendar", zh: "今天已过多少 · 点击打开日历", tw: "今天已過多少 · 按一下開啟行事曆", es: "Cuánto del día ha pasado · clic para el calendario", uk: "Скільки дня минуло · натисніть для календаря").into()
     } else {
         t!("Диспетчер задач", "Task Manager", ja: "タスク マネージャー", pt: "Gerenciador de Tarefas", zh: "任务管理器", es: "Administrador de tareas", de: "Task-Manager", fr: "Gestionnaire des tâches", tr: "Görev Yöneticisi", tw: "工作管理員", uk: "Диспетчер завдань").into()
     }

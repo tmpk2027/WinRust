@@ -7,7 +7,7 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
     liquid::note(&format!("click {h} left {left}"));
     // the gear and the widget pills toggle a window like app buttons do, so their left clicks keep the
     // pending-toggle record that makes rapid clicks alternate minimize/restore
-    if (h <= 0 && !(left && matches!(h, GEAR | WIDGET | CPU_METER | crate::widgets::DISK))) || !left || mid {
+    if (h <= 0 && !(left && matches!(h, GEAR | WIDGET | CPU_METER | crate::widgets::DISK | crate::widgets::WEATHER | crate::widgets::TODO | crate::widgets::DAY))) || !left || mid {
         clear_toggle();
     }
     match h {
@@ -71,6 +71,9 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
         VOL_I | BAT_I | DEV_I => fly::toggle_click(fly::Kind::Quick),
         WIDGET | CPU_METER if left => open_task_manager(), // a CPU / RAM / network pill: straight to the task manager
         crate::widgets::DISK if left => open_disk_tool(), // the disk pill: WinRust Disk, else This PC
+        crate::widgets::WEATHER if left => crate::widgets::open_life_file(true),
+        crate::widgets::TODO if left => crate::widgets::open_life_file(false),
+        crate::widgets::DAY if left => fly::toggle_click(fly::Kind::Cal),
         CLOCK | BELL if left => fly::toggle_click(fly::Kind::Cal), // the notifications are under the calendar
         CLOCK => clock_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), CLOCK)), // right click: date and time and notifications (#126)
         SHOWDESK if left => winrust_common::desktop::toggle(),

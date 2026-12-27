@@ -14,6 +14,18 @@ pub(in crate::fly) struct Cmd {
 
 /// The command `q` asks for, if it is one.
 pub(in crate::fly) fn parse_command(q: &str) -> Option<Cmd> {
+    if let Some(done) = super::convert::convert(q) {
+        return Some(match done {
+            Ok((v, name)) => {
+                let r = format!("{} {name}", fmt_num(v));
+                Cmd { label: format!("= {r}"), action: format!("cmd:calc:{r}") }
+            }
+            Err(code) => Cmd {
+                label: tf!("Курс {code} загружается… попробуйте ещё раз", "Fetching the {code} rate… try again in a moment", zh: "正在获取 {code} 汇率，稍后再试", tw: "正在取得 {code} 匯率，稍後再試", es: "Obteniendo el tipo {code}… inténtalo de nuevo", uk: "Курс {code} завантажується… спробуйте ще раз"),
+                action: "cmd:calc:".into(),
+            },
+        });
+    }
     let (head, rest) = q.trim().split_once(char::is_whitespace)?;
     let rest = rest.trim();
     if rest.is_empty() {

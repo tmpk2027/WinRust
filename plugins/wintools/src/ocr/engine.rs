@@ -8,9 +8,17 @@ use windows::{
     Storage::Streams::DataWriter,
     Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx},
 };
+// Named imports, not globs: GdiPlus::* exports an `Ok` constant (GpStatus) that shadows Result::Ok.
 use windows_sys::Win32::{
-    Graphics::GdiPlus::*,
-    System::{DataExchange::*, Memory::*},
+    Graphics::GdiPlus::{
+        GdipCreateBitmapFromScan0, GdipDeleteGraphics, GdipDisposeImage, GdipDrawImageRectI, GdipGetImageGraphicsContext,
+        GdipGetImageHeight, GdipGetImageWidth, GdipLoadImageFromFile, GdiplusShutdown, GdiplusStartup, GdiplusStartupInput,
+        GpBitmap, GpGraphics, GpImage,
+    },
+    System::{
+        DataExchange::{CloseClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard},
+        Memory::{GlobalLock, GlobalSize, GlobalUnlock},
+    },
 };
 use winrust_common::{t, tf};
 

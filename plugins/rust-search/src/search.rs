@@ -1,3 +1,4 @@
+use crate::query::{Query, Sort, days_from_civil};
 use crate::*;
 
 pub(crate) const SHOW: usize = 100;
@@ -108,18 +109,100 @@ fn needed(terms: &[String]) -> Vec<String> {
     terms.iter().enumerate().filter(|(i, t)| *i == 0 || !implied(*i, t)).map(|(_, t)| t.clone()).collect()
 }
 
-/// Rank one fixed-size candidate block at a time. The record number breaks ties, so a stable index
-/// gives disjoint pages even when the parallel scan returns the same candidates in a different order.
+/// Local wall-clock now as naive Unix seconds (what `dm:` ranges are in), from the zone offset Windows reports.
+fn now_local() -> i64 {
+    use windows_sys::Win32::System::SystemInformation::{GetLocalTime, SYSTEMTIME};
+    let mut t = SYSTEMTIME::default();
+    unsafe { GetLocalTime(&mut t) };
+    days_from_civil(t.wYear as i64, t.wMonth as u32, t.wDay as u32) * 86_400
+        + t.wHour as i64 * 3600 + t.wMinute as i64 * 60 + t.wSecond as i64
+}
+
+/// Rank one fixed-size candidate block at a time; the record number breaks ties, so a stable index gives
+/// disjoint pages. Everything syntax (`ext:`, `size:`, `a|b`, ...) goes through `query.rs`; plain words
+/// keep the original path below byte for byte.
 pub(crate) fn query_page(idx: &Index, drive: char, terms: &[String], rules: &[Exclude], offset: usize) -> (Vec<String>, usize) {
+    let q = Query::parse(terms, now_local());
+    if !q.plain {
+        return syntax_page(idx, drive, &q, rules, offset);
+    }
     let terms = &needed(terms)[..];
     // Launchable entries are candidates first so a name-length cut cannot drop them behind data files or folders.
-    let mut hits: Vec<(u8, u8, usize, u32)> = idx.par_filter_map(|rec, n| {
+    let hits: Vec<(u8, u8, usize, u32)> = idx.par_filter_map(|rec, n| {
         if !terms.iter().all(|t| term_matches(n, t)) || (!rules.is_empty() && excluded(idx, drive, rec, rules)) {
             return None;
         }
         let (launch, rank, stem) = hit_key(n, &terms[0]);
         Some((launch, rank, stem, rec))
     });
+    page_from_hits(idx, drive, hits, offset)
+}
+
+/// A syntax query: name/ext/or/not filter inside the index scan, `path:` is checked on the built path of a
+/// name hit only. `size:`/`dm:`/`file:`/`folder:`/`sort:` need metadata the index does not hold, so those
+/// hits are stat'ed after the scan, capped so a broad query cannot stat the whole drive; the total then
+/// counts only the capped, filtered set.
+fn syntax_page(idx: &Index, drive: char, q: &Query, rules: &[Exclude], offset: usize) -> (Vec<String>, usize) {
+    let mut hits: Vec<(u8, u8, usize, u32)> = idx.par_filter_map(|rec, n| {
+        if !q.name_matches(n) || (!rules.is_empty() && excluded(idx, drive, rec, rules)) {
+            return None;
+        }
+        if !q.paths.is_empty() || !q.not_paths.is_empty() {
+            let p = full_path(idx, drive, rec);
+            if !q.paths.iter().all(|t| contains_ci(&p, t)) || q.not_paths.iter().any(|t| contains_ci(&p, t)) {
+                return None;
+            }
+        }
+        let (launch, rank, stem) = hit_key(n, &q.rank_term);
+        Some((launch, rank, stem, rec))
+    });
+    if !q.needs_meta() && q.sort.is_none() {
+        return page_from_hits(idx, drive, hits, offset);
+    }
+    const CAP: usize = 50_000;
+    if hits.len() > CAP {
+        hits.sort_unstable();
+        hits.truncate(CAP);
+    }
+    let stat = q.needs_meta() || q.sort.is_some_and(Sort::needs_meta);
+    let zone = now_local() - std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+    // (rank, path, size, modified local seconds)
+    let mut rows: Vec<(u8, String, u64, i64)> = Vec::with_capacity(hits.len());
+    for (_, rank, _, rec) in hits {
+        let p = full_path(idx, drive, rec);
+        let (mut size, mut mtime) = (0, 0);
+        if stat {
+            let Ok(m) = std::fs::metadata(&p) else {
+                if q.needs_meta() { continue; } // cannot verify the filter: not a hit
+                rows.push((rank, p, 0, 0));
+                continue;
+            };
+            size = m.len();
+            mtime = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_secs() as i64) + zone;
+            if !q.meta_ok(m.is_dir(), size, mtime) {
+                continue;
+            }
+        }
+        rows.push((rank, p, size, mtime));
+    }
+    let total = rows.len();
+    match q.sort {
+        Some(Sort::SizeDesc) => rows.sort_unstable_by(|a, b| b.2.cmp(&a.2).then_with(|| a.1.cmp(&b.1))),
+        Some(Sort::SizeAsc) => rows.sort_unstable_by(|a, b| a.2.cmp(&b.2).then_with(|| a.1.cmp(&b.1))),
+        Some(Sort::DmDesc) => rows.sort_unstable_by(|a, b| b.3.cmp(&a.3).then_with(|| a.1.cmp(&b.1))),
+        Some(Sort::DmAsc) => rows.sort_unstable_by(|a, b| a.3.cmp(&b.3).then_with(|| a.1.cmp(&b.1))),
+        Some(Sort::NameAsc) => rows.sort_unstable_by_cached_key(|r| r.1.to_lowercase()),
+        Some(Sort::NameDesc) => rows.sort_unstable_by_cached_key(|r| std::cmp::Reverse(r.1.to_lowercase())),
+        None => rows.sort_unstable_by_cached_key(|(rank, p, _, _)| {
+            let l = p.to_lowercase();
+            (path_tier(&l), *rank, JUNK.iter().any(|j| l.contains(j)) as u8, p.len(), p.clone())
+        }),
+    }
+    (rows.into_iter().skip(offset).take(SHOW).map(|r| r.1).collect(), total)
+}
+
+fn page_from_hits(idx: &Index, drive: char, mut hits: Vec<(u8, u8, usize, u32)>, offset: usize) -> (Vec<String>, usize) {
     let total = hits.len();
     if offset >= total { return (Vec::new(), total); }
     // Preserve the original first 1,000 candidates and their ordering. Deep pages need only
@@ -223,6 +306,26 @@ mod hit_key_tests {
                 assert_eq!(terms.iter().all(|t| term_matches(n, t)), needed(&terms).iter().all(|t| term_matches(n, t)), "{q} {n}");
             }
         }
+    }
+
+    #[test]
+    fn everything_syntax_filters_by_name_ext_path_and_sort() {
+        let mut idx = Index::new();
+        idx.insert(5, 0, "Users");
+        idx.insert(6, 5, "Docs");
+        idx.insert(7, 6, "Report Final.TXT");
+        idx.insert(8, 6, "report.md");
+        idx.insert(9, 5, "photo.jpg");
+        let ask = |q: &str| query(&idx, 'C', &q.split_whitespace().map(String::from).collect::<Vec<_>>(), &[]);
+        assert_eq!(ask("ext:txt;md report").1, 2);
+        assert_eq!(ask("ext:jpg").0, ["C:\\Users\\photo.jpg"]);
+        assert_eq!(ask("report|photo").1, 3);
+        assert_eq!(ask("report !final").0, ["C:\\Users\\Docs\\report.md"]);
+        assert_eq!(ask("rep*txt").1, 1);
+        assert_eq!(ask("path:docs ext:md").0, ["C:\\Users\\Docs\\report.md"]);
+        assert_eq!(ask("path:docs").1, 3, "the Docs folder itself is under Users\\Docs too");
+        assert_eq!(ask("sort:name report").0, ["C:\\Users\\Docs\\Report Final.TXT", "C:\\Users\\Docs\\report.md"]);
+        assert_eq!(ask("unknown:thing report").1, 0, "unknown prefixes stay plain words");
     }
 
     fn lowered(name: &str, t: &str) -> (u8, u8, usize) {

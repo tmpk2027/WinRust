@@ -175,11 +175,23 @@ fn rank_key(path: &str, full_q: &str, first: &str) -> (u8, u8, u8, usize, usize,
     (tier, junk, rank, stem.len(), l.len(), l)
 }
 
-/// Re-ranks merged cross-drive paths with Start Menu apps and closer name matches first.
+/// A term of the Everything syntax the service understands (`ext:txt`, `!tmp`, `a|b`, `rep*`): it filters
+/// hits, it is not part of a file name, so ranking must not look for it in one.
+fn syntax_term(t: &str) -> bool {
+    t.starts_with('!') || t.contains(['|', '*', '?'])
+        || matches!(t.split_once(':'), Some((k, _)) if matches!(k, "ext" | "path" | "file" | "folder" | "size" | "dm" | "sort" | "page"))
+}
+
+/// Re-ranks merged cross-drive paths with Start Menu apps and closer name matches first. A `sort:` query
+/// keeps the service's order instead; other syntax terms are skipped, ranking goes by the plain words.
 pub fn sort_paths(paths: &mut [String], q: &str) {
     let terms: Vec<String> = q.split_whitespace().map(|t| t.to_lowercase()).collect();
-    let full_q = terms.join(" ");
-    let first = terms.first().map(String::as_str).unwrap_or("");
+    if terms.iter().any(|t| t.starts_with("sort:")) {
+        return;
+    }
+    let plain: Vec<&str> = terms.iter().map(String::as_str).filter(|t| !syntax_term(t)).collect();
+    let full_q = plain.join(" ");
+    let first = plain.first().copied().unwrap_or("");
     paths.sort_by_cached_key(|p| rank_key(p, &full_q, first));
 }
 
@@ -412,6 +424,19 @@ mod tests {
         ];
         sort_paths(&mut cn, "edge");
         assert_eq!(cn[0], r"D:\docs\文档 edge.txt");
+    }
+
+    #[test]
+    fn syntax_terms_do_not_rank_as_file_names() {
+        let mut paths = vec![
+            r"C:\Users\Alice\Desktop\report final.txt".to_string(),
+            r"C:\Users\Alice\Desktop\report.txt".to_string(),
+        ];
+        sort_paths(&mut paths, "ext:txt report");
+        assert_eq!(paths[0], r"C:\Users\Alice\Desktop\report.txt", "ranked by the plain word, not ext:");
+        let mut sorted = vec![r"C:\b\big.bin".to_string(), r"C:\a\small.bin".to_string()];
+        sort_paths(&mut sorted, "sort:size");
+        assert_eq!(sorted[0], r"C:\b\big.bin", "sort: keeps the service order");
     }
 
     #[test]

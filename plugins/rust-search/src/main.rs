@@ -4,6 +4,7 @@
 // `rs text:<phrase> [*.ext] [C:\folder]` searches inside files (needs the server).
 // With a server running, `rs <term>` answers in milliseconds; without one it scans the volume itself.
 // rs --install / --uninstall   (admin) run the server at every boot as a SYSTEM scheduled task.
+// Queries take Everything syntax: a|b, !term, * ?, ext:txt;md, path:word, file:, folder:, size:>10mb, dm:today, sort:size.
 use std::{
     env,
     fs::{self, File},
@@ -31,6 +32,7 @@ mod index;
 mod install;
 mod links;
 mod ntfs;
+mod query;
 mod search;
 mod watch;
 use index::*;

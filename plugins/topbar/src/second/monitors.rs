@@ -161,8 +161,8 @@ pub(crate) unsafe fn sync() {
         }
         let edge = current_edge();
         for (w, m) in bars() {
-            if crate::mac_dock() {
-                crate::mac_glass(w);
+            if crate::mac_dock() || (crate::smooth_style() && !crate::vert()) {
+                crate::mac_glass(w); // frameless islands: also drops DWM's outer border here
             } else {
                 crate::liquid::release(w); // nothing to undo on a bar that had no glass
             }

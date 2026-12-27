@@ -68,10 +68,13 @@ pub(super) unsafe fn place(hwnd: HWND) {
     // and left a staircase (#349), so the pill is only for Windows 10, which has no DWM rounding.
     // The glass style cuts its own corners into the picture (liquid.rs), so Windows must not round the window as well:
     // its smaller rounding and the shadow that comes with it showed as a faint second outline around the dock's ends.
-    let corner: i32 = if mac() || (dock() && style().square()) { 1 } else if dock() { 2 } else { 0 }; // DWMWA_WINDOW_CORNER_PREFERENCE: square / round / default
+    // Smooth/Colour glow are frameless (only the island cards are painted, the rest of the window is clear), so
+    // rounding the whole window likewise left DWM's border and shadow as an outer frame around the islands.
+    let frameless = smooth_style() && !vert();
+    let corner: i32 = if mac() || frameless || (dock() && style().square()) { 1 } else if dock() { 2 } else { 0 }; // DWMWA_WINDOW_CORNER_PREFERENCE: square / round / default
     let dwm = DwmSetWindowAttribute(hwnd, 33, &corner as *const i32 as _, 4) == 0;
     mac_glass(hwnd);
-    SetWindowRgn(hwnd, if dock() && !style().square() && !dwm { CreateRoundRectRgn(0, 0, w + 1, bar_h() + 1, bar_h(), bar_h()) } else { null_mut() }, 1);
+    SetWindowRgn(hwnd, if dock() && !frameless && !style().square() && !dwm { CreateRoundRectRgn(0, 0, w + 1, bar_h() + 1, bar_h(), bar_h()) } else { null_mut() }, 1);
     if vert() {
         SetWindowPos(hwnd, HWND_TOPMOST, bar_x(), my, bar_h(), cy, SWP_NOACTIVATE | SWP_NOZORDER);
     } else {
@@ -97,9 +100,9 @@ pub(crate) unsafe fn mac_glass(hwnd: HWND) {
         liquid::release(hwnd);
         settings::apply_opacity(hwnd);
     }
-    if mac() {
+    if mac() || (smooth_style() && !vert()) {
         i18n::style::set_glass(hwnd, 0, None);
-        let none = 0xFFFF_FFFEu32; // DWMWA_COLOR_NONE: the glass draws its own rim
+        let none = 0xFFFF_FFFEu32; // DWMWA_COLOR_NONE: the glass/islands draw their own rim, no outer frame
         DwmSetWindowAttribute(hwnd, 34, &none as *const u32 as _, 4);
     } else {
         i18n::style::set_glass(hwnd, 0, None);

@@ -160,6 +160,14 @@ pub(super) fn link_host(s: &str) -> String {
 /// `\\?\C:\…` and `\\.\…` spellings). Relative paths are not claimed: too much plain text
 /// looks like one.
 fn is_path(t: &str) -> bool {
+    // The long-path prefix carries a `?` of its own; what follows it is an ordinary
+    // drive path, or `UNC\server\share\…` for a network one.
+    if let Some(rest) = t.strip_prefix(r"\\?\") {
+        return match rest.strip_prefix(r"UNC\") {
+            Some(unc) => is_path(&format!(r"\\{unc}")),
+            None => is_path(rest),
+        };
+    }
     if t.chars().any(|c| matches!(c, '\n' | '\r' | '<' | '>' | '"' | '|' | '?' | '*')) {
         return false;
     }

@@ -18,6 +18,8 @@ pub(super) unsafe fn handle(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option
             }
             0
         }
+        WM_MOUSEMOVE if drag::active() => { drag::moved(); 0 }
+        WM_LBUTTONDBLCLK => { drag::centre(); 0 }
         WM_MOUSEMOVE => {
             let (x, y) = ((lp & 0xFFFF) as i16 as i32, (lp >> 16 & 0xFFFF) as i16 as i32);
             if ST.with_borrow(|s| s.seek_drag) {
@@ -34,6 +36,7 @@ pub(super) unsafe fn handle(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option
             }
             0
         }
+        WM_LBUTTONUP if drag::active() => { drag::released(h); 0 }
         WM_LBUTTONUP => {
             // released without dragging: a screenshot click annotates it in the editor
             let shot = ST.with_borrow_mut(|s| {
@@ -130,7 +133,7 @@ pub(super) unsafe fn handle(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option
                     GetWindowRect(h, &mut r);
                     crate::fly::toggle_month((r.left + r.right) / 2, r.top + sc(month_gap()));
                 }
-                None => ST.with_borrow_mut(|s| s.pinned = !s.pinned),
+                None => drag::begin(h), // drag sideways to move it; a plain click pins it on release
             }
             ST.with_borrow_mut(|s| (s.dirty, s.moved) = (true, now())); // a click is the pointer at work, like a move
             SetTimer(host, TIMER, FRAME_MS, None);

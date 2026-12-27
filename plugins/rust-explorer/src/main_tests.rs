@@ -87,11 +87,13 @@ mod tests {
     #[test]
     fn ctrl_wheel_steps_through_the_desktop_sizes() {
         use super::desktop_size_step as step;
-        assert_eq!(step(100, true), 125);
-        assert_eq!(step(125, true), 125); // stays at the ends
+        assert_eq!(step(100, true), 115);
+        assert_eq!(step(125, true), 150);
+        assert_eq!(step(150, true), 150); // stays at the ends
         assert_eq!(step(85, false), 75);
-        assert_eq!(step(75, false), 75);
-        assert_eq!(step(42, true), 125); // an unknown size counts as 100
+        assert_eq!(step(75, false), 60);
+        assert_eq!(step(60, false), 60);
+        assert_eq!(step(42, true), 115); // an unknown size counts as 100
     }
 
     #[test]

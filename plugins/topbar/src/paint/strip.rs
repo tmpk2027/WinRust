@@ -48,6 +48,22 @@ pub(super) unsafe fn repaint(hwnd: HWND, wdc: HDC, dc: HDC, bits: *mut u32, cr: 
     };
     if glass {
         if !liquid::repaint_strip(hwnd, bits, w, strip, draw) { return false; }
+    } else if smooth_style() && !bits.is_null() {
+        // Frameless Smooth: clear the strip to nothing, redraw the island card under the widgets
+        // (clipped to the strip so the rest of the bar is untouched), then the widgets themselves.
+        let pixels = || {
+            GdiFlush();
+            std::slice::from_raw_parts_mut(bits, (w * h) as usize).chunks_exact_mut(w as usize)
+                .flat_map(|row| &mut row[left as usize..right as usize])
+        };
+        pixels().for_each(|p| *p = 0);
+        let saved = SaveDC(dc);
+        IntersectClipRect(dc, left, 0, right, h);
+        super::smooth::islands(dc, &layout(w), w, h);
+        RestoreDC(dc, saved);
+        let bg: Vec<_> = pixels().map(|p| { *p &= 0x00FF_FFFF; *p }).collect();
+        draw();
+        pixels().zip(bg).for_each(|(p, b)| *p = composite_pixel(b, *p, 0));
     } else {
         if BitBlt(dc, left, 0, right - left, h, bg_layer(wdc, cr), left, 0, SRCCOPY) == 0 { return false; }
         if bits.is_null() {

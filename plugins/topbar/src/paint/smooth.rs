@@ -1,5 +1,6 @@
 //! The Smooth style's glass islands: the apps, the status group and the clock each sit on their own
-//! rounded glass card over the bar's frosted base, the way fursonek/smooth splits its bar into islands.
+//! rounded glass card with no outer frame around the bar (paint::bar presents the bar's own background
+//! fully clear in this style), the way fursonek/smooth splits its bar into floating islands.
 //! Pure paint: layout and hit testing stay the bar's own, so nothing moves when the style changes.
 use super::*;
 
@@ -14,7 +15,7 @@ pub(super) unsafe fn islands(dc: HDC, l: &Layout, w: i32, h: i32) {
     let card = |left: i32, right: i32| {
         if right - left > sc(24) {
             let r = RECT { left, top, right, bottom: bot };
-            mac::wash(dc, r, 0.10, sc(18)); // the glass card
+            mac::wash(dc, r, 0.14, sc(18)); // the glass card (a touch stronger: no outer frame behind it)
             // a soft top highlight, one step in: the island's rim catching the light
             mac::wash(dc, RECT { left: left + sc(1), top: top + sc(1), right: right - sc(1), bottom: top + sc(2) }, 0.16, sc(1));
         }

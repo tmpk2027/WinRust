@@ -13,7 +13,9 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     GetClientRect(hwnd, &mut cr);
     let h = cr.bottom;
     if cr.right <= 0 || h <= 0 { EndPaint(hwnd, &ps); return; }
-    let alpha = bar_alpha();
+    // Smooth has no outer frame: its background is fully clear, only the island cards show over the wallpaper
+    let frameless = smooth_style() && !vert();
+    let alpha = if frameless { 0 } else { bar_alpha() };
     let per_pixel = alpha < 255;
     let dib = style().glass() || per_pixel || crate::dim::enabled();
     let previous = FRAME.get().bmp;
@@ -22,11 +24,9 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     // Keep the other pixels and the animation timers from the last full frame.
     if previous == FRAME.get().bmp && !vert() && super::strip::repaint(hwnd, wdc, dc, bits, cr, ps.rcPaint, alpha) { EndPaint(hwnd, &ps); return; }
     BUSY.set(false);
-    if style().glass() && !bits.is_null() {
-        std::slice::from_raw_parts_mut(bits, (cr.right * h) as usize).fill(0);
-    }
+    if (style().glass() || frameless) && !bits.is_null() { std::slice::from_raw_parts_mut(bits, (cr.right * h) as usize).fill(0); }
     let _frame = style().glass().then(|| liquid::frame(dc, bits, cr.right, h));
-    let bg = if style().glass() {
+    let bg = if frameless { background(bits, cr.right, h) } else if style().glass() { // frameless: all clear, islands stay solid
         let _b = liquid::Span::new("  bar-base");
         // the glass is made for where the bar stands, also while it slides in or out
         liquid::home(mac_dock().then(|| (bar_x_w().0, bar_top())));

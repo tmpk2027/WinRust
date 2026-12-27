@@ -137,9 +137,13 @@ pub(crate) unsafe fn fs_update(hwnd: HWND) {
     let (sw, sh) = (mr - ml, mb - mt);
     let (left, top) = (ml, mt);
     let on_main = on_primary(pt.x - ml, pt.y - mt, sw, sh);
-    let over = (on_main && if vert() {
+    let over = if dragbar::free_pos().is_some() {
+        dragbar::over(pt, BAR_P.get() > 0.0)
+    } else {
+        (on_main && if vert() {
         if i18n::style::side() == i18n::style::Side::Left { pt.x <= left || (pt.x < left + bar_h() && BAR_P.get() > 0.0) } else { pt.x >= left + sw - 1 || (pt.x >= left + sw - bar_h() && BAR_P.get() > 0.0) }
-    } else if at_top() { pt.y <= top || (pt.y < top + bar_h() && BAR_P.get() > 0.0) } else { pt.y >= top + sh - 1 || (pt.y >= top + sh - bar_h() - dock_gap() && BAR_P.get() > 0.0) }) || shelf::under(pt);
+    } else if at_top() { pt.y <= top || (pt.y < top + bar_h() && BAR_P.get() > 0.0) } else { pt.y >= top + sh - 1 || (pt.y >= top + sh - bar_h() - dock_gap() && BAR_P.get() > 0.0) }) || shelf::under(pt)
+    };
     if mac_dock() {
         mac::fit_app(GetForegroundWindow()); // a window just maximized gets its app's height without waiting for the 1 s tick
     }

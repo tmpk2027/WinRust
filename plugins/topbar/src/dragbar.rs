@@ -84,6 +84,57 @@ fn snap_edge(pt: (i32, i32), m: [i32; 4], zone: i32) -> Option<Side> {
         .map(|(_, s)| s)
 }
 
+/// The edge a floating bar of `size` at `pos` hugs: within `gap + zone` of the edge its orientation belongs to.
+/// Dropping the bar along the bottom (pointer well above the snap zone, bar clamped to the screen's foot) used to
+/// leave it "floating" a hair from the edge — looking docked, but auto-hide never took it. That drop is a snap.
+fn hug_edge(pos: (i32, i32), size: (i32, i32), m: [i32; 4], vertical: bool, gap: i32, zone: i32) -> Option<Side> {
+    let near = gap + zone;
+    if vertical {
+        if pos.0 - m[0] <= near { Some(Side::Left) } else if m[2] - (pos.0 + size.0) <= near { Some(Side::Right) } else { None }
+    } else if pos.1 - m[1] <= near {
+        Some(Side::Top)
+    } else if m[3] - (pos.1 + size.1) <= near {
+        Some(Side::Bottom)
+    } else {
+        None
+    }
+}
+
+/// The screen edge nearest a floating bar's centre: the way it slides out when auto-hide takes it, and the edge
+/// whose touch brings it back.
+fn nearest_edge(pos: (i32, i32), size: (i32, i32), m: [i32; 4]) -> Side {
+    let (cx, cy) = (pos.0 + size.0 / 2, pos.1 + size.1 / 2);
+    [(cx - m[0], Side::Left), (m[2] - cx, Side::Right), (cy - m[1], Side::Top), (m[3] - cy, Side::Bottom)]
+        .into_iter().min_by_key(|(d, _)| *d).map(|(_, s)| s).unwrap_or(Side::Bottom)
+}
+
+/// The bar's size as dragged/placed now.
+unsafe fn bar_size() -> (i32, i32) {
+    if vert() { (bar_h(), barmon::height()) } else { (bar_x_w().1, bar_h()) }
+}
+
+/// Nearest edge of the floating bar, if it is floating.
+pub(super) unsafe fn nearest() -> Option<Side> {
+    let size = bar_size();
+    free_clamped(size).map(|p| nearest_edge(p, size, barmon::rect()))
+}
+
+/// The pointer keeps a floating bar (over it while shown) or calls it back (touching its nearest edge while away).
+pub(super) unsafe fn over(pt: POINT, shown: bool) -> bool {
+    let size = bar_size();
+    let Some((x, y)) = free_clamped(size) else { return false };
+    if shown && pt.x >= x && pt.x < x + size.0 && pt.y >= y && pt.y < y + size.1 {
+        return true;
+    }
+    let m = barmon::rect();
+    match nearest_edge((x, y), size, m) {
+        Side::Left => pt.x <= m[0] && pt.y >= m[1] && pt.y < m[3],
+        Side::Right => pt.x >= m[2] - 1 && pt.y >= m[1] && pt.y < m[3],
+        Side::Top => pt.y <= m[1] && pt.x >= m[0] && pt.x < m[2],
+        Side::Bottom => pt.y >= m[3] - 1 && pt.x >= m[0] && pt.x < m[2],
+    }
+}
+
 unsafe fn cursor() -> (i32, i32) {
     let mut pt = POINT { x: 0, y: 0 };
     GetCursorPos(&mut pt);
@@ -150,7 +201,17 @@ pub(super) unsafe fn release(hwnd: HWND) -> Option<bool> {
     let d = DRAG.take()?;
     ReleaseCapture();
     if d.moved {
-        set_free(free_pos(), true); // the free spot, or no file when it snapped to an edge
+        // dropped hugging its edge: that is a snap, not a float (a float there never auto-hid)
+        let hug = free_pos().and_then(|p| hug_edge(p, bar_size(), barmon::rect(), vert(), dock_gap(), sc(10)));
+        match hug {
+            Some(side) => {
+                set_free(None, true);
+                i18n::style::set_side(side);
+                refresh_buttons();
+                second::invalidate();
+            }
+            None => set_free(free_pos(), true), // the free spot, or no file when it snapped to an edge
+        }
         place(hwnd);
         InvalidateRect(hwnd, null(), 0);
     }
@@ -159,7 +220,7 @@ pub(super) unsafe fn release(hwnd: HWND) -> Option<bool> {
 
 #[cfg(test)]
 mod tests {
-    use super::{clamp_in, parse_pos, snap_edge};
+    use super::{clamp_in, hug_edge, nearest_edge, parse_pos, snap_edge};
     use crate::i18n::style::Side;
 
     #[test]
@@ -180,6 +241,29 @@ mod tests {
         assert_eq!(clamp_in((-500, 2000), (900, 56), m), (0, 1024)); // dragged out / the screen shrank
         assert_eq!(clamp_in((5000, -9), (56, 1080), m), (1864, 0)); // a vertical bar on an unplugged monitor
         assert_eq!(clamp_in((10, 10), (3840, 56), m), (0, 10)); // wider than the monitor: pinned, never lost
+    }
+
+    #[test]
+    fn a_bar_dropped_hugging_its_edge_snaps_instead_of_floating() {
+        let m = [0, 0, 1920, 1080];
+        // dragged along the bottom, clamped to the foot (gap 10, zone 10): a snap, so auto-hide still works
+        assert_eq!(hug_edge((100, 1080 - 56), (1728, 56), m, false, 10, 10), Some(Side::Bottom));
+        assert_eq!(hug_edge((100, 1080 - 56 - 10), (1728, 56), m, false, 10, 10), Some(Side::Bottom)); // resting at the dock gap
+        assert_eq!(hug_edge((100, 900), (1728, 56), m, false, 10, 10), None); // truly floating
+        assert_eq!(hug_edge((100, 4), (1728, 56), m, false, 10, 10), Some(Side::Top));
+        assert_eq!(hug_edge((2, 0), (56, 1080), m, true, 0, 10), Some(Side::Left));
+        assert_eq!(hug_edge((1920 - 56, 0), (56, 1080), m, true, 0, 10), Some(Side::Right));
+        // a vertical bar spans the height: touching top/bottom is not a hug
+        assert_eq!(hug_edge((900, 0), (56, 1080), m, true, 0, 10), None);
+    }
+
+    #[test]
+    fn a_floating_bar_slides_out_toward_its_nearest_edge() {
+        let m = [0, 0, 1920, 1080];
+        assert_eq!(nearest_edge((100, 950), (1728, 56), m), Side::Bottom);
+        assert_eq!(nearest_edge((100, 60), (1728, 56), m), Side::Top);
+        assert_eq!(nearest_edge((40, 200), (56, 600), m), Side::Left);
+        assert_eq!(nearest_edge((1820, 200), (56, 600), m), Side::Right);
     }
 
     #[test]

@@ -63,7 +63,7 @@ pub(super) unsafe fn place(hwnd: HWND) {
     BAR_SCREEN.set([mx, my, mr, mb]);
     BAR_WORK.set((work.left, work.top, work.right, work.bottom));
     set_work_area(work);
-    let (x, w) = bar_x_w();
+    let (_, w) = bar_x_w();
     // the dock has rounded corners, the other styles are a plain strip. DWM smooths them; a window region is a 1-bit mask
     // and left a staircase (#349), so the pill is only for Windows 10, which has no DWM rounding.
     // The glass style cuts its own corners into the picture (liquid.rs), so Windows must not round the window as well:
@@ -80,7 +80,7 @@ pub(super) unsafe fn place(hwnd: HWND) {
     } else {
         // SWP_NOZORDER: the bar is topmost from its creation on. Raising it again here (this runs on every display change, which
         // a game switching into fullscreen causes) put it over the game and knocked that out of fullscreen, in a loop.
-        SetWindowPos(hwnd, HWND_TOPMOST, x, bar_y(), w, bar_h(), SWP_NOACTIVATE | SWP_NOZORDER);
+        SetWindowPos(hwnd, HWND_TOPMOST, bar_pos().0, bar_y(), w, bar_h(), SWP_NOACTIVATE | SWP_NOZORDER);
     }
     InvalidateRect(hwnd, null(), 0);
     second::sync();

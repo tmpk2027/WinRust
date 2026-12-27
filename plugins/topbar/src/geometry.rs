@@ -54,7 +54,7 @@ pub(super) fn mac_dock() -> bool {
 /// Screen x of a side bar's current left edge, slid away by the show/hide animation.
 pub(super) unsafe fn bar_x() -> i32 {
     if let Some((x, _)) = dragbar::free_clamped((bar_h(), barmon::height())) {
-        return x;
+        return x + slide_dx();
     }
     let left = barmon::left();
     if i18n::style::side() == i18n::style::Side::Left { left - bar_off() } else { left + barmon::width() - bar_h() + bar_off() }
@@ -65,7 +65,7 @@ pub(super) unsafe fn bar_pos() -> (i32, i32) {
     if vert() {
         (bar_x(), dragbar::free_clamped((bar_h(), barmon::height())).map_or(barmon::top(), |p| p.1))
     } else {
-        (bar_x_w().0, bar_y())
+        (bar_x_w().0 + slide_dx(), bar_y())
     }
 }
 
@@ -153,9 +153,23 @@ pub(super) unsafe fn fit_content_w() -> Option<i32> {
 }
 
 /// Screen y of the bar's current top edge, slid away by the show/hide animation.
+/// How far a floating bar has slid toward its nearest edge on each axis (auto-hide / fullscreen).
+pub(super) unsafe fn slide_dx() -> i32 {
+    match dragbar::nearest() {
+        Some(i18n::style::Side::Left) => -bar_off(),
+        Some(i18n::style::Side::Right) => bar_off(),
+        _ => 0,
+    }
+}
+
 pub(super) unsafe fn bar_y() -> i32 {
     if let Some((_, y)) = dragbar::free_clamped((bar_x_w().1, bar_h())) {
-        return y; // floating: no slide-off offset, it stays where it was left
+        let dy = match dragbar::nearest() {
+            Some(i18n::style::Side::Top) => -bar_off(),
+            Some(i18n::style::Side::Bottom) => bar_off(),
+            _ => 0,
+        };
+        return y + dy;
     }
     if at_top() { barmon::top() - bar_off() } else { bar_top() + bar_off() }
 }

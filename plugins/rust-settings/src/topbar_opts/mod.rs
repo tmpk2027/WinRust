@@ -9,6 +9,7 @@ pub(crate) mod position_ui;
 pub(crate) mod preview;
 mod preview_buttons;
 pub(crate) mod enhancements;
+pub(crate) mod hotcorner;
 pub(crate) mod tiler;
 pub(crate) mod sections;
 mod sections_more;
@@ -274,11 +275,13 @@ pub(crate) fn choice_value<const ID: u8>() -> String {
 
 pub(crate) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
     if matches!(id, 80..=84) { return enhancements::choices(id); }
+    if matches!(id, hotcorner::FIRST..=hotcorner::LAST) { return hotcorner::choices(id); }
     sections::choices(id)
 }
 
 pub(crate) fn choose(id: u8, i: usize) {
     if matches!(id, 80..=84) { return enhancements::choose(id, i); }
+    if matches!(id, hotcorner::FIRST..=hotcorner::LAST) { return hotcorner::choose(id, i); }
     sections::choose(id, i);
 }
 

@@ -137,6 +137,8 @@ pub(crate) fn run_action(hwnd: HWND, id: u8) -> Option<String> {
                     "topbar-dim-delay.txt", "topbar-no-power.txt", "topbar-primary-only.txt", "topbar-stick.txt",
                     "topbar-second-no-widgets.txt", "topbar-island-all-screens.txt", "topbar-alttab-pointer.txt",
                     "topbar-record-mic.txt", "topbar-start-program.txt", "topbar-flat.txt", "topbar-hide-start-power.txt",
+                    "topbar-hot-corner-tl.txt", "topbar-hot-corner-tr.txt", "topbar-hot-corner-bl.txt",
+                    "topbar-hot-corner-br.txt", "topbar-hot-corner-delay.txt",
                 ] {
                     let _ = std::fs::remove_file(d.join(f));
                 }

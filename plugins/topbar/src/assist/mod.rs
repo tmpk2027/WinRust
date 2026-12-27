@@ -11,7 +11,7 @@ mod act;
 mod dialog;
 mod rules;
 
-pub(crate) use act::{on_action, open_rule_file, rejected, rule_counts};
+pub(crate) use act::{on_action, open_rule_file, rule_counts};
 pub(crate) const MSG: u32 = WM_APP + 92; // posted by the keyboard hook: wp = an ACT_* below
 pub(crate) const ACT_OCR: usize = 0; pub(crate) const ACT_TRANSLATE: usize = 1; pub(crate) const ACT_FLOW: usize = 2;
 pub(crate) const ACT_DIALOG: usize = 3; pub(crate) const ACT_EXPAND: usize = 4; pub(crate) const ACT_REMAP: usize = 5;
@@ -92,7 +92,7 @@ unsafe fn run_job(job: Job) {
                 v.push(key_input(VK_BACK, 0, TAG));
                 v.push(key_input(VK_BACK, KEYEVENTF_KEYUP, TAG));
             }
-            for unit in text.encode_utf16().chain(trigger.encode_utf16()) {
+            for unit in text.encode_utf16().chain(trigger.to_string().encode_utf16()) {
                 for flags in [KEYEVENTF_UNICODE, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP] {
                     let mut i: INPUT = zeroed();
                     i.r#type = INPUT_KEYBOARD;

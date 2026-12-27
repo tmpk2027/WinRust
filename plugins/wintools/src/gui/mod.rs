@@ -12,7 +12,7 @@ use windows_sys::Win32::{
     UI::HiDpi::GetDpiForSystem,
 };
 
-/// Resource id of this tool's icon (app.rc), set once by main.
+/// Resource id of this tool's icon (app.rc), set once by main; 0 = a tool without an icon of its own (ocr/translate/flow).
 pub static ICON: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
 
 pub fn w(s: &str) -> Vec<u16> {
@@ -141,6 +141,9 @@ fn set_relaunch_icon(h: HWND, id: u16) {
 /// The tool's icon in the current style (at creation and on a style change).
 pub fn apply_icon(h: HWND) {
     let id = ICON.load(std::sync::atomic::Ordering::Relaxed) as u16;
+    if id == 0 {
+        return; // no icon resources of its own: the window keeps the default one
+    }
     winrust_common::icons::apply(h, id);
     set_relaunch_icon(h, id);
 }

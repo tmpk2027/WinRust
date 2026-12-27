@@ -1,7 +1,9 @@
 # wintools
 
 One exe (`wintools.exe`) that holds Notepad, Calculator, Registry Editor, Event Viewer, Device Manager, Disk Management, the media
-player and the notification card; the first argument picks the tool (`wintools <notepad|calc|regedit|events|devices|disks|player|notify> [args]`).
+player, the notification card, OCR, the translator and action flows; the first argument picks the tool
+(`wintools <notepad|calc|regedit|events|devices|disks|player|notify|ocr|translate|flow> [args]`).
+`ocr`/`translate`/`flow` are not in the icon table (app.rc ids 1..8): they run with `gui::ICON` 0 and the default icon.
 The installer also registers it as the stand-in for the Windows programs through IFEO (`redirect.rs`; `mmc.exe` only for
 eventvwr/devmgmt/diskmgmt.msc, the rest passes through).
 Test with `scripts\check.ps1 -p wintools`.
@@ -21,4 +23,7 @@ registry. Do not run those paths to try a change; test pure logic only. Every re
 | `devices.rs`, `devices/menu.rs`, `disks/` | Device Manager and its right-click menu, Disk Management (`disks/mod.rs`, `disks/ops.rs`, the picture in `disks/map.rs`, the right-click menu in `disks/menu.rs`) |
 | `player/` | audio and video through Media Foundation (MFPlay): `mod.rs`, `gdip.rs`, `icons.rs`, `layout.rs`, `media.rs`, `paint.rs`, `playlist.rs`, `state.rs`, `wndproc.rs` |
 | `notify/` | `notify <title> <text> [--open <file or link>]` card and history (`mod.rs`, `centre.rs`, `history.rs`, `toast.rs`) |
+| `ocr/` | `ocr [image file]`: offline recognition of the clipboard image or the file (`Windows.Media.Ocr`, `engine.rs` also decodes the DIB/GDI+ picture) |
+| `translate/` | `translate [text…]`: translation window; the free MyMemory API over WinINet (`api.rs`: script detection, chunking, answer parsing) — the text leaves the PC, the window says so |
+| `flow/` | `flow`: user-built action flows (open/wait/type/keys/url/copy) in `%APPDATA%\WinRust\flows.txt` (`model.rs` format + key names, `run.rs` executor on its own thread) |
 | `redirect.rs` | standing in for Windows programs (IFEO) |

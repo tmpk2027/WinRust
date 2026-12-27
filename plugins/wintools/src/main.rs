@@ -1,5 +1,5 @@
 #![windows_subsystem = "windows"]
-// wintools <notepad|calc|regedit|events|devices|disks|player|notify> [args]
+// wintools <notepad|calc|regedit|events|devices|disks|player|notify|ocr|translate|flow> [args]
 // Small replacements of the Windows accessories, one exe. Nothing of Windows is replaced or hooked.
 mod anim;
 mod calc;
@@ -7,10 +7,12 @@ mod devices;
 mod draw;
 mod disks;
 mod events;
+mod flow;
 mod gui;
 mod look_order;
 mod notepad;
 mod notify;
+mod ocr;
 mod player;
 mod redirect;
 mod regedit;
@@ -18,6 +20,7 @@ mod regperm;
 mod regsearch;
 mod richedit;
 mod theme;
+mod translate;
 
 /// Order = icon resource ids 1.. in app.rc.
 const TOOLS: [&str; 8] = ["notepad", "calc", "regedit", "events", "devices", "disks", "player", "notify"];
@@ -43,6 +46,10 @@ fn main() {
     };
     if let Some(i) = TOOLS.iter().position(|&t| t == tool) {
         gui::ICON.store(i + 1, std::sync::atomic::Ordering::Relaxed);
+    } else if matches!(tool.as_str(), "ocr" | "translate" | "flow") {
+        gui::ICON.store(0, std::sync::atomic::Ordering::Relaxed); // not in TOOLS/app.rc: default icon, no borrowed identity
+    }
+    if TOOLS.contains(&tool.as_str()) || matches!(tool.as_str(), "ocr" | "translate" | "flow") {
         // separate taskbar buttons, each with its own icon
         unsafe { windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(gui::w(&format!("WinRust.{tool}")).as_ptr()) };
     }
@@ -55,6 +62,10 @@ fn main() {
         "disks" => disks::run(),
         "player" => player::run(file),
         "notify" => notify::run(&rest.iter().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>()),
-        _ => gui::info(std::ptr::null_mut(), winrust_common::t!("wintools notepad | calc | regedit | events | devices | disks | player | notify <title> <text>", "wintools notepad | calc | regedit | events | devices | disks | player | notify <title> <text>", tw: "用法：wintools notepad | calc | regedit | events | devices | disks | player | notify <標題> <內容>", uk: "wintools notepad | calc | regedit | events | devices | disks | player | notify <заголовок> <текст>", es: "wintools notepad | calc | regedit | events | devices | disks | player | notify <título> <texto>")),
+        // ocr/translate/flow have no icon of their own in app.rc (ids 1..8 are the tools above): default icon
+        "ocr" => ocr::run(file),
+        "translate" => translate::run(rest.iter().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>().join(" ")),
+        "flow" => flow::run(),
+        _ => gui::info(std::ptr::null_mut(), winrust_common::t!("wintools notepad | calc | regedit | events | devices | disks | player | notify <title> <text> | ocr [image] | translate [text] | flow", "wintools notepad | calc | regedit | events | devices | disks | player | notify <title> <text> | ocr [image] | translate [text] | flow", zh: "用法：wintools notepad | calc | regedit | events | devices | disks | player | notify <标题> <内容> | ocr [图片] | translate [文本] | flow", tw: "用法：wintools notepad | calc | regedit | events | devices | disks | player | notify <標題> <內容> | ocr [圖片] | translate [文字] | flow", uk: "wintools notepad | calc | regedit | events | devices | disks | player | notify <заголовок> <текст> | ocr [зображення] | translate [текст] | flow", es: "wintools notepad | calc | regedit | events | devices | disks | player | notify <título> <texto> | ocr [imagen] | translate [texto] | flow")),
     }
 }

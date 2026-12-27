@@ -36,6 +36,29 @@ pub fn copy_text(h: HWND, text: &str) {
     }
 }
 
+/// The clipboard's text, if it holds any.
+pub fn clipboard_text(owner: HWND) -> Option<String> {
+    const CF_UNICODETEXT: u32 = 13;
+    unsafe {
+        if IsClipboardFormatAvailable(CF_UNICODETEXT) == 0 || OpenClipboard(owner) == 0 {
+            return None;
+        }
+        let mut out = None;
+        let h = GetClipboardData(CF_UNICODETEXT);
+        if !h.is_null() {
+            let p = GlobalLock(h as _) as *const u16;
+            if !p.is_null() {
+                let cap = (GlobalSize(h as _) / 2).min(1_000_001);
+                let n = (0..cap).take_while(|&i| *p.add(i) != 0).count();
+                out = Some(String::from_utf16_lossy(std::slice::from_raw_parts(p, n)));
+                GlobalUnlock(h as _);
+            }
+        }
+        CloseClipboard();
+        out.filter(|s| !s.is_empty())
+    }
+}
+
 // ---- dialogs ----
 fn file_dialog(owner: HWND, save: bool, initial: &str, filter: &str) -> Option<std::path::PathBuf> {
     let mut buf = vec![0u16; 32768];

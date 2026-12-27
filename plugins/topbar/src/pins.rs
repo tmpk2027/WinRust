@@ -36,7 +36,18 @@ pub(super) fn unversioned(exe: &str) -> String {
 /// A window of `exe` (with AppUserModelID `id`) belongs to a pin of another exe (#198): the same AppUserModelID, a pin of
 /// Squirrel's launcher (`Update.exe --processStart App.exe`) or of an older version folder. All lower-case but `args`.
 pub(super) fn pin_of_other_exe(target: &str, args: &str, aumid: &str, exe: &str, id: &str) -> bool {
-    if !aumid.is_empty() && aumid == id {
+    if !aumid.is_empty() && (aumid == id || (!id.is_empty() && (id.strip_prefix(aumid).is_some_and(|r| r.starts_with(['.', '_', '!'])) || aumid.strip_prefix(id).is_some_and(|r| r.starts_with(['.', '_', '!']))))) {
+        return true;
+    }
+    // The shortcut points at a launcher or an older copy, but names the real exe in its arguments.
+    let base = exe.rsplit('\\').next().unwrap_or("");
+    if base.len() > 4 && args.to_lowercase().contains(base) {
+        return true;
+    }
+    // Same program file name in a different folder (moved install, per-user vs Program Files copy): one button,
+    // unless the name is a generic launcher many apps share.
+    const GENERIC: [&str; 8] = ["update.exe", "launcher.exe", "setup.exe", "install.exe", "app.exe", "main.exe", "start.exe", "run.exe"];
+    if !base.is_empty() && !GENERIC.contains(&base) && target.rsplit('\\').next() == Some(base) {
         return true;
     }
     let args = args.to_lowercase();

@@ -123,6 +123,13 @@ mod pin_match_tests {
         assert!(!pin_of_other_exe(up, "--processStart Slack.exe", "", app, ""));
         assert!(!pin_of_other_exe(r"c:\x\launcher.exe", "", "", app, ""));
         assert!(!pin_of_other_exe("", "", "", app, ""));
+        // moved install: same file name, another folder -> still the pin's button, not a second one
+        assert!(pin_of_other_exe(r"d:\apps\wechat\wechat.exe", "", "", r"c:\program files\tencent\wechat\wechat.exe", ""));
+        assert!(!pin_of_other_exe(r"d:\a\launcher.exe", "", "", r"c:\b\launcher.exe", ""));
+        // shortcut to a launcher naming the real exe in its arguments
+        assert!(pin_of_other_exe(r"c:\x\start.exe", "--app wechat.exe", "", r"c:\y\wechat.exe", ""));
+        // app ids that differ only by a suffix still belong to the pin
+        assert!(pin_of_other_exe(r"c:\x\a.exe", "", "com.app", app, "com.app.main"));
     }
 }
 

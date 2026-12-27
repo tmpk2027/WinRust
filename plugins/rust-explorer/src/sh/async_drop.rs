@@ -17,7 +17,7 @@ unsafe extern "system" {
 /// In DragEnter: tell the source we may take the drop asynchronously.
 pub(super) fn allow(data: &IDataObject) {
     if let Ok(op) = data.cast::<IDataObjectAsyncCapability>() {
-        unsafe { let _ = op.SetAsyncMode(BOOL(1)); }
+        unsafe { let _ = op.SetAsyncMode(true); }
     }
 }
 
@@ -27,7 +27,7 @@ pub(super) fn start(main: isize, data: &IDataObject, dir: &PathBuf, allowed: DRO
     let op = data.cast::<IDataObjectAsyncCapability>().ok()?;
     unsafe {
         if !op.GetAsyncMode().map(|m| m.as_bool()).unwrap_or(false) {
-            let _ = op.SetAsyncMode(BOOL(1));
+            let _ = op.SetAsyncMode(true);
             if !op.GetAsyncMode().map(|m| m.as_bool()).unwrap_or(false) { return None; }
         }
         // Marshal before StartOperation: once started, the source waits for EndOperation.

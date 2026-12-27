@@ -205,7 +205,7 @@ pub fn ui_face() -> &'static str {
     match style() {
         s if s.mono() => "Consolas",
         Style::Win98 => "Tahoma",
-        Style::Mac | Style::Smooth => mac_face(),
+        Style::Mac | Style::Smooth | Style::Glow => mac_face(),
         _ => sans_face(),
     }
 }

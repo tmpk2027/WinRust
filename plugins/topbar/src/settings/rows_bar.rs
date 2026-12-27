@@ -136,17 +136,17 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
             relook(false);
         }),
     ]);
-    if (st::autohide() && !matches!(st::style(), Style::Dock | Style::Mac | Style::Smooth)) || (!matches!(st::style(), Style::Dock | Style::Mac | Style::Smooth) && st::side() == Side::Bottom) || (crate::dock() && !crate::mac_dock() && !st::autohide()) {
+    if (st::autohide() && !matches!(st::style(), Style::Dock | Style::Mac | Style::Smooth | Style::Glow)) || (!matches!(st::style(), Style::Dock | Style::Mac | Style::Smooth | Style::Glow) && st::side() == Side::Bottom) || (crate::dock() && !crate::mac_dock() && !st::autohide()) {
         rows.push(head(t!("Плавающий док", "Floating dock", zh: "悬浮停靠栏", tw: "浮動 Dock", es: "Dock flotante", ja: "フローティングドック", pt: "Doca flutuante", uk: "Плавучий док", fr: "Dock flottant", de: "Schwebendes Dock", tr: "Yüzen dock")));
     }
-    if st::autohide() && !matches!(st::style(), Style::Dock | Style::Mac | Style::Smooth) {
+    if st::autohide() && !matches!(st::style(), Style::Dock | Style::Mac | Style::Smooth | Style::Glow) {
         rows.push(toggle(t!("Плавающая панель", "Floating bar", ja: "フローティングバー", pt: "Barra flutuante", zh: "悬浮任务栏", es: "Barra flotante", fr: "Barre flottante", tw: "浮動工作列", uk: "Плавальна панель"), st::floating(), || {
             st::set_floating(!st::floating());
             relook(true);
         }));
     }
     // the floating dock works without auto-hide: windows keep the whole screen and the bar floats over them
-    if !matches!(st::style(), Style::Dock | Style::Mac | Style::Smooth) && st::side() == Side::Bottom {
+    if !matches!(st::style(), Style::Dock | Style::Mac | Style::Smooth | Style::Glow) && st::side() == Side::Bottom {
         rows.push(toggle(t!("Плавающий док: панель парит над окнами во весь экран", "Floating dock: the bar floats over full-screen windows", ja: "フローティングドック: 全画面ウィンドウの上にバーを浮かせる", pt: "Doca flutuante: a barra flutua sobre janelas em tela cheia", zh: "悬浮停靠栏：任务栏悬浮在占满全屏的窗口上方", es: "Dock flotante: la barra flota sobre ventanas a pantalla completa", fr: "Dock flottant : la barre flotte au-dessus des fenêtres plein écran", de: "Floating Dock: Leiste schwebt über bildfüllenden Fenstern", ko: "플로팅 도크: 전체 화면 창 위에 작업 표시줄이 떠 있음", tw: "浮動 Dock：工作列浮動於全螢幕視窗上方", uk: "Плавучий док: панель ширяє над вікнами на весь екран"), crate::opt(Opt::FloatDock) != 0, || {
             flip(Opt::FloatDock);
             relook(true);

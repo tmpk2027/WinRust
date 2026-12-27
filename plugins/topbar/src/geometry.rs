@@ -22,11 +22,11 @@ pub(super) fn vert() -> bool {
 /// option on (the bar then floats over windows that keep the whole screen), or otherwise only when autohide and the
 /// option are on.
 pub(super) fn floats(s: Style, side: i18n::style::Side, autohide: bool, enabled: bool, float_dock: bool) -> bool {
-    side == i18n::style::Side::Bottom && (matches!(s, Style::Dock | Style::Mac | Style::Smooth) || float_dock || (autohide && enabled))
+    side == i18n::style::Side::Bottom && (matches!(s, Style::Dock | Style::Mac | Style::Smooth | Style::Glow) || float_dock || (autohide && enabled))
 }
 
 pub(super) fn floating_bar() -> bool {
-    !matches!(style(), Style::Dock | Style::Mac | Style::Smooth) && floats(style(), i18n::style::side(), i18n::style::autohide(), i18n::style::floating(), opt(Opt::FloatDock) != 0)
+    !matches!(style(), Style::Dock | Style::Mac | Style::Smooth | Style::Glow) && floats(style(), i18n::style::side(), i18n::style::autohide(), i18n::style::floating(), opt(Opt::FloatDock) != 0)
 }
 
 /// The floating dock (a pill in the middle of the bottom edge); the macOS style is a dock too.
@@ -37,9 +37,14 @@ pub(super) fn dock() -> bool {
 pub(super) fn mac() -> bool {
     style() == Style::Mac
 }
-/// The Smooth style: floating glass islands, a centre pill, springy motion.
+/// The Smooth family: floating islands, a centre pill, springy motion. Mono glow is the same layout
+/// on deep black with a coloured rim light, so every Smooth rule (frameless cards, defaults, sizing) covers it too.
 pub(super) fn smooth_style() -> bool {
-    style() == Style::Smooth
+    matches!(style(), Style::Smooth | Style::Glow)
+}
+/// The deep-black style with the iridescent light running round each island card's rim.
+pub(super) fn glow_style() -> bool {
+    style() == Style::Glow
 }
 /// The macOS dock: a glass shelf as wide as its icons, magnifying under the pointer.
 pub(super) fn mac_dock() -> bool {

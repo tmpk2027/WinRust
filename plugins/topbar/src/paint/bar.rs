@@ -272,11 +272,8 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         present(hwnd, wdc, dc, bits, &bg, cr, alpha, per_pixel, crate::dim::amount(hwnd));
     }
     SelectObject(dc, of);
-    if BUSY.get() {
-        winrust_common::frames::next(hwnd, 4); // next animation frame
-    } else {
-        KillTimer(hwnd, 4);
-    }
+    if BUSY.get() { winrust_common::frames::next(hwnd, 4); } else { KillTimer(hwnd, 4); } // next animation frame
+    if super::smooth::flowing(hwnd) { SetTimer(hwnd, 51, super::smooth::FLOW_STEP_MS, None); } else { KillTimer(hwnd, 51); } // Colour glow rim: 10 fps, rim strips only
     // the charging icon pulses: a repaint per step, only while charging
     let (pct, ac) = BAT.get();
     if battery_moves(pct, ac) {

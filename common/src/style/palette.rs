@@ -19,7 +19,7 @@ pub const fn rgb(r: u8, g: u8, b: u8) -> u32 {
 }
 
 /// In the order of `ALL`. Neutral, low-contrast surfaces and one restrained accent (the look of macOS / modern fintech apps).
-pub const PALS: [Pal; 14] = [
+pub const PALS: [Pal; 15] = [
     // normal: graphite with the Apple system blue
     Pal { bg: rgb(22, 22, 24), line: rgb(46, 46, 50), hover: rgb(36, 36, 40), active: rgb(44, 44, 49), accent: rgb(10, 132, 255), text: rgb(245, 245, 247), dim: rgb(142, 142, 147) },
     // terminal: green on black
@@ -48,6 +48,8 @@ pub const PALS: [Pal; 14] = [
     Pal { bg: rgb(6, 30, 34), line: rgb(24, 74, 80), hover: rgb(12, 48, 54), active: rgb(18, 62, 69), accent: rgb(45, 212, 191), text: rgb(226, 250, 247), dim: rgb(128, 176, 178) },
     // smooth: dark glass over the wallpaper, teal-violet accent, near-white text
     Pal { bg: rgb(18, 20, 28), line: rgb(72, 78, 98), hover: rgb(42, 46, 62), active: rgb(56, 60, 80), accent: rgb(94, 234, 212), text: rgb(246, 248, 255), dim: rgb(160, 166, 188) },
+    // colour glow: deep black cards, silver lines, white accent and text (the rim carries the colour)
+    Pal { bg: rgb(8, 8, 10), line: rgb(64, 66, 72), hover: rgb(30, 30, 34), active: rgb(42, 42, 48), accent: rgb(255, 255, 255), text: rgb(250, 250, 252), dim: rgb(150, 152, 160) },
 ];
 
 /// Status colours shared by every style (Apple's dark-mode system green, yellow, red).

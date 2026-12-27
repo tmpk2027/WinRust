@@ -119,6 +119,18 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             drop_target::poll(); // a drag held over a button of an elevated bar (no drop target there) brings its window forward
             popups::poll_brightness_osd();
         }
+        _ if wp == 51 => {
+            // Colour glow's rim light step: invalidate only the island cards' rim strips (top and bottom
+            // edges, where the light spends most of its trip); paint redraws the rim from the clock
+            if paint::flowing(hwnd) {
+                let mut cr: RECT = zeroed();
+                GetClientRect(hwnd, &mut cr);
+                InvalidateRect(hwnd, &RECT { bottom: sc(9), ..cr }, 0);
+                InvalidateRect(hwnd, &RECT { top: cr.bottom - sc(9), ..cr }, 0);
+            } else {
+                KillTimer(hwnd, 51);
+            }
+        }
         _ if wp == 9 => _ = InvalidateRect(hwnd, null(), 0), // the next charging bar
         _ if wp == 4 => {
             InvalidateRect(hwnd, null(), 0);

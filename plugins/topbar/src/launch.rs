@@ -63,7 +63,8 @@ pub(crate) unsafe fn open_app_store() {
 pub(crate) unsafe fn open_disk_tool() {
     let own = std::env::var_os("ProgramFiles").map(|pf| PathBuf::from(pf).join(r"winrust-disk\wiztree.exe")).filter(|p| p.is_file());
     match own {
-        Some(exe) => open(&wide(&exe.to_string_lossy())),
+        // a pill like the task-manager one: click again while in front minimizes instead of relaunching
+        Some(exe) => { toggle_or_launch(&exe); }
         None => open(&wide(winrust_common::THIS_PC)),
     }
 }

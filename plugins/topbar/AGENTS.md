@@ -10,6 +10,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `anim.rs` | easing, hover and press animation, the bar sliding in and out. |
 | `dragbar.rs` | dragging the bar by an empty spot: snap to any edge (side.txt) or leave it floating (`topbar-bar-pos.txt`, no reserved strip); panels open toward the roomier half. |
 | `edge.rs` | the pointer at the screen's edge: when the hidden dock comes back or leaves. |
+| `assist/` | Tools3000-style helpers: OCR/translate/flow keys launching wintools, text expansion (`expand.txt`), keyboard remapping (`remap.txt`, mouse not mapped), file-dialog folder jump; typing features off by default, hook reads a cache and injects via a worker (`mod.rs`, `rules.rs` pure, `act.rs`, `dialog.rs`). Settings rows are `settings/tools_rows.rs`. |
 | `hotcorner.rs` | hot corners: the pointer resting in a screen corner (every monitor, a dwell first, off by default) runs an action; the settings rows are `settings/hotcorner_rows.rs`. |
 | `app_icon.rs` | The app-icon size rule, kept free of Windows calls so it can be tested on any host. |
 | `appmenu/` | the right click menu of a button and moving the bar between monitors. |

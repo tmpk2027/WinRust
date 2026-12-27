@@ -258,7 +258,7 @@ pub(super) fn run() {
         for (a, b) in [(0x0016, 0x0017), (0x8000, 0x8003), (0x800C, 0x800C), (0x8017, 0x8018)] {
             windows_sys::Win32::UI::Accessibility::SetWinEventHook(a, b, null_mut(), Some(win_event), 0, 0, 2);
         }
-        i18n::shortcuts::reload();
+        i18n::shortcuts::reload(); crate::assist::sync();
         let legacy_shot = opt(Opt::ShotKey);
         if legacy_shot != 0 {
             if i18n::shortcuts::get(i18n::shortcuts::Action::BarScreenshot) == i18n::shortcuts::Action::BarScreenshot.default() {

@@ -91,6 +91,7 @@ mod buttons;
 mod power;
 mod anim;
 mod edge;
+mod assist; // OCR/translate/flow keys, text expansion, key remapping, file-dialog jump (off by default where it types)
 mod hotcorner; // the pointer resting in a screen corner runs an action (off by default)
 mod dim;
 mod fullscreen;

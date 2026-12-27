@@ -19,7 +19,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
         }
         if k.vkCode == VK_F1 as u32 {
             let modified = [VK_CONTROL, VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN].iter().any(|&v| GetAsyncKeyState(v as i32) < 0);
-            if suppress_help(w == WM_KEYDOWN as usize, modified, HELP_ENABLED.load(Relaxed), BLOCK_F1.load(Relaxed)) {
+            if suppress_help(w == WM_KEYDOWN as usize, modified, HELP_ENABLED.load(Relaxed), BLOCK_F1.load(Relaxed)) && !crate::assist::remapped(k.vkCode) {
                 return 1;
             }
         }
@@ -29,13 +29,13 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
             static NUM: AtomicBool = AtomicBool::new(false);
             static SCROLL: AtomicBool = AtomicBool::new(false);
             let held = match k.vkCode as u16 { VK_NUMLOCK => &NUM, VK_SCROLL => &SCROLL, _ => &CAPS };
-            if lock_pressed(held, down0) { island::keys(k.vkCode as usize); }
-        } else if down0 && [VK_VOLUME_UP, VK_VOLUME_DOWN, VK_VOLUME_MUTE].iter().any(|&vk| k.vkCode == vk as u32) {
+            if lock_pressed(held, down0) && !crate::assist::remapped(k.vkCode) { island::keys(k.vkCode as usize); }
+        } else if down0 && !crate::assist::remapped(k.vkCode) && [VK_VOLUME_UP, VK_VOLUME_DOWN, VK_VOLUME_MUTE].iter().any(|&vk| k.vkCode == vk as u32) {
             island::keys(0);
         }
         // without explorer nobody handles the volume keys, and Surface's power + volume-up arrives as an injected Win+PrtSc
         // (the injected events are skipped below, so these two are taken before that check)
-        if !EXPLORER_UP.load(Relaxed) {
+        if !EXPLORER_UP.load(Relaxed) && !crate::assist::remapped(k.vkCode) {
             let vol = [(VK_VOLUME_UP, 0), (VK_VOLUME_DOWN, 1), (VK_VOLUME_MUTE, 2)].into_iter().find(|&(vk, _)| k.vkCode == vk as u32);
             if let Some((_, v)) = vol {
                 if down0 {
@@ -199,8 +199,14 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                     }
                 }
             }
+            if crate::assist::pre_shortcut(k, down0) {
+                return 1; // a remapped key: swallowed, its target is queued off-hook
+            }
             if handle_shortcuts(k, down0) {
                 return 1;
+            }
+            if crate::assist::expand_key(k, down0) {
+                return 1; // an abbreviation fired: the trigger key is part of the queued expansion
             }
             let down = w == WM_KEYDOWN as usize || w == WM_SYSKEYDOWN as usize;
             // Alt+Tab: our own switcher. Without explorer Windows only flips to the next window blindly, and a fullscreen

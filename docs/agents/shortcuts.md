@@ -82,6 +82,12 @@ Used by `plugins/topbar/src/run.rs`.
   ```
 
 - Call `eat_win()` so releasing `Win` does not open Start, and guard with `WIN_HELD` so holding a key does not re-fire.
+- `BarOcr` / `BarTranslate` / `BarFlow` / `BarDialogJump` (default `Ctrl+Alt+O/Y/F/G`) and the unbound-by-default
+  `BarExpandToggle` / `BarRemapToggle` are handled the same way: the hook only posts `assist::MSG` to the bar thread,
+  which launches `wintools ocr|translate|flow`, opens the dialog folder menu, or flips the typing feature. Text
+  expansion (`%APPDATA%\WinRust\expand.txt`) and key remapping (`remap.txt`, keyboard only) are off by default,
+  read a cached table in the hook, and inject through a worker thread — never `SendInput` or file access in the hook.
+  Ctrl/Alt/Shift/Win can never be remapped away and no remap target may use Win.
 
 ## 3. Guarded fallbacks and UI hints
 

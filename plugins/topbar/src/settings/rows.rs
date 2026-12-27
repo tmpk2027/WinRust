@@ -18,7 +18,7 @@ pub(super) unsafe fn rows(s: usize) -> Vec<Row> {
         _ => rows_extra::reset_rows(),
     };
     if s == 8 { v.splice(..0, snapshot::rows()); }
-    if s == 4 { v.extend(super::hotcorner_rows::rows()); } // hot corners, under Windows
+    if s == 4 { v.extend(super::hotcorner_rows::rows()); v.extend(super::tools_rows::rows()); } // hot corners, under Windows
     if bar_settings_locked() && s != 7 && s != about::SECTION {
         v.insert(0, Row::new(t!("Настройки панели заблокированы политикой (NoSetTaskbar)", "Bar settings are locked by policy (NoSetTaskbar)", ja: "ポリシー (NoSetTaskbar) によりバー設定はロックされています", pt: "Configurações da barra bloqueadas pela política (NoSetTaskbar)", zh: "任务栏设置已被策略 (NoSetTaskbar) 锁定", es: "La configuración de la barra está bloqueada por directiva (NoSetTaskbar)", tw: "工作列設定已由原則 (NoSetTaskbar) 鎖定", uk: "Налаштування панелі заблоковано політикою (NoSetTaskbar)", fr: "Réglages de la barre verrouillés par une stratégie (NoSetTaskbar)", de: "Leisteneinstellungen sind per Richtlinie gesperrt (NoSetTaskbar)", tr: "Çubuk ayarları ilkeyle kilitli (NoSetTaskbar)"), Kind::Note, |_| {}));
     }

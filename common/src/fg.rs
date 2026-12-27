@@ -169,8 +169,8 @@ pub fn show_existing(h: HWND) -> bool {
             SwitchToThisWindow(h, 1); // also switches to its virtual desktop when it is cloaked there
         }
         if GetForegroundWindow() != h {
-            let mut fi = FLASHWINFO { cbSize: size_of::<FLASHWINFO>() as u32, hwnd: h, dwFlags: FLASHW_ALL | FLASHW_TIMERNOFG, uCount: 2, dwTimeout: 0 };
-            FlashWindowEx(&mut fi);
+            let fi = FLASHWINFO { cbSize: size_of::<FLASHWINFO>() as u32, hwnd: h, dwFlags: FLASHW_ALL | FLASHW_TIMERNOFG, uCount: 2, dwTimeout: 0 };
+            FlashWindowEx(&fi);
         }
         true
     }

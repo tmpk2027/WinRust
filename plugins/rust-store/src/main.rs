@@ -19,6 +19,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 mod single;
+mod theme;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -113,6 +114,8 @@ unsafe fn fill_list(apps: &[App]) {
 
 unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
+        WM_ERASEBKGND => theme::erase(hwnd, wp as HDC),
+        WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX | WM_CTLCOLORSTATIC => theme::ctl_color(wp as HDC, msg),
         WM_COMMAND => {
             let id = wp & 0xffff;
             match id {
@@ -209,7 +212,7 @@ fn gui() {
             lpfnWndProc: Some(wnd_proc),
             hInstance: hinst,
             hCursor: LoadCursorW(std::ptr::null_mut(), IDC_ARROW),
-            hbrBackground: CreateSolidBrush(0x00202020),
+            hbrBackground: theme::bg_brush(),
             lpszClassName: class.as_ptr(),
             ..std::mem::zeroed()
         };

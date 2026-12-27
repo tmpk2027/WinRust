@@ -17,7 +17,9 @@ pub(super) fn theme_for(p: &winrust_common::style::Pal, s: winrust_common::style
         return Theme { bg, card, sep: up(0.1), hover: mix(card, p.text, 0.045), accent: p.accent, fg: p.text, dim: p.dim, off: up(0.2), square: s.square(), glass, light };
     }
     // the slate of the glass, unless the user picked a background; the solid colours stand in where nothing shines through
-    let bg = glass::solid_base_color(if light { rgb(220, 228, 242) } else { rgb(34, 40, 58) }, custom_bg);
+    // Colour glow: deep black under the coloured flowing light, like every other WinRust surface
+    let base = if light { rgb(220, 228, 242) } else if s == winrust_common::style::Style::Glow { rgb(10, 10, 12) } else { rgb(34, 40, 58) };
+    let bg = glass::solid_base_color(base, custom_bg);
     let card = mix(bg, white, if light { 0.72 } else { 0.10 });
     let accent = if light { p.accent } else { mix(p.accent, white, 0.42) };
     Theme { bg, card, sep: mix(card, p.text, 0.14), hover: mix(card, p.text, 0.08), accent, fg: p.text, dim: mix(bg, p.text, 0.66), off: mix(card, p.text, 0.22), square: s.square(), glass, light }

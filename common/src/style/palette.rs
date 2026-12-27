@@ -48,8 +48,8 @@ pub const PALS: [Pal; 15] = [
     Pal { bg: rgb(6, 30, 34), line: rgb(24, 74, 80), hover: rgb(12, 48, 54), active: rgb(18, 62, 69), accent: rgb(45, 212, 191), text: rgb(226, 250, 247), dim: rgb(128, 176, 178) },
     // smooth: dark glass over the wallpaper, teal-violet accent, near-white text
     Pal { bg: rgb(18, 20, 28), line: rgb(72, 78, 98), hover: rgb(42, 46, 62), active: rgb(56, 60, 80), accent: rgb(94, 234, 212), text: rgb(246, 248, 255), dim: rgb(160, 166, 188) },
-    // colour glow: deep black cards, silver lines, white accent and text (the rim carries the colour)
-    Pal { bg: rgb(8, 8, 10), line: rgb(64, 66, 72), hover: rgb(30, 30, 34), active: rgb(42, 42, 48), accent: rgb(255, 255, 255), text: rgb(250, 250, 252), dim: rgb(150, 152, 160) },
+    // colour glow: deep black cards, silver lines, violet accent (the rim and backdrops carry the flow)
+    Pal { bg: rgb(8, 8, 10), line: rgb(64, 66, 72), hover: rgb(30, 30, 34), active: rgb(42, 42, 48), accent: rgb(167, 139, 250), text: rgb(250, 250, 252), dim: rgb(150, 152, 160) },
 ];
 
 /// Status colours shared by every style (Apple's dark-mode system green, yellow, red).
@@ -171,7 +171,7 @@ pub fn card() -> u32 {
 
 /// Text and glyphs drawn on an accent fill.
 pub fn on_accent() -> u32 {
-    if style().light() || matches!(style(), Style::Ruby | Style::Mac | Style::Smooth) || dark(pal().accent) { rgb(255, 255, 255) } else { pal().bg }
+    if style().light() || matches!(style(), Style::Ruby | Style::Mac | Style::Smooth | Style::Glow) || dark(pal().accent) { rgb(255, 255, 255) } else { pal().bg }
 }
 
 /// Too dark for dark text on it: only an accent the user picked is.

@@ -155,6 +155,8 @@ impl Style {
             Style::Sakura => Some([rgb(255, 143, 189), rgb(196, 156, 255), rgb(255, 184, 150)]),
             Style::Lagoon => Some([rgb(20, 214, 190), rgb(36, 132, 224), rgb(110, 232, 170)]),
             Style::Smooth => Some([rgb(94, 234, 212), rgb(167, 139, 250), rgb(125, 211, 252)]),
+            // Colour glow everywhere: the bar's island rims and every other surface's backdrop
+            // (Start, quick settings, clipboard, Settings, Explorer…) share the iridescent colours.
             Style::Glow => Some([rgb(45, 212, 255), rgb(167, 139, 250), rgb(255, 120, 200)]),
             _ => None,
         }

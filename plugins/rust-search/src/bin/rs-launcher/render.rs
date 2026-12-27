@@ -95,7 +95,12 @@ pub(crate) unsafe fn draw(dc: HDC, w: i32, hgt: i32, v: &View) {
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
     let outline = cr(mixc(pal().bg, pal().text, if style().light() { 0.31 } else { 0.37 }));
     round_rect(g, 0., 0., w as f32, hgt as f32, RADIUS as f32 * s, outline);
-    round_rect(g, 1., 1., (w - 2) as f32, (hgt - 2) as f32, (RADIUS as f32 * s - 1.).max(1.), c_bg());
+    if style() == winrust_common::style::Style::Glow {
+        // deep black with the coloured flowing gradient, like every other WinRust surface
+        winrust_common::style::backdrop(dc, RECT { left: 1, top: 1, right: w - 1, bottom: hgt - 1 }, s);
+    } else {
+        round_rect(g, 1., 1., (w - 2) as f32, (hgt - 2) as f32, (RADIUS as f32 * s - 1.).max(1.), c_bg());
+    }
     for i in 0..v.history.len() {
         let rc = chip(i, v.history.len(), s);
         round_rect(g, rc.left as f32, rc.top as f32, (rc.right - rc.left) as f32, (rc.bottom - rc.top) as f32, 12. * s, c_sel());

@@ -213,6 +213,7 @@ pub(super) unsafe fn paint_vol_osd(hwnd: HWND, wdc: HDC, r: RECT, kind: OsdKind)
     let rad = rr(16);
     fill(dc, r, border, rad);
     fill(dc, RECT { left: 1, top: 1, right: r.right - 1, bottom: r.bottom - 1 }, pal().bg, (rad - 2).max(0));
+    winrust_common::style::backdrop(dc, RECT { left: 1, top: 1, right: r.right - 1, bottom: r.bottom - 1 }, sc(100) as f32 / 100.0);
     paint_vol_osd_content(dc, r.right, r.bottom, kind);
     BitBlt(wdc, 0, 0, r.right, r.bottom, dc, 0, 0, SRCCOPY);
     SelectObject(dc, old);

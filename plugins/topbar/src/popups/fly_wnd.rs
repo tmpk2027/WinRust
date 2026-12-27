@@ -19,6 +19,7 @@ pub(crate) unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
             let screen_bmp = SelectObject(dc, bmp);
             fill(dc, r, pal().line, fly_px(12));
             fill(dc, RECT { left: 1, top: 1, right: r.right - 1, bottom: r.bottom - 1 }, pal().bg, fly_px(12));
+            winrust_common::style::backdrop(dc, RECT { left: 1, top: 1, right: r.right - 1, bottom: r.bottom - 1 }, sc(100) as f32 / 100.0);
             let over = over_idx();
             let cols = fly_cols(over.len());
             let f = hint_font(fly_px(12));

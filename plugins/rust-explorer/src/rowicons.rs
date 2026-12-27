@@ -71,7 +71,11 @@ struct Stack { asks: Mutex<Vec<Ask>>, more: Condvar }
 
 impl Stack {
     fn push(&self, a: Ask) {
-        self.asks.lock().unwrap_or_else(|e| e.into_inner()).push(a);
+        // A reload while files land (a phone transfer) asks for the same rows again: queue each once.
+        let mut asks = self.asks.lock().unwrap_or_else(|e| e.into_inner());
+        if asks.iter().any(|x| x.0 == a.0 && x.3 == a.3 && x.4 == a.4) { return; }
+        asks.push(a);
+        drop(asks);
         self.more.notify_one();
     }
 

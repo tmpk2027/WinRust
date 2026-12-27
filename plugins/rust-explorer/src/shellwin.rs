@@ -99,6 +99,8 @@ pub fn register_resident(dirs: &[PathBuf]) {
 
 /// The window now shows `dir`: the shell matches later requests against it.
 pub fn navigated(hwnd: isize, dir: &Path) {
+    // A refresh reload of the folder already shown (files landing from a phone) is not a navigation.
+    if !crate::desk() && hwnd != 0 && REG.with_borrow(|rs| !rs.is_empty()) && *DIR.lock().unwrap() == dir.to_string_lossy() { return; }
     *DIR.lock().unwrap() = dir.to_string_lossy().into_owned();
     if !crate::desk() && hwnd != 0 && REG.with_borrow(|rs| rs.is_empty()) { return register(hwnd); } // its first folder
     REG.with_borrow(|rs| {
@@ -110,9 +112,7 @@ pub fn navigated(hwnd: isize, dir: &Path) {
     });
 }
 
-pub(super) fn revoke() {
-    for r in REG.take() { unsafe { let _ = r.sw.Revoke(r.cookie); } }
-}
+pub(super) fn revoke() { for r in REG.take() { unsafe { let _ = r.sw.Revoke(r.cookie); } } }
 
 #[implement(IWebBrowser2, IServiceProvider)]
 struct Browser { hwnd: isize, dir: String, resident: bool }

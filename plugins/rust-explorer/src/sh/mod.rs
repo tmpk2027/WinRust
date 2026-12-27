@@ -15,6 +15,7 @@ mod menu_util;
 mod menu;
 mod bg_menu;
 mod drop_util;
+mod async_drop;
 mod drop;
 mod tab_drop;
 

@@ -1,15 +1,25 @@
 use crate::*;
 use super::warn;
 
+/// What a shell transfer was, for its finish on the UI thread. The transfer itself runs on a worker:
+/// a phone (MTP) or a slow share used to freeze this window for the whole copy, while a new window
+/// worked — the shell operation was synchronous on the UI thread.
+enum ShellWork {
+    Move, // a same-drive folder merge: no unambiguous inverse
+    Items, // clipboard shell items / virtual files (a phone, RDP): no paths to undo
+    Paste(ShellPaste),
+}
+
 struct ShellMove {
     worker: std::thread::JoinHandle<Result<bool, String>>,
     clipboard: u32,
     dest: PathBuf,
     close: bool,
+    work: ShellWork,
 }
 
 thread_local! {
-    static MOVING: RefCell<Option<ShellMove>> = const { RefCell::new(None) };
+    static MOVING: RefCell<Vec<ShellMove>> = const { RefCell::new(Vec::new()) };
 }
 
 pub(crate) const MOVE_TIMER: usize = 12;
@@ -25,37 +35,72 @@ fn folder_merge(paths: &[PathBuf], dir: &Path) -> bool {
         && paths.iter().any(|p| p.file_name().is_some_and(|name| dir.join(name).is_dir()))
 }
 
-fn start_move(h: HWND, paths: Vec<PathBuf>, dest: PathBuf, clipboard: u32) {
+fn outcome_done(outcome: sh::Outcome) -> Result<bool, String> {
+    match outcome {
+        sh::Outcome::Done => Ok(true),
+        sh::Outcome::Cancelled => Ok(false),
+        sh::Outcome::Failed(e) => Err(e),
+    }
+}
+
+/// Runs one shell transfer on a worker; `finish_move` (MOVE_TIMER) takes its result on the UI thread.
+/// Several may run at once, as in Explorer; the window stays usable while they do.
+fn start_shell(h: HWND, dest: PathBuf, clipboard: u32, work: ShellWork, job: impl FnOnce(isize) -> Result<bool, String> + Send + 'static) {
     // Install the completion check before starting. A full message queue cannot lose
     // the result, and the UI owns the handle until the worker has left its apartment.
     if unsafe { SetTimer(h, MOVE_TIMER, 50, None) } == 0 {
         return warn(h, &std::io::Error::last_os_error().to_string());
     }
     let owner = h as isize;
-    let to = dest.clone();
     let worker = std::thread::Builder::new().spawn(move || {
         use windows::Win32::System::Ole::{OleInitialize, OleUninitialize};
         unsafe { OleInitialize(None) }.map_err(|e| e.to_string())?;
-        let result = sh::fileop(owner as _, sh::Op::Move, &paths, &to);
+        let result = job(owner);
         unsafe { OleUninitialize() };
-        match result {
-            sh::Outcome::Done => Ok(true),
-            sh::Outcome::Cancelled => Ok(false),
-            sh::Outcome::Failed(e) => Err(e),
-        }
+        result
     });
     match worker {
-        Ok(worker) => MOVING.set(Some(ShellMove { worker, clipboard, dest, close: false })),
+        Ok(worker) => MOVING.with_borrow_mut(|m| m.push(ShellMove { worker, clipboard, dest, close: false, work })),
         Err(e) => {
-            unsafe { KillTimer(h, MOVE_TIMER) };
+            if MOVING.with_borrow(|m| m.is_empty()) { unsafe { KillTimer(h, MOVE_TIMER) }; }
             warn(h, &e.to_string());
         }
     }
 }
 
-/// Closing the last window must not tear down a partial move or its dialog owner.
+fn start_move(h: HWND, paths: Vec<PathBuf>, dest: PathBuf, clipboard: u32) {
+    let to = dest.clone();
+    start_shell(h, dest, clipboard, ShellWork::Move, move |owner| outcome_done(sh::fileop(owner as _, sh::Op::Move, &paths, &to)));
+}
+
+/// Clipboard shell items / virtual files (a phone's files have no paths): read the clipboard and
+/// transfer on the worker, so the window is not frozen until the last file lands.
+fn start_items(h: HWND, dest: PathBuf) {
+    let to = dest.clone();
+    start_shell(h, dest, 0, ShellWork::Items, move |owner| outcome_done(sh::paste_items(owner as _, &to)));
+}
+
+/// Permanent delete through the shell (items without ordinary paths, e.g. a phone's): on a worker.
+pub(crate) fn start_erase(h: HWND, paths: Vec<PathBuf>, dir: PathBuf) {
+    let to = dir.clone();
+    start_shell(h, dir, 0, ShellWork::Items, move |owner| outcome_done(sh::fileop(owner as _, sh::Op::Erase, &paths, &to)));
+}
+
+/// A paste the shell has to do (a name clash, elevation, a portable destination): judged already,
+/// transferred on the worker, recorded for Undo when it lands.
+pub(crate) fn start_paste(h: HWND, cut: bool, paths: &[PathBuf], dir: &PathBuf, clipboard: u32) {
+    let Some(paste) = prepare_shell_paste(h, cut, paths, dir) else { return };
+    let (from, to) = (paste.paths.clone(), dir.clone());
+    let op = if cut { sh::Op::Move } else { sh::Op::Copy };
+    start_shell(h, dir.clone(), clipboard, ShellWork::Paste(paste), move |owner| outcome_done(sh::fileop(owner as _, op, &from, &to)));
+}
+
+/// Closing the last window must not tear down a partial transfer or its dialog owner.
 pub(crate) fn defer_move_close() -> bool {
-    MOVING.with_borrow_mut(|m| m.as_mut().is_some_and(|job| { job.close = true; true }))
+    MOVING.with_borrow_mut(|m| {
+        for job in m.iter_mut() { job.close = true; }
+        !m.is_empty()
+    })
 }
 
 fn clear_cut(completed: bool, original: u32, current: u32) -> bool {
@@ -63,19 +108,33 @@ fn clear_cut(completed: bool, original: u32, current: u32) -> bool {
 }
 
 pub(crate) fn finish_move(h: HWND) {
-    let Some(job) = MOVING.with_borrow_mut(|m| m.take_if(|job| job.worker.is_finished())) else { return };
-    unsafe { KillTimer(h, MOVE_TIMER) };
-    match job.worker.join() {
-        Ok(Ok(done)) => {
-            // A merged tree has no unambiguous inverse. Keep the undo stack on the UI thread.
-            if done { record_unsupported(); }
-            if clear_cut(done, job.clipboard, clipboard_sequence()) { sh::clip_clear(); }
+    let done: Vec<ShellMove> = MOVING.with_borrow_mut(|m| {
+        let mut done = Vec::new();
+        let mut i = 0;
+        while i < m.len() {
+            if m[i].worker.is_finished() { done.push(m.remove(i)); } else { i += 1; }
         }
-        Ok(Err(e)) => { record_unsupported(); warn(h, &e); }
-        Err(_) => record_unsupported(),
+        done
+    });
+    if MOVING.with_borrow(|m| m.is_empty()) { unsafe { KillTimer(h, MOVE_TIMER) }; }
+    for job in done {
+        let result = job.worker.join();
+        let arrived = match (job.work, result) {
+            (ShellWork::Paste(paste), Ok(Ok(done))) => finish_shell_paste(paste, if done { sh::Outcome::Done } else { sh::Outcome::Cancelled }),
+            (ShellWork::Paste(paste), Ok(Err(e))) => finish_shell_paste(paste, sh::Outcome::Failed(e)),
+            (ShellWork::Paste(paste), Err(_)) => finish_shell_paste(paste, sh::Outcome::Failed(String::new())),
+            (_, Ok(Ok(done))) => {
+                // A merged tree / shell items have no unambiguous inverse. Keep the undo stack on the UI thread.
+                if done { record_unsupported(); }
+                done
+            }
+            (_, Ok(Err(e))) => { record_unsupported(); warn(h, &e); false }
+            (_, Err(_)) => { record_unsupported(); false }
+        };
+        if clear_cut(arrived, job.clipboard, clipboard_sequence()) { sh::clip_clear(); }
+        if job.close && MOVING.with_borrow(|m| m.is_empty()) { unsafe { PostMessageW(h, WM_CLOSE, 0, 0) }; }
+        else if cur_dir() == job.dest { after_job(h); }
     }
-    if job.close { unsafe { PostMessageW(h, WM_CLOSE, 0, 0) }; }
-    else if cur_dir() == job.dest { after_job(h); }
 }
 
 /// Closing the window while a job runs or pastes wait: it only hides, and closes once they are done. The progress dialog
@@ -126,7 +185,7 @@ fn direct_copy(paths: &[PathBuf], dir: &PathBuf, cut: bool) -> bool {
 pub(crate) fn paste(h: HWND, dir: &PathBuf) {
     if zipx::split_zip(dir).is_some() { return; } // an archive is read-only here
     let clipboard = clipboard_sequence();
-    if MOVING.with_borrow(|m| m.as_ref().is_some_and(|job| job.clipboard == clipboard)) { return; }
+    if clipboard != 0 && MOVING.with_borrow(|m| m.iter().any(|job| job.clipboard == clipboard)) { return; }
     // this cut is already on its way (the clipboard keeps it until it has arrived)
     if clipboard != 0 && CUT_PENDING.get() == clipboard && (jobs::busy() || QUEUED.with_borrow(|q| !q.is_empty())) { return; }
     // shortcut: "cut" on a phone pastes as a copy, the originals stay
@@ -136,17 +195,13 @@ pub(crate) fn paste(h: HWND, dir: &PathBuf) {
             if crate::clipboard_file::available() { crate::clipboard_file::paste_data(h, dir); }
             return;
         }
-        match sh::paste_items(h, dir) {
-            sh::Outcome::Done => record_unsupported(), // shell items / virtual files: no paths to undo
-            sh::Outcome::Cancelled => {}
-            sh::Outcome::Failed(e) => warn(h, &e),
-        }
+        start_items(h, dir.clone()); // a phone's files: on a worker, the window stays usable
         return;
     };
     // A plain rename finishes faster on the calling thread. Only a taken folder
     // name can turn this local move into a recursive shell merge.
     if cut && folder_merge(&paths, dir) {
-        if MOVING.with_borrow(Option::is_none) { start_move(h, paths, dir.clone(), clipboard); }
+        start_move(h, paths, dir.clone(), clipboard);
         return;
     }
     // a name taken by another file in `dir` goes to the shell, which asks what to do with it; our copier would only rename (#433).
@@ -161,8 +216,8 @@ pub(crate) fn paste(h: HWND, dir: &PathBuf) {
         // start a second copy of the same folder onto itself — "the destination folder is the same as the source folder".
         QUEUED.with_borrow_mut(|q| q.push(Queued { paths, dir: dir.clone(), cut: seq }));
         CUT_PENDING.set(seq.unwrap_or(0));
-    } else if shell_paste(h, cut, &paths, dir) && clear_cut(cut, clipboard, clipboard_sequence()) {
-        sh::clip_clear();
+    } else {
+        start_paste(h, cut, &paths, dir, if cut { clipboard } else { 0 });
     }
 }
 
@@ -220,9 +275,7 @@ pub(crate) fn drain_queued(h: HWND) {
         if direct_copy(&paths, &dir, cut.is_some()) {
             if jobs::copy(h as isize, paths, dir, cut) { return; }
         } else {
-            if shell_paste(h, cut.is_some(), &paths, &dir) {
-                if let Some(seq) = cut { cut_arrived(seq); }
-            }
+            start_paste(h, cut.is_some(), &paths, &dir, cut.unwrap_or(0));
             if jobs::busy() { return; }
         }
     }

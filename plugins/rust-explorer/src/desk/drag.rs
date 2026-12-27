@@ -188,8 +188,8 @@ pub fn drag_end(h: HWND, list: HWND) -> bool {
             let _ = dir;
             use winrust_common::shortcuts::{current_mods, MOD_CONTROL};
             if is_bin(&t) { delete_in_background(h, &paths); } // onto the Recycle Bin icon: into the bin
-            else if is_dir && current_mods() & MOD_CONTROL != 0 { shell_paste(h, false, &paths, &t); } // Ctrl: a copy
-            else if is_dir { move_to(h, &paths, &t); }
+            else if is_dir && current_mods() & MOD_CONTROL != 0 { start_paste(h, false, &paths, &t, 0); } // Ctrl: a copy, on a worker
+            else if is_dir { start_paste(h, true, &paths, &t, 0); }
             else {
                 sh::open_with_files(windows::Win32::Foundation::HWND(h), &t, &paths); // onto a file: run it with the dropped files
                 return true;

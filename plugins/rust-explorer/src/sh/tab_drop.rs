@@ -1,6 +1,6 @@
 use std::{cell::RefCell, ffi::c_void, path::PathBuf};
 use windows::{core::*, Win32::{Foundation::*, System::{Com::IDataObject, Ole::*, SystemServices::{MK_RBUTTON, MODIFIERKEYS_FLAGS}}, UI::WindowsAndMessaging::*}};
-use super::{drop_util::{ask, hdrop_paths, create_shortcut}, drop::{from_bin, restore_dropped, to_do, transfer}};
+use super::{async_drop, drop_util::{ask, hdrop_paths, create_shortcut}, drop::{from_bin, restore_dropped, to_do, transfer}};
 
 /// Files dropped onto a tab go into that tab's folder; held over another tab for a moment, that tab opens, so they
 /// can be dropped into its list (or a second window's) instead.
@@ -38,13 +38,15 @@ impl TabDrop {
             _ => OVER.set(Some((i, std::time::Instant::now()))),
         }
         let link = DROPEFFECT(crate::drop_effect::shortcut(k.0, allowed.0));
-        if link != DROPEFFECT_NONE { link } else { transfer(k, allowed, &self.dragged.borrow(), &to) }
+        if self.dragged.borrow().is_empty() { DROPEFFECT(DROPEFFECT_COPY.0 & allowed.0) } // a phone / virtual files
+        else if link != DROPEFFECT_NONE { link } else { transfer(k, allowed, &self.dragged.borrow(), &to) }
     }
 }
 
 impl IDropTarget_Impl for TabDrop_Impl {
     fn DragEnter(&self, o: Ref<'_, IDataObject>, k: MODIFIERKEYS_FLAGS, pt: &POINTL, e: *mut DROPEFFECT) -> Result<()> {
         *self.dragged.borrow_mut() = o.ok().and_then(hdrop_paths).unwrap_or_default();
+        if self.dragged.borrow().is_empty() { if let Ok(obj) = o.ok() { async_drop::allow(obj); } }
         self.right.set(k.contains(MK_RBUTTON));
         unsafe { *e = self.over(k, pt, *e) };
         Ok(())
@@ -56,7 +58,12 @@ impl IDropTarget_Impl for TabDrop_Impl {
         let allowed = unsafe { *e };
         unsafe { *e = DROPEFFECT_NONE };
         let Some((_, to)) = self.target(pt) else { return Ok(()) };
-        let paths = hdrop_paths(o.ok()?)?;
+        let paths = o.ok().and_then(hdrop_paths).unwrap_or_default();
+        if paths.is_empty() {
+            // a phone's shell items / virtual files onto a tab: on a worker, not freezing the window
+            if let Some(eff) = async_drop::start(self.main, o.ok()?, &to, allowed) { unsafe { *e = eff }; }
+            return Ok(());
+        }
         if from_bin(&paths) { return restore_dropped(self.main, &paths, &to); } // as in the list: `e` says none, the source deletes nothing
         if self.right.get() {
             unsafe { *e = ask(self.main, o.ok()?, &paths, pt, allowed, &to)? };

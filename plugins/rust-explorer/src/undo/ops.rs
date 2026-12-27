@@ -18,7 +18,16 @@ fn paste_plan(paths: &[PathBuf], dir: &Path, clash: bool) -> Vec<(PathBuf, PathB
     plan
 }
 
-pub(crate) fn shell_paste(h: HWND, cut: bool, paths: &[PathBuf], dir: &Path) -> bool {
+/// A shell paste judged on the UI thread (conflicts asked, undo plan made) and ready to run anywhere:
+/// the transfer itself can take minutes (a phone, a slow share), so a paste runs it on a worker and
+/// only a drop, which must tell its source the result, still runs it where it stands.
+pub(crate) struct ShellPaste {
+    pub(crate) cut: bool,
+    pub(crate) paths: Vec<PathBuf>,
+    plan: Vec<(PathBuf, PathBuf)>,
+}
+
+pub(crate) fn prepare_shell_paste(h: HWND, cut: bool, paths: &[PathBuf], dir: &Path) -> Option<ShellPaste> {
     let clash = dir.starts_with(sh::PORTABLE) || jobs::clashes(paths, dir);
     let selected;
     let paths = if !cut && clash && dir.is_absolute() {
@@ -29,13 +38,17 @@ pub(crate) fn shell_paste(h: HWND, cut: bool, paths: &[PathBuf], dir: &Path) -> 
                     // Windows may rename or skip a late collision. Keep the original batch's conservative Undo behavior.
                     &selected[..]
                 }
-                Ok(_) => return false,
-                Err(e) => { warn(h, &e); return false; }
+                Ok(_) => return None,
+                Err(e) => { warn(h, &e); return None; }
             }
         } else { paths } // a mixed tree or unknown metadata: keep Windows' original conflict/recovery UI
     } else { paths };
-    let plan = paste_plan(paths, dir, clash);
-    let outcome = sh::fileop(h, if cut { sh::Op::Move } else { sh::Op::Copy }, paths, &dir.to_path_buf());
+    Some(ShellPaste { cut, paths: paths.to_vec(), plan: paste_plan(paths, dir, clash) })
+}
+
+/// The transfer is over: record what it did for Undo. UI thread only. True = all of it arrived.
+pub(crate) fn finish_shell_paste(paste: ShellPaste, outcome: sh::Outcome) -> bool {
+    let ShellPaste { cut, paths, plan } = paste;
     let done = matches!(outcome, sh::Outcome::Done);
     match outcome {
         sh::Outcome::Done => {
@@ -57,9 +70,10 @@ pub(crate) fn shell_paste(h: HWND, cut: bool, paths: &[PathBuf], dir: &Path) -> 
     done
 }
 
-/// Moves items into a folder through the shell and records the undo (drag onto a folder icon, a tab, ...).
-pub(crate) fn move_to(h: HWND, paths: &[PathBuf], dir: &Path) {
-    shell_paste(h, true, paths, dir);
+pub(crate) fn shell_paste(h: HWND, cut: bool, paths: &[PathBuf], dir: &Path) -> bool {
+    let Some(paste) = prepare_shell_paste(h, cut, paths, dir) else { return false };
+    let outcome = sh::fileop(h, if cut { sh::Op::Move } else { sh::Op::Copy }, &paste.paths, &dir.to_path_buf());
+    finish_shell_paste(paste, outcome)
 }
 
 /// Delete to the Recycle Bin through the shell. The progress sink reports the recycle-bin items created by this

@@ -25,6 +25,11 @@ pub(super) fn has_virtual_files(data: &IDataObject) -> bool {
     has_format(data, w!("FileGroupDescriptorW")) || has_format(data, w!("FileGroupDescriptor"))
 }
 
+/// Shell items without paths (a phone's files): CopyItems takes them from the data object.
+pub(super) fn has_shell_items(data: &IDataObject) -> bool {
+    has_format(data, w!("Shell IDList Array"))
+}
+
 /// Pastes clipboard items without filesystem paths: shell items from portable devices (#160)
 /// and virtual files such as RDP clipboard transfers (`FileGroupDescriptorW` + `FileContents`, #617).
 pub fn paste_items(h: *mut c_void, to: &PathBuf) -> Outcome {

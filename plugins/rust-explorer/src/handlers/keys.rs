@@ -166,8 +166,8 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
         if MessageBoxW(h, w(&prompt).as_ptr(), w(title).as_ptr(), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES {
             if paths.iter().all(|p| p.has_root() && exact::symlink_metadata(p).is_ok()) {
                 if !jobs::delete(h as isize, paths.clone()) { crate::undo::warn_busy(h); }
-            } else if matches!(sh::fileop(h, sh::Op::Erase, &paths, &dir), sh::Outcome::Done) {
-                record_unsupported();
+            } else {
+                start_erase(h, paths.clone(), dir.clone());
             }
             after_job(h);
         }

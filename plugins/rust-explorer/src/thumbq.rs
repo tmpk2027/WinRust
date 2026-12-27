@@ -23,7 +23,13 @@ impl Queue {
     const fn new() -> Self { Self { asks: Mutex::new(Vec::new()), more: Condvar::new(), view: AtomicU64::new(0) } }
 
     pub fn push(&self, ask: Ask) {
-        self.asks.lock().unwrap_or_else(|e| e.into_inner()).push(ask);
+        // A file still being written (a phone transfer) is asked for again at every refresh while
+        // its picture is queued or being made: one queued ask per row is enough, the newest
+        // contents are read when its turn comes.
+        let mut asks = self.asks.lock().unwrap_or_else(|e| e.into_inner());
+        if asks.iter().any(|a| a.era == ask.era && a.row == ask.row && a.path == ask.path) { return; }
+        asks.push(ask);
+        drop(asks);
         self.more.notify_one();
     }
 
@@ -85,6 +91,16 @@ mod tests {
         q.push(Ask { era: 0, ..ask(0, false) });
         q.push(ask(7, false));
         assert_eq!(order(&q, 1), [(7, false)]);
+        assert!(q.asks.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_row_asked_twice_is_queued_once() {
+        let q = Queue::new();
+        q.push(ask(3, false));
+        q.push(ask(3, true)); // the same row again while the first ask waits
+        q.push(ask(4, false));
+        assert_eq!(order(&q, 2), [(3, false), (4, false)]);
         assert!(q.asks.lock().unwrap().is_empty());
     }
 

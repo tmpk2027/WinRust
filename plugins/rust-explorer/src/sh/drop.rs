@@ -1,6 +1,6 @@
 use std::{ffi::c_void, path::{Path, PathBuf}};
 use windows::{core::*, Win32::{Foundation::*, System::{Com::*, Ole::*, SystemServices::{MK_RBUTTON, MODIFIERKEYS_FLAGS}}, UI::{Shell::*, WindowsAndMessaging::*}}};
-use super::{fileop::{has_virtual_files, paste_data_object}, drop_util::{DropAt, handle_right_drop, hdrop_paths, takes_files, open_with_files, create_shortcut}};
+use super::{async_drop, fileop::{has_shell_items, has_virtual_files, paste_data_object}, drop_util::{DropAt, handle_right_drop, hdrop_paths, takes_files, open_with_files, create_shortcut}};
 
 #[implement(IDropTarget)]
 struct DropT { main: isize, own: isize, dragged: std::cell::RefCell<Vec<PathBuf>>, pin: std::cell::Cell<bool>, pin_ok: std::cell::Cell<bool>, lit: std::cell::Cell<isize>, right: std::cell::Cell<bool>, helper: Option<IDropTargetHelper>, virtual_files: std::cell::Cell<bool> }
@@ -114,7 +114,8 @@ impl IDropTarget_Impl for DropT_Impl {
     fn DragEnter(&self, o: Ref<'_, IDataObject>, k: MODIFIERKEYS_FLAGS, pt: &POINTL, e: *mut DROPEFFECT) -> Result<()> {
         let paths = o.ok().and_then(hdrop_paths).unwrap_or_default();
         self.pin_ok.set(!paths.is_empty() && paths.iter().all(|p| p.is_dir()));
-        self.virtual_files.set(paths.is_empty() && o.ok().is_ok_and(has_virtual_files));
+        self.virtual_files.set(paths.is_empty() && o.ok().is_ok_and(|d| has_virtual_files(d) || has_shell_items(d)));
+        if paths.is_empty() { if let Ok(obj) = o.ok() { async_drop::allow(obj); } } // a phone / virtual files: may land asynchronously
         *self.dragged.borrow_mut() = paths;
         self.right.set(k.contains(MK_RBUTTON));
         unsafe {
@@ -180,9 +181,17 @@ impl IDropTarget_Impl for DropT_Impl {
                 return Ok(());
             }
         }
-        if self.virtual_files.get() {
-            // no files on disk (a mail attachment): the folder's own drop target writes them
+        let paths = o.ok().and_then(hdrop_paths).unwrap_or_default();
+        if paths.is_empty() {
+            // no paths: a phone's shell items or virtual files (a mail attachment). Transfer on a
+            // worker when the source allows an async drop, so this window is not frozen meanwhile;
+            // only a source without async support is transferred where it stands.
             if let DropAt::Folder(dir) = &to {
+                if let Some(eff) = async_drop::start(self.main, o.ok()?, dir, allowed) {
+                    unsafe { *e = eff };
+                    self.notify_drop(&o, pt, eff);
+                    return Ok(());
+                }
                 let done = paste_data_object(HWND(self.main as *mut c_void), o.ok()?, dir)?;
                 let eff = if done { DROPEFFECT(DROPEFFECT_COPY.0 & allowed.0) } else { DROPEFFECT_NONE };
                 unsafe { *e = eff };
@@ -192,7 +201,6 @@ impl IDropTarget_Impl for DropT_Impl {
                 return Ok(());
             }
         }
-        let paths = hdrop_paths(o.ok()?)?;
         let (to, bin) = match to {
             DropAt::File(target) => {
                 if paths.is_empty() {

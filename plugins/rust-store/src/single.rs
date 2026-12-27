@@ -43,8 +43,8 @@ pub fn show_existing() -> bool {
                     SwitchToThisWindow(old, 1);
                 }
                 if GetForegroundWindow() != old {
-                    let mut fi = FLASHWINFO { cbSize: size_of::<FLASHWINFO>() as u32, hwnd: old, dwFlags: FLASHW_ALL | FLASHW_TIMERNOFG, uCount: 2, dwTimeout: 0 };
-                    FlashWindowEx(&mut fi);
+                    let fi = FLASHWINFO { cbSize: size_of::<FLASHWINFO>() as u32, hwnd: old, dwFlags: FLASHW_ALL | FLASHW_TIMERNOFG, uCount: 2, dwTimeout: 0 };
+                    FlashWindowEx(&fi);
                 }
                 return true;
             }

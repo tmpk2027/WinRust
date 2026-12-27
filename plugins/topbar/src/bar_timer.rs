@@ -69,6 +69,7 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
         }
         _ if wp == tray::hover::TIMER => tray::hover::show(hwnd),
         _ if wp == 44 => edge_watch(hwnd),
+        _ if wp == hotcorner::TIMER => hotcorner::tick(hwnd),
         _ if wp == 45 => drop_target::bring_rest(hwnd), // a drag rested on an app button: its first window comes forward
         _ if wp == 46 => drop_target::drag_tick(), // a drag is over the bar: its picture stays above the bar, the cancel is polled
         _ if wp == EJECT_TIMER => {
@@ -151,6 +152,7 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             repaint_if_changed(hwnd, false);
         }
         _ => {
+            hotcorner::sync(hwnd); // a corner switched on or off (here or in rust-settings) starts or stops its poll
             second::follow_hidden(); // a display taken off or put back on the list in rust-settings
             outside_click::sweep(); // expire a swallowed outside-click whose button-up was lost
             if bar_sliding() {

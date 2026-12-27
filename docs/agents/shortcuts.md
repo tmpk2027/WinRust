@@ -14,7 +14,7 @@ Keep these outside `shortcuts.txt` (see the doc comment at the top of `common/sr
 - OS shell and multi-key preset families (lone `Win` Start, `Alt+Tab` switcher, `Win+Space`/`Win+Shift+Space` layout,
   `Win+1..9` bar apps, `CapsLock`/volume OSD, `Alt+PrtSc`/`Win+PrtSc` companions when `BarScreenshot` is default `PrtSc`,
   Explorer `Ctrl+Shift+1..4`/`6` view-size and desktop-scale presets).
-- Guarded secondary fallbacks (`Win+Q` for `SearchWinS`, `Win+;` for `BarEmoji`, Explorer `Ctrl+N`/`Ctrl+D`/`F3`/`F4`/`Alt+D`/
+- Guarded secondary fallbacks (`Win+Q` for `SearchWinS`, `Win+;` for `BarEmoji`, `Win+Shift+Tab` for `BarTaskView`, Explorer `Ctrl+N`/`Ctrl+D`/`F3`/`F4`/`Alt+D`/
   `Alt+Up`, PhotoView `Space`/`PgDn`/`Backspace`/`PgUp`/`0`).
 - Excluded tools: `wintools`, `rust-settings`, `rust-shortcuts`, `rust-search` user mod hotkeys/hotstrings,
   and non-interactive utilities (`ReShell`, `debloat`, `purge`, `rs-du`, `rs-wallpaper`, `oxid-settings`).
@@ -53,7 +53,9 @@ Used by `rust-explorer`, `rtaskmgr-win32`, `photoview`, and `wiztree`.
 
 ### B. Global `RegisterHotKey`
 
-Used by `rs-launcher`, `rtaskmgr-win32`, and `rs-shell`.
+Used by `rs-launcher`, `rtaskmgr-win32`, `rs-shell`, and `view-bar-spotify` (its main window is message-only, so it
+re-syncs on its 2 s timer instead of the broadcast; its old `settings.ini` `hotkey_*` lines migrate into
+`shortcuts.txt` once, and the `atalhos` master switch in its own menu still unregisters all three).
 
 - On window creation, call `winrust_common::shortcuts::allow_broadcast(hwnd as _)` so UIPI does not drop the broadcast when the
   window runs elevated.
@@ -69,7 +71,8 @@ Used by `plugins/topbar/src/run.rs`.
 - **Never touch the filesystem inside `kb_hook`.** Read only `shortcuts::cached(action)` / `shortcuts::cached_table()`.
 - On the UI thread, call `shortcuts::allow_broadcast(hwnd as _)` at startup and `shortcuts::reload()` on startup, on
   `shortcuts::msg()`, and on a periodic fallback timer.
-- For Explorer-owned defaults (`BarClip`, `BarEmoji`, `BarSnap*`, `BarMinimize*`), defer to Explorer while Explorer is running and
+- For Explorer-owned defaults (`BarClip`, `BarEmoji`, `BarSnap*`, `BarMinimize*`, `BarTaskView`, `BarQuickSettings`,
+  `BarNotifications`, `BarProject`), defer to Explorer while Explorer is running and
   the binding is still the default; take over when Explorer is down or when the user remaps the shortcut:
 
   ```rust

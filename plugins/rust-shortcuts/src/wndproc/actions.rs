@@ -170,6 +170,17 @@ pub(super) unsafe fn pick_list(hwnd: HWND, by: impl FnOnce(i32) -> i32) {
     InvalidateRect(hwnd, null(), 0);
 }
 
+/// The conflict chip: pick the next conflicting row and scroll it into view.
+pub(super) unsafe fn jump_conflict(hwnd: HWND) {
+    let mut rc: RECT = zeroed();
+    GetClientRect(hwnd, &mut rc);
+    APP.with_borrow_mut(|a| {
+        let (page, _) = scroll_bounds(&visible_items(a), (rc.bottom as f64 * 96.0 / a.dpi as f64).round() as i32);
+        jump_to_conflict(a, page);
+    });
+    InvalidateRect(hwnd, null(), 0);
+}
+
 /// The row picked with the keyboard, when it is still listed.
 pub(super) fn picked_row() -> Option<Action> {
     APP.with_borrow(|a| a.row.filter(|&act| row_top(a, act).is_some()))

@@ -16,6 +16,7 @@ The file manager, Recycle Bin and desktop. `main.rs` wires modules, re-exports s
 | `desk_metrics.rs` | Desktop icon metrics: the icon size, the grid cell and the label font, in DIP. |
 | `desktop/` | the desktop: icon options and its background menu. |
 | `details/` | the details pane on the right of the list (`mod.rs`, `snapshot.rs`, `layout.rs`, `paint.rs`, `window.rs`). |
+| `file_lock/` | "Who is using this file" (right-click, one file/folder): Restart Manager owners via `in_use`, deep-black window on its own thread, end a confirmed ordinary process (`in_use/end.rs` revalidates). No shortcut. |
 | `edits.rs` | the subclassed edit boxes. |
 | `exact.rs` | std::fs for files whose name an ordinary path cannot say (`foo.`, `nul`): file jobs use it as `fs`; a row's file is `row_path`, never `dir.join(name)`. |
 | `explorer_pins.rs` | Windows Explorer's pinned Quick access folders, read from its `.automaticDestinations-ms` Jump List (`DestList` stream) so a first run can import them (#1109). |

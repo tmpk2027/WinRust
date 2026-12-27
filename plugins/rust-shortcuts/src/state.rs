@@ -14,6 +14,7 @@ pub(crate) enum Hit {
     ResetScope,
     Row(Action),
     RowReset(Action),
+    Conflicts,
     RecWin,
     RecDisable,
     RecCancel,
@@ -83,22 +84,16 @@ pub(crate) fn parse_cli_arg(arg: &str) -> (Option<Tool>, bool) {
     }
 }
 
-pub(crate) fn tool_idx(t: Tool) -> usize {
-    TOOLS.iter().position(|&x| x == t).unwrap_or(0)
-}
+pub(crate) fn tool_idx(t: Tool) -> usize { TOOLS.iter().position(|&x| x == t).unwrap_or(0) }
 
-pub(crate) fn any_installed(inst: &[bool; TOOLS.len()]) -> bool {
-    inst.iter().any(|&x| x)
-}
+pub(crate) fn any_installed(inst: &[bool; TOOLS.len()]) -> bool { inst.iter().any(|&x| x) }
 
 pub(crate) fn sidebar_tools(inst: &[bool; TOOLS.len()], show_all: bool) -> Vec<Tool> {
     TOOLS.iter().copied().filter(|&t| show_all || inst[tool_idx(t)]).collect()
 }
 
 /// While a shortcut is recorded, no key types anything.
-pub(crate) fn should_translate_key(a: &App) -> bool {
-    a.recording.is_none()
-}
+pub(crate) fn should_translate_key(a: &App) -> bool { a.recording.is_none() }
 
 /// A character typed in the window goes to the search: Backspace, Ctrl+Backspace (a word) or text. The first letter starts
 /// a search. true: the search changed.
@@ -217,6 +212,11 @@ pub(crate) fn nav_rect(idx: usize) -> [i32; 4] {
     [10, y, SIDE_W - 10, y + 34]
 }
 
+/// The conflict overview chip in the footer, right-aligned.
+pub(crate) fn conflicts_rect(cw_log: i32, ch_log: i32) -> [i32; 4] {
+    [cw_log - 284, ch_log - FOOT_H + 7, cw_log - 24, ch_log - 7]
+}
+
 pub(crate) fn reset_scope_rect(cw_log: i32) -> [i32; 4] {
     [cw_log - 184, 16, cw_log - 24, 46]
 }
@@ -257,6 +257,9 @@ pub(crate) fn hit_test(a: &App, cw_log: i32, ch_log: i32, lx: i32, ly: i32) -> O
     }
     if inside(reset_scope_rect(cw_log)) {
         return Some(Hit::ResetScope);
+    }
+    if inside(conflicts_rect(cw_log, ch_log)) {
+        return Some(Hit::Conflicts);
     }
     if ly < HEAD_H || ly > ch_log - FOOT_H || lx < SIDE_W + 24 || lx > cw_log - 24 {
         return None;

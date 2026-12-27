@@ -1,5 +1,5 @@
 use super::actions::{
-    apply_shortcut, pick_list, picked_row, record_key, reset_caret_blink, set_search_focus,
+    apply_shortcut, jump_conflict, pick_list, picked_row, record_key, reset_caret_blink, set_search_focus,
     show_row_menu, start_recording, stop_recording,
 };
 use crate::APP;
@@ -17,11 +17,13 @@ pub(super) unsafe fn on_lbutton_up(hwnd: HWND, lp: LPARAM) -> LRESULT {
             let (x, y) = ((lp & 0xFFFF) as i16 as i32, ((lp >> 16) & 0xFFFF) as i16 as i32);
             let mut rc: RECT = zeroed();
             GetClientRect(hwnd, &mut rc);
-            let h = APP.with_borrow_mut(|a| {
-                a.row = None;
+            let h = APP.with_borrow(|a| {
                 let s = a.dpi as f64 / 96.0;
                 hit_test(a, (rc.right as f64 / s).round() as i32, (rc.bottom as f64 / s).round() as i32, (x as f64 / s).round() as i32, (y as f64 / s).round() as i32)
             });
+            if h != Some(Hit::Conflicts) {
+                APP.with_borrow_mut(|a| a.row = None); // the chip cycles from the picked row, so it keeps it
+            }
             match h {
                 Some(Hit::Search) => {
                     stop_recording();
@@ -44,6 +46,12 @@ pub(super) unsafe fn on_lbutton_up(hwnd: HWND, lp: LPARAM) -> LRESULT {
                     set_search_focus(hwnd, false);
                     stop_recording();
                     InvalidateRect(hwnd, null(), 0);
+                }
+                Some(Hit::Conflicts) => {
+                    set_search_focus(hwnd, false);
+                    stop_recording();
+                    APP.with_borrow_mut(|a| a.armed_reset = false);
+                    jump_conflict(hwnd);
                 }
                 Some(Hit::Row(act)) => start_recording(hwnd, act),
                 Some(Hit::RowReset(act)) => {

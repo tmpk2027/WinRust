@@ -1,4 +1,5 @@
 use super::{Theme, shape, text, text_w};
+use crate::rows::conflict_pairs;
 use crate::state::*;
 use windows_sys::Win32::{
     Foundation::RECT,
@@ -268,13 +269,27 @@ pub(super) unsafe fn draw_list(mem: HDC, a: &App, t: &Theme, on_accent: u32, ite
 
 pub(super) unsafe fn draw_footer(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32) {
     let p = |v: i32| scale_p(a.dpi, v);
-    let f_sm = a.fonts[3];
-        // footer status bar
+    let pr = |r: [i32; 4]| scale_pr(a.dpi, r);
+    let rd = |v: i32| scale_rd(a.dpi, t.square, v);
+    let (f_sm, f_bold) = (a.fonts[3], a.fonts[4]);
+        // footer status bar, with the conflict overview chip on the right
         shape(mem, RECT { left: p(SIDE_W), top: ch - p(FOOT_H), right: cw, bottom: ch - p(FOOT_H) + 1 }, t.sep, 0);
+        let cw_log = (cw as f64 * 96.0 / a.dpi as f64).round() as i32;
+        let ch_log = (ch as f64 * 96.0 / a.dpi as f64).round() as i32;
+        let chip = pr(conflicts_rect(cw_log, ch_log));
+        let pairs = conflict_pairs(a).len();
+        let (chip_msg, chip_col) = if pairs == 0 {
+            (t!("✓ Конфликтов нет", "✓ No conflicts", ja: "✓ 競合なし", pt: "✓ Sem conflitos", zh: "✓ 无冲突", es: "✓ Sin conflictos", tw: "✓ 無衝突", uk: "✓ Конфліктів немає", fr: "✓ Aucun conflit", de: "✓ Keine Konflikte", tr: "✓ Çakışma yok").to_string(), t.dim)
+        } else {
+            (tf!("⚠ Конфликтов: {} · нажмите, чтобы найти", "⚠ {} conflict(s) · click to locate", ja: "⚠ 競合 {} 件 · クリックで表示", pt: "⚠ {} conflito(s) · clique para localizar", zh: "⚠ {} 处冲突 · 点击定位", es: "⚠ {} conflicto(s) · clic para localizar", tw: "⚠ {} 處衝突 · 按一下定位", uk: "⚠ Конфліктів: {} · натисніть, щоб знайти", fr: "⚠ {} conflit(s) · cliquez pour localiser", de: "⚠ {} Konflikt(e) · klicken zum Finden", tr: "⚠ {} çakışma · bulmak için tıklayın", pairs), t.warn)
+        };
+        shape(mem, chip, if pairs == 0 { t.sep } else { t.warn }, rd(8));
+        shape(mem, RECT { left: chip.left + 1, top: chip.top + 1, right: chip.right - 1, bottom: chip.bottom - 1 }, if a.hover == Some(Hit::Conflicts) && pairs > 0 { t.hover } else { t.card }, rd(7));
+        text(mem, f_bold, &chip_msg, chip, chip_col, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         let (fmsg, fcol) = match &a.status {
             Some((m, true)) => (m.as_str(), t.bad),
             Some((m, false)) => (m.as_str(), t.fg),
             None => (t!("Изменения применяются сразу · ПКМ для меню · Esc сбрасывает поиск", "Changes apply immediately · Right-click for menu · Esc clears search", ja: "変更は即座に反映 · 右クリックでメニュー · Esc で検索をクリア", pt: "Alterações valem na hora · Botão direito para menu · Esc limpa a pesquisa", zh: "修改立即生效（无需重启）· 右键打开菜单 · Esc 清空搜索", es: "Los cambios se aplican al instante · Clic derecho para el menú · Esc borra la búsqueda", tw: "變更立即生效 · 按右鍵開啟選單 · 按 Esc 清除搜尋", uk: "Зміни застосовуються одразу · ПКМ для меню · Esc скидає пошук", fr: "Les changements sont immédiats · Clic droit : menu · Échap : effacer la recherche", de: "Änderungen gelten sofort · Rechtsklick: Menü · Esc leert die Suche", tr: "Değişiklikler hemen geçerli olur · Menü için sağ tıklayın · Esc aramayı temizler"), t.dim),
         };
-        text(mem, f_sm, fmsg, RECT { left: p(SIDE_W + 24), top: ch - p(FOOT_H), right: cw - p(24), bottom: ch }, fcol, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        text(mem, f_sm, fmsg, RECT { left: p(SIDE_W + 24), top: ch - p(FOOT_H), right: chip.left - p(12), bottom: ch }, fcol, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 }

@@ -11,9 +11,10 @@ pub enum Tool {
     TaskMgr,
     PhotoView,
     WizTree,
+    Spotify,
 }
 
-pub const TOOLS: [Tool; 6] = [Tool::Search, Tool::Topbar, Tool::Explorer, Tool::TaskMgr, Tool::PhotoView, Tool::WizTree];
+pub const TOOLS: [Tool; 7] = [Tool::Search, Tool::Topbar, Tool::Explorer, Tool::TaskMgr, Tool::PhotoView, Tool::WizTree, Tool::Spotify];
 
 pub(crate) fn program_file(rel: &str) -> PathBuf {
     PathBuf::from(crate::launch::program_files_dir()).join(rel)
@@ -36,6 +37,7 @@ impl Tool {
             Tool::TaskMgr => "rtaskmgr-win32",
             Tool::PhotoView => "photoview",
             Tool::WizTree => "wiztree",
+            Tool::Spotify => "view-bar-spotify",
         }
     }
     pub fn from_id(s: &str) -> Option<Tool> {
@@ -49,6 +51,7 @@ impl Tool {
             Tool::TaskMgr => t!("Диспетчер задач (rtaskmgr)", "Task manager (rtaskmgr)", ja: "タスクマネージャー (rtaskmgr)", pt: "Gerenciador de tarefas (rtaskmgr)", zh: "任务管理器 (rtaskmgr)", es: "Administrador de tareas (rtaskmgr)", tw: "工作管理員 (rtaskmgr)", uk: "Диспетчер завдань (rtaskmgr)", fr: "Gestionnaire des tâches (rtaskmgr)", de: "Task-Manager (rtaskmgr)", tr: "Görev yöneticisi (rtaskmgr)"),
             Tool::PhotoView => t!("Просмотр фото (photoview)", "Photo viewer (photoview)", ja: "フォトビューアー (photoview)", pt: "Visualizador de fotos (photoview)", zh: "图片查看器 (photoview)", es: "Visor de fotos (photoview)", tw: "相片檢視器 (photoview)", uk: "Перегляд фото (photoview)", fr: "Visionneuse de photos (photoview)", de: "Fotoanzeige (photoview)", tr: "Fotoğraf görüntüleyici (photoview)"),
             Tool::WizTree => t!("Анализ диска (wiztree)", "Disk analysis (wiztree)", ja: "ディスク分析 (wiztree)", pt: "Análise de disco (wiztree)", zh: "磁盘分析 (wiztree)", es: "Análisis de disco (wiztree)", tw: "磁碟分析 (wiztree)", uk: "Аналіз диска (wiztree)", fr: "Analyse du disque (wiztree)", de: "Datenträgeranalyse (wiztree)", tr: "Disk analizi (wiztree)"),
+            Tool::Spotify => t!("Музыкальный виджет (view-bar-spotify)", "Music widget (view-bar-spotify)", ja: "音楽ウィジェット (view-bar-spotify)", pt: "Widget de música (view-bar-spotify)", zh: "音乐小部件 (view-bar-spotify)", es: "Widget de música (view-bar-spotify)", tw: "音樂小工具 (view-bar-spotify)", uk: "Музичний віджет (view-bar-spotify)", fr: "Widget musique (view-bar-spotify)", de: "Musik-Widget (view-bar-spotify)", tr: "Müzik widget'ı (view-bar-spotify)"),
         }
     }
     pub fn glyph(self) -> &'static str {
@@ -59,6 +62,7 @@ impl Tool {
             Tool::TaskMgr => "\u{E9D9}",
             Tool::PhotoView => "\u{E91B}",
             Tool::WizTree => "\u{EDA2}",
+            Tool::Spotify => "\u{E768}",
         }
     }
     /// COLORREF, the same as the installer's tiles.
@@ -71,6 +75,7 @@ impl Tool {
             Tool::TaskMgr => c(48, 209, 88),
             Tool::PhotoView => c(255, 55, 95),
             Tool::WizTree => c(191, 90, 242),
+            Tool::Spotify => c(30, 215, 96),
         }
     }
     pub fn is_installed(self) -> bool {
@@ -84,6 +89,11 @@ impl Tool {
                 pf(r"winrust-disk\wiztree.exe")
                     || std::fs::read(program_file(r"wiztree\wiztree.exe"))
                         .is_ok_and(|b| b.windows(12).any(|w| w == b"WinRust Disk"))
+            }
+            // installed into the signed-in user's profile (its settings.ini lives next to the exe)
+            Tool::Spotify => {
+                std::env::var_os("LOCALAPPDATA").is_some_and(|p| PathBuf::from(p).join(r"WinRust\spotify-widget\view-bar-spotify.exe").is_file())
+                    || !crate::proc::pids("view-bar-spotify.exe").is_empty()
             }
         }
     }
@@ -126,6 +136,11 @@ actions! {
     BarClip, "topbar.clipboard", Topbar, true, (W, 0x56), ("История буфера обмена", "Clipboard history", "クリップボード履歴", "Histórico da área de transferência", "剪贴板历史", "剪貼簿歷程記錄", "Історія буфера обміну", "Historial del portapapeles", "Historique du presse-papiers", "Zwischenablageverlauf", "Pano geçmişi");
     BarEmoji, "topbar.emoji", Topbar, true, (W, 0xBE), ("Панель эмодзи", "Emoji picker", "絵文字ピッカー", "Seletor de emojis", "表情符号面板", "表情符號面板", "Панель емодзі", "Selector de emojis", "Sélecteur d’emojis", "Emoji-Auswahl", "Emoji seçici");
     BarPowerMenu, "topbar.power_menu", Topbar, true, (W, 0x58), ("Меню опытного пользователя", "Power-user menu", "パワーユーザーメニュー", "Menu avançado", "高级用户菜单", "進階使用者選單", "Меню досвідченого користувача", "Menú de usuario avanzado", "Menu Win+X", "Win+X-Menü", "Win+X menüsü");
+    BarTaskView, "topbar.task_view", Topbar, true, (W, 0x09), ("Представление задач", "Task view", "タスクビュー", "Visão de tarefas", "任务视图", "工作檢視", "Подання завдань", "Vista de tareas", "Affichage des tâches", "Taskansicht", "Görev görünümü");
+    BarQuickSettings, "topbar.quick_settings", Topbar, true, (W, 0x41), ("Быстрые настройки", "Quick settings", "クイック設定", "Configurações rápidas", "快速设置", "快速設定", "Швидкі налаштування", "Configuración rápida", "Paramètres rapides", "Schnelleinstellungen", "Hızlı ayarlar");
+    BarNotifications, "topbar.notifications", Topbar, true, (W, 0x4E), ("Уведомления и календарь", "Notifications and calendar", "通知とカレンダー", "Notificações e calendário", "通知和日历", "通知與行事曆", "Сповіщення та календар", "Notificaciones y calendario", "Notifications et calendrier", "Benachrichtigungen und Kalender", "Bildirimler ve takvim");
+    BarProject, "topbar.project", Topbar, true, (W, 0x50), ("Проецирование на экран", "Project to a screen", "画面への投影", "Projetar na tela", "投影到屏幕", "投影到螢幕", "Проєктування на екран", "Proyectar en pantalla", "Projeter sur un écran", "Auf Bildschirm projizieren", "Ekrana yansıt");
+    BarStartCtrlEsc, "topbar.start_ctrl_esc", Topbar, true, (C, 0x1B), ("Открыть «Пуск» (Ctrl+Esc)", "Open Start (Ctrl+Esc)", "スタートを開く (Ctrl+Esc)", "Abrir Iniciar (Ctrl+Esc)", "打开开始菜单（Ctrl+Esc）", "開啟開始功能表（Ctrl+Esc）", "Відкрити «Пуск» (Ctrl+Esc)", "Abrir Inicio (Ctrl+Esc)", "Ouvrir Démarrer (Ctrl+Échap)", "Start öffnen (Ctrl+Esc)", "Başlat'ı aç (Ctrl+Esc)");
     BarTile, "topbar.tile", Topbar, true, (W | A, 0x54), ("Разложить окна плиткой", "Tile the open windows", "開いているウィンドウを並べる", "Organizar janelas lado a lado", "平铺打开的窗口", "並排開啟的視窗", "Розкласти вікна плиткою", "Organizar en mosaico las ventanas abiertas", "Répartir les fenêtres ouvertes", "Offene Fenster anordnen", "Açık pencereleri döşe");
     BarSnapLeft, "topbar.snap_left", Topbar, true, (W, 0x25), ("Закрепить окно слева", "Snap window left", "ウィンドウを左にスナップ", "Ajustar janela à esquerda", "将窗口贴靠到左侧", "將視窗貼齊左側", "Закріпити вікно ліворуч", "Acoplar ventana a la izquierda", "Ancrer la fenêtre à gauche", "Fenster links andocken", "Pencereyi sola yasla");
     BarSnapRight, "topbar.snap_right", Topbar, true, (W, 0x27), ("Закрепить окно справа", "Snap window right", "ウィンドウを右にスナップ", "Ajustar janela à direita", "将窗口贴靠到右侧", "將視窗貼齊右側", "Закріпити вікно праворуч", "Acoplar ventana a la derecha", "Ancrer la fenêtre à droite", "Fenster rechts andocken", "Pencereyi sağa yasla");
@@ -194,6 +209,9 @@ actions! {
     DiskUp, "wiztree.up", WizTree, false, (0, 0x08), ("На уровень вверх", "Up one level", "上の階層へ", "Subir um nível", "返回上级", "移至上一層", "На рівень угору", "Subir un nivel", "Niveau supérieur", "Eine Ebene höher", "Bir düzey yukarı");
     DiskRefresh, "wiztree.refresh", WizTree, false, (0, 0x74), ("Сканировать заново", "Rescan", "再スキャン", "Examinar novamente", "重新扫描", "重新掃描", "Сканувати заново", "Volver a analizar", "Analyser à nouveau", "Erneut scannen", "Yeniden tara");
     DiskNextDrive, "wiztree.next_drive", WizTree, false, (0, 0x09), ("Следующий диск", "Next drive", "次のドライブ", "Próxima unidade", "下一个驱动器", "下一個磁碟機", "Наступний диск", "Unidad siguiente", "Lecteur suivant", "Nächstes Laufwerk", "Sonraki sürücü");
+    SpotifyToggle, "spotify.toggle", Spotify, true, (C | A, 0x53), ("Показать или скрыть музыкальный виджет", "Show or hide the music widget", "音楽ウィジェットの表示 / 非表示", "Mostrar ou ocultar o widget de música", "显示或隐藏音乐小部件", "顯示或隱藏音樂小工具", "Показати або сховати музичний віджет", "Mostrar u ocultar el widget de música", "Afficher ou masquer le widget musique", "Musik-Widget ein- oder ausblenden", "Müzik widget'ını göster veya gizle");
+    SpotifyVolumeUp, "spotify.volume_up", Spotify, true, (C | A, 0x26), ("Музыка: громче", "Music volume up", "音楽：音量を上げる", "Música: aumentar volume", "音乐音量增大", "音樂音量增大", "Музика: гучніше", "Música: subir volumen", "Musique : volume +", "Musik: lauter", "Müzik: sesi artır");
+    SpotifyVolumeDown, "spotify.volume_down", Spotify, true, (C | A, 0x28), ("Музыка: тише", "Music volume down", "音楽：音量を下げる", "Música: diminuir volume", "音乐音量减小", "音樂音量減小", "Музика: тихіше", "Música: bajar volumen", "Musique : volume −", "Musik: leiser", "Müzik: sesi azalt");
 }
 
 pub type Table = [Shortcut; ALL.len()];
@@ -250,4 +268,22 @@ pub fn conflict_for(act: Action, s: Shortcut, t: &Table, only_installed: bool) -
         return None;
     }
     ALL.into_iter().find(|&o| o != act && t[o as usize] == s && (act.global() || o.global() || act.tool() == o.tool()) && (!only_installed || o.tool().is_installed()))
+}
+
+/// Every conflicting pair in `t`, each pair once, in catalog order: two actions on the same key that can fire at the
+/// same time (a global one, or ones of the same program). Pairs whose program `installed` rejects are left out, so
+/// the settings overview counts only what can actually collide on this machine (`|_| true` counts everything).
+pub fn conflicts(t: &Table, installed: impl Fn(Tool) -> bool) -> Vec<(Action, Action)> {
+    let mut out = vec![];
+    for (i, &a) in ALL.iter().enumerate() {
+        if t[a as usize].is_none() || !installed(a.tool()) {
+            continue;
+        }
+        for &b in &ALL[i + 1..] {
+            if t[b as usize] == t[a as usize] && (a.global() || b.global() || a.tool() == b.tool()) && installed(b.tool()) {
+                out.push((a, b));
+            }
+        }
+    }
+    out
 }

@@ -1,6 +1,6 @@
 //! Parallel workers share one prompt and one
 //! "skip all" decision for the lifetime of this job. The dialog never waits for a lookup.
-mod owners;
+mod owners; mod end; // end: ending a confirmed owner process, revalidated first
 pub(super) use owners::Owner;
 
 use std::{

@@ -89,6 +89,7 @@ pub(crate) struct Owner {
     window: isize,
     host: Identity,
     pub can_close: bool,
+    pub can_end: bool, // ordinary same-user app process: may be ended after confirmation (in_use/end.rs)
 }
 
 fn main_window(h: HWND, pid: u32) -> bool {
@@ -146,7 +147,7 @@ fn find_window(id: Identity, file: &Path) -> Option<(isize, Identity)> {
     }).max_by_key(|v| v.0).map(|v| v.1)
 }
 
-fn ordinary(process: &OwnedHandle) -> bool {
+pub(super) fn ordinary(process: &OwnedHandle) -> bool {
     unsafe {
         let h = process.as_raw_handle();
         let mut critical = 0;
@@ -171,7 +172,7 @@ impl Owner {
     #[cfg(test)]
     pub(crate) fn sample() -> Self {
         let id = Identity { pid: 0, born: 0 };
-        Self { name: String::from("Editor"), id, window: 1, host: id, can_close: true }
+        Self { name: String::from("Editor"), id, window: 1, host: id, can_close: true, can_end: true }
     }
 
     fn from_info(info: &RM_PROCESS_INFO, file: &Path) -> Self {
@@ -181,9 +182,10 @@ impl Owner {
             born: (u64::from(ticks.dwHighDateTime) << 32) | u64::from(ticks.dwLowDateTime),
         };
         let name = String::from_utf16_lossy(info.strAppName.split(|&v| v == 0).next().unwrap_or_default());
-        let mut result = Self { name, id, window: 0, host: id, can_close: false };
+        let mut result = Self { name, id, window: 0, host: id, can_close: false, can_end: false };
         if id.pid == std::process::id() || ![RmMainWindow, RmOtherWindow, RmUnknownApp].contains(&info.ApplicationType) { return result; }
         if let Some(process) = id.user_process() {
+            result.can_end = ordinary(&process);
             if let Some((window, host)) = find_window(id, file) {
                 result.window = window;
                 result.host = host;
@@ -235,7 +237,7 @@ impl Drop for Session {
     fn drop(&mut self) { unsafe { RmEndSession(self.0); } }
 }
 
-fn query(path: &Path, deadline: Instant) -> Vec<Owner> {
+pub(super) fn query(path: &Path, deadline: Instant) -> Vec<Owner> {
     let mut files = Vec::new();
     resources(path, &mut files, deadline);
     if files.is_empty() || Instant::now() >= deadline { return Vec::new(); }

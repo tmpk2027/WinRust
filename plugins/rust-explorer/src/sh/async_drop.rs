@@ -9,7 +9,7 @@ use super::fileop::paste_data_object;
 
 /// In DragEnter: tell the source we may take the drop asynchronously.
 pub(super) fn allow(data: &IDataObject) {
-    if let Ok(op) = data.cast::<IAsyncOperation>() {
+    if let Ok(op) = data.cast::<IDataObjectAsyncCapability>() {
         unsafe { let _ = op.SetAsyncMode(BOOL(1)); }
     }
 }
@@ -17,7 +17,7 @@ pub(super) fn allow(data: &IDataObject) {
 /// Starts the transfer of `data` into `dir` on a worker and returns the effect to answer the drop
 /// with. None = the source does not do async drops; the caller transfers where it stands.
 pub(super) fn start(main: isize, data: &IDataObject, dir: &PathBuf, allowed: DROPEFFECT) -> Option<DROPEFFECT> {
-    let op = data.cast::<IAsyncOperation>().ok()?;
+    let op = data.cast::<IDataObjectAsyncCapability>().ok()?;
     unsafe {
         if !op.GetAsyncMode().map(|m| m.as_bool()).unwrap_or(false) {
             let _ = op.SetAsyncMode(BOOL(1));
@@ -46,7 +46,7 @@ pub(super) fn start(main: isize, data: &IDataObject, dir: &PathBuf, allowed: DRO
                 Err(e) => (e.code(), false),
             };
             // The source hears the real result only now: a move deletes its originals on this word.
-            if let Ok(op) = data.as_ref().map_err(|e| e.clone()).and_then(|d| d.cast::<IAsyncOperation>()) {
+            if let Ok(op) = data.as_ref().map_err(|e| e.clone()).and_then(|d| d.cast::<IDataObjectAsyncCapability>()) {
                 let _ = op.EndOperation(hr, None::<&IBindCtx>, if done { eff.0 } else { DROPEFFECT_NONE.0 });
             }
             if done {

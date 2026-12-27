@@ -1,7 +1,7 @@
 use crate::query::Query;
 mod meta;
 pub(crate) use meta::Reply;
-use meta::{Pending, now_local};
+use meta::{Pending, format_page, now_local};
 use crate::*;
 
 pub(crate) const SHOW: usize = 100;

@@ -171,7 +171,7 @@ fn pat_matches(name: &str, pat: &str) -> bool {
 
 /// Whole-string glob: `*` any run (empty too), `?` exactly one unit. Iterative, with one backtrack point.
 fn glob<T: Copy>(h: &[T], p: &[T], eq: impl Fn(T, T) -> bool) -> bool where u32: From<T> {
-    let (star, ques) = (u32::from(b'*'), u32::from(b'?'));
+    let (star, ques) = (b'*' as u32, b'?' as u32); // u32::from would infer T here
     let (mut hi, mut pi, mut back, mut retry) = (0usize, 0usize, usize::MAX, 0usize);
     while hi < h.len() {
         if pi < p.len() && (u32::from(p[pi]) == ques || eq(h[hi], p[pi])) {

@@ -6,7 +6,7 @@ use winrust_common::search::path_tier;
 
 /// Local wall-clock now as naive Unix seconds (what `dm:` ranges are in), from the zone offset Windows reports.
 pub(crate) fn now_local() -> i64 {
-    use windows_sys::Win32::System::SystemInformation::{GetLocalTime, SYSTEMTIME};
+    use windows_sys::Win32::{Foundation::SYSTEMTIME, System::SystemInformation::GetLocalTime};
     let mut t = SYSTEMTIME::default();
     unsafe { GetLocalTime(&mut t) };
     days_from_civil(t.wYear as i64, t.wMonth as u32, t.wDay as u32) * 86_400
@@ -54,9 +54,9 @@ impl Pending {
         Some(Sort::SizeAsc) => rows.sort_unstable_by(|a, b| a.2.cmp(&b.2).then_with(|| a.1.cmp(&b.1))),
         Some(Sort::DmDesc) => rows.sort_unstable_by(|a, b| b.3.cmp(&a.3).then_with(|| a.1.cmp(&b.1))),
         Some(Sort::DmAsc) => rows.sort_unstable_by(|a, b| a.3.cmp(&b.3).then_with(|| a.1.cmp(&b.1))),
-        Some(Sort::NameAsc) => rows.sort_unstable_by_cached_key(|r| r.1.to_lowercase()),
-        Some(Sort::NameDesc) => rows.sort_unstable_by_cached_key(|r| std::cmp::Reverse(r.1.to_lowercase())),
-        None => rows.sort_unstable_by_cached_key(|(rank, p, _, _)| {
+        Some(Sort::NameAsc) => rows.sort_by_cached_key(|r| r.1.to_lowercase()),
+        Some(Sort::NameDesc) => rows.sort_by_cached_key(|r| std::cmp::Reverse(r.1.to_lowercase())),
+        None => rows.sort_by_cached_key(|(rank, p, _, _)| {
             let l = p.to_lowercase();
             (path_tier(&l), *rank, JUNK.iter().any(|j| l.contains(j)) as u8, p.len(), p.clone())
         }),
@@ -84,7 +84,7 @@ impl Reply {
     }
 }
 
-fn format_page(paths: &[String], total: usize, offset: usize) -> String {
+pub(super) fn format_page(paths: &[String], total: usize, offset: usize) -> String {
     let mut out = paths.join("\n");
     if !out.is_empty() {
         out.push('\n');

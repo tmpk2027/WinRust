@@ -9,12 +9,10 @@
 use super::*;
 use std::sync::Mutex;
 
-mod disk;
+mod disk; mod islands; // AI quota / GitHub / screen time / wallpaper
 mod life; // weather / to-dos / day progress
-mod draw;
-mod net;
-mod parts;
-pub(crate) use {draw::{own_width, pill_span, tip}, life::{fetch as fetch_text, json_num as json_number, open_countdown_file, open_life_file}, net::island_stats};
+mod draw; mod net; mod parts;
+pub(crate) use {draw::{own_width, pill_span, tip}, islands::{cycle_wallpaper, open_island_file}, life::{fetch as fetch_text, json_num as json_number, open_countdown_file, open_life_file}, net::island_stats};
 use net::{Rates, net_octets, rates};
 use parts::sample;
 
@@ -29,6 +27,7 @@ fn file() -> Option<PathBuf> {
 /// clear of `WIDGET` (-32), the ids grow downwards. In bar_state's table it would sit beside it.
 pub(crate) const DISK: i32 = -33; // and the life pills: WEATHER, TODO, DAY below
 pub(crate) const WEATHER: i32 = -34; pub(crate) const TODO: i32 = -35; pub(crate) const DAY: i32 = -36; pub(crate) const COUNTDOWN: i32 = -37;
+pub(crate) const AIQUOTA: i32 = -43; pub(crate) const GITHUB: i32 = -44; pub(crate) const SCREENTIME: i32 = -45; pub(crate) const WALLPAPER: i32 = -46; // -38..-42 are TRASH/TOOLS/TF_KEY
 static OWN: Mutex<Vec<String>> = Mutex::new(Vec::new()); // the built-in ones, left of the mods'
 static OWN_KINDS: Mutex<Vec<i32>> = Mutex::new(Vec::new()); // their hit ids, parallel to OWN
 static TIMES: Mutex<(u64, u64)> = Mutex::new((0, 0)); // (idle, total) processor time at the last look
@@ -226,9 +225,9 @@ fn own() -> (Vec<String>, Vec<i32>, bool) {
     if crate::opt(Opt::GpuWidget) != 0 { v.push(format!("GPU {}%", gpu_load().unwrap_or(0))); kinds.push(WIDGET); }
     if crate::opt_smooth(Opt::NetWidget) { v.push(net_text()); kinds.push(WIDGET); }
     // Solis-style life widgets, before the disk pill so it stays the tail (see draw::pill_span)
-    let life_pills: [(Opt, fn() -> String, i32); 4] = [(Opt::WeatherWidget, life::weather_text, WEATHER),
-        (Opt::TodoWidget, life::todo_text, TODO), (Opt::DayWidget, life::day_text, DAY),
-        (Opt::CountdownWidget, life::countdown_text, COUNTDOWN)];
+    let life_pills: [(Opt, fn() -> String, i32); 8] = [(Opt::WeatherWidget, life::weather_text, WEATHER), (Opt::TodoWidget, life::todo_text, TODO),
+        (Opt::DayWidget, life::day_text, DAY), (Opt::CountdownWidget, life::countdown_text, COUNTDOWN), (Opt::AiWidget, islands::ai_text, AIQUOTA),
+        (Opt::GithubWidget, islands::github_text, GITHUB), (Opt::ScreenWidget, islands::screen_text, SCREENTIME), (Opt::WallpaperWidget, islands::wallpaper_text, WALLPAPER)];
     for (on, text, kind) in life_pills {
         if crate::opt(on) != 0 { v.push(text()); kinds.push(kind); }
     }

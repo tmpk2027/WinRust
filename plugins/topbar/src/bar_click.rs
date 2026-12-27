@@ -7,7 +7,7 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
     liquid::note(&format!("click {h} left {left}"));
     // the gear and the widget pills toggle a window like app buttons do, so their left clicks keep the
     // pending-toggle record that makes rapid clicks alternate minimize/restore
-    if (h <= 0 && !(left && matches!(h, GEAR | WIDGET | CPU_METER | crate::widgets::DISK | crate::widgets::WEATHER | crate::widgets::TODO | crate::widgets::DAY | crate::widgets::COUNTDOWN))) || !left || mid {
+    if (h <= 0 && !(left && matches!(h, GEAR | WIDGET | CPU_METER | crate::widgets::DISK | crate::widgets::WEATHER | crate::widgets::TODO | crate::widgets::DAY | crate::widgets::COUNTDOWN | crate::widgets::AIQUOTA | crate::widgets::GITHUB | crate::widgets::SCREENTIME | crate::widgets::WALLPAPER))) || !left || mid {
         clear_toggle();
     }
     match h {
@@ -75,6 +75,10 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
         crate::widgets::TODO if left => crate::widgets::open_life_file(false),
         crate::widgets::DAY if left => fly::toggle_click(fly::Kind::Cal),
         crate::widgets::COUNTDOWN if left => crate::widgets::open_countdown_file(),
+        crate::widgets::AIQUOTA if left => crate::widgets::open_island_file(0),
+        crate::widgets::GITHUB if left => crate::widgets::open_island_file(1),
+        crate::widgets::SCREENTIME if left => crate::widgets::open_island_file(2),
+        crate::widgets::WALLPAPER if left => crate::widgets::cycle_wallpaper(),
         CLOCK | BELL if left => fly::toggle_click(fly::Kind::Cal), // the notifications are under the calendar
         CLOCK => clock_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), CLOCK)), // right click: date and time and notifications (#126)
         SHOWDESK if left => winrust_common::desktop::toggle(),

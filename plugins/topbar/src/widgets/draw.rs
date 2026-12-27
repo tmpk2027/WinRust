@@ -256,6 +256,14 @@ pub(crate) fn tip(h: i32) -> String {
         t!("Задачи · нажмите, чтобы открыть список", "To-dos · click to open the list", zh: "待办 · 点击打开清单", tw: "待辦 · 按一下開啟清單", es: "Tareas · clic para abrir la lista", uk: "Завдання · натисніть, щоб відкрити список").into()
     } else if h == COUNTDOWN {
         t!("Обратный отсчёт · нажмите, чтобы открыть даты", "Countdown · click to open the dates", zh: "倒数日 · 点击打开日期清单", tw: "倒數日 · 按一下開啟日期清單", es: "Cuenta atrás · clic para abrir las fechas", uk: "Зворотний відлік · натисніть, щоб відкрити дати").into()
+    } else if h == AIQUOTA {
+        t!("Квота ИИ · нажмите, чтобы открыть файл квот", "AI quota · click to open the quota file", zh: "AI 额度 · 点击打开额度文件", tw: "AI 額度 · 按一下開啟額度檔案", es: "Cuota de IA · clic para abrir el archivo", uk: "Квота ШІ · натисніть, щоб відкрити файл").into()
+    } else if h == GITHUB {
+        t!("GitHub сегодня · нажмите, чтобы указать имя", "GitHub today · click to set the user name", zh: "GitHub 今日活动 · 点击设置用户名", tw: "GitHub 今日活動 · 按一下設定使用者名稱", es: "GitHub hoy · clic para indicar el usuario", uk: "GitHub сьогодні · натисніть, щоб вказати ім'я").into()
+    } else if h == SCREENTIME {
+        t!("Экранное время сегодня · нажмите, чтобы увидеть по приложениям", "Screen time today · click for the per-app detail", zh: "今日屏幕时间 · 点击看各应用明细", tw: "今日螢幕時間 · 按一下看各應用明細", es: "Tiempo de pantalla hoy · clic para el detalle", uk: "Екранний час сьогодні · натисніть для деталей").into()
+    } else if h == WALLPAPER {
+        t!("Обои · нажмите, чтобы поставить следующие", "Wallpaper · click for the next picture", zh: "壁纸 · 点击换下一张", tw: "桌布 · 按一下換下一張", es: "Fondo · clic para la siguiente imagen", uk: "Шпалери · натисніть для наступної").into()
     } else if h == DAY {
         t!("Сколько дня прошло · нажмите, чтобы открыть календарь", "How much of the day is gone · click for the calendar", zh: "今天已过多少 · 点击打开日历", tw: "今天已過多少 · 按一下開啟行事曆", es: "Cuánto del día ha pasado · clic para el calendario", uk: "Скільки дня минуло · натисніть для календаря").into()
     } else {

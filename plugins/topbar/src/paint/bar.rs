@@ -68,7 +68,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     // a button being dragged follows the pointer (drawn last, on top); the others glide to their slots
     let dragging = BUTTON_DRAG.with_borrow(|d| d.as_ref().filter(|d| d.moved).map(|d| (d.button.clone(), d.cur_x - d.grab)));
     let hot = if dragging.is_some() { -1 } else { HOT.get() };
-    let active_bg = mix(pal().active, pal().accent, 0.12); // the focused app's button: a hint of the accent, not plain grey
+    let active_bg = mix(pal().active, pal().accent, 0.22); // the focused app's button: a hint of the accent, not plain grey
     let rad = bar_btn_rad();
     let (win98, mark_gap) = (style() == i18n::style::Style::Win98, bar_mark_gap());
     super::smooth::islands(dc, &l, cr.right, h); // Smooth: a glass card under each group
@@ -131,7 +131,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
                 let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
                 let tc = if act || att { pal().text } else if min { mix(pal().dim, pal().text, 0.3) } else { mix(pal().text, pal().dim, 0.15) };
                 text(dc, &b.title, RECT { left: ix + isz + gl, top, right: x + bw - pl, bottom: bot - sc(2) }, tc, DT_LEFT);
-                let pw = sc(8) + (sc(16) as f32 * ta) as i32;
+                let pw = sc(8); // fixed short mark: active shows by colour (accent), never by growing
                 let py = bot - mark_gap;
                 let col = if act || att { pal().accent } else if min { mix(pal().dim, pal().bg, 0.45) } else { pal().dim };
                 app_mark(dc, RECT { left: x + (bw - pw) / 2, top: py, right: x + (bw + pw) / 2, bottom: py + sc(3) }, bw, &b.wins, col, act || att, false);
@@ -144,7 +144,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
                 task_icon(dc, ic, x + (bw - isz) / 2, mid - isz / 2 - lift, isz, att, &b.wins);
                 if !b.wins.is_empty() {
                     let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
-                    let pw = sc(6) + (sc(12) as f32 * ta) as i32; // the running-app pill stretches when its window is active
+                    let pw = sc(6); // fixed short pill: active shows by colour (accent), never by stretching
                     let py = bot - mark_gap;
                     let col = if act || att { pal().accent } else if min { mix(pal().dim, pal().bg, 0.45) } else { pal().dim };
                     app_pill(dc, RECT { left: x + (bw - pw) / 2, top: py, right: x + (bw + pw) / 2, bottom: py + sc(3) }, bw, &b.wins, col, act || att);

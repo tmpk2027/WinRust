@@ -19,14 +19,17 @@ pub(super) unsafe fn long_date() -> String {
     String::from_utf16_lossy(&b[..n])
 }
 
-/// Four bars that bounce out of step, centred on `mid`, starting at `x`.
+/// The music waveform: seven bars following the live output peak (home::peak), coloured with a
+/// flowing accent-to-cyan-to-magenta gradient. Silence settles to a low idle wave.
 pub(super) unsafe fn equalizer(dc: HDC, x: i32, mid: i32, phase: f32, c: u32) {
-    let (bw, gap, maxh) = (sc(3).max(2), sc(2).max(1), sc(14) as f32);
-    for i in 0..4 {
-        let k = (phase * (5.0 + i as f32 * 1.7) + i as f32 * 1.3).sin() * 0.5 + 0.5;
-        let bh = (maxh * (0.3 + 0.7 * k)).round() as i32;
-        let bx = x + i * (bw + gap);
-        round_fill(dc, RECT { left: bx, top: mid - bh / 2, right: bx + bw, bottom: mid - bh / 2 + bh }, c, bw as f32);
+    let (bw, gap, maxh) = (sc(2).max(2), sc(2).max(1), sc(16) as f32);
+    let bars = pure::wave_bars(home::peak(), phase, 7);
+    for (i, k) in bars.iter().enumerate() {
+        let bh = (maxh * k).round().max(2.0) as i32;
+        let bx = x + i as i32 * (bw + gap);
+        let flow = (phase * 0.6 + i as f32 * 0.35).sin() * 0.5 + 0.5;
+        let col = mix(mix(c, rgb(0, 220, 255), flow * 0.7), rgb(255, 80, 200), flow * flow * 0.45);
+        round_fill(dc, RECT { left: bx, top: mid - bh / 2, right: bx + bw, bottom: mid - bh / 2 + bh }, col, bw as f32);
     }
 }
 

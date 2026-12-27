@@ -8,7 +8,19 @@ use super::*;
 pub(super) unsafe fn watch(t: u64) {
     let rang = ST.with_borrow_mut(|s| {
         let rang = s.timer_end != 0 && t >= s.timer_end;
-        if rang {
+        if rang && s.focus_on {
+            // focus mode rolls on by itself: work -> break -> work (long break every fourth round)
+            let (brk, secs, round) = pure::focus_next(s.focus_round, s.focus_break);
+            (s.focus_break, s.focus_round) = (brk, round);
+            s.timer_end = t + secs * 1000;
+            let mins = secs / 60;
+            let msg = if brk {
+                tf!("Фокус: перерыв {mins} мин", "Focus: {mins} min break", tw: "專注完成，休息 {mins} 分鐘", zh: "专注完成，休息 {mins} 分钟", es: "Enfoque: pausa de {mins} min", uk: "Фокус: перерва {mins} хв")
+            } else {
+                tf!("Фокус: работа {mins} мин", "Focus: {mins} min of work", tw: "專注開始，{mins} 分鐘", zh: "专注开始，{mins} 分钟", es: "Enfoque: {mins} min de trabajo", uk: "Фокус: робота {mins} хв")
+            };
+            s.flash_prio(G_TIMER, msg, -1, 6000, Prio::Urgent);
+        } else if rang {
             s.timer_end = 0;
             s.flash_prio(G_TIMER, t!("Таймер закончился", "Timer finished", tw: "計時器時間到", zh: "计时结束", es: "Temporizador terminado", uk: "Таймер завершився", fr: "Minuteur terminé", de: "Timer abgelaufen", tr: "Zamanlayıcı bitti").to_string(), -1, 6000, Prio::Urgent);
         }
@@ -27,6 +39,19 @@ pub(super) unsafe fn watch(t: u64) {
     }
     // The bar reads the volume once a second and whenever it changes it itself: that copy costs nothing. Asking the
     // sound device takes 5 ms, so it is asked only in the half second after a volume key, when the answer is news.
+    // microphone / camera in use (Windows' ConsentStore, local only): say so once when it starts
+    if home_on() {
+        let now_priv = home::privacy();
+        let was = ST.with_borrow_mut(|s| std::mem::replace(&mut s.priv_seen, now_priv));
+        if now_priv != was && (now_priv.0 || now_priv.1) && !ST.with_borrow(|s| s.hover || s.pinned) {
+            let msg = match now_priv {
+                (true, true) => t!("Микрофон и камера используются", "Microphone and camera in use", tw: "麥克風與攝影機使用中", zh: "麦克风与摄像头使用中", es: "Micrófono y cámara en uso", uk: "Мікрофон і камера використовуються"),
+                (true, false) => t!("Микрофон используется", "Microphone in use", tw: "麥克風使用中", zh: "麦克风使用中", es: "Micrófono en uso", uk: "Мікрофон використовується"),
+                _ => t!("Камера используется", "Camera in use", tw: "攝影機使用中", zh: "摄像头使用中", es: "Cámara en uso", uk: "Камера використовується"),
+            };
+            ST.with_borrow_mut(|s| { s.flash_prio("\u{E720}", msg.to_string(), -1, 3500, Prio::Note); });
+        }
+    }
     if ST.with_borrow(|s| t < s.burst) {
         read_volume();
     }

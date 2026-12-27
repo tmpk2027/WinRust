@@ -12,9 +12,16 @@ impl State {
         if self.hud.as_ref().is_some_and(|h| !h.expired(now()) && h.prio > prio) {
             return false;
         }
-        self.hud = Some(Hud { glyph, text, level, until: now() + ms, paused: None, key: false, prio });
+        self.hud = Some(Hud { glyph, text, level, until: now() + ms, paused: None, key: false, prio, action: None });
         self.dirty = true;
         true
+    }
+    /// The same, with something the user can do with it: copy a login code, drag a screenshot out.
+    pub(super) fn flash_action(&mut self, glyph: &'static str, text: String, ms: u64, prio: Prio, action: HudAction) -> bool {
+        if self.flash_prio(glyph, text, -1, ms, prio) {
+            if let Some(hud) = &mut self.hud { hud.action = Some(action); }
+            true
+        } else { false }
     }
     /// The answer to a key the user just pressed (the volume, the brightness, a lock key). Unlike what happens by
     /// itself (a new track, the charger, a reminder) it is shown over a fullscreen app as well: see `stays_away`.
@@ -24,6 +31,13 @@ impl State {
         }
     }
 }
+
+/// The home panel (stash, to-dos, notifications, calendar lines) in the open island.
+pub(super) fn home_on() -> bool { crate::opt(Opt::IslandHomeOff) == 0 }
+/// Login codes from local notifications, one click to copy (never sent anywhere).
+pub(super) fn code_on() -> bool { crate::opt(Opt::IslandCodeOff) == 0 }
+/// A focus work phase is running: ordinary alerts wait, urgent ones (reminder, code) still show.
+pub(super) fn focus_work() -> bool { ST.with_borrow(|s| s.focus_on && !s.focus_break && s.timer_end != 0) }
 
 pub(super) fn on() -> bool {
     // the Smooth style is built around the centre pill: it is on there even without the island switch
@@ -170,8 +184,10 @@ pub(super) fn dims(s: Size, wide: bool, has_media: bool) -> (f32, f32) {
         Size::Compact if stats() => COMPACT_STATS,
         Size::Compact => COMPACT,
         Size::Hud => return alert_dims(alert_scale(), notch()),
-        Size::Expanded if has_media => EXPANDED,
-        Size::Expanded => EXPANDED_IDLE,
+        Size::Expanded if has_media && home_on() => EXPANDED,
+        Size::Expanded if has_media => (304.0, 106.0),
+        Size::Expanded if home_on() => EXPANDED_IDLE,
+        Size::Expanded => (288.0, 82.0),
         Size::Agent => COMPACT_AGENT,
         Size::Card => card::SIZE,
     };
@@ -217,7 +233,7 @@ pub(super) fn buttons(w: i32, h: i32, has_media: bool, timer: bool, date_w: i32)
         let cy = h - sc(19);
         v.push((RECT { left: sc(9), top: cy - sc(12), right: (sc(25) + date_w).min(w - sc(104)), bottom: cy + sc(12) }, Btn::Date));
     }
-    let cy = h - sc(if has_media { 22 } else { 57 });
+    let cy = if has_media { h - sc(22) } else { sc(25) }; // with a player the bottom row; without, beside the clock
     let sq = |x: i32, d: i32| RECT { left: x, top: cy - d / 2, right: x + d, bottom: cy - d / 2 + d };
     if has_media {
         v.push((RECT { left: sc(14), top: h - sc(53), right: w - sc(14), bottom: h - sc(39) }, Btn::Seek));
@@ -228,7 +244,7 @@ pub(super) fn buttons(w: i32, h: i32, has_media: bool, timer: bool, date_w: i32)
     let tw = sc(if timer { 54 } else { 26 });
     let mut x = w - sc(14) - tw;
     v.push((RECT { left: x, top: cy - sc(13), right: x + tw, bottom: cy - sc(13) + sc(26) }, Btn::Timer));
-    for b in [Btn::Shot, Btn::Output, Btn::Mute] {
+    for b in [Btn::Shot, Btn::Output, Btn::Mute, Btn::Stash, Btn::Focus] {
         x -= sc(32);
         v.push((sq(x, sc(26)), b));
     }

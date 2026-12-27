@@ -115,6 +115,11 @@ pub unsafe fn invalidate() {
 
 /// True while the no-activate panel is open; the keyboard hook thread calls this to decide
 /// whether to route navigation keys to it instead of the focused window underneath.
+/// The newest copied text (the island's home panel shows it; Win+V has the whole list).
+pub(crate) fn recent_text() -> Option<String> {
+    HIST.with_borrow(|v| v.iter().find_map(|e| match &e.content { Content::Text(t) => Some(t.clone()), Content::Image { .. } => None }))
+}
+
 pub fn is_open() -> bool {
     PANEL_HW.load(Ordering::SeqCst) != 0
 }

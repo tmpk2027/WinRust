@@ -147,7 +147,9 @@ pub(super) fn every_label(e: crate::rem::Every) -> &'static str {
 pub(super) fn rem_commit() {
     let text = REM_TEXT.take();
     let now = crate::rem::now();
-    match crate::rem::parse(&text, pick_day(), now).map(|r| crate::rem::repeating(r, REM_EVERY.get(), now)) {
+    // natural language first: "明天下午3点牙医" / "dentist at 3 pm tomorrow" carries its own day
+    let natural = crate::island::natural_reminder(&text, now);
+    match natural.or_else(|| crate::rem::parse(&text, pick_day(), now)).map(|r| crate::rem::repeating(r, REM_EVERY.get(), now)) {
         // a time already gone would fire at once and vanish: refuse it and say so
         Some(r) if r.at <= now => {
             REM_TEXT.set(text);

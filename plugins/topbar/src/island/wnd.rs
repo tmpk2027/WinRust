@@ -64,6 +64,9 @@ pub(super) unsafe fn button_at(x: i32, y: i32) -> Option<(RECT, Btn)> {
 }
 
 pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if let Some(r) = input::handle(h, msg, wp, lp) {
+        return r;
+    }
     match msg {
         WM_TIMER if wp == TIMER => {
             let t = now();
@@ -134,7 +137,9 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 }
                 (c, over.is_some() && !hover && !s.block, s.hover || s.pinned || asking)
             });
-            set_through(h, !open);
+            // a change with an action (copy the code, drag the screenshot) takes clicks itself
+            let actionable = ST.with_borrow(|s| s.hud.as_ref().is_some_and(|hud| hud.action.is_some() && !hud.expired(t)));
+            set_through(h, !open && !actionable);
             if ST.with_borrow(|s| t.saturating_sub(s.last_watch) >= 80) {
                 ST.with_borrow_mut(|s| s.last_watch = t);
                 watch(t);
@@ -215,58 +220,16 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             lock_state(h, wp, lp);
             0
         }
-        WM_LBUTTONDOWN => {
-            let host = HWND_ISL.load(Relaxed) as HWND;
-            let (x, y) = ((lp & 0xFFFF) as i16 as i32, (lp >> 16 & 0xFFFF) as i16 as i32);
-            let asking = agent::lock().card.is_some();
-            match button_at(x, y) {
-                Some((_, b @ (Btn::Deny | Btn::Term | Btn::Allow))) => card::click(b),
-                None if asking => {}
-                Some((_, Btn::Prev)) => crate::quick::media(0),
-                Some((_, Btn::Play)) => crate::quick::media(1),
-                Some((_, Btn::Next)) => crate::quick::media(2),
-                Some((r, Btn::Seek)) => crate::quick::seek(((x - r.left) as f32 / (r.right - r.left).max(1) as f32).clamp(0.0, 1.0)),
-                Some((_, Btn::Mute)) => {
-                    toggle_mute();
-                    ST.with_borrow_mut(|s| s.vol = None); // its own doing: nothing to announce
-                }
-                Some((_, Btn::Output)) => next_output(),
-                Some((_, Btn::Shot)) => {
-                    // out of the picture first: the screen is copied as it is
-                    ST.with_borrow_mut(|s| {
-                        (s.hover, s.pinned, s.block, s.alpha, s.shown) = (false, false, true, 0.0, false);
-                        s.hud = None;
-                        s.out_until = now() + 500; // the next step would show it again before the copy
-                    });
-                    screens::hide(host);
-                    SetTimer(host, SNIP_TIMER, 120, None);
-                }
-                Some((_, Btn::Timer)) => ST.with_borrow_mut(|s| {
-                    let t = now();
-                    s.timer_end = if s.timer_end == 0 { t + 300_000 } else { (s.timer_end + 300_000).min(t + 7_200_000) };
-                }),
-                Some((_, Btn::Date)) => {
-                    // the island folds away, and the month opens under where it rests (the line or the clock pill)
-                    ST.with_borrow_mut(|s| {
-                        (s.hover, s.pinned, s.block) = (false, false, true);
-                        s.hud = None;
-                    });
-                    let mut r: RECT = zeroed();
-                    GetWindowRect(h, &mut r);
-                    crate::fly::toggle_month((r.left + r.right) / 2, r.top + sc(month_gap()));
-                }
-                None => ST.with_borrow_mut(|s| s.pinned = !s.pinned),
-            }
-            ST.with_borrow_mut(|s| (s.dirty, s.moved) = (true, now())); // a click is the pointer at work, like a move
-            SetTimer(host, TIMER, FRAME_MS, None);
-            0
-        }
         WM_RBUTTONUP => {
             agent::answer("", now()); // a card goes to the terminal
             let host = HWND_ISL.load(Relaxed) as HWND;
             ST.with_borrow_mut(|s| {
-                if s.hot == Some(Btn::Timer) && s.timer_end != 0 {
+                if s.hot == Some(Btn::Stash) {
+                    home::stash_clear();
+                    s.flash_prio("\u{E8B7}", t!("Тайник очищен", "Stash cleared", tw: "暫存已清空", zh: "暂存已清空", es: "Guardados borrados", uk: "Сховок очищено").to_string(), -1, 1800, Prio::Note);
+                } else if s.hot == Some(Btn::Timer) && s.timer_end != 0 {
                     s.timer_end = 0; // on the running timer: stop it
+                    s.focus_on = false;
                 } else {
                     (s.hover, s.pinned, s.block) = (false, false, true); // anywhere else: close
                     s.hud = None;

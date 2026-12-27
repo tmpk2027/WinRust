@@ -68,6 +68,8 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             Some(Btn::Shot) => Some(t!("Снимок экрана", "Screenshot", tw: "截圖", zh: "截图", es: "Captura de pantalla", uk: "Знімок екрана", fr: "Capture d’écran", de: "Bildschirmfoto", tr: "Ekran görüntüsü").to_string()),
             Some(Btn::Timer) if timer => Some(t!("+5 мин, правый клик — стоп", "+5 min, right click stops", tw: "+5 分鐘，按右鍵停止", zh: "增加 5 分钟，右键停止", es: "+5 min, clic derecho detiene", uk: "+5 хв, права кнопка — стоп", fr: "+5 min, clic droit pour arrêter", de: "+5 Min., Rechtsklick beendet", tr: "+5 dk, sağ tık durdurur").to_string()),
             Some(Btn::Timer) => Some(t!("Таймер: 5 мин", "Timer: 5 min", tw: "計時器：5 分鐘", zh: "计时 5 分钟", es: "Temporizador: 5 min", uk: "Таймер: 5 хв", fr: "Minuteur : 5 min", de: "Timer: 5 Min.", tr: "Zamanlayıcı: 5 dk").to_string()),
+            Some(Btn::Focus) => Some(if ST.with_borrow(|s| s.focus_on) { t!("Фокус идёт: нажмите, чтобы остановить", "Focus running: click to stop", tw: "專注進行中，點按停止", zh: "专注进行中，点按停止", es: "Enfoque activo: clic para parar", uk: "Фокус іде: натисніть, щоб зупинити") } else { t!("Фокус: 25 мин работы, 5 мин отдыха", "Focus: 25 min work, 5 min break", tw: "專注模式：25 分鐘工作、5 分鐘休息", zh: "专注模式：25 分钟工作、5 分钟休息", es: "Enfoque: 25 min / 5 min", uk: "Фокус: 25 хв роботи, 5 хв відпочинку") }.to_string()),
+            Some(Btn::Stash) => Some(t!("Тайник: бросьте файлы на остров, тяните отсюда", "Stash: drop files on the pill, drag them back out here", tw: "暫存：把檔案拖到島上，再從這裡拖出（右鍵清空）", zh: "暂存：把文件拖到岛上，再从这里拖出（右键清空）", es: "Guardados: suelta archivos en la isla", uk: "Сховок: киньте файли на острів").to_string()),
             _ => None,
         };
         match m {
@@ -119,6 +121,26 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
                 }
             }
         }
+        // the home panel: to-dos, notifications, the next event, the stash, the last copy
+        if home_on() && has_controls(h) {
+            let lines = home::home_lines();
+            let top = if m.is_some() { y(56) } else { y(50) };
+            let bottom = if m.is_some() { h - sc(58) } else { h - sc(42) };
+            for (i, (glyph, line)) in lines.iter().enumerate() {
+                let ly = top + sc(20) * i as i32;
+                if ly + sc(18) > bottom { break; }
+                let k = ((phase * 0.35 + i as f32 * 0.22).sin() * 0.5 + 0.5) * 0.10 + 0.05;
+                round_fill(dc, RECT { left: sc(12), top: ly, right: w - sc(12), bottom: ly + sc(18) }, mix(bg, accent, k), sc(18) as f32);
+                SelectObject(dc, fonts.glyph);
+                text(dc, glyph, RECT { left: sc(16), top: ly, right: sc(38), bottom: ly + sc(18) }, accent, DT_CENTER);
+                SelectObject(dc, fonts.small);
+                text(dc, line, RECT { left: sc(40), top: ly, right: w - sc(16), bottom: ly + sc(18) }, white, DT_LEFT);
+            }
+            if lines.is_empty() {
+                SelectObject(dc, fonts.small);
+                text(dc, t!("Бросьте файл на остров — он подождёт здесь", "Drop a file on the pill and it waits here", tw: "把檔案拖到靈動島上，就會暫存在這裡", zh: "把文件拖到灵动岛上，就会暂存在这里", es: "Suelta un archivo en la isla", uk: "Киньте файл на острів"), RECT { left: sc(16), top, right: w - sc(16), bottom: top + sc(18) }, dim, DT_LEFT);
+            }
+        }
         if has_controls(h) {
             for (r, b) in &btns {
                 let d = (r.bottom - r.top) as f32;
@@ -157,6 +179,8 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
                             Btn::Mute => "\u{E767}",
                             Btn::Output => G_OUTPUT,
                             Btn::Shot => G_SHOT,
+                            Btn::Focus => "\u{E945}",
+                            Btn::Stash => "\u{E8B7}",
                             _ => G_TIMER,
                         };
                         text(dc, g, *r, white, DT_CENTER);
@@ -187,6 +211,16 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             text(dc, G_TIMER, RECT { left: sc(8), top: top_pad, right: sc(32), bottom: h }, accent, DT_CENTER);
             SelectObject(dc, fonts.semi);
             text(dc, &mmss(left_ms), RECT { left: sc(30), top: top_pad, right: w - sc(10), bottom: h }, white, DT_CENTER);
+        } else if home_on() && (home::privacy().0 || home::privacy().1) {
+            let (mic, cam) = home::privacy();
+            round_fill(dc, RECT { left: sc(12), top: mid - sc(4), right: sc(20), bottom: mid + sc(4) }, rgb(255, 149, 0), sc(8) as f32);
+            SelectObject(dc, fonts.small);
+            let word = match (mic, cam) {
+                (true, true) => t!("Микрофон и камера", "Mic & camera", tw: "麥克風・攝影機使用中", zh: "麦克风・摄像头使用中", es: "Micrófono y cámara", uk: "Мікрофон і камера"),
+                (true, false) => t!("Микрофон", "Microphone", tw: "麥克風使用中", zh: "麦克风使用中", es: "Micrófono", uk: "Мікрофон"),
+                _ => t!("Камера", "Camera", tw: "攝影機使用中", zh: "摄像头使用中", es: "Cámara", uk: "Камера"),
+            };
+            text(dc, word, RECT { left: sc(26), top: top_pad, right: w - sc(10), bottom: h }, white, DT_LEFT);
         } else if let Some(line) = status.filter(|_| lw > (COMPACT.0 + COMPACT_AGENT.0) / 2.0) {
             round_fill(dc, RECT { left: sc(12), top: mid - sc(4), right: sc(20), bottom: mid + sc(4) }, accent, sc(8) as f32);
             SelectObject(dc, fonts.small);

@@ -280,7 +280,7 @@ unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
     let vals = options::opt_vals();
     let old = std::array::from_fn::<u32, { OPTS.len() }, _>(|i| vals[i].swap(next[i], Relaxed));
     // An explicit 0 file written by Settings is "touched" too: without this, Smooth would keep the option on until restart.
-    if let Some(t) = options::OPT_TOUCHED.get() { for (i, (_, f)) in OPTS.iter().enumerate() { t[i].store(options::appdata_file(*f).exists(), Relaxed); } }
+    if let Some(t) = options::OPT_TOUCHED.get() { for (i, (_, f)) in OPTS.iter().enumerate() { t[i].store(options::appdata_file(f).exists(), Relaxed); } }
     let diff = |o: Opt| old[o as usize] != next[o as usize];
     let clock_changed = settings::clock_format::reload();
     snap::reload_stick(); tiler::reload();

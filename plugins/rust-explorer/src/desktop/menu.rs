@@ -1,6 +1,6 @@
 //! Desktop background right-click menu.
 use crate::*;
-use super::{bin_hidden, bin_hidden_marker, desktop_arrow_shown, desktop_icon_style, desktop_label_lines, desktop_label_size, desktop_scale, desktop_spacing, icons_hidden, set_desktop_arrow_shown, set_desktop_icon_style, set_desktop_label_lines, set_desktop_label_size, set_desktop_scale, set_desktop_spacing_pct, set_icons_hidden, desktop_menu_theme, DESKTOP_LABEL_LINES, DESKTOP_SIZES, DESKTOP_SPACINGS, DESKTOP_STYLES, LABEL_SIZES};
+use super::{bin_hidden, bin_hidden_marker, desktop_arrow_shown, desktop_icon_style, desktop_label_lines, desktop_label_size, desktop_scale, desktop_spacing, icons_hidden, set_desktop_arrow_shown, set_desktop_icon_style, set_desktop_label_lines, set_desktop_label_size, set_desktop_scale, set_desktop_spacing_pct, set_icons_hidden, desktop_menu_theme, DESKTOP_LABEL_LINES, DESKTOP_SPACINGS, DESKTOP_STYLES, LABEL_SIZES};
 
 /// "Show the full Windows menu on right-click" replaces WinRust's background menu with Windows'
 /// on the desktop (#2584) and on right-clicked real folders (#2882); the 3-lines toolbar button

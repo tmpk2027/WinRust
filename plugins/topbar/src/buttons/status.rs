@@ -10,7 +10,8 @@ pub(crate) unsafe fn win_meta(w: HWND) -> (String, HICON) {
     let aumid = match win_aumid(w) {
         id if !id.is_empty() => id,
         id if is_app_frame(&exe_of(w)) => store_frame_aumid(w, "").map_or(id, |s| s.to_lowercase()),
-        id => id,
+        // a Store/MSIX pin is matched by app id alone: ask the process when the window carries none
+        id => { let p = proc_aumid(pid); if p.is_empty() { id } else { p.to_lowercase() } }
     };
     let v = (aumid.clone(), win_icon(w, &aumid));
     META.with_borrow_mut(|m| {

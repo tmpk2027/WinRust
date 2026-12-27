@@ -104,10 +104,10 @@ pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
         let pin = PINS.with_borrow(|p| {
             let id = unsafe { win_meta(w).0 };
             let keys = pinmatch::candidates(p.iter().enumerate().filter(|(_, p)| !p.file_manager).map(|(i, p)| (p.target.as_str(), (i, p.aumid.as_str()))), &exe, &id);
-            if keys.is_empty() {
-                return (0..p.len()).find(|&i| !p[i].file_manager && pin_of_other_exe(&p[i].target, &p[i].args, &p[i].aumid, &exe, &id));
-            }
+            // also when pick_pin declines (app ids differ): the looser rules may still find this window's pin,
+            // so a running app merges into its pinned button instead of opening a second one beside it
             pinmatch::pick_pin(&keys, &mut claimed, &id)
+                .or_else(|| (0..p.len()).find(|&i| !p[i].file_manager && pin_of_other_exe(&p[i].target, &p[i].args, &p[i].aumid, &exe, &id)))
         });
         match pin {
             Some(i) if !split || btns[1 + i].wins.is_empty() => {

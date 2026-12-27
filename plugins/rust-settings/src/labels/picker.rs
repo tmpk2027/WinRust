@@ -5,7 +5,7 @@ use crate::*;
 
 /// Rows whose value is picked from a list (the others act on a click). Screen modes need a second screen.
 pub(crate) fn listed(op: Op) -> bool {
-    matches!(op, Op::Res | Op::Hz | Op::Orient | Op::Scale | Op::Monitor | Op::Plan | Op::PowerMode | Op::Screen | Op::Sleep | Op::Lid { .. } | Op::SaverAt | Op::OutDev | Op::InDev | Op::AppOut(_) | Op::Night | Op::UiLang | Op::Look(_) | Op::BarOpt(_) | Op::PictureScreen | Op::LiveScreen)
+    matches!(op, Op::Res | Op::Hz | Op::Orient | Op::Scale | Op::Monitor | Op::Plan | Op::PowerMode | Op::Screen | Op::Sleep | Op::Lid { .. } | Op::SaverAt | Op::OutDev | Op::InDev | Op::AppOut(_) | Op::Night | Op::UiLang | Op::Region | Op::Look(_) | Op::BarOpt(_) | Op::PictureScreen | Op::LiveScreen)
         || (matches!(op, Op::Topology) && display::connected() > 1)
 }
 
@@ -13,6 +13,7 @@ pub(crate) fn listed(op: Op) -> bool {
 pub(crate) fn choices(op: Op) -> Option<(Vec<String>, Option<usize>)> {
     let list = match op {
         Op::UiLang => (LANGS.iter().map(|l| l.name().to_string()).collect(), LANGS.iter().position(|l| *l == lang!())),
+        Op::Region => region::choices(),
         Op::Look(id) => look::choices(id),
         Op::BarOpt(id) => topbar_opts::choices(id),
         Op::PictureScreen => backdrop::choices(),
@@ -117,6 +118,17 @@ pub(crate) unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
                             zh: "只有这个窗口切换了：无法写入 %ProgramData%\\WinRust\\lang.txt。请以管理员身份运行安装程序，才能让所有程序都生效。", es: "Solo cambió esta ventana: no se pudo escribir %ProgramData%\\WinRust\\lang.txt. Ejecuta el instalador como administrador para aplicar el idioma en todas.", de: "Nur dieses Fenster wurde umgestellt: %ProgramData%\\WinRust\\lang.txt konnte nicht geschrieben werden. Führen Sie das Setup als Administrator aus, um die Sprache überall zu übernehmen.", fr: "La langue n’a changé que dans cette fenêtre : impossible d’écrire %ProgramData%\\WinRust\\lang.txt. Relancez l’installeur en tant qu’administrateur pour appliquer la langue partout.", tr: "Yalnızca bu pencerenin dili değişti: %ProgramData%\\WinRust\\lang.txt yazılamadı. Her yerde uygulamak için kurucuyu yönetici olarak açın.", tw: "僅切換此視窗：無法寫入 %ProgramData%\\WinRust\\lang.txt。請以系統管理員身分執行安裝程式，以套用至所有程式。", ko: "이 창에만 언어가 적용되었습니다. %ProgramData%\\WinRust\\lang.txt에 쓸 수 없습니다. 모든 프로그램에 적용하려면 설치 프로그램을 관리자 권한으로 실행하세요.", uk: "Мову перемкнуто лише в цьому вікні: %ProgramData%\\WinRust\\lang.txt захищено від запису. Запустіть інсталятор від імені адміністратора, щоб вона застосувалася скрізь."
                         )
                     }.to_string());
+                }
+            }
+        }
+        (Op::Region, _) => {
+            let (items, cur) = region::choices();
+            if cur != Some(i) {
+                if region::choose(i) {
+                    let name = items.get(i).cloned().unwrap_or_default();
+                    note(tf!("Регион изменён: {name}. Запущенные программы могут заметить его после перезапуска.", "Region changed: {name}. Programs already running may notice it after they restart.", ja: "国または地域を変更しました: {name}。実行中のプログラムは再起動後に気付く場合があります。", pt: "País ou região alterado: {name}. Programas abertos podem notar após reiniciar.", zh: "地区已改为 {name}。已运行的程序可能重启后才注意到。", es: "País o región cambiado: {name}. Los programas abiertos pueden notarlo al reiniciar.", de: "Land oder Region geändert: {name}. Laufende Programme bemerken es ggf. erst nach ihrem Neustart.", fr: "Pays ou région modifié : {name}. Les programmes ouverts peuvent le remarquer après leur redémarrage.", tr: "Ülke veya bölge değişti: {name}. Çalışan programlar yeniden başlayınca fark edebilir.", tw: "地區已改為 {name}。已執行的程式可能重新啟動後才會注意到。", ko: "국가 또는 지역이 변경되었습니다: {name}. 실행 중인 프로그램은 다시 시작한 뒤 알아챌 수 있습니다.", uk: "Країну або регіон змінено: {name}. Запущені програми можуть помітити це після перезапуску."));
+                } else {
+                    note(t!("Не удалось изменить регион.", "Could not change the region.", ja: "国または地域を変更できませんでした。", pt: "Não foi possível alterar o país ou região.", zh: "无法更改地区。", es: "No se pudo cambiar el país o región.", de: "Land oder Region konnte nicht geändert werden.", fr: "Impossible de modifier le pays ou la région.", tr: "Ülke veya bölge değiştirilemedi.", tw: "無法更改地區。", ko: "국가 또는 지역을 변경할 수 없습니다.", uk: "Не вдалося змінити країну або регіон.").to_string());
                 }
             }
         }

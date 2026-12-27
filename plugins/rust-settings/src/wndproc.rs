@@ -34,6 +34,21 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             sync_ui_font_row(hwnd);
             return 0;
         }
+        if msg == activate_msg() || msg == winrust_common::fg::WM_FORCE {
+            // a second launch asked us to show ourselves: from our own loop the foreground is granted
+            if IsIconic(hwnd) != 0 {
+                ShowWindow(hwnd, SW_RESTORE);
+            } else if IsWindowVisible(hwnd) == 0 {
+                ShowWindow(hwnd, SW_SHOWNA);
+            }
+            winrust_common::place::reposition_dialog(hwnd, false);
+            winrust_common::fg::take_foreground(hwnd);
+            if msg == activate_msg() && wp > 0 && wp - 1 < APP.with_borrow(|a| a.pages.len()) {
+                goto(hwnd, wp - 1);
+            }
+            InvalidateRect(hwnd, null(), 0);
+            return 0;
+        }
         if msg == winrust_common::shortcuts::msg() {
             winrust_common::shortcuts::reload();
             if APP.with_borrow(|a| a.page == SHORTCUTS_PAGE) {
@@ -234,6 +249,7 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             }
             WM_KEYDOWN => on_keydown(hwnd, wp),
             WM_DESTROY => {
+                window_state::save(hwnd);
                 frame::shutdown();
                 KillTimer(hwnd, 4);
                 draw::clear_caches();

@@ -7,8 +7,6 @@ pub(crate) enum Row {
     /// On when the DWORD equals `on_when`; a missing value counts as `default`.
     Toggle { label: String, key: &'static str, name: &'static str, on_when: u32, default: u32 },
     Info(String, String),
-    /// A single horizontal progress bar row (label on left, accent percentage on right, bar below).
-    Progress(String, u8),
     /// A click does `Op`; the value shown is read live.
     Cycle(String, fn() -> String, Op),
     /// The volume of the speakers, the microphone or one app, or the display's brightness.
@@ -122,8 +120,7 @@ pub(crate) enum Op {
     Look(u8), Aurora, // WinRust look settings (look.rs) and the Aurora backdrop toggle (glass/back.rs)
     BarOpt(u8), // a %APPDATA% choice of topbar, see topbar_opts
     BarFlag(u8), // a %APPDATA% toggle of topbar, see topbar_opts
-    WinRustAutoUpdate, // turns WinRust's scheduled auto-update on/off
-    WinRustNotifyOnly, // switch between silent auto-install and notify-before-install
+    Region, // the Windows Geo location (region.rs)
     PictureScreen, LiveScreen, // which display "Choose a picture…" and the video rows act on
     LiveVolume,
     LiveSpeed,
@@ -150,14 +147,8 @@ pub(crate) enum Cmd {
     Vpn(ext::Vpn),
     CleanTemp,
     EmptyBin,
-    /// Check for a newer WinRust without admin rights (read-only).
-    WinRustUpdate,
-    /// Apply a detected WinRust update in-place inside Settings (asks UAC when clicked).
-    WinRustApply(String),
-    /// Restart one stale updated component in-place from Settings.
-    WinRustRestart(&'static str),
-    /// Restart all stale updated components in-place from Settings.
-    WinRustRestartAll,
+    /// Windows' own Language & region page, for the regional format.
+    RegionSystem,
     /// The uninstall command and the program's icon (file, index).
     Uninstall(String, Option<(String, i32)>),
     BtPair(String),

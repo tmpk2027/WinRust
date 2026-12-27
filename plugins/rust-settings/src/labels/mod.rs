@@ -43,9 +43,10 @@ pub(super) fn page_for_with(arg: &str, has_topbar: bool) -> usize {
     if a.contains("defaultapps") {
         return DEFAULT_APPS_PAGE;
     }
-    // "winrust-update://..." and "ms-settings:winrust-updates" also contain Windows Update's word "update"
+    // no WinRust Updates page any more: "winrust-update://apply/…" is acted on in main, anything else
+    // naming WinRust lands on About (which shows the version), not on Windows Update via its "update"
     if a.contains("winrust") {
-        return WINRUST_UPDATE_PAGE;
+        return ABOUT_PAGE;
     }
     if a.contains("personalization-background") {
         return WALL_PAGE; // also says "personal"

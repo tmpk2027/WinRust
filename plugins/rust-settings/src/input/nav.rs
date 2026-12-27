@@ -94,7 +94,6 @@ pub(crate) unsafe fn goto(hwnd: HWND, i: usize) {
                 hotspot::refresh(ping);
             }
             BT_PAGE => bt::refresh(ping),
-            WINRUST_UPDATE_PAGE => maybe_auto_check_winrust(),
             2 => {
                 ext::measure_temp(ping);
                 ext::measure_bin(ping);

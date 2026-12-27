@@ -195,10 +195,7 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                             say(t!("Мастер передачи файлов Bluetooth (fsquirt.exe) не найден", "The Bluetooth file transfer wizard (fsquirt.exe) was not found", ja: "Bluetooth ファイル転送ウィザード (fsquirt.exe) が見つかりません", pt: "O assistente de transferência de arquivos Bluetooth (fsquirt.exe) não foi encontrado", zh: "找不到蓝牙文件传输向导（fsquirt.exe）", es: "No se encontró el asistente de transferencia de archivos Bluetooth (fsquirt.exe)", de: "Der Bluetooth-Dateiübertragungs-Assistent (fsquirt.exe) wurde nicht gefunden", fr: "L’assistant de transfert de fichiers Bluetooth (fsquirt.exe) est introuvable", tr: "Bluetooth dosya aktarım sihirbazı (fsquirt.exe) bulunamadı", tw: "找不到藍牙檔案傳輸精靈（fsquirt.exe）", uk: "Майстер передавання файлів Bluetooth (fsquirt.exe) не знайдено").into());
                         }
                     }
-                    Cmd::WinRustUpdate => check_winrust_unelevated(),
-                    Cmd::WinRustApply(ver) => run_winrust_apply(ver.clone()),
-                    Cmd::WinRustRestart(id) => run_winrust_restart(Some(id)),
-                    Cmd::WinRustRestartAll => run_winrust_restart(None),
+                    Cmd::RegionSystem => region::open_system(),
                     Cmd::Check => {
                         wu::check(ping);
                         ping();
@@ -224,16 +221,33 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
 pub(crate) unsafe fn sync_ui_font_row(hwnd: HWND) {
     refresh_fonts();
     let face = winrust_common::style::ui_face().to_string();
-    APP.with_borrow_mut(|a| {
+    let (font, edit) = APP.with_borrow_mut(|a| {
         for p in &mut a.pages {
             for r in &mut p.rows {
+                let r = match r {
+                    Row::Hint(inner, _) => inner.as_mut(),
+                    r => r,
+                };
                 if let Row::Item(_, val, Cmd::UiFont) = r {
                     *val = face.clone();
                 }
             }
         }
+        (a.fonts[0], a.edit)
     });
-    unsafe { InvalidateRect(hwnd, null(), 0) };
+    // text fields already open keep the font they were made with unless told
+    unsafe {
+        for id in [APP_SEARCH, sidebar::NAV_SEARCH] {
+            let ed = GetDlgItem(hwnd, id);
+            if !ed.is_null() {
+                SendMessageW(ed, WM_SETFONT, font as usize, 1);
+            }
+        }
+        if edit != 0 {
+            SendMessageW(edit as HWND, WM_SETFONT, font as usize, 1);
+        }
+        InvalidateRect(hwnd, null(), 0);
+    }
 }
 
 /// Opens Windows' native font picker pre-seeded with `current` and returns the selected family name.

@@ -47,6 +47,8 @@ mod netdata;
 mod overview;
 mod power;
 mod power_mode;
+mod region;
+mod window_state;
 mod sys;
 mod wall;
 mod wifi;
@@ -126,22 +128,37 @@ fn main() {
     }
     let arg1 = args.get(1).map(String::as_str);
     let start = start_page(arg1);
+    let apply_ver = arg1.and_then(winrust_common::install::parse_apply_uri);
     let class = wide("WinRustSettings");
-    // Only a plain launch (the taskbar gear or Win+I) reuses a window. A page or update URI still runs its own action.
-    let _home_instance = if start.is_none() {
+    // One window: a second launch (gear, Win+I, a page address) shows the open one and, for a page
+    // address, navigates it there. The update-apply URI keeps its own launch so it always runs.
+    // Reopening used to leave only a taskbar icon: the old code restored asynchronously and asked for
+    // the foreground once, which Windows refuses a background process, and a launch that found the
+    // mutex but no window yet (first instance still starting, or its window already closed while the
+    // process lingered) exited without showing anything. Now the open window is shown properly
+    // (`show_existing`), asked to foreground itself, and a window that never appears or is hung does
+    // not swallow the launch: this process opens its own.
+    let _instance = if apply_ver.is_none() {
         use std::os::windows::io::{FromRawHandle, OwnedHandle};
         let name = wide(r"Local\WinRust.Settings.Home");
         unsafe {
             let h = windows_sys::Win32::System::Threading::CreateMutexW(null(), 0, name.as_ptr());
             let starting = !h.is_null() && GetLastError() == ERROR_ALREADY_EXISTS;
             let guard = (!h.is_null()).then(|| OwnedHandle::from_raw_handle(h));
-            let old = FindWindowW(class.as_ptr(), null());
-            if !old.is_null() {
-                if IsIconic(old) != 0 { ShowWindowAsync(old, SW_RESTORE); }
-                SetForegroundWindow(GetLastActivePopup(old));
-                return;
+            for _ in 0..40 {
+                let old = FindWindowW(class.as_ptr(), null());
+                if !old.is_null() {
+                    if winrust_common::fg::show_existing(old) {
+                        PostMessageW(old, activate_msg(), start.map_or(0, |pg| pg + 1), 0);
+                        return;
+                    }
+                    break; // hung: open our own below rather than exit with nothing on screen
+                }
+                if !starting {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50)); // first instance still making its window
             }
-            if starting { return; } // two quick clicks before the first window exists
             guard
         }
     } else { None };
@@ -152,7 +169,6 @@ fn main() {
         windows_sys::Win32::Graphics::GdiPlus::GdiplusStartup(&mut token, &input, null_mut()); // for the smooth rounded shapes
         SetProcessDPIAware();
         let dpi = GetDpiForSystem() as i32;
-        let apply_ver = arg1.and_then(winrust_common::install::parse_apply_uri);
         // the overview takes some labels from Display and Sound; the other pages are read after the first paint
         let (pg, lay) = (pages_for(|i| start.is_none() && i < 2), display::layout()); // read before the borrow: COM calls inside can run the window procedure
         APP.with_borrow_mut(|a| (a.pages, a.page, a.dpi, a.layout) = (pg, start.unwrap_or(0), dpi, lay));
@@ -162,14 +178,25 @@ fn main() {
         let inst = GetModuleHandleW(null());
         let wc = WNDCLASSW { style: 0, lpfnWndProc: Some(proc), cbClsExtra: 0, cbWndExtra: 0, hInstance: inst, hIcon: LoadIconW(inst, 1 as _), hCursor: LoadCursorW(null_mut(), IDC_ARROW), hbrBackground: null_mut(), lpszMenuName: null(), lpszClassName: class.as_ptr() };
         RegisterClassW(&wc);
-        let p = winrust_common::place::centered(1010 * dpi / 96, 740 * dpi / 96);
+        let c = winrust_common::place::centered(1010 * dpi / 96, 740 * dpi / 96);
+        let (p, zoomed) = match window_state::saved() {
+            Some((x, y, w, h, z)) => (winrust_common::place::Place { x, y, w, h }, z),
+            None => (c, false),
+        };
         let hwnd = CreateWindowExW(0, class.as_ptr(), wide(t!("Параметры", "Settings", ja: "設定", pt: "Configurações", zh: "设置", es: "Configuración", de: "Einstellungen", fr: "Paramètres", tr: "Ayarlar", tw: "設定", uk: "Параметри")).as_ptr(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, p.x, p.y, p.w, p.h, null_mut(), null_mut(), inst, null());
+        // a second launch may run unelevated while this one is elevated: let its "show yourself" through UIPI
+        ChangeWindowMessageFilterEx(hwnd, activate_msg(), MSGFLT_ALLOW, null_mut());
+        ChangeWindowMessageFilterEx(hwnd, winrust_common::fg::WM_FORCE, MSGFLT_ALLOW, null_mut());
         frame(hwnd);
         winrust_common::icons::apply(hwnd, 1);
         MAIN.store(hwnd as isize, std::sync::atomic::Ordering::Relaxed);
         bright::refresh(ping);
         // SWP_FRAMECHANGED: Windows asks for the client area again, only then it takes the caption's place
         SetWindowPos(hwnd, null_mut(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+        if zoomed {
+            ShowWindow(hwnd, SW_MAXIMIZE);
+        }
+        winrust_common::fg::force(hwnd);
         wifi::watch(hwnd);
         UpdateWindow(hwnd);
         if let Some(ver) = apply_ver {
@@ -318,8 +345,8 @@ mod tests {
         assert_eq!(page_for_with("ms-settings:taskbar", false), 0);
         assert_eq!(page_for_with("ms-settings:personalization-colors", true), PERSONAL_PAGE);
         assert_eq!(page_for_with("ms-settings:personalization-background", true), WALL_PAGE);
-        assert_eq!(page_for("ms-settings:winrust"), WINRUST_UPDATE_PAGE);
-        assert_eq!(page_for("winrust-update://apply/v0.8.8"), WINRUST_UPDATE_PAGE);
+        assert_eq!(page_for("ms-settings:winrust"), ABOUT_PAGE); // no WinRust Updates page any more
+        assert_eq!(page_for("winrust-update://apply/v0.8.8"), ABOUT_PAGE);
         assert_eq!(page_for("ms-settings:windowsupdate"), WU_PAGE);
         assert_eq!(page_for("ms-settings:windowsdefender"), SECURITY_PAGE);
         assert_eq!(page_for("ms-settings:shortcuts"), SHORTCUTS_PAGE);

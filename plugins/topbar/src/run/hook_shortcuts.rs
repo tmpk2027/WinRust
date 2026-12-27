@@ -18,7 +18,7 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
             WIN_ALONE.store(false, Relaxed);
             CHORD_NEEDS_E8.store(false, Relaxed);
             WIN_DOWN.store(0, Relaxed);
-            let _ = Command::new("rundll32.exe").args(["user32.dll,LockWorkStation"]).creation_flags(NO_WINDOW).spawn();
+            let _ = Command::new(winrust_common::launch::system_program("rundll32.exe")).args(["user32.dll,LockWorkStation"]).creation_flags(NO_WINDOW).spawn();
         }
         return true;
     }

@@ -30,7 +30,7 @@ pub(crate) fn claim_overlay_singleton() -> bool {
 /// non-elevated `rs-shell` can trigger the user's HighestAvailable task without a UAC prompt (verified on this system).
 pub(crate) fn start_topbar_fast() {
     if bar_up() { return; }
-    let task_ok = quiet("schtasks.exe").args(["/Run", "/TN", "topbar"]).creation_flags(NO_WINDOW).status().map(|s| s.success()).unwrap_or(false);
+    let task_ok = quiet(winrust_common::launch::system_program("schtasks.exe")).args(["/Run", "/TN", "topbar"]).creation_flags(NO_WINDOW).status().map(|s| s.success()).unwrap_or(false);
     log(&format!("topbar scheduled task run -> {task_ok}"));
     if !task_ok && !bar_up() {
         log(&format!("topbar spawn -> {:?}", quiet(find_exe("topbar.exe")).spawn().map(|_| ())));

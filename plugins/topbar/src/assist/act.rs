@@ -110,5 +110,5 @@ pub(crate) fn open_rule_file(expand: bool) {
         }
         let _ = std::fs::write(&file, template);
     }
-    let _ = Command::new("notepad.exe").arg(&file).spawn();
+    let _ = Command::new(winrust_common::launch::system_program("notepad.exe")).arg(&file).spawn();
 }

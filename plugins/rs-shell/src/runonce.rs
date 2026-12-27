@@ -189,7 +189,7 @@ fn launch_target(target: &LaunchTarget) -> bool {
             winrust_common::launch::new_instance(exe, args, "")
         }
         LaunchTarget::ShellCmd(cmd) => {
-            quiet("cmd").raw_arg(format!("/d /c start \"\" {cmd}")).creation_flags(NO_WINDOW).spawn().is_ok()
+            quiet(winrust_common::launch::system_program("cmd")).raw_arg(format!("/d /c start \"\" {cmd}")).creation_flags(NO_WINDOW).spawn().is_ok()
         }
     }
 }

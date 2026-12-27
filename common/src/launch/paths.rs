@@ -48,7 +48,19 @@ pub(super) fn exe_target(target: &str) -> String {
         return target.to_string();
     }
     let full = system_program(target);
-    if Path::new(&full).is_file() { full } else { target.to_string() }
+    if Path::new(&full).is_file() {
+        return full;
+    }
+    // a trimmed Windows may keep only the other copy (SysWOW64 regedit, the Windows-folder notepad):
+    // try those before handing a bare name to PATH, which a broken PATH turns into "file not found"
+    let name = if Path::new(target).extension().is_some() { target.to_string() } else { format!("{target}.exe") };
+    for dir in [syswow64_dir(), Some(windows_dir()), Some(system32_dir())].into_iter().flatten() {
+        let candidate = format!(r"{dir}\{name}");
+        if Path::new(&candidate).is_file() {
+            return candidate;
+        }
+    }
+    target.to_string()
 }
 
 /// The Windows folder as Windows itself reports it: the environment of an elevated process comes from whoever
@@ -144,6 +156,8 @@ pub(super) fn system_program_with(prog: &str, windows: impl FnOnce() -> String, 
         format!(r"{}\regedit.exe", windows())
     } else if name.eq_ignore_ascii_case("powershell.exe") {
         format!(r"{}\WindowsPowerShell\v1.0\powershell.exe", system32())
+    } else if name.eq_ignore_ascii_case("wmplayer.exe") {
+        format!(r"{}\Windows Media Player\wmplayer.exe", programs())
     } else if name.eq_ignore_ascii_case("pwsh.exe") {
         // PowerShell 7 has its own folder; there is no System32 copy
         format!(r"{}\PowerShell\7\pwsh.exe", programs())

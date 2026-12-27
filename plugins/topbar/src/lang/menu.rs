@@ -165,7 +165,7 @@ unsafe fn picker(cx: i32, bar: HWND) {
         None if winrust_common::settings::explorer_shell() => open(&wide("ms-settings:regionlanguage")),
         // without Explorer the page needs the shell borrowed and could open a file window instead (#328): the classic
         // input languages dialog needs no shell
-        None => { let _ = Command::new("rundll32.exe").args(["shell32.dll,Control_RunDLL", "input.dll,,{C07337D3-DB2C-4D0B-9A93-B722A6C106E2}"]).spawn(); }
+        None => { let _ = Command::new(winrust_common::launch::system_program("rundll32.exe")).args(["shell32.dll,Control_RunDLL", "input.dll,,{C07337D3-DB2C-4D0B-9A93-B722A6C106E2}"]).spawn(); }
     });
     PICKER.set(fly::current_hwnd().map(|window| Picker { window, rows, seen }));
 }

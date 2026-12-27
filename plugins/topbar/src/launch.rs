@@ -109,7 +109,7 @@ pub(crate) unsafe fn open_terminal() {
         Some(p) => p.to_string_lossy().into_owned(),
         None => std::env::var_os("SystemRoot")
             .map(|r| PathBuf::from(r).join(r"System32\WindowsPowerShell\v1.0\powershell.exe").to_string_lossy().into_owned())
-            .unwrap_or_else(|| "powershell.exe".into()),
+            .unwrap_or_else(|| i18n::launch::system_program("powershell.exe")),
     };
     open(&wide(&target));
 }
@@ -153,11 +153,11 @@ pub(super) unsafe fn start_menu(cx: i32) {
             "!run" => run_box(),
             "!desktop" => winrust_common::desktop::toggle(),
             "!taskview" => keys(&[VK_LWIN, VK_TAB]), // virtual desktops (#83)
-            "!lock" => if ask_power(0) { quiet(Command::new("rundll32.exe").args(["user32.dll,LockWorkStation"])) },
+            "!lock" => if ask_power(0) { quiet(Command::new(i18n::launch::system_program("rundll32.exe")).args(["user32.dll,LockWorkStation"])) },
             "!sleep" => if ask_power(1) { fly::sleep_now() },
-            "!hibernate" => if ask_power(4) { quiet(Command::new("shutdown").arg("/h")) },
-            "!restart" => if ask_power(2) && !(update && crate::mac::power_with_update(true)) { quiet(Command::new("shutdown").args(winrust_common::power::Action::Restart.shutdown_args().unwrap_or(&["/r", "/t", "0"]))) },
-            "!shutdown" => if ask_power(3) && !(update && crate::mac::power_with_update(false)) { quiet(Command::new("shutdown").args(winrust_common::power::Action::ShutDown.shutdown_args().unwrap_or(&["/s", "/t", "0"]))) },
+            "!hibernate" => if ask_power(4) { quiet(Command::new(i18n::launch::system_program("shutdown")).arg("/h")) },
+            "!restart" => if ask_power(2) && !(update && crate::mac::power_with_update(true)) { quiet(Command::new(i18n::launch::system_program("shutdown")).args(winrust_common::power::Action::Restart.shutdown_args().unwrap_or(&["/r", "/t", "0"]))) },
+            "!shutdown" => if ask_power(3) && !(update && crate::mac::power_with_update(false)) { quiet(Command::new(i18n::launch::system_program("shutdown")).args(winrust_common::power::Action::ShutDown.shutdown_args().unwrap_or(&["/s", "/t", "0"]))) },
             _ => open(&wide(to)),
         }
     });

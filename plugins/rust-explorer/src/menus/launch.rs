@@ -3,7 +3,7 @@ use crate::*;
 
 /// Opens a command prompt in `dir`.
 pub(crate) fn open_cmd(dir: &Path) {
-    let comspec = env::var_os("COMSPEC").unwrap_or_else(|| "cmd.exe".into());
+    let comspec = env::var_os("COMSPEC").unwrap_or_else(|| winrust_common::launch::system_program("cmd.exe").into());
     let d = dir.to_string_lossy();
     // cmd refuses a network folder as its current folder and opens in C:\Windows: `pushd` gives the folder a drive letter
     let _ = match system32().filter(|_| d.starts_with(r"\\") && !d.starts_with(r"\\?\")) {

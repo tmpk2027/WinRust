@@ -42,7 +42,8 @@ const ID_LIST: usize = 104;
 const WM_RESULTS: u32 = WM_APP + 1;
 
 fn winget(args: &[&str]) -> Result<String, String> {
-    let out = Command::new("winget")
+    let alias = std::env::var_os("LOCALAPPDATA").map(|d| std::path::PathBuf::from(d).join(r"Microsoft\WindowsApps\winget.exe")).filter(|p| p.exists()); // a WindowsApps execution alias, not in System32
+    let out = Command::new(alias.as_deref().map_or(std::ffi::OsStr::new("winget"), |p| p.as_os_str()))
         .args(args)
         .args(["--disable-interactivity", "--accept-source-agreements"])
         .creation_flags(CREATE_NO_WINDOW)

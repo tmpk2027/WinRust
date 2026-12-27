@@ -38,7 +38,7 @@ fn main() {
                 file = f.map(Into::into);
                 t.to_string()
             }
-            redirect::To::Windows => return redirect::pass_through(&tool),
+            redirect::To::Windows => return redirect::pass_through(&tool, &args),
             redirect::To::Exit => return,
         }
     } else {

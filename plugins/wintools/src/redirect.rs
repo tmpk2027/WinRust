@@ -219,29 +219,52 @@ fn run_and_wait(verb: &str, exe: &str, args: &str, show: i32) -> Result<u32, u32
     }
 }
 
+/// Every trusted copy of the real program, the resolved one first: a trimmed Windows may keep only
+/// the SysWOW64 copy, or a copy whose DLLs were trimmed away (CreateProcess then says "file not found").
+fn candidates(program: &str) -> Vec<String> {
+    let Some(exe) = allowed_exe(program) else { return Vec::new() };
+    let mut out: Vec<String> = full_path(program).into_iter().collect();
+    for c in trusted_candidates(exe, &TrustedDirs::system()) {
+        if !out.iter().any(|x| x.eq_ignore_ascii_case(&c)) {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// `regedit /s file.reg` when the real regedit is gone: `reg.exe import` does the same silent import.
+fn silent_import(args: &[String]) -> Option<&str> {
+    let silent = args.iter().any(|a| a.eq_ignore_ascii_case("/s") || a.eq_ignore_ascii_case("-s"));
+    silent.then(|| args.iter().map(String::as_str).find(|a| a.to_lowercase().ends_with(".reg"))).flatten()
+}
+
 /// Starts the real program with the same command line. A process created for debugging skips IFEO.
-pub fn pass_through(program: &str) {
-    let Some(resolved) = full_path(program) else {
+pub fn pass_through(program: &str, args: &[String]) {
+    let tried = candidates(program);
+    if tried.is_empty() {
         std::process::exit(ERROR_ACCESS_DENIED as i32);
-    };
+    }
     let line = unsafe {
         let p = GetCommandLineW();
         let n = (0..).take_while(|&i| *p.add(i) != 0).count();
         String::from_utf16_lossy(std::slice::from_raw_parts(p, n))
     };
     let tail = tail(&line);
-    let mut cmd = w(tail);
-    unsafe {
-        let mut si: STARTUPINFOW = std::mem::zeroed();
-        si.cb = size_of::<STARTUPINFOW>() as u32;
-        let mut pi: PROCESS_INFORMATION = std::mem::zeroed();
-        if CreateProcessW(w(&resolved).as_ptr(), cmd.as_mut_ptr(), null(), null(), 0, DEBUG_ONLY_THIS_PROCESS, null(), null(), &si, &mut pi) != 0 {
-            DebugSetProcessKillOnExit(0);
-            DebugActiveProcessStop(pi.dwProcessId);
-            CloseHandle(pi.hThread);
-            std::process::exit(wait(pi.hProcess) as i32);
+    let mut error = ERROR_FILE_NOT_FOUND;
+    for resolved in tried.iter().filter(|c| std::path::Path::new(c).is_file()) {
+        let mut cmd = w(tail);
+        unsafe {
+            let mut si: STARTUPINFOW = std::mem::zeroed();
+            si.cb = size_of::<STARTUPINFOW>() as u32;
+            let mut pi: PROCESS_INFORMATION = std::mem::zeroed();
+            if CreateProcessW(w(resolved).as_ptr(), cmd.as_mut_ptr(), null(), null(), 0, DEBUG_ONLY_THIS_PROCESS, null(), null(), &si, &mut pi) != 0 {
+                DebugSetProcessKillOnExit(0);
+                DebugActiveProcessStop(pi.dwProcessId);
+                CloseHandle(pi.hThread);
+                std::process::exit(wait(pi.hProcess) as i32);
+            }
+            error = GetLastError();
         }
-        let mut error = GetLastError();
         if error == ERROR_ELEVATION_REQUIRED {
             // ask UAC for ourselves with the same arguments; elevated, the start above succeeds
             if let Ok(me) = std::env::current_exe() {
@@ -250,12 +273,25 @@ pub fn pass_through(program: &str) {
                     Err(e) => error = e,
                 }
             }
+            break;
         }
-        if error != ERROR_CANCELLED { // "No" in the UAC prompt needs no message
-            os_error(null_mut(), program, error);
-        }
-        std::process::exit(error as i32); // a script must not take this for success
     }
+    if error == ERROR_CANCELLED {
+        std::process::exit(error as i32); // "No" in the UAC prompt needs no message
+    }
+    // the real program is missing or will not start (trimmed Windows): a silent .reg import still works
+    if allowed_exe(program) == Some("regedit.exe") {
+        if let Some(file) = silent_import(args) {
+            use std::os::windows::process::CommandExt;
+            let reg = launch::system_program("reg.exe");
+            if let Ok(o) = std::process::Command::new(reg).args(["import", file]).creation_flags(0x0800_0000).output() {
+                std::process::exit(o.status.code().unwrap_or(1));
+            }
+        }
+    }
+    let places = tried.join("\n");
+    info(null_mut(), &tf!("{program} не нашлась в Windows (искали:\n{places}). Похоже, этот компонент Windows удалён или обрезан; восстановить его может sfc /scannow от администратора.", "{program} was not found in Windows (looked in:\n{places}). This Windows component seems removed or trimmed; sfc /scannow as administrator can restore it.", zh: "在 Windows 里找不到 {program}（找过：\n{places}）。这个系统组件可能被精简或删除了；以管理员身份运行 sfc /scannow 可以恢复。", tw: "在 Windows 裡找不到 {program}（找過：\n{places}）。這個系統元件可能被精簡或刪除；以系統管理員身分執行 sfc /scannow 可以還原。", uk: "{program} не знайдено у Windows (шукали:\n{places}). Цей компонент Windows, схоже, видалено або обрізано; відновити його може sfc /scannow від адміністратора.", es: "No se encontró {program} en Windows (se buscó en:\n{places}). Este componente de Windows parece eliminado o recortado; sfc /scannow como administrador puede restaurarlo.", program = program, places = places));
+    std::process::exit(error as i32); // a script must not take this for success
 }
 
 #[cfg(test)]
@@ -278,6 +314,15 @@ mod tests {
             program_files: r"C:\Program Files".into(),
             program_files_x86: Some(r"C:\Program Files (x86)".into()),
         }
+    }
+
+    #[test]
+    fn silent_reg_import_is_recognised() {
+        let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(silent_import(&a(&["/s", "x.reg"])), Some("x.reg"));
+        assert_eq!(silent_import(&a(&["-S", r"C:\a b\Y.REG"])), Some(r"C:\a b\Y.REG"));
+        assert_eq!(silent_import(&a(&["x.reg"])), None);
+        assert_eq!(silent_import(&a(&["/e", "x.reg", "HKCU"])), None);
     }
 
     #[test]

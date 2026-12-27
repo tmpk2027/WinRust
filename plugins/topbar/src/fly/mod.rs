@@ -281,5 +281,5 @@ pub fn note(s: &str) {
 /// Shared by the projection tile and Win+P.
 pub(super) unsafe fn project() {
     close();
-    let _ = std::process::Command::new("DisplaySwitch.exe").spawn();
+    let _ = std::process::Command::new(winrust_common::launch::system_program("DisplaySwitch.exe")).spawn();
 }

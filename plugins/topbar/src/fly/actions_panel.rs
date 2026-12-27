@@ -170,7 +170,7 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
             close();
             match p {
                 0 => {
-                    let _ = Command::new("rundll32.exe").args(["user32.dll,LockWorkStation"]).creation_flags(NO_WINDOW).spawn();
+                    let _ = Command::new(winrust_common::launch::system_program("rundll32.exe")).args(["user32.dll,LockWorkStation"]).creation_flags(NO_WINDOW).spawn();
                 }
                 1 => {
                     // on its own thread: the call returns only after wake-up
@@ -181,10 +181,10 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
                 3 if update_at_power() && crate::mac::power_with_update(false) => {}
                 2 => {
                     let args = winrust_common::power::Action::Restart.shutdown_args().unwrap_or(&["/r", "/t", "0"]);
-                    let _ = Command::new("shutdown").args(args).creation_flags(NO_WINDOW).spawn();
+                    let _ = Command::new(winrust_common::launch::system_program("shutdown")).args(args).creation_flags(NO_WINDOW).spawn();
                 }
                 4 => {
-                    let _ = Command::new("shutdown").arg("/h").creation_flags(NO_WINDOW).spawn();
+                    let _ = Command::new(winrust_common::launch::system_program("shutdown")).arg("/h").creation_flags(NO_WINDOW).spawn();
                 }
                 5 => {
                     let _ = winrust_common::power::Action::SignOut.run();
@@ -192,7 +192,7 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
                 6 => crate::switch_user(),
                 _ => {
                     let args = winrust_common::power::Action::ShutDown.shutdown_args().unwrap_or(&["/s", "/t", "0"]);
-                    let _ = Command::new("shutdown").args(args).creation_flags(NO_WINDOW).spawn();
+                    let _ = Command::new(winrust_common::launch::system_program("shutdown")).args(args).creation_flags(NO_WINDOW).spawn();
                 }
             }
         }

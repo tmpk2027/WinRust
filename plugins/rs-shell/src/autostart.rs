@@ -172,7 +172,7 @@ pub(crate) fn launch(c: &str) {
         log(&format!("start {c} -> {ok}"));
         return;
     }
-    let r = quiet("cmd").raw_arg(format!("/c start \"\" {c}")).creation_flags(NO_WINDOW).spawn();
+    let r = quiet(winrust_common::launch::system_program("cmd")).raw_arg(format!("/c start \"\" {c}")).creation_flags(NO_WINDOW).spawn();
     log(&format!("start {c} -> {:?}", r.map(|_| ())));
 }
 

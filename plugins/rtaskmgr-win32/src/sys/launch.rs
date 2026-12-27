@@ -42,7 +42,7 @@ pub fn run_elevated_task() -> bool {
     if !can_elevate_via_task(elevation_type()) {
         return false;
     }
-    std::process::Command::new("schtasks").args(["/run", "/tn", "rtaskmgr"]).creation_flags(0x0800_0000).status().is_ok_and(|s| s.success())
+    std::process::Command::new(winrust_common::launch::system_program("schtasks")).args(["/run", "/tn", "rtaskmgr"]).creation_flags(0x0800_0000).status().is_ok_and(|s| s.success())
 }
 
 /// Запускает себя заново с запросом UAC и аргументами `args`. true — пользователь согласился.

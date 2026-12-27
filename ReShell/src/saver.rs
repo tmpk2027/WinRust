@@ -31,7 +31,7 @@ fn set_hz(hz: u32) -> bool {
 }
 
 fn powercfg(args: &[&str]) -> String {
-    Command::new("powercfg").args(args).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default()
+    Command::new(winrust_common::launch::system_program("powercfg")).args(args).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default()
 }
 
 /// GUID of our scheme from `powercfg /l`, if it exists.
@@ -60,7 +60,7 @@ pub fn run(on: bool) -> i32 {
         if !hz_file().exists() { let _ = fs::write(hz_file(), cur.to_string()); } // remember for 'off'
         if !set_hz(60) { eprintln!("{}", winrust_common::t!("60 Hz not supported on this display", "60 Hz not supported on this display", tw: "這部顯示器不支援 60 Hz", uk: "60 Гц не підтримується на цьому дисплеї", es: "60 Hz no es compatible con esta pantalla")); }
     }
-    let mut kill = Command::new("taskkill");
+    let mut kill = Command::new(winrust_common::launch::system_program("taskkill"));
     kill.arg("/F");
     for n in LAUNCHERS { kill.args(["/IM", &format!("{n}.exe")]); }
     let _ = kill.output(); // not running -> error exit, ignored on purpose

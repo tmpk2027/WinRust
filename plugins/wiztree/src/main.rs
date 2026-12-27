@@ -92,7 +92,7 @@ fn main() {
                 // a token UAC cannot raise: Explorer starts a copy with its own, and that one asks
                 if let Some(note) = note_path() {
                     let _ = note.parent().map(std::fs::create_dir_all);
-                    if std::fs::write(&note, format!("{mode} --via-shell")).is_ok() && std::process::Command::new("explorer.exe").arg(&exe).spawn().is_ok() {
+                    if std::fs::write(&note, format!("{mode} --via-shell")).is_ok() && std::process::Command::new(winrust_common::launch::system_program("explorer.exe")).arg(&exe).spawn().is_ok() {
                         return;
                     }
                 }

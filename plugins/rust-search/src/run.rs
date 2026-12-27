@@ -46,7 +46,7 @@ pub fn menu_len(line: &str) -> usize {
 pub fn control_applet(file: String, args: String) -> (String, String) {
     if file.len() > 4 && file.to_ascii_lowercase().ends_with(".cpl") && !file.contains(['\\', '/', ':']) {
         let args = if args.is_empty() { file } else { format!("{file} {args}") };
-        return ("control.exe".into(), args);
+        return (winrust_common::launch::system_program("control.exe"), args);
     }
     (file, args)
 }
@@ -214,9 +214,9 @@ mod tests {
     #[test]
     fn applets_go_to_control() {
         let c = |f: &str, a: &str| control_applet(f.into(), a.into());
-        assert_eq!(c("mmsys.cpl", ""), ("control.exe".into(), "mmsys.cpl".into()));
-        assert_eq!(c("Firewall.CPL", ""), ("control.exe".into(), "Firewall.CPL".into()));
-        assert_eq!(c("main.cpl", ",2"), ("control.exe".into(), "main.cpl ,2".into()));
+        assert_eq!(c("mmsys.cpl", ""), (winrust_common::launch::system_program("control.exe"), "mmsys.cpl".into()));
+        assert_eq!(c("Firewall.CPL", ""), (winrust_common::launch::system_program("control.exe"), "Firewall.CPL".into()));
+        assert_eq!(c("main.cpl", ",2"), (winrust_common::launch::system_program("control.exe"), "main.cpl ,2".into()));
         assert_eq!(c(r"C:\x\a.cpl", ""), (r"C:\x\a.cpl".into(), "".into())); // a full path opens as it is
         assert_eq!(c("notepad", "a.cpl"), ("notepad".into(), "a.cpl".into()));
         assert_eq!(c(".cpl", ""), (".cpl".into(), "".into()));

@@ -204,13 +204,6 @@ impl Canvas {
     }
 }
 
-/// The disk pill's span from the widgets' left edge, the CPU meter included, or None without it. The
-/// disk pill is appended last in `own`, so it is the tail of the built-in pills however the other
-/// switches stand; the text's shape ("C: 72%") is checked too, in case a poll has not landed yet.
-pub(crate) fn disk_span() -> Option<(i32, i32)> {
-    pill_span(DISK)
-}
-
 /// The span of the built-in pill with hit id `kind`, from the widgets' left edge (meter included).
 pub(crate) fn pill_span(kind: i32) -> Option<(i32, i32)> {
     let t = texts();

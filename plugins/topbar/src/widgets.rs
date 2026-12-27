@@ -14,7 +14,7 @@ mod life; // weather / to-dos / day progress
 mod draw;
 mod net;
 mod parts;
-pub(crate) use {draw::{disk_span, own_width, pill_span, tip}, life::{fetch as fetch_text, json_num as json_number, open_life_file}, net::island_stats};
+pub(crate) use {draw::{own_width, pill_span, tip}, life::{fetch as fetch_text, json_num as json_number, open_life_file}, net::island_stats};
 use net::{Rates, net_octets, rates};
 use parts::sample;
 
@@ -225,13 +225,13 @@ fn own() -> (Vec<String>, Vec<i32>, bool) {
     }
     if crate::opt(Opt::GpuWidget) != 0 { v.push(format!("GPU {}%", gpu_load().unwrap_or(0))); kinds.push(WIDGET); }
     if crate::opt_smooth(Opt::NetWidget) { v.push(net_text()); kinds.push(WIDGET); }
-    // Solis-style life widgets, before the disk pill so it stays the tail (see draw::disk_span)
+    // Solis-style life widgets, before the disk pill so it stays the tail (see draw::pill_span)
     let life_pills: [(Opt, fn() -> String, i32); 3] = [(Opt::WeatherWidget, life::weather_text, WEATHER),
         (Opt::TodoWidget, life::todo_text, TODO), (Opt::DayWidget, life::day_text, DAY)];
     for (on, text, kind) in life_pills {
         if crate::opt(on) != 0 { v.push(text()); kinds.push(kind); }
     }
-    // last of the built-in pills, so its span is the tail of `own_width` (see draw::disk_span); off by
+    // last of the built-in pills, so its span is the tail of `own_width` (see draw::pill_span); off by
     // default even in Smooth (not in smooth_default_opt): one more pill would crowd the bar
     if crate::opt(Opt::DiskWidget) != 0 && let Some(s) = disk::disk_text() { v.push(s); kinds.push(DISK); }
     (v, kinds, changed)

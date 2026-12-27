@@ -5,7 +5,7 @@ use windows_sys::Win32::{
     System::{Diagnostics::Debug::DebugActiveProcessStop, Diagnostics::Debug::DebugSetProcessKillOnExit, Environment::GetCommandLineW, Threading::*},
     UI::Shell::*,
 };
-use winrust_common::{assoc::WT_REPLACES, launch};
+use winrust_common::{assoc::WT_REPLACES, launch, tf};
 
 #[derive(PartialEq, Debug)]
 pub enum To {

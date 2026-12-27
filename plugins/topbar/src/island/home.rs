@@ -57,7 +57,7 @@ pub(super) fn short_name(path: &str) -> String {
 pub(super) unsafe fn drag_out(hwnd: HWND, path: &str) -> bool {
     use windows::{Win32::{System::{Com::IDataObject, Ole::{DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE}}, UI::Shell::{BHID_DataObject, IShellItem, SHCreateItemFromParsingName, SHDoDragDrop}}, core::HSTRING};
     let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(path), None) else { return false };
-    let Ok(data) = item.BindToHandler::<IDataObject>(None, &BHID_DataObject) else { return false };
+    let Ok(data) = item.BindToHandler::<_, IDataObject>(None, &BHID_DataObject) else { return false };
     SHDoDragDrop(Some(windows::Win32::Foundation::HWND(hwnd)), &data, None, DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK).is_ok()
 }
 

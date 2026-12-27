@@ -176,10 +176,16 @@ pub(super) fn parse_remap(text: &str) -> RemapRules {
             None => out.rejected += 1,
         }
     }
-    // a chain (A=B while B=C) is refused as a whole for the first hop, whichever line came first
+    // a chain (A=B while B=C) is refused as a whole, whichever line came first: every hop
+    // touching a middle key (a plain target that is itself a source) goes, not just the first
     let sources: Vec<u32> = out.rules.iter().map(|r| r.src).collect();
+    let middle: Vec<u32> = out.rules.iter()
+        .filter(|r| r.mods == 0)
+        .filter_map(|r| r.vk)
+        .filter(|v| sources.contains(v))
+        .collect();
     let before = out.rules.len();
-    out.rules.retain(|r| !(r.mods == 0 && r.vk.is_some_and(|v| sources.contains(&v))));
+    out.rules.retain(|r| !middle.contains(&r.src) && !(r.mods == 0 && r.vk.is_some_and(|v| middle.contains(&v))));
     out.rejected += before - out.rules.len();
     out
 }

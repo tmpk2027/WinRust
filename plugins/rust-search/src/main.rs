@@ -123,10 +123,12 @@ fn answer(pipe: HANDLE, drive: char, idx: &Mutex<Shared>) -> ! {
                 let terms = if list.is_some() { vec![] } else { split_terms(q) };
                 let rules: Vec<Exclude> = parse_excludes(rest).into_iter().filter(|r| r.drive.is_none_or(|d| d == drive)).collect();
                 // a query that panics gets no answer, the pipe goes on to the next one
-                let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match list {
-                    Some(l) => Some(list_files(&lock(idx).idx, drive, l, &rules)),
-                    None => (!terms.is_empty()).then(|| render(&lock(idx).idx, drive, &terms, &rules)),
+                // the index lock covers the scan only: a metadata query stats its candidates after it is dropped
+                let work = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match list {
+                    Some(l) => Some(Reply::Done(list_files(&lock(idx).idx, drive, l, &rules))),
+                    None => (!terms.is_empty()).then(|| render_work(&lock(idx).idx, drive, &terms, &rules)),
                 })).ok().flatten();
+                let out = work.and_then(|reply| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| reply.finish())).ok());
                 if let Some(out) = out {
                     // sync_all is FlushFileBuffers: wait until the client has read the reply
                     let _ = watch.within(watch::REPLY_TIME, || f.write_all(out.as_bytes()).and_then(|_| f.sync_all()));

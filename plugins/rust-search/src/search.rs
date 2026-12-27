@@ -1,4 +1,7 @@
-use crate::query::{Query, Sort, days_from_civil};
+use crate::query::Query;
+mod meta;
+pub(crate) use meta::Reply;
+use meta::{Pending, now_local};
 use crate::*;
 
 pub(crate) const SHOW: usize = 100;
@@ -109,22 +112,30 @@ fn needed(terms: &[String]) -> Vec<String> {
     terms.iter().enumerate().filter(|(i, t)| *i == 0 || !implied(*i, t)).map(|(_, t)| t.clone()).collect()
 }
 
-/// Local wall-clock now as naive Unix seconds (what `dm:` ranges are in), from the zone offset Windows reports.
-fn now_local() -> i64 {
-    use windows_sys::Win32::System::SystemInformation::{GetLocalTime, SYSTEMTIME};
-    let mut t = SYSTEMTIME::default();
-    unsafe { GetLocalTime(&mut t) };
-    days_from_civil(t.wYear as i64, t.wMonth as u32, t.wDay as u32) * 86_400
-        + t.wHour as i64 * 3600 + t.wMinute as i64 * 60 + t.wSecond as i64
-}
 
 /// Rank one fixed-size candidate block at a time; the record number breaks ties, so a stable index gives
 /// disjoint pages. Everything syntax (`ext:`, `size:`, `a|b`, ...) goes through `query.rs`; plain words
 /// keep the original path below byte for byte.
 pub(crate) fn query_page(idx: &Index, drive: char, terms: &[String], rules: &[Exclude], offset: usize) -> (Vec<String>, usize) {
+    match page_work(idx, drive, terms, rules, offset) {
+        Work::Done(page) => page,
+        Work::Pending(pending) => pending.finish(),
+    }
+}
+
+/// A page, or the candidate paths of a metadata query still to stat. The service finishes a `Pending`
+/// after dropping the index lock, so stat'ing thousands of files stalls neither other searches nor the
+/// journal follower; only this one pipe instance waits.
+enum Work {
+    Done((Vec<String>, usize)),
+    Pending(Pending),
+}
+
+
+fn page_work(idx: &Index, drive: char, terms: &[String], rules: &[Exclude], offset: usize) -> Work {
     let q = Query::parse(terms, now_local());
     if !q.plain {
-        return syntax_page(idx, drive, &q, rules, offset);
+        return syntax_page(idx, drive, q, rules, offset);
     }
     let terms = &needed(terms)[..];
     // Launchable entries are candidates first so a name-length cut cannot drop them behind data files or folders.
@@ -135,14 +146,14 @@ pub(crate) fn query_page(idx: &Index, drive: char, terms: &[String], rules: &[Ex
         let (launch, rank, stem) = hit_key(n, &terms[0]);
         Some((launch, rank, stem, rec))
     });
-    page_from_hits(idx, drive, hits, offset)
+    Work::Done(page_from_hits(idx, drive, hits, offset))
 }
 
 /// A syntax query: name/ext/or/not filter inside the index scan, `path:` is checked on the built path of a
 /// name hit only. `size:`/`dm:`/`file:`/`folder:`/`sort:` need metadata the index does not hold, so those
 /// hits are stat'ed after the scan, capped so a broad query cannot stat the whole drive; the total then
 /// counts only the capped, filtered set.
-fn syntax_page(idx: &Index, drive: char, q: &Query, rules: &[Exclude], offset: usize) -> (Vec<String>, usize) {
+fn syntax_page(idx: &Index, drive: char, q: Query, rules: &[Exclude], offset: usize) -> Work {
     let mut hits: Vec<(u8, u8, usize, u32)> = idx.par_filter_map(|rec, n| {
         if !q.name_matches(n) || (!rules.is_empty() && excluded(idx, drive, rec, rules)) {
             return None;
@@ -157,49 +168,15 @@ fn syntax_page(idx: &Index, drive: char, q: &Query, rules: &[Exclude], offset: u
         Some((launch, rank, stem, rec))
     });
     if !q.needs_meta() && q.sort.is_none() {
-        return page_from_hits(idx, drive, hits, offset);
+        return Work::Done(page_from_hits(idx, drive, hits, offset));
     }
     const CAP: usize = 50_000;
     if hits.len() > CAP {
         hits.sort_unstable();
         hits.truncate(CAP);
     }
-    let stat = q.needs_meta() || q.sort.is_some_and(Sort::needs_meta);
-    let zone = now_local() - std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
-    // (rank, path, size, modified local seconds)
-    let mut rows: Vec<(u8, String, u64, i64)> = Vec::with_capacity(hits.len());
-    for (_, rank, _, rec) in hits {
-        let p = full_path(idx, drive, rec);
-        let (mut size, mut mtime) = (0, 0);
-        if stat {
-            let Ok(m) = std::fs::metadata(&p) else {
-                if q.needs_meta() { continue; } // cannot verify the filter: not a hit
-                rows.push((rank, p, 0, 0));
-                continue;
-            };
-            size = m.len();
-            mtime = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map_or(0, |d| d.as_secs() as i64) + zone;
-            if !q.meta_ok(m.is_dir(), size, mtime) {
-                continue;
-            }
-        }
-        rows.push((rank, p, size, mtime));
-    }
-    let total = rows.len();
-    match q.sort {
-        Some(Sort::SizeDesc) => rows.sort_unstable_by(|a, b| b.2.cmp(&a.2).then_with(|| a.1.cmp(&b.1))),
-        Some(Sort::SizeAsc) => rows.sort_unstable_by(|a, b| a.2.cmp(&b.2).then_with(|| a.1.cmp(&b.1))),
-        Some(Sort::DmDesc) => rows.sort_unstable_by(|a, b| b.3.cmp(&a.3).then_with(|| a.1.cmp(&b.1))),
-        Some(Sort::DmAsc) => rows.sort_unstable_by(|a, b| a.3.cmp(&b.3).then_with(|| a.1.cmp(&b.1))),
-        Some(Sort::NameAsc) => rows.sort_unstable_by_cached_key(|r| r.1.to_lowercase()),
-        Some(Sort::NameDesc) => rows.sort_unstable_by_cached_key(|r| std::cmp::Reverse(r.1.to_lowercase())),
-        None => rows.sort_unstable_by_cached_key(|(rank, p, _, _)| {
-            let l = p.to_lowercase();
-            (path_tier(&l), *rank, JUNK.iter().any(|j| l.contains(j)) as u8, p.len(), p.clone())
-        }),
-    }
-    (rows.into_iter().skip(offset).take(SHOW).map(|r| r.1).collect(), total)
+    let rows = hits.into_iter().map(|(_, rank, _, rec)| (rank, full_path(idx, drive, rec))).collect();
+    Work::Pending(Pending::new(q, rows, offset))
 }
 
 fn page_from_hits(idx: &Index, drive: char, mut hits: Vec<(u8, u8, usize, u32)>, offset: usize) -> (Vec<String>, usize) {
@@ -229,26 +206,24 @@ fn page_from_hits(idx: &Index, drive: char, mut hits: Vec<(u8, u8, usize, u32)>,
 pub(crate) const JUNK: [&str; 2] = ["\\winsxs\\", "\\windowsapps\\"];
 
 pub(crate) fn render(idx: &Index, drive: char, terms: &[String], rules: &[Exclude]) -> String {
+    render_work(idx, drive, terms, rules).finish()
+}
+
+pub(crate) fn render_work(idx: &Index, drive: char, terms: &[String], rules: &[Exclude]) -> Reply {
     // A colon cannot occur in a Windows file name. Keep the existing line protocol and exclusions.
     let (offset, terms) = match terms.first().and_then(|t| t.strip_prefix("page:")) {
         Some(n) => {
             let Some(offset) = n.parse::<usize>().ok().and_then(|p| p.checked_sub(1)).and_then(|p| p.checked_mul(SHOW))
-                else { return String::new() };
+                else { return Reply::Done(String::new()) };
             (offset, &terms[1..])
         }
         None => (0, terms),
     };
-    if terms.is_empty() { return String::new(); }
-    let (paths, total) = query_page(idx, drive, terms, rules, offset);
-    let mut out = paths.join("\n");
-    if !out.is_empty() {
-        out.push('\n');
+    if terms.is_empty() { return Reply::Done(String::new()); }
+    match page_work(idx, drive, terms, rules, offset) {
+        Work::Done((paths, total)) => Reply::Done(format_page(&paths, total, offset)),
+        Work::Pending(pending) => Reply::Pending(pending, offset),
     }
-    let remaining = total.saturating_sub(offset + paths.len());
-    if remaining > 0 {
-        out += &format!("... {remaining} more (page:{})\n", offset / SHOW + 2);
-    }
-    out
 }
 
 /// The reply to a file manager's request `\u{2}folder\u{2}\u{2}text` (common/src/search/folder.rs): everything below the folder with

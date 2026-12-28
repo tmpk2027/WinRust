@@ -194,7 +194,7 @@ pub(super) unsafe fn island_rows() -> Vec<Row> {
             flip(Opt::IslandStats);
             island::update();
         }),
-        toggle(t!("Главная панель: тайник, задачи, уведомления, календарь", "Home panel: stash, to-dos, notifications, calendar", tw: "主頁面板：暫存、待辦、通知、日曆（檔案拖到島上暫存）", zh: "主页­面板：暂存、待办、通知、日历（文件拖到岛上暂存）", es: "Panel principal: guardados, tareas, avisos, calendario", uk: "Головна панель: сховок, завдання, сповіщення, календар"), crate::opt(Opt::IslandHomeOff) == 0, || {
+        toggle(t!("Главная панель: тайник, задачи, уведомления, календарь", "Home panel: stash, to-dos, notifications, calendar", tw: "主頁面板：暫存、待辦、通知、日曆（檔案拖到島上暫存）", zh: "主页面板：暂存、待办、通知、日历（文件拖到岛上暂存）", es: "Panel principal: guardados, tareas, avisos, calendario", uk: "Головна панель: сховок, завдання, сповіщення, календар"), crate::opt(Opt::IslandHomeOff) == 0, || {
             flip(Opt::IslandHomeOff);
             island::update();
         }).hint(t!("файлы, брошенные на остров, ждут в topbar-island-stash.txt; микрофон и камера показываются по ConsentStore Windows, всё только на этом компьютере", "files dropped on the pill wait in topbar-island-stash.txt; mic/camera come from Windows' ConsentStore, everything stays on this PC", tw: "拖到島上的檔案存在 topbar-island-stash.txt；麥克風/攝影機狀態讀 Windows ConsentStore，全部只在本機", zh: "拖到岛上的文件存在 topbar-island-stash.txt；麦克风/摄像头状态读 Windows ConsentStore，全部只在本机", es: "los archivos soltados esperan en topbar-island-stash.txt", uk: "файли, кинуті на острів, чекають у topbar-island-stash.txt")),

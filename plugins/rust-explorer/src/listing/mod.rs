@@ -96,7 +96,9 @@ pub(super) fn sort_rows(rows: &mut [Row], col: usize, asc: bool, by: Option<Grou
 
 /// The file is there = the option is on.
 pub(super) fn flip_marker(k: &Path) {
-    if k.exists() { let _ = fs::remove_file(k); } else { if let Some(d) = k.parent() { let _ = fs::create_dir_all(d); } let _ = fs::write(k, "1"); }
+    let was = k.exists();
+    if was { let _ = fs::remove_file(k); } else { if let Some(d) = k.parent() { let _ = fs::create_dir_all(d); } let _ = fs::write(k, "1"); }
+    if k.exists() == was { crate::actions::warn(std::ptr::null_mut(), t!("Не удалось сохранить настройку", "Could not save the setting", zh: "设置保存失败", tw: "設定儲存失敗")); }
 }
 
 /// One window, every folder a tab of it (#313).

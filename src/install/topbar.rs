@@ -86,6 +86,19 @@ fn lyrics_install(payload: &Path) {
     }
 }
 
+/// Waits until no process with this exe name is left (a killed bar and its island are really
+/// gone) before the new copy is put in place and started. Without the wait a guardian can respawn
+/// the old bar during the update and the installer then starts a second one: two taskbars, two
+/// islands. Bounded: a process that will not die must not hang the install.
+fn wait_gone(name: &str) {
+    for _ in 0..50 {
+        if winrust_common::proc::pids(name).is_empty() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
 pub(crate) fn bar_install() -> Result<(), String> {
     with_payload(&["topbar.exe", "rs-du.exe", "reshell.exe", "oxid-settings.exe", "view-bar-spotify.exe", "rusty-lyrics.exe"], |d| {
         fs::create_dir_all(bar_dir()).map_err(|e| e.to_string())?;
@@ -108,6 +121,7 @@ pub(crate) fn bar_install() -> Result<(), String> {
         }
         let dst = bar_dir().join("topbar.exe");
         let _ = run("taskkill", &["/f", "/im", "topbar.exe"]);
+        wait_gone("topbar.exe");
         put(&d.join("topbar.exe"), &dst)?;
         fs::create_dir_all(tm_dir()).map_err(|e| e.to_string())?;
         put(&d.join("rs-du.exe"), &tm_dir().join("rs-du.exe"))?; // topbar menu "Чистильщик диска"
@@ -124,12 +138,17 @@ pub(crate) fn bar_install() -> Result<(), String> {
         // The bar runs elevated (a task with the highest run level starts it at logon without a UAC prompt): that lets it close
         // elevated windows and click elevated apps' tray icons. It starts everything else through explorer, i.e. unelevated.
         // Fallback when the task cannot be made: the plain Run key and a normal-rights bar.
-        if user_task("topbar", &dst, "", true, crate::task::When::Logon).is_ok() && crate::task::run("topbar").is_ok() {
+        // a guardian may already have respawned the (new) bar after the kill above: starting it
+        // again would only race the single-instance guard, so leave the running one alone
+        let already = !winrust_common::proc::pids("topbar.exe").is_empty();
+        if user_task("topbar", &dst, "", true, crate::task::When::Logon).is_ok() && (already || crate::task::run("topbar").is_ok()) {
             let _ = run("reg", &["delete", RUN_KEY, "/v", "topbar", "/f"]);
         } else {
             WARN.lock().unwrap().push(t!("задача topbar не создана: запуск через Run, без прав администратора", "topbar task was not created: it starts via Run, without administrator rights", ja: "topbar タスクを作成できませんでした: 管理者権限なしで Run 経由で起動します", pt: "a tarefa topbar não foi criada: ela inicia pelo Run, sem direitos de administrador", zh: "topbar 计划任务未创建：它将通过 Run 启动，没有管理员权限", es: "no se creó la tarea topbar: se inicia mediante Run, sin permisos de administrador", de: "Aufgabe topbar wurde nicht erstellt: Sie startet über Run, ohne Administratorrechte", fr: "la tâche topbar n’a pas été créée : elle démarre via Run, sans droits d’administrateur", tr: "topbar görevi oluşturulamadı: yönetici izni olmadan Çalıştır üzerinden başlayacak", tw: "未建立 topbar 排程工作：它將透過 Run 機碼啟動，且不具系統管理員權限", uk: "завдання topbar не створено: запуск через Run, без прав адміністратора").into());
             run("reg", &["add", RUN_KEY, "/v", "topbar", "/t", "REG_SZ", "/d", &format!("\"{}\"", dst.display()), "/f"])?;
-            let _ = winrust_common::launch::program(&dst.to_string_lossy()); // normal user token, like rs-launcher
+            if !already {
+                let _ = winrust_common::launch::program(&dst.to_string_lossy()); // normal user token, like rs-launcher
+            }
         }
         lyrics_install(d);
         soft(t!("профиль PowerShell не записан", "PowerShell profile was not written", ja: "PowerShell プロファイルを書き込めませんでした", pt: "o perfil do PowerShell não foi gravado", zh: "PowerShell 配置文件未写入", es: "no se escribió el perfil de PowerShell", de: "Das PowerShell-Profil wurde nicht geschrieben", fr: "le profil PowerShell n’a pas été écrit", tr: "PowerShell profili yazılamadı", tw: "未寫入 PowerShell 設定檔", uk: "профіль PowerShell не записано"), profile_install()); // a shell nicety, must not fail the bar install

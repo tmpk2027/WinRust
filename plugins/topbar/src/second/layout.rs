@@ -58,7 +58,7 @@ impl Side {
             return Some(CLOCK);
         }
         if !self.tray || x < self.tray_x(width, 0) {
-            return (self.widgets_w > 0 && x >= self.widgets_x(width)).then_some(NONE); // a widget is no button
+            return (self.widgets_w > 0 && x >= self.widgets_x(width)).then_some(crate::WIDGET); // widgets open the task manager, as on the primary bar
         }
         Some(match ((x - self.tray_x(width, 0)) / self.cell) as usize {
             0 => CHEV,

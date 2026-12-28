@@ -10,7 +10,7 @@ pub(super) unsafe fn reset_section(h: HWND, s: usize) {
         return; // the policy forbids changing bar settings: their reset too, as in `activate`
     }
     macro_rules! off {
-        ($($o:expr),*) => {{ $(crate::set_opt($o, 0));* }};
+        ($($o:expr),*) => {{ $(crate::options::reset_opt($o));* }};
     }
     match s {
         0 => {
@@ -60,7 +60,7 @@ pub(super) unsafe fn reset_section(h: HWND, s: usize) {
             relook(false);
         }
         5 => {
-            off!(Opt::Island, Opt::IslandNotch, Opt::IslandStats, Opt::IslandSpeed, Opt::IslandDelay, Opt::IslandQuiet, Opt::IslandAlertSize, Opt::IslandFullscreen, Opt::IslandAllScreens, Opt::IslandRest);
+            off!(Opt::Island, Opt::IslandNotch, Opt::IslandStats, Opt::IslandSpeed, Opt::IslandDelay, Opt::IslandQuiet, Opt::IslandAlertSize, Opt::IslandFullscreen, Opt::IslandAllScreens, Opt::IslandRest, Opt::IslandHomeOff, Opt::IslandCodeOff);
             island::update();
         }
         6 => {
@@ -100,7 +100,7 @@ pub(super) unsafe fn reset_everything() {
     clock_format::reset();
     preferences::reset();
     i18n::style::reset_all();
-    crate::OPTS.iter().for_each(|o| crate::set_opt(o.0, 0));
+    crate::OPTS.iter().for_each(|o| crate::options::reset_opt(o.0));
     crate::barmon::set_chosen("");
     crate::set_power_shown(true);
     crate::set_stick(false);

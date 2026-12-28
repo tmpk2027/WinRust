@@ -116,6 +116,7 @@ pub(crate) fn run_action(hwnd: HWND, id: u8) -> Option<String> {
         }
         5 => {
             let mut list = st::themes();
+            if list.len() >= 16 { return Some(t!("Сохранено уже 16 видов — удалите один", "16 looks already saved — remove one first", zh: "已保存 16 个外观，请先删除一个", tw: "已儲存 16 個外觀，請先刪除一個").into()); }
             let n = (1..).find(|&k| !list.iter().any(|t| t.name == format!("Look {k}"))).unwrap_or(1);
             list.push(st::Theme::current(&format!("Look {n}")));
             st::save_themes(&list);
@@ -138,7 +139,7 @@ pub(crate) fn run_action(hwnd: HWND, id: u8) -> Option<String> {
                     "topbar-second-no-widgets.txt", "topbar-island-all-screens.txt", "topbar-alttab-pointer.txt",
                     "topbar-record-mic.txt", "topbar-start-program.txt", "topbar-flat.txt", "topbar-hide-start-power.txt",
                     "topbar-hot-corner-tl.txt", "topbar-hot-corner-tr.txt", "topbar-hot-corner-bl.txt",
-                    "topbar-hot-corner-br.txt", "topbar-hot-corner-delay.txt",
+                    "topbar-hot-corner-br.txt", "topbar-hot-corner-delay.txt", "topbar-break-remind.txt", "topbar-wallpaper-rotate.txt", "topbar-genie-minimize.txt", "topbar-no-run-grow.txt", "topbar-no-movable-bar.txt", "topbar-minimized-thumbs.txt", "topbar-search-chips.txt", "topbar-show-tray-dupes.txt", "topbar-system-icons.txt", "topbar-text-expand.txt", "topbar-flat.txt", "topbar-key-remap.txt", "topbar-island-home-off.txt", "topbar-island-code-off.txt", "topbar-widget-weather.txt", "topbar-widget-todo.txt", "topbar-widget-day.txt", "topbar-widget-countdown.txt", "topbar-widget-ai.txt", "topbar-widget-github.txt", "topbar-widget-screentime.txt", "topbar-widget-wallpaper.txt", "topbar-widget-disk.txt", "topbar-second-no-widgets.txt", "topbar-alttab-pointer.txt", "topbar-record-mic.txt",
                 ] {
                     let _ = std::fs::remove_file(d.join(f));
                 }

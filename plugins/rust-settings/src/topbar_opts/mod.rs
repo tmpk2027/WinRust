@@ -70,6 +70,10 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (58, "topbar-no-sound.txt", true),
     (59, "topbar-no-clock.txt", true),
     (78, "topbar-no-emoji.txt", true),
+    (79, "topbar-break-remind.txt", false), (80, "topbar-wallpaper-rotate.txt", false), (81, "topbar-genie-minimize.txt", false), (82, "topbar-no-run-grow.txt", true), (83, "topbar-no-movable-bar.txt", true), (84, "topbar-minimized-thumbs.txt", false), (85, "topbar-search-chips.txt", false),
+    (86, "topbar-show-tray-dupes.txt", false), (87, "topbar-system-icons.txt", false), (88, "topbar-text-expand.txt", false), (89, "topbar-flat.txt", true), (97, "topbar-key-remap.txt", false), (98, "topbar-island-home-off.txt", true), (99, "topbar-island-code-off.txt", true),
+    (100, "topbar-widget-weather.txt", false), (101, "topbar-widget-todo.txt", false), (102, "topbar-widget-day.txt", false), (103, "topbar-widget-countdown.txt", false), (104, "topbar-widget-ai.txt", false), (105, "topbar-widget-github.txt", false), (106, "topbar-widget-screentime.txt", false),
+    (107, "topbar-widget-wallpaper.txt", false), (108, "topbar-widget-disk.txt", false), (109, "topbar-second-no-widgets.txt", true), (110, "topbar-alttab-pointer.txt", false), (111, "topbar-record-mic.txt", false),
 ];
 
 fn appdata_dir() -> Option<PathBuf> { std::env::var_os("APPDATA").map(PathBuf::from) }
@@ -82,9 +86,9 @@ fn read_opt_in(dir: &std::path::Path, name: &str) -> Option<u32> {
 /// so "off" must be an explicit 0 file, never a deletion, or they switch themselves back on at the next start.
 const SMOOTH_DEFAULT_FILES: [&str; 6] = ["topbar-island.txt", "topbar-island-rest.txt", "topbar-island-stats.txt", "topbar-widget-cpu.txt", "topbar-widget-memory.txt", "topbar-widget-network.txt"];
 
-fn write_opt_in(dir: &std::path::Path, name: &str, v: u32) {
+fn write_opt_in(dir: &std::path::Path, name: &str, v: u32) -> bool {
     let f = dir.join(name);
-    let _ = if v == 0 && !SMOOTH_DEFAULT_FILES.contains(&name) { std::fs::remove_file(f) } else { winrust_common::style::write_atomic_bytes(&f, v.to_string().as_bytes()) };
+    if v == 0 && !SMOOTH_DEFAULT_FILES.contains(&name) { !f.exists() || std::fs::remove_file(f).is_ok() } else { winrust_common::style::write_atomic_bytes(&f, v.to_string().as_bytes()).is_ok() }
 }
 
 pub(super) fn read_opt(name: &str) -> u32 {
@@ -98,9 +102,8 @@ pub(super) fn smooth_on(name: &str) -> bool { appdata_dir().is_some_and(|d| smoo
 pub(super) fn smooth_value(name: &str) -> u32 { if smooth_on(name) { read_opt(name).max(1) } else { 0 } } // untouched in Smooth reads as on (1), never off
 
 pub(super) fn write_opt(name: &str, v: u32, hint: usize) {
-    if let Some(d) = appdata_dir() {
-        write_opt_in(&d, name, v);
-    }
+    let ok = appdata_dir().is_some_and(|d| write_opt_in(&d, name, v));
+    if !ok { crate::note(t!("Не удалось сохранить настройку панели", "Could not save the taskbar setting", zh: "任务栏设置保存失败", tw: "工作列設定儲存失敗").into()); }
     reload_topbar(hint);
 }
 

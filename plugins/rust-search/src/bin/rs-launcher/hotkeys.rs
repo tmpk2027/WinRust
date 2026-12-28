@@ -4,6 +4,23 @@ pub(crate) const MOD_KEY0: i32 = 100;
 
 pub(crate) static LAST_HOTKEY_SIG: std::sync::Mutex<Option<([u32; 3], bool)>> = std::sync::Mutex::new(None);
 
+/// Combinations already reported as taken in this run: a failed registration is retried on the
+/// 30 s timer (Explorer may let go, the bar may come up), but the user is told only once.
+static WARNED_TAKEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// A plain Win+key chord belongs to the Windows shell (Win+R, Win+S, ...): Explorer holds it, so
+/// `RegisterHotKey` failing for one is expected, not another program stealing our shortcut. The
+/// bar's keyboard hook serves those chords while it runs; without the bar Explorer serves Win+R
+/// itself. Warning about them only scares the user at every logon when the launcher starts first.
+pub(crate) fn shell_owned(mods: u32) -> bool {
+    mods == winrust_common::shortcuts::MOD_WIN
+}
+
+/// The taken combinations worth a warning: not shell-owned, and not already reported.
+pub(crate) fn warnable(taken: Vec<String>, shell: &[String], warned: &mut Vec<String>) -> Vec<String> {
+    taken.into_iter().filter(|k| !shell.contains(k) && !warned.contains(k)).inspect(|k| warned.push(k.clone())).collect()
+}
+
 pub(crate) fn launcher_hotkey_sig(table: &winrust_common::shortcuts::Table, bar: bool) -> ([u32; 3], bool) {
     use winrust_common::shortcuts::Action;
     ([table[Action::SearchOpen as usize].pack(), table[Action::SearchRun as usize].pack(), table[Action::SearchWinS as usize].pack()], bar)
@@ -20,13 +37,12 @@ pub(crate) unsafe fn sync_hotkeys(h: HWND, force: bool) -> Option<(bool, Vec<Str
     let table = sc::snapshot();
     let sig = launcher_hotkey_sig(&table, bar);
     {
-        let mut last = LAST_HOTKEY_SIG.lock().unwrap();
+        let last = LAST_HOTKEY_SIG.lock().unwrap();
         if !force && *last == Some(sig) {
             return None;
         }
-        *last = Some(sig);
     }
-    let (mut ok, mut taken) = (true, Vec::new());
+    let (mut ok, mut taken, mut shell) = (true, Vec::new(), Vec::new());
     for (id, a) in [(1, Action::SearchOpen), (2, Action::SearchRun), (4, Action::SearchWinS)] {
         UnregisterHotKey(h, id);
         let s = table[a as usize];
@@ -35,9 +51,18 @@ pub(crate) unsafe fn sync_hotkeys(h: HWND, force: bool) -> Option<(bool, Vec<Str
         }
         if RegisterHotKey(h, id, s.mods | MOD_NOREPEAT, s.vk) == 0 {
             ok &= id != 1;
+            if shell_owned(s.mods) {
+                shell.push(s.display());
+            }
             taken.push(s.display());
         }
     }
+    // Only a fully registered set is remembered: a failed one stays pending and the 30 s timer
+    // retries it (the bar may still be starting, Explorer may let go of a Win+key chord).
+    if taken.is_empty() {
+        *LAST_HOTKEY_SIG.lock().unwrap() = Some(sig);
+    }
+    let taken = warnable(taken, &shell, &mut WARNED_TAKEN.lock().unwrap());
     Some((ok, taken))
 }
 
@@ -127,3 +152,29 @@ pub(crate) unsafe fn load_scripts() {
     st(|s| s.scripts = out);
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::{shell_owned, warnable};
+    use winrust_common::shortcuts::{MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN};
+
+    #[test]
+    fn plain_win_chords_are_shell_owned() {
+        assert!(shell_owned(MOD_WIN), "Win+R / Win+S are Explorer's");
+        assert!(!shell_owned(MOD_WIN | MOD_SHIFT), "Win+Shift+S can be registered");
+        assert!(!shell_owned(MOD_CONTROL | MOD_ALT));
+        assert!(!shell_owned(0));
+    }
+
+    #[test]
+    fn shell_chords_and_repeats_are_not_warned_about() {
+        let mut warned = Vec::new();
+        let shell = vec!["Win+R".to_string(), "Win+S".to_string()];
+        let taken = vec!["Win+R".to_string(), "Win+S".to_string(), "Ctrl+Alt+R".to_string()];
+        assert_eq!(warnable(taken, &shell, &mut warned), ["Ctrl+Alt+R"]);
+        // the 30 s retry fails again: no second warning for the same combination
+        assert!(warnable(vec!["Ctrl+Alt+R".to_string()], &shell, &mut warned).is_empty());
+        // a different taken combination still gets its one warning
+        assert_eq!(warnable(vec!["Ctrl+Alt+Q".to_string()], &shell, &mut warned), ["Ctrl+Alt+Q"]);
+    }
+}

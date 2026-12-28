@@ -43,10 +43,23 @@ impl Wildcard {
     }
 }
 
-/// Whether a file name matches the lowercase search text, as `walk_local_search` decides it.
-pub(super) fn matcher(q: &str) -> impl FnMut(&str) -> bool {
-    let mut wildcard = has_wildcards(q).then(|| Wildcard::new(q));
-    move |name| match &mut wildcard { Some(w) => w.matches(name), None => name.to_lowercase().contains(q) }
+/// Folder search speaks the same syntax as whole-drive search: space = AND, `a|b` = OR, `!term` excludes,
+/// `ext:txt;md`, `file:` / `folder:`, `path:docs`, wildcards; `sort:` is ignored here (the list sorts itself).
+pub(super) fn matcher(q: &str) -> impl FnMut(&str) -> bool { let mut w = has_wildcards(q).then(|| Wildcard::new(q)); let q = q.to_string(); move |name| match &mut w { Some(w) => w.matches(name), None => name.to_lowercase().contains(&q) } }
+pub(super) fn syntax_match(q: &str, name: &str, is_dir: bool, parent: &str) -> bool {
+    let lower = name.to_lowercase();
+    q.split_whitespace().all(|term| {
+        let (neg, term) = term.strip_prefix('!').map_or((false, term), |t| (true, t));
+        let hit = term.split('|').any(|alt| {
+            if let Some(exts) = alt.strip_prefix("ext:") { return !is_dir && exts.split(';').any(|e| lower.rsplit('.').next() == Some(e.trim_start_matches('.')) && lower.contains('.')); }
+            if let Some(rest) = alt.strip_prefix("file:") { return !is_dir && (rest.is_empty() || lower.contains(rest)); }
+            if let Some(rest) = alt.strip_prefix("folder:") { return is_dir && (rest.is_empty() || lower.contains(rest)); }
+            if let Some(rest) = alt.strip_prefix("path:") { return parent.to_lowercase().contains(rest); }
+            if alt.starts_with("sort:") { return true; }
+            if has_wildcards(alt) { Wildcard::new(alt).matches(name) } else { lower.contains(alt) }
+        });
+        hit != neg
+    })
 }
 
 #[cfg(test)]
@@ -131,7 +144,6 @@ pub(super) fn walk_local_search(
     }
     const FIND_FIRST_EX_LARGE_FETCH: u32 = 2;
     let q_low = q.to_lowercase();
-    let mut wildcard = has_wildcards(&q_low).then(|| Wildcard::new(&q_low));
     let alt = flip_layout(&q_low);
     let t0 = std::time::Instant::now();
     let mut last_flush = t0;
@@ -171,14 +183,9 @@ pub(super) fn walk_local_search(
                     if unsafe { FindNextFileW(search.0, &mut data) } == 0 { break; }
                     continue;
                 }
-                let (matched, fallback) = if let Some(pattern) = &mut wildcard {
-                    (pattern.matches(&entry.name), false)
-                } else {
-                    let lower = entry.lowered();
-                    let primary = lower.contains(&q_low);
-                    let flipped = !primary && hits == 0 && alt != q_low && other.len() < max_hits && lower.contains(&alt);
-                    (primary, flipped)
-                };
+                let primary = syntax_match(&q_low, &entry.name, is_dir, &d.to_string_lossy());
+                let flipped = !primary && hits == 0 && alt != q_low && other.len() < max_hits && entry.lowered().contains(&alt);
+                let (matched, fallback) = (primary, flipped);
                 // the full path is built for hits only: most entries of a walk match nothing
                 let make_row = || {
                     let size = if is_dir { SIZE_UNKNOWN } else { (u64::from(data.nFileSizeHigh) << 32) | u64::from(data.nFileSizeLow) };

@@ -281,7 +281,7 @@ unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
     // An explicit 0 file written by Settings is "touched" too (else Smooth keeps it on until restart); raw 0 -> explicit 0 flips the effective state, so repaint at once.
     let mut touched_changed = false;
     if let Some(t) = options::OPT_TOUCHED.get() { for (i, (o, f)) in OPTS.iter().enumerate() { let now = options::appdata_file(f).exists(); if options::smooth_default_opt(*o) && t[i].swap(now, Relaxed) != now { touched_changed = true; } } }
-    let diff = |o: Opt| old[o as usize] != next[o as usize];
+    crate::start_program::forget(); let diff = |o: Opt| old[o as usize] != next[o as usize];
     let clock_changed = settings::clock_format::reload();
     snap::reload_stick(); tiler::reload();
     if diff(Opt::Attention) { PostMessageW(hwnd, ATTENTION_CHANGED, 0, 0); }

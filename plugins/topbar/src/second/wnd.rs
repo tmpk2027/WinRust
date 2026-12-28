@@ -39,11 +39,12 @@ pub(super) unsafe fn wins_here(hwnd: HWND, i: i32) -> Vec<HWND> {
 pub(super) unsafe fn press_button(hwnd: HWND, i: i32, msg: u32, wp: WPARAM) {
     match i {
         CLOCK if msg == WM_LBUTTONDOWN => panel(hwnd, fly::Kind::Cal),
+        crate::WIDGET if msg == WM_LBUTTONDOWN => unsafe { crate::click(crate::WIDGET, true, false) },
         CHEV if msg == WM_LBUTTONDOWN => choose(hwnd),
         0 if msg == WM_LBUTTONDOWN => if !crate::start_program::open_chosen() { panel(hwnd, fly::Kind::Start) },
         1.. => {
-            if msg == WM_MBUTTONDOWN && crate::mid_click() == 2 { return; }
-            if (shift_click(msg, wp) || (msg == WM_MBUTTONDOWN && crate::mid_click() == 1)) && let Some(button) = button_key(i) {
+            if msg == WM_MBUTTONDOWN && crate::opt(crate::Opt::MidNew) == 2 { return; }
+            if (shift_click(msg, wp) || (msg == WM_MBUTTONDOWN && crate::opt(crate::Opt::MidNew) == 1)) && let Some(button) = button_key(i) {
                 launch_instance(button);
                 return;
             }
@@ -107,7 +108,7 @@ unsafe fn right_click(hwnd: HWND, x: i32, y: i32) {
     });
     let top = at_top();
     match h {
-        NONE => fly::context_menu(cx),
+        NONE | crate::WIDGET => fly::context_menu(cx),
         CHEV => return choose(hwnd),
         CLOCK => clock_menu(cx),
         0 => start_menu(cx),

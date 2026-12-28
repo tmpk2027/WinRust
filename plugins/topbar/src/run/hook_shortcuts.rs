@@ -70,8 +70,8 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
             }
         }
     }
-    // Win+Shift+R: record the screen, or end the recording
-    if opt(Opt::NoSnip) == 0 {
+    // Pin keys are not screenshots: NoSnip must not disable them (the settings buttons work either way)
+    {
         for (action, command) in [(Action::BarPinClipboard, 6), (Action::BarPinsVisible, 7), (Action::BarPinsPass, 8)] {
             if is(action) {
                 if down0 && WIN_HELD.swap(k.vkCode, Relaxed) != k.vkCode {
@@ -209,10 +209,6 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
             eat_win();
             PostMessageW(BAR.load(Relaxed) as HWND, WIN_V, 0, 0);
         }
-        return true;
-    }
-    if (!EXPLORER_UP.load(Relaxed) || sc::cached(Action::BarTrayFocus) != Action::BarTrayFocus.default()) && is(Action::BarTrayFocus) {
-        if first_press(&WIN_HELD, k.vkCode, down0) { eat_win(); PostMessageW(BAR.load(Relaxed) as HWND, WIN_PANEL, 0x42, 0); }
         return true;
     }
     // Win+. / Win+;: emoji picker is Explorer's; without it, ours (#581)

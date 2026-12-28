@@ -31,6 +31,7 @@ struct App {
 }
 
 static APPS: Mutex<Vec<App>> = Mutex::new(Vec::new());
+static STATUS_MSG: Mutex<String> = Mutex::new(String::new());
 static mut SEARCH_BOX: HWND = std::ptr::null_mut();
 static mut LIST_BOX: HWND = std::ptr::null_mut();
 static mut STATUS: HWND = std::ptr::null_mut();
@@ -50,8 +51,10 @@ fn winget(args: &[&str]) -> Result<String, String> {
         .output()
         .map_err(|e| format!("winget not available: {e}"))?;
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
-    if text.trim().is_empty() {
-        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        let detail = if err.is_empty() { text.trim().to_string() } else { err };
+        return Err(if detail.is_empty() { format!("winget exited with {}", out.status) } else { detail });
     }
     Ok(text)
 }
@@ -94,6 +97,7 @@ fn search(query: &str) -> Result<Vec<App>, String> {
 }
 
 fn install(id: &str) -> Result<String, String> {
+    if id.trim().is_empty() { return Err("no app selected".into()); }
     winget(&["install", "--id", id, "-e", "--accept-package-agreements"])
 }
 
@@ -130,9 +134,10 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                     set_status("Searching…");
                     let target = hwnd as isize;
                     std::thread::spawn(move || {
-                        let apps = search(query.trim()).unwrap_or_default();
-                        *APPS.lock().unwrap() = apps;
-                        PostMessageW(target as HWND, WM_RESULTS, 0, 0);
+                        match search(query.trim()) {
+                            Ok(apps) => { *APPS.lock().unwrap() = apps; PostMessageW(target as HWND, WM_RESULTS, 0, 0); }
+                            Err(e) => { *STATUS_MSG.lock().unwrap() = format!("Search failed: {e}"); PostMessageW(target as HWND, WM_RESULTS + 1, 0, 0); }
+                        }
                     });
                 }
                 ID_INSTALL => {
@@ -150,7 +155,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                                 Ok(_) => format!("Installed {}", app.name),
                                 Err(e) => format!("Failed: {e}"),
                             };
-                            *APPS.lock().unwrap() = vec![App { name: msg, id: String::new(), version: String::new() }];
+                            *STATUS_MSG.lock().unwrap() = msg;
                             PostMessageW(target as HWND, WM_RESULTS + 1, 0, 0);
                         });
                     }
@@ -160,10 +165,10 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                     let target = hwnd as isize;
                     std::thread::spawn(move || {
                         let msg = match winget(&["upgrade", "--all", "--accept-package-agreements"]) {
-                            Ok(_) => "Everything is up to date".to_string(),
+                            Ok(_) => "Upgrade finished".to_string(),
                             Err(e) => format!("Upgrade failed: {e}"),
                         };
-                        *APPS.lock().unwrap() = vec![App { name: msg, id: String::new(), version: String::new() }];
+                        *STATUS_MSG.lock().unwrap() = msg;
                         PostMessageW(target as HWND, WM_RESULTS + 1, 0, 0);
                     });
                 }
@@ -171,11 +176,10 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                     set_status("Listing installed…");
                     let target = hwnd as isize;
                     std::thread::spawn(move || {
-                        let apps = winget(&["list"])
-                            .map(|t| parse_search(&t))
-                            .unwrap_or_default();
-                        *APPS.lock().unwrap() = apps;
-                        PostMessageW(target as HWND, WM_RESULTS, 0, 0);
+                        match winget(&["list"]).map(|t| parse_search(&t)) {
+                            Ok(apps) => { *APPS.lock().unwrap() = apps; PostMessageW(target as HWND, WM_RESULTS, 0, 0); }
+                            Err(e) => { *STATUS_MSG.lock().unwrap() = format!("List failed: {e}"); PostMessageW(target as HWND, WM_RESULTS + 1, 0, 0); }
+                        }
                     });
                 }
                 _ => {}
@@ -189,7 +193,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             0
         }
         x if x == WM_RESULTS + 1 => {
-            let msg = APPS.lock().unwrap().first().map(|a| a.name.clone()).unwrap_or_default();
+            let msg = STATUS_MSG.lock().unwrap().clone();
             set_status(&msg);
             0
         }
@@ -273,27 +277,23 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(|s| s.as_str()) {
         Some("search") => match search(&args[1..].join(" ")) {
-            Ok(apps) => {
-                for a in apps {
-                    println!("{}\t{}\t{}", a.name, a.id, a.version);
-                }
-            }
-            Err(e) => eprintln!("{e}"),
+            Ok(apps) => for a in apps { println!("{}\t{}\t{}", a.name, a.id, a.version); },
+            Err(e) => { eprintln!("{e}"); std::process::exit(1); }
         },
         Some("install") => match args.get(1) {
             Some(id) => match install(id) {
                 Ok(t) => println!("{t}"),
-                Err(e) => eprintln!("{e}"),
+                Err(e) => { eprintln!("{e}"); std::process::exit(1); }
             },
-            None => eprintln!("usage: rust-store install <id>"),
+            None => { eprintln!("usage: rust-store install <id>"); std::process::exit(2); }
         },
         Some("upgrade") => match winget(&["upgrade", "--all", "--accept-package-agreements"]) {
             Ok(t) => println!("{t}"),
-            Err(e) => eprintln!("{e}"),
+            Err(e) => { eprintln!("{e}"); std::process::exit(1); }
         },
         Some("list") => match winget(&["list"]) {
             Ok(t) => println!("{t}"),
-            Err(e) => eprintln!("{e}"),
+            Err(e) => { eprintln!("{e}"); std::process::exit(1); }
         },
         _ => gui(),
     }

@@ -27,6 +27,7 @@ pub fn component_exe_paths(id: &str) -> Vec<PathBuf> {
         "wintools" => vec![pf.join(r"wintools\wintools.exe")],
         "debloat" => vec![pf.join(r"debloat\debloat.exe")],
         "purge" => vec![pf.join(r"purge\purge.exe")],
+        "rust-store" => vec![pf.join(r"rust-store\rust-store.exe")],
         _ => vec![],
     }
 }

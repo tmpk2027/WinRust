@@ -8,7 +8,7 @@ param([Parameter(Mandatory)][string]$Version, [string]$Notes)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 Set-Location $root
-if ($Version -notmatch '^v\d+\.\d+\.\d+$') { throw 'version must look like v0.2.0' }
+if ($Version -notmatch '^v\d+\.\d+\.\d+(\.\d+)?$') { throw 'version must look like v0.8.9.104' }
 # the installer shows its own version (CARGO_PKG_VERSION) and compares it with the latest release
 $toml = Get-Content "$root\Cargo.toml" -Raw
 $toml = [regex]::Replace($toml, '(?m)^version = "[^"]*"', "version = `"$($Version.TrimStart('v'))`"", 1)
@@ -40,10 +40,10 @@ if ($Notes) {
     # through a file: Windows PowerShell mangles double quotes inside a multi-line argument to a native exe
     $nf = Join-Path $env:TEMP "winrust-notes-$Version.md"
     [IO.File]::WriteAllText($nf, $Notes, (New-Object Text.UTF8Encoding $false))
-    gh release create $Version @assets --repo HuhDept/WinRust --title "WinRust $Version" --notes-file $nf
+    gh release create $Version @assets --repo tmpk2027/WinRust --title "WinRust $Version" --notes-file $nf
     Remove-Item $nf
 }
-else { gh release create $Version @assets --repo HuhDept/WinRust --title "WinRust $Version" --generate-notes }
+else { gh release create $Version @assets --repo tmpk2027/WinRust --title "WinRust $Version" --generate-notes }
 if ($LASTEXITCODE) { throw "gh release create failed (the tag $Version is already pushed: rerun only this step)" }
 # Scoop bucket (bucket/winrust.json): point it at the release that now exists
 $bucket = "$root\bucket\winrust.json"

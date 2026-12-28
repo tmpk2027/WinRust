@@ -5,15 +5,27 @@ thread_local! {
     static MIRRORS: RefCell<Vec<(HWND, [i32; 4])>> = const { RefCell::new(Vec::new()) };
 }
 
+/// The monitor areas that get a mirror island: every area except the host monitor's own and
+/// duplicates. A cloned/virtual display can report the host area again (or one overlapping it),
+/// which used to draw a second island on the same screen next to the host one.
+pub(super) fn mirror_areas(host: [i32; 4], areas: impl IntoIterator<Item = [i32; 4]>) -> Vec<[i32; 4]> {
+    let overlaps = |a: [i32; 4], b: [i32; 4]| a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+    let mut out: Vec<[i32; 4]> = Vec::new();
+    for area in areas {
+        if area[2] <= area[0] || area[3] <= area[1] || overlaps(area, host) || out.contains(&area) {
+            continue;
+        }
+        out.push(area);
+    }
+    out
+}
+
 pub(super) unsafe fn sync(host: HWND) {
     let mut old = MIRRORS.take();
     let mut next = Vec::new();
     if crate::opt(Opt::IslandAllScreens) != 0 && (on() || hud_on()) {
         let ex = GetWindowLongW(host, GWL_EXSTYLE) as u32;
-        for (_, area, _) in crate::barmon::all() {
-            if area == crate::barmon::rect() {
-                continue;
-            }
+        for area in mirror_areas(crate::barmon::rect(), crate::barmon::all().into_iter().map(|m| m.1)) {
             let h = old.pop().map(|p| p.0).unwrap_or_else(|| {
                 CreateWindowExW(ex, wide(CLASS).as_ptr(), null(), WS_POPUP, 0, 0, 1, 1,
                     null_mut(), null_mut(), GetModuleHandleW(null()), null())
@@ -73,6 +85,14 @@ pub(super) fn origin(area: [i32; 4], width: i32, gap: i32) -> POINT {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mirrors_skip_the_host_monitor_and_duplicates() {
+        let host = [0, 0, 1920, 1080];
+        let areas = [host, [1920, 0, 4480, 1440], [1920, 0, 4480, 1440], [0, 0, 1920, 1040], [-1920, 0, 0, 1080], [0, 0, 0, 0]];
+        assert_eq!(mirror_areas(host, areas), [[1920, 0, 4480, 1440], [-1920, 0, 0, 1080]]);
+        assert!(mirror_areas(host, [host]).is_empty(), "one monitor: only the host island");
+    }
 
     #[test]
     fn island_is_centered_relative_to_each_monitor() {

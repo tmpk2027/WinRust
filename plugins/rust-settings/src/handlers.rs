@@ -175,7 +175,9 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
             }
             Some(Act::Home) => go_home(hwnd),
             Some(Act::Flip(k, n, v)) => {
-                if sys::set_hkcu_dword(k, n, v) {
+                if !sys::set_hkcu_dword(k, n, v) {
+                    note(t!("Не удалось сохранить настройку", "Could not save the setting", zh: "设置保存失败", tw: "設定儲存失敗").into());
+                } else {
                     if k == PERSONALIZE {
                         sys::announce_theme();
                     } else if k == ext::INET {

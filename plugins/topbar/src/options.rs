@@ -47,9 +47,7 @@ pub(super) fn opt_vals() -> &'static [std::sync::atomic::AtomicU32; OPTS.len()] 
     })
 }
 
-pub(crate) fn opt(o: Opt) -> u32 {
-    opt_vals()[o as usize].load(Relaxed)
-}
+pub(crate) fn opt(o: Opt) -> u32 { opt_vals()[o as usize].load(Relaxed) }
 
 /// Smooth-default options: "never touched" (no file) vs "switched off" (a file holding 0, which
 /// `set_opt` writes for these): Smooth's default applies only to the former, so its switches work.
@@ -59,8 +57,7 @@ pub(crate) fn opt_touched(o: Opt) -> bool { OPT_TOUCHED.get_or_init(|| OPTS.map(
 /// A Smooth-default option as the user left it: their switch wins, the default fills only the untouched.
 pub(crate) fn smooth_effective(raw: u32, touched: bool, smooth: bool) -> bool { raw != 0 || (smooth && !touched) }
 pub(crate) fn opt_smooth(o: Opt) -> bool { smooth_effective(opt(o), opt_touched(o), crate::smooth_style()) }
-/// A Smooth-default choice as shown in settings: untouched in Smooth reads as its on value (1), never as off, so the switch matches the pill and one click turns it off.
-pub(crate) fn opt_smooth_value(o: Opt) -> u32 { if opt_smooth(o) { opt(o).max(1) } else { 0 } }
+pub(crate) fn opt_smooth_value(o: Opt) -> u32 { if opt_smooth(o) { opt(o).max(1) } else { 0 } } // untouched in Smooth reads as on, never off
 pub(crate) fn island_rest_effective(raw: u32, touched: bool, smooth: bool) -> u32 { if smooth && !touched { 2 } else { raw.min(2) } }
 pub(crate) fn island_rest_value() -> u32 { island_rest_effective(opt(Opt::IslandRest), opt_touched(Opt::IslandRest), crate::smooth_style()) }
 pub(crate) fn mid_click() -> u32 { if opt_touched(Opt::MidNew) { opt(Opt::MidNew) } else { 1 } } // middle click: 0 close, 1 new window (default), 2 nothing
@@ -84,9 +81,7 @@ impl StartRecentLayout {
     }
 }
 
-pub(crate) fn start_recent_layout() -> StartRecentLayout {
-    StartRecentLayout::from_opt(opt(Opt::StartRecent))
-}
+pub(crate) fn start_recent_layout() -> StartRecentLayout { StartRecentLayout::from_opt(opt(Opt::StartRecent)) }
 
 #[cfg(test)]
 #[test]
@@ -103,19 +98,13 @@ fn start_recent_layout_preserves_the_legacy_flag() {
 /// The settings list shows them narrowest first.
 pub(crate) const SPACING_AIR: [i32; 5] = [8, 4, 6, 11, 14];
 
-fn spacing_air() -> i32 {
-    SPACING_AIR.get(opt(Opt::Spacing) as usize).copied().unwrap_or(SPACING_AIR[0])
-}
+fn spacing_air() -> i32 { SPACING_AIR.get(opt(Opt::Spacing) as usize).copied().unwrap_or(SPACING_AIR[0]) }
 
 /// How much wider (or narrower) than normal an icon-only app button is, in logical px: both sides' air.
-pub(crate) fn spacing_delta() -> i32 {
-    2 * (spacing_air() - SPACING_AIR[0])
-}
+pub(crate) fn spacing_delta() -> i32 { 2 * (spacing_air() - SPACING_AIR[0]) }
 
 /// The air on each side of an app icon, scaled: what `fit::compact_width` adds to the icon.
-pub(crate) fn icon_air() -> i32 {
-    sc(spacing_air())
-}
+pub(crate) fn icon_air() -> i32 { sc(spacing_air()) }
 
 /// PrtSc and the island's Screenshot button share this choice. 1 selects an area, 2 captures the whole screen;
 /// unset defaults to the whole screen, regardless of the selected style.
@@ -209,6 +198,15 @@ pub(crate) fn set_opt(o: Opt, v: u32) {
     }
 }
 
+/// Back to untouched: the file goes and Smooth defaults apply again (writing 0 would keep them off).
+pub(crate) fn reset_opt(o: Opt) {
+    opt_vals()[o as usize].store(0, Relaxed);
+    if let Some(t) = OPT_TOUCHED.get() { t[o as usize].store(false, Relaxed); }
+    if let Some(d) = std::env::var_os("APPDATA").filter(|d| !d.is_empty()) { let _ = std::fs::remove_file(PathBuf::from(d).join(OPTS[o as usize].1)); }
+    if matches!(o, Opt::StartProgram) { start_program::forget(); }
+    if matches!(o, Opt::StartRecent) { crate::fly::clear_windows_recent(); }
+    if matches!(o, Opt::IslandRest) { for legacy in [Opt::IslandSlim, Opt::IslandKeepOpen] { reset_opt(legacy); } }
+}
 /// Launches of the app called `name` (lower case). Shared with the search card, which counts its launches too.
 pub(super) fn uses(name: &str) -> u32 {
     winrust_common::usage::count(name)

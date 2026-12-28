@@ -61,9 +61,9 @@ BEGIN
     END
 END
 "#);
-    let gen = Path::new(&env::var("OUT_DIR").unwrap()).join("app-version.rc");
-    fs::write(&gen, out).unwrap();
-    embed_resource::compile(gen.to_str().unwrap(), embed_resource::NONE).manifest_required().unwrap();
+    let rc = Path::new(&env::var("OUT_DIR").unwrap()).join("app-version.rc");
+    fs::write(&rc, out).unwrap();
+    embed_resource::compile(rc.to_str().unwrap(), embed_resource::NONE).manifest_required().unwrap();
 
     // payload.txt -> `const PAYLOAD: [(&str, &[u8]); N]` with every listed exe from payload\ embedded.
     let list = fs::read_to_string(Path::new(&root).join("payload.txt")).expect("payload.txt");

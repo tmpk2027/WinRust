@@ -169,13 +169,13 @@ pub(crate) fn plan_boxes(counts: &[usize], collapsed: &[bool], grid_cols: i32, g
 /// Desktop right-click "View" rows: toggle, per-group collapse, custom-group rules.
 pub(crate) unsafe fn menu_append(view: HMENU) {
     let cfg = load_cfg();
-    crate::menu::sep(view);
-    crate::menu::item(view, 88, "\u{E8B7}", t!("Умная группировка рабочего стола", "Desktop smart grouping", zh: "桌面智能分组", tw: "桌面智慧分組"), cfg.enabled);
+    unsafe { crate::menu::sep(view); }
+    unsafe { crate::menu::item(view, 88, "\u{E8B7}", t!("Умная группировка рабочего стола", "Desktop smart grouping", zh: "桌面智能分组", tw: "桌面智慧分組"), cfg.enabled); }
     if cfg.enabled {
         for (i, d) in all_defs(&cfg).iter().enumerate() {
-            crate::menu::item(view, 300 + i, "\u{E70D}", &format!("{} — {}", d.name, t!("свернуть", "collapse", zh: "折叠", tw: "摺疊")), d.collapsed);
+            unsafe { crate::menu::item(view, 300 + i, "\u{E70D}", &format!("{} — {}", d.name, t!("свернуть", "collapse", zh: "折叠", tw: "摺疊")), d.collapsed); }
         }
-        crate::menu::item(view, 89, "\u{E710}", t!("Своя группа (правила)…", "Custom group (rules)…", zh: "自己建组（编辑规则）…", tw: "自建群組（編輯規則）…"), false);
+        unsafe { crate::menu::item(view, 89, "\u{E710}", t!("Своя группа (правила)…", "Custom group (rules)…", zh: "自己建组（编辑规则）…", tw: "自建群組（編輯規則）…"), false); }
     }
 }
 

@@ -199,8 +199,7 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
                     let fg = GetForegroundWindow();
                     if wins.contains(&fg) && IsIconic(fg) == 0 && opt(Opt::GroupClick) == 0 {
                         toggle_window(fg, fg, true);
-                    } else
-                    if !click_group(&wins) {
+                    } else if !click_group(&wins) {
                         let bar = BAR.load(Relaxed) as HWND;
                         if opt(Opt::MenuClick) != 0 || !thumbs::show_preview(h, tip_cx(&bar_layout(bar), h)) {
                             app_menu(bar, h); // (#358)

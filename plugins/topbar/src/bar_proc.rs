@@ -1,6 +1,5 @@
 //! topbar: main bar window procedure.
 //! (split out of main.rs; shares its items through `super::*`).
-
 use super::*;
 
 pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -285,7 +284,8 @@ unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
     let diff = |o: Opt| old[o as usize] != next[o as usize];
     let clock_changed = settings::clock_format::reload();
     snap::reload_stick(); tiler::reload();
-    if diff(Opt::Attention) { PostMessageW(hwnd, ATTENTION_CHANGED, 0, 0); } if diff(Opt::DimIdle) || diff(Opt::DimStrength) || diff(Opt::DimDelay) { PostMessageW(hwnd, DIM_CHANGED, 0, 0); }
+    if diff(Opt::Attention) { PostMessageW(hwnd, ATTENTION_CHANGED, 0, 0); }
+    if diff(Opt::DimIdle) || diff(Opt::DimStrength) || diff(Opt::DimDelay) { PostMessageW(hwnd, DIM_CHANGED, 0, 0); }
     if diff(Opt::NoStartPins) { fly::pinned_page_option_changed(); }
     if diff(Opt::NoStartSearch) || diff(Opt::NoStartPins) || diff(Opt::HideStartPower) { fly::preview_start_settings(); }
     if diff(Opt::StartAll) { crate::shared::spawn(fly::load_apps); }

@@ -53,40 +53,6 @@ unsafe fn fill_flat(dc: HDC, r: RECT, c: u32, rad: i32) {
     GdipDeleteGraphics(g);
 }
 
-/// A green rounded frame round `r`: the app is open but every window of it is minimized, so it reads at a glance
-/// against the accent mark of the app in front and the dim mark of one running behind. Drawn last, over the icon's
-/// edge; inset a pixel so the island card's own rim stays visible. Off with Opt::NoMinFrame.
-pub(crate) unsafe fn min_frame(dc: HDC, r: RECT, rad: i32, wins: &[HWND]) {
-    if wins.is_empty() || opt(Opt::NoMinFrame) != 0 || !wins.iter().all(|&w| IsIconic(w) != 0) { return; }
-    let i = sc(1).max(1);
-    let r = RECT { left: r.left + i, top: r.top + i, right: r.right - i, bottom: r.bottom - i };
-    let (w, h) = ((r.right - r.left) as f32, (r.bottom - r.top) as f32);
-    if w <= 2.0 || h <= 2.0 { return; }
-    let width = (sc(2) as f32).max(1.5);
-    let mut g: *mut GpGraphics = null_mut();
-    if rad <= 0 || GdipCreateFromHDC(dc, &mut g) != 0 || g.is_null() {
-        use windows_sys::Win32::Graphics::Gdi as gd;
-        let pen = gd::CreatePen(gd::PS_SOLID, width as i32, GOOD);
-        let (op, ob) = (gd::SelectObject(dc as _, pen), gd::SelectObject(dc as _, gd::GetStockObject(gd::NULL_BRUSH)));
-        if rad <= 0 { gd::Rectangle(dc as _, r.left, r.top, r.right, r.bottom); } else { gd::RoundRect(dc as _, r.left, r.top, r.right, r.bottom, rad, rad); }
-        gd::SelectObject(dc as _, op); gd::SelectObject(dc as _, ob); gd::DeleteObject(pen);
-        return;
-    }
-    GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
-    GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
-    let (x, y, d) = (r.left as f32, r.top as f32, (rad as f32).min(w).min(h));
-    let mut path: *mut GpPath = null_mut();
-    GdipCreatePath(FillModeAlternate, &mut path);
-    GdipAddPathArc(path, x, y, d, d, 180.0, 90.0);
-    GdipAddPathArc(path, x + w - d, y, d, d, 270.0, 90.0);
-    GdipAddPathArc(path, x + w - d, y + h - d, d, d, 0.0, 90.0);
-    GdipAddPathArc(path, x, y + h - d, d, d, 90.0, 90.0);
-    GdipClosePathFigure(path);
-    let mut pen: *mut GpPen = null_mut();
-    GdipCreatePen1(0xFF00_0000 | (GOOD & 255) << 16 | (GOOD & 0xFF00) | (GOOD >> 16 & 255), width, UnitPixel, &mut pen);
-    if !pen.is_null() { windows_sys::Win32::Graphics::GdiPlus::GdipDrawPath(g, pen, path); GdipDeletePen(pen); }
-    GdipDeletePath(path); GdipDeleteGraphics(g);
-}
 
 pub(crate) static CHARGING: AtomicBool = AtomicBool::new(false); // BatteryFlag 8; plugged in alone is not charging
 /// On while Windows' battery saver (or the "best power efficiency" power mode) is in force; read once a second with the
@@ -261,7 +227,13 @@ pub(crate) unsafe fn app_mark(dc: HDC, mut r: RECT, along: i32, wins: &[HWND], c
     if style >= 3 || wins.is_empty() {
         return false;
     }
-    let col = mark_color(wins).map_or(col, |c| if active { c } else { mix(pal().bg, c, 0.65) });
+    let min = wins.iter().all(|&w| IsIconic(w) != 0);
+    let col = mark_color(wins).map_or(if min && opt(Opt::NoRunGrow) == 0 { GOOD } else { col }, |c| if active { c } else { mix(pal().bg, c, 0.65) });
+    if style == 0 && opt(Opt::NoRunGrow) == 0 {
+        // the thick line under a running app (minimized too, in green): wider and taller than the old pill
+        if vertical { let m = (r.top + r.bottom) / 2; (r.top, r.bottom) = (m - sc(8), m + sc(8)); r.right = r.left + sc(4); }
+        else { let m = (r.left + r.right) / 2; (r.left, r.right) = (m - sc(8), m + sc(8)); r.top = r.bottom - sc(4); }
+    }
     if style != 0 {
         let len = if style == 1 { sc(5) } else { along - sc(10) }.max(1); // dot: same size, colour tells active
         if vertical { let m = (r.top + r.bottom) / 2; (r.top, r.bottom) = (m - len / 2, m - len / 2 + len) } else { let m = (r.left + r.right) / 2; (r.left, r.right) = (m - len / 2, m - len / 2 + len) }

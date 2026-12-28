@@ -80,6 +80,16 @@ pub(super) unsafe fn hv(key: i32, on: bool) -> f32 {
     ease(v)
 }
 
+/// Eased 0..1 "this app is running" value for button `i`: drives the bigger running icon
+/// (app_icon::running_scale). Off with Opt::NoRunGrow, which restores the old active tint.
+/// While it moves, the second screens' bars repaint too, so their icons glide with the main bar's.
+pub(super) unsafe fn run_t(i: i32, running: bool) -> f32 {
+    let on = running && opt(Opt::NoRunGrow) == 0;
+    let v = hv(4000 + i, on);
+    if v != if on { 1.0 } else { 0.0 } { second::invalidate(); }
+    v
+}
+
 /// Rounded highlight that fades in and out; `from` is the colour it sits on. A click also flashes it in the accent colour.
 pub(super) unsafe fn glow(dc: HDC, key: i32, on: bool, r: RECT, from: u32, to: u32, rad: i32) {
     // The notification area is a single selection. Never retain a trail across cells.

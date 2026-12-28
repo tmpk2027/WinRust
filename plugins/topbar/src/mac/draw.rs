@@ -76,8 +76,8 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             let tp = press_t(k);
             let key = b.pin.map(|p| -(p as isize) - 1).or_else(|| b.wins.first().map(|&w| w as isize)).unwrap_or(0);
             let att = !act && flash_phase() && flashing_in(&b.wins);
-            wash(dc, tile(x, l.bw), if act { 0.13 } else { 0.0 } + lit(k, hot == k), sc(9));
-            let s = (app_rest * (0.7 + 0.3 * appear(key))).round();
+            wash(dc, tile(x, l.bw), if act && opt(Opt::NoRunGrow) != 0 { 0.13 } else { 0.0 } + lit(k, hot == k), sc(9));
+            let s = (app_rest * (0.7 + 0.3 * appear(key)) * app_icon::running_scale(run_t(k, !b.wins.is_empty()))).min((l.bw - sc(4)) as f32).min((h - sc(8)) as f32).round();
             let lift = hop(key, !b.wins.is_empty(), att && attention_mode() == attention::Mode::Blink) * sc(4) as f32;
             let ic = match b.pin {
                 Some(p) => PINS.with_borrow(|pins| pins.get(p).map_or(null_mut(), |p| p.icon)),
@@ -91,12 +91,11 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             }
             if !b.wins.is_empty() && i18n::style::glass_cfg().dots {
                 let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
-                let w = if act { sc(14).min((l.bw - sc(4)).max(sc(5))) } else { sc(5).min((l.bw - sc(2)).max(sc(3))) } as f32;
-                let t = (sc(4) as f32 * 0.5).max(2.0);
-                let (c, a) = if att { (pal().accent, 1.0) } else { (ink, if act { 0.78 } else if min { 0.3 } else { 0.46 }) };
+                let w = if opt(Opt::NoRunGrow) == 0 { sc(16) } else if act { sc(14) } else { sc(5) }.min((l.bw - sc(4)).max(sc(5))) as f32;
+                let t = if opt(Opt::NoRunGrow) == 0 { sc(4) as f32 } else { (sc(4) as f32 * 0.5).max(2.0) };
+                let (c, a) = if att { (pal().accent, 1.0) } else if min && opt(Opt::NoRunGrow) == 0 { (GOOD, 1.0) } else { (ink, if act { 0.78 } else if min { 0.3 } else { 0.46 }) };
                 fill_round(dc, cx - w / 2.0, h as f32 - sc(5) as f32 * 0.5 - t, w, t, t / 2.0, c, a);
             }
-            if !att { crate::paint::min_frame(dc, tile(x, l.bw), sc(18), &b.wins); }
         }
     });
     RestoreDC(dc, saved);

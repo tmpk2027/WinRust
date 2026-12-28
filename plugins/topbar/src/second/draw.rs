@@ -83,7 +83,7 @@ unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             let att = !act && flash_phase() && flashing_in(&b.wins);
             if att {
                 fill(dc, r, mix(pal().bg, pal().accent, 0.4), rad);
-            } else if act {
+            } else if act && opt(Opt::NoRunGrow) != 0 {
                 fill(dc, r, mix(pal().active, pal().accent, 0.12), rad);
             } else if hot == i as i32 {
                 fill(dc, r, pal().hover, rad);
@@ -100,26 +100,27 @@ unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             };
             let ic = if ic.is_null() { b.wins.first().map_or(ic, |&w| icon_of(w)) } else { ic };
             let ic = crisp_icon(b, ic);
+            let tr = run_t(i as i32, !away && !b.wins.is_empty());
             if labeled {
-                let isz = icon_px().min(labeled_icon_cap()).min((bot - top - sc(8)).max(sc(12)));
+                let base = icon_px().min(labeled_icon_cap()).min((bot - top - sc(8)).max(sc(12)));
+                let isz = (base as f32 * app_icon::running_scale(tr)).min((bot - top - sc(2)) as f32) as i32;
                 let (pl, gl) = bar_label_pad();
                 let ix = x + pl;
-                task_icon(dc, ic, ix, mid - isz / 2 - sc(1), isz, att, &b.wins);
+                task_icon(dc, ic, ix - (isz - base) / 2, mid - isz / 2 - sc(1), isz, att, &b.wins);
                 let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
                 let tc = if act || att { pal().text } else if min { mix(pal().dim, pal().text, 0.3) } else { mix(pal().text, pal().dim, 0.15) };
-                text(dc, &b.title, RECT { left: ix + isz + gl, top, right: x + bw - pl, bottom: bot - sc(2) }, tc, DT_LEFT);
+                text(dc, &b.title, RECT { left: ix + base + gl, top, right: x + bw - pl, bottom: bot - sc(2) }, tc, DT_LEFT);
                 let pw = sc(8); // fixed short mark: active shows by colour, not length
                 let col = if act || att { pal().accent } else if min { mix(pal().dim, pal().bg, 0.45) } else { pal().dim };
                 app_mark(dc, RECT { left: x + (bw - pw) / 2, top: bot - bar_mark_gap(), right: x + (bw + pw) / 2, bottom: bot - sc(1) }, bw, &b.wins, col, act || att, false);
             } else {
-                let isz = bar_compact_icon().min(bw - sc(6));
+                let isz = (bar_compact_icon() as f32 * app_icon::running_scale(tr)) as i32; let isz = isz.min(bw - sc(2)).min(bot - top - sc(2));
                 task_icon(dc, ic, x + (bw - isz) / 2, mid - isz / 2 - sc(2), isz, att, &b.wins);
                 if !away && !b.wins.is_empty() {
                     let pw = sc(6); // fixed short pill: active shows by colour, not length
                     app_pill(dc, RECT { left: x + (bw - pw) / 2, top: bot - bar_mark_gap(), right: x + (bw + pw) / 2, bottom: bot - sc(1) }, bw, &b.wins, if act || att { pal().accent } else { pal().dim }, act || att);
                 }
             }
-            if !att && !away { crate::paint::min_frame(dc, r, rad, &b.wins); }
         }
     });
 

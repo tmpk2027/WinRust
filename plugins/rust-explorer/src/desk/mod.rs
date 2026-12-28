@@ -103,10 +103,7 @@ pub(super) fn rename_file(h: HWND, from: &PathBuf, new: &str) -> (sh::Outcome, O
 
 /// Where the primary monitor's icon area starts in list pixels. Positions are relative to it, so a monitor plugged in on
 /// the left or a bar on top does not shift the saved icons.
-fn origin() -> (i32, i32) {
-    let (vx, vy, ..) = virt();
-    (-vx + desk_sides().0 - list_offset().0, -vy + desk_top() - list_offset().1)
-}
+fn origin() -> (i32, i32) { let (vx, vy, ..) = virt(); (-vx + desk_sides().0 - list_offset().0, -vy + desk_top() - list_offset().1) }
 
 /// How far right of its cell an icon-view item's position lies: the list view puts the item's icon, not its cell, where
 /// it is told, and centres the cell on the icon. Without this the cells of the primary's first column start left of
@@ -124,15 +121,13 @@ fn inset(list: HWND) -> i32 {
 
 /// The cell an item is on, relative to the primary monitor's icon area.
 fn pos(list: HWND, i: usize) -> (i32, i32) {
-    let mut p = POINT { x: 0, y: 0 };
+    let (mut p, o) = (POINT { x: 0, y: 0 }, origin());
     put(list, LVM_GETITEMPOSITION, i, &mut p as *mut _ as isize);
-    let o = origin();
     (p.x - o.0 - inset(list), p.y - o.1)
 }
 
 fn set_pos(list: HWND, i: usize, (x, y): (i32, i32)) {
-    let o = origin();
-    let p = POINT { x: x + o.0 + inset(list), y: y + o.1 };
+    let o = origin(); let p = POINT { x: x + o.0 + inset(list), y: y + o.1 };
     put(list, LVM_SETITEMPOSITION32, i, &p as *const _ as isize);
 }
 
@@ -144,17 +139,15 @@ pub fn snapshot(list: HWND) -> (String, Vec<String>) {
 }
 
 pub fn save(list: HWND) {
-    if RENAMING.load(Relaxed) { return; }
     // grouped positions are computed, not the user's layout: never save over it
-    if crate::desktop::groups::groups_enabled() { return; }
+    if RENAMING.load(Relaxed) || crate::desktop::groups::groups_enabled() { return; }
     let (text, _) = snapshot(list);
     if !text.is_empty() { layouts::persist(list, &text); }
 }
 
 // Like relayout, do not pin a temporary fit while a monitor is unavailable.
 pub fn temporary_fit(list: HWND, names: &[String]) -> bool {
-    let (g, old) = (Grid::of(list), saved());
-    let mut taken = HashSet::new();
+    let (g, old, mut taken) = (Grid::of(list), saved(), HashSet::new());
     names.iter().filter_map(|n| old.get(n)).any(|&p| g.cell(p).is_none_or(|c| !taken.insert(c)))
 }
 
@@ -296,16 +289,10 @@ fn layout_grid(list: HWND, persist_new: bool) {
 
 // ---------- moving icons ----------
 
-mod drag;
-mod grouped;
-pub(crate) use grouped::group_at;
-use grouped::layout_grouped;
-mod place;
-mod wallpaper;
-mod wallpaper_we;
+mod drag; mod grouped; mod place; mod wallpaper; mod wallpaper_we;
+pub(crate) use grouped::group_at; use grouped::layout_grouped;
 pub use drag::{drag_end, drag_icon, drag_preview_begin, drag_start, dragging, dropped_here, forget_if_cancelled};
-pub(super) use drag::{drag_update_preview_at, hide_preview_ghost};
-pub(crate) use place::expect_new_at;
+pub(super) use drag::{drag_update_preview_at, hide_preview_ghost}; pub(crate) use place::expect_new_at;
 pub use wallpaper::{check_live, check_work_area, context_key, context_menu, defview_proc, erase, list_offset, place_list, spawn_workerw, work_area_changed, workerw_proc};
 #[cfg(test)]
 use wallpaper::wallpaper_region;

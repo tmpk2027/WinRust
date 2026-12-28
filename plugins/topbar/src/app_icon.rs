@@ -32,6 +32,10 @@ pub fn logical(bar_size: u8, icons_pct: u8, setting: u32) -> i32 {
     }
 }
 
+/// How much bigger a running app's icon is drawn: `t` eases 0..1 as the app opens/closes, so the
+/// icon glides instead of jumping. The button slot never changes, so neighbours never move.
+pub fn running_scale(t: f32) -> f32 { 1.0 + 0.28 * t.clamp(0.0, 1.0) }
+
 /// The fixed taskbar button size includes Start, shortcuts and power. Keep a logical pixel
 /// free on either side when the bar compresses its buttons.
 pub fn navigation_px(setting: u32, scale: f32, slot: i32) -> Option<i32> {
@@ -54,6 +58,14 @@ mod tests {
         for setting in [0, 1, 15, 21, 33, u32::MAX] {
             assert_eq!(navigation_px(setting, 1.0, 56), None);
         }
+    }
+
+    #[test]
+    fn running_icon_grows_smoothly_and_clamps() {
+        assert_eq!(running_scale(0.0), 1.0);
+        assert!((running_scale(1.0) - 1.28).abs() < 0.001);
+        assert_eq!(running_scale(2.0), running_scale(1.0));
+        assert_eq!(running_scale(-1.0), 1.0);
     }
 
     #[test]

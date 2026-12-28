@@ -168,7 +168,7 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
             let att = !act && flash_phase() && flashing_in(&b.wins);
             if att {
                 fill(dc, r, mix(pal().bg, pal().accent, 0.4), rad);
-            } else if act {
+            } else if act && opt(Opt::NoRunGrow) != 0 {
                 fill(dc, r, mix(pal().active, pal().accent, 0.12), rad);
             } else if hot == i as i32 {
                 fill(dc, r, pal().hover, rad);
@@ -185,10 +185,12 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
             };
             let ic = if ic.is_null() { b.wins.first().map_or(ic, |&w| icon_of(w)) } else { ic };
             let ic = crisp_icon(b, ic);
+            let tr = run_t(i as i32, !away && !b.wins.is_empty());
             if titles {
                 let full = fit::side_icon(bh, icon_px().min(labeled_icon_cap()), sc(2));
+                let isz = (full as f32 * app_icon::running_scale(tr)).min((bh - sc(2)) as f32) as i32;
                 let (pl, gl) = bar_label_pad();
-                task_icon(dc, ic, lft + pl, mid - full / 2, full, att, &b.wins);
+                task_icon(dc, ic, lft + pl - (isz - full) / 2, mid - isz / 2, isz, att, &b.wins);
                 if !away && !b.wins.is_empty() {
                     let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
                     let tc = if act || att { pal().text } else if min { mix(pal().dim, pal().text, 0.3) } else { mix(pal().text, pal().dim, 0.15) };
@@ -196,7 +198,7 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
                     text(dc, &b.title, RECT { left: lft + pl + full + gl, right: rgt - pl, ..r }, tc, DT_LEFT);
                 }
             } else {
-                let isz = bar_compact_icon().min(bh - sc(6)).min(rgt - lft - sc(4)).max(sc(12));
+                let isz = ((bar_compact_icon() as f32 * app_icon::running_scale(tr)) as i32).min(bh - sc(2)).min(rgt - lft - sc(2)).max(sc(12));
                 task_icon(dc, ic, cx - isz / 2, mid - isz / 2, isz, att, &b.wins);
             }
             if !away && !b.wins.is_empty() {
@@ -206,7 +208,6 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
                 let px = if left { sc(1) } else { cr.right - sc(4) };
                 app_mark(dc, RECT { left: px, top: mid - pl / 2, right: px + sc(3), bottom: mid + pl / 2 }, bh, &b.wins, col, act || att, true);
             }
-            if !att && !away { crate::paint::min_frame(dc, r, rad, &b.wins); }
         }
     });
 

@@ -100,7 +100,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             let labeled = show_labels() && i > 0 && !b.wins.is_empty() && bw > l.bw + sc(16);
             let act = b.wins.contains(&fg);
             let att = !act && flash_phase() && flashing_in(&b.wins); // flashing: blinks until it is activated (#129)
-            let (th, ta, tp) = (if lifted { 1.0 } else { hv(i as i32, hot == i as i32) }, hv(2000 + i as i32, act), press_t(i as i32));
+            let (th, ta, tp, tr) = (if lifted { 1.0 } else { hv(i as i32, hot == i as i32) }, hv(2000 + i as i32, act && opt(Opt::NoRunGrow) != 0), press_t(i as i32), run_t(i as i32, !b.wins.is_empty()));
             if th > 0.01 || ta > 0.01 || tp > 0.0 {
                 let base = if labeled { mix(pal().bg, pal().text, 0.05) } else { pal().bg };
                 fill(dc, r, mix(mix(mix(base, pal().hover, th), active_bg, ta), pal().accent, 0.5 * tp), rad);
@@ -123,14 +123,15 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             };
             let ic = if ic.is_null() { b.wins.first().map_or(ic, |&w| icon_of(w)) } else { ic }; // a pin whose icon failed to load (#91)
             if labeled {
-                let isz = (icon_px().min(labeled_icon_cap()).min((bot - top - sc(8)).max(sc(12))) as f32 * (1.0 - 0.10 * tp)) as i32;
+                let base = icon_px().min(labeled_icon_cap()).min((bot - top - sc(8)).max(sc(12)));
+                let isz = ((base as f32 * app_icon::running_scale(tr)).min((bot - top - sc(2)) as f32) * (1.0 - 0.10 * tp)) as i32;
                 let (pl, gl) = bar_label_pad();
                 let ix = x + pl;
                 let lift = if smooth_style() { 0 } else { sc(1) + (sc(1) as f32 * th) as i32 }; // Smooth: centred in the card
-                task_icon(dc, ic, ix, mid - isz / 2 - lift, isz, att, &b.wins);
+                task_icon(dc, ic, ix - (isz - base) / 2, mid - isz / 2 - lift, isz, att, &b.wins);
                 let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
                 let tc = if act || att { pal().text } else if min { mix(pal().dim, pal().text, 0.3) } else { mix(pal().text, pal().dim, 0.15) };
-                text(dc, &b.title, RECT { left: ix + isz + gl, top, right: x + bw - pl, bottom: bot - sc(2) }, tc, DT_LEFT);
+                text(dc, &b.title, RECT { left: ix + base + gl, top, right: x + bw - pl, bottom: bot - sc(2) }, tc, DT_LEFT);
                 let pw = sc(8); // fixed short mark: active shows by colour (accent), never by growing
                 let py = bot - mark_gap;
                 let col = if act || att { pal().accent } else if min { mix(pal().dim, pal().bg, 0.45) } else { pal().dim };
@@ -140,7 +141,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
                 let want = bar_compact_icon();
                 // Smooth: 4 px of air inside the island card, icon centred (the plain styles' nudge clipped it)
                 let (_air, lift) = if smooth_style() { (sc(8), 0) } else { (sc(4), sc(2) + (sc(1) as f32 * th) as i32) };
-                let grow = if winrust_common::motion::enabled() { 1.0 + 0.18 * th } else { 1.0 }; // grow on hover; hop on click
+                let grow = (if winrust_common::motion::enabled() { 1.0 + 0.18 * th } else { 1.0 }).max(app_icon::running_scale(tr)); // hover or running: the larger grow wins, they never stack
                 let isz = (((want as f32 * grow) as i32).min(bw - sc(2)).min(bot - top - sc(2)) as f32 * (1.0 - 0.06 * tp)) as i32;
                 let hop = ((tp * std::f32::consts::PI).sin() * sc(3) as f32) as i32;
                 task_icon(dc, ic, x + (bw - isz) / 2, mid - isz / 2 - lift - hop, isz, att, &b.wins);
@@ -152,7 +153,6 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
                     app_pill(dc, RECT { left: x + (bw - pw) / 2, top: py, right: x + (bw + pw) / 2, bottom: py + sc(3) }, bw, &b.wins, col, act || att);
                 }
             }
-            if !att { min_frame(dc, r, rad, &b.wins); } // minimized: green frame; attention keeps its own blink
         }
         if !settled {
             SLIDE.with_borrow_mut(|v| {

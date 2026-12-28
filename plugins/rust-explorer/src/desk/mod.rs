@@ -32,8 +32,8 @@ thread_local! {
     static DROP_AT: Cell<Option<(i32, i32)>> = const { Cell::new(None) }; // ...and where it was dropped (screen coords)
     static PREVIEW: RefCell<Option<DragPreview>> = const { RefCell::new(None) };
     static WORKERW: Cell<isize> = const { Cell::new(0) };
-    /// Smart-group boxes on screen (list coords): title, rect, collapsed, member count.
-    pub(crate) static GROUP_BOXES: RefCell<Vec<(String, (i32, i32, i32, i32), bool, usize)>> = const { RefCell::new(Vec::new()) };
+    /// Smart-group boxes on screen (list coords): title, rect, collapsed, member count, title-row bottom.
+    pub(crate) static GROUP_BOXES: RefCell<Vec<(String, (i32, i32, i32, i32), bool, usize, i32)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// The live-wallpaper window follows the desktop's size (monitors added, removed or resized).
@@ -277,7 +277,7 @@ fn layout_grid(list: HWND, persist_new: bool) {
 
 mod drag; mod fill; mod grouped; mod place; mod wallpaper; mod wallpaper_we;
 pub use fill::fill;
-pub(crate) use grouped::group_at; use grouped::layout_grouped;
+pub(crate) use grouped::{box_drag_begin, box_drag_cancel, box_drag_end, box_drag_move, box_dragging, group_at}; use grouped::layout_grouped;
 pub use drag::{drag_end, drag_icon, drag_preview_begin, drag_start, dragging, dropped_here, forget_if_cancelled};
 pub(super) use drag::{drag_update_preview_at, hide_preview_ghost}; pub(crate) use place::expect_new_at;
 pub use wallpaper::{check_live, check_work_area, context_key, context_menu, defview_proc, erase, list_offset, place_list, spawn_workerw, work_area_changed, workerw_proc};

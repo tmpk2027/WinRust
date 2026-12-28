@@ -1,8 +1,5 @@
-use super::*; use super::label::{ensure_label, mark_surface_dirty, render_rects, request_render}; use super::render::{render_core};
-use std::mem::size_of;
-use crate::{desk, put, ui};
-use crate::wm::WM_DESK_RENDER;
-use super::WM_MOUSELEAVE;
+use super::*; use super::label::{ensure_label, mark_surface_dirty, render_rects, request_render}; use super::render::render_core;
+use std::mem::size_of; use crate::{desk, put, ui}; use crate::wm::WM_DESK_RENDER; use super::WM_MOUSELEAVE;
 
 // ---------- Hit-Testing, Marquee, and Subclass ----------
 
@@ -210,6 +207,7 @@ pub(super) unsafe extern "system" fn desk_list_sub(h: HWND, m: u32, wp: WPARAM, 
         WM_SIZE => { let r = DefSubclassProc(h, m, wp, lp); mark_surface_dirty(); render_core(h, None, None); return r; }
         WM_LBUTTONDOWN => {
             let hit = hit_item(h, pt);
+            if hit < 0 && desk::box_drag_begin(h, (pt.x, pt.y)) { SetFocus(h); SetCapture(h); return 0; }
             if hit < 0 {
                 SetFocus(h); SetCapture(h);
                 let keep = GetKeyState(VK_CONTROL as i32) < 0 || GetKeyState(VK_SHIFT as i32) < 0;
@@ -247,6 +245,7 @@ pub(super) unsafe extern "system" fn desk_list_sub(h: HWND, m: u32, wp: WPARAM, 
             return r;
         }
         WM_MOUSEMOVE => {
+            if desk::box_dragging() { desk::box_drag_move(h, (pt.x, pt.y)); return 0; }
             if desk::dragging() { return 0; } // no hover/hot-tracking repaints under the drag ghost
             let step = STATE.with_borrow_mut(|s| s.marquee.as_mut().map(|(st, cur)| { let old = norm_rect(*st, *cur); *cur = pt; (old, norm_rect(*st, pt), s.marquee_base.clone()) }));
             if let Some((old_r, new_r, base)) = step {
@@ -277,6 +276,7 @@ pub(super) unsafe extern "system" fn desk_list_sub(h: HWND, m: u32, wp: WPARAM, 
             return DefSubclassProc(h, m, wp, lp);
         }
         WM_LBUTTONUP | WM_CAPTURECHANGED => {
+            if desk::box_drag_end() { if m == WM_LBUTTONUP && GetCapture() == h { ReleaseCapture(); } request_render(h); return 0; }
             if let Some((a, b)) = STATE.with_borrow_mut(|s| { s.marquee_base.clear(); s.marquee.take() }) {
                 if m == WM_LBUTTONUP && GetCapture() == h { ReleaseCapture(); }
                 render_core(h, Some(rect_inflate(norm_rect(a, b), 4)), None);
@@ -285,6 +285,7 @@ pub(super) unsafe extern "system" fn desk_list_sub(h: HWND, m: u32, wp: WPARAM, 
             let r = DefSubclassProc(h, m, wp, lp); request_render(h); return r;
         }
         WM_KEYDOWN if wp == VK_ESCAPE as usize => {
+            if desk::box_drag_cancel(h) { if GetCapture() == h { ReleaseCapture(); } return 0; }
             if let Some((a, b)) = STATE.with_borrow_mut(|s| { s.marquee_base.clear(); s.marquee.take() }) {
                 if GetCapture() == h { ReleaseCapture(); }
                 render_core(h, Some(rect_inflate(norm_rect(a, b), 4)), None);

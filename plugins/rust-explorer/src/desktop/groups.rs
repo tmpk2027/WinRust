@@ -22,6 +22,7 @@ pub(crate) struct GroupsCfg {
     pub custom: Vec<GroupDef>,
     pub collapsed: Vec<String>,
     pub manual: HashMap<String, String>, // icon name (lower) -> group name
+    pub pos: HashMap<String, (i32, i32)>, // group name -> dragged box position (grid col, row)
 }
 
 pub(crate) fn groups_file() -> PathBuf { icons_marker().with_file_name("desktop-groups.txt") }
@@ -60,6 +61,14 @@ pub(crate) fn load_cfg() -> GroupsCfg {
             (Some("manual"), Some(v)) => {
                 if let Some((n, g)) = v.rsplit_once('|') { cfg.manual.insert(n.trim().to_lowercase(), g.trim().into()); }
             }
+            (Some("pos"), Some(v)) => {
+                let f: Vec<&str> = v.rsplitn(3, '|').collect();
+                if f.len() == 3 {
+                    if let (Ok(r), Ok(c)) = (f[0].trim().parse(), f[1].trim().parse()) {
+                        cfg.pos.insert(f[2].trim().into(), (c, r));
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -73,6 +82,7 @@ pub(crate) fn save_cfg(cfg: &GroupsCfg) {
     }
     for c in &cfg.collapsed { out += &format!("collapsed\t{c}\n"); }
     for (n, g) in &cfg.manual { out += &format!("manual\t{n}|{g}\n"); }
+    for (n, (c, r)) in &cfg.pos { out += &format!("pos\t{n}|{c}|{r}\n"); }
     if let Some(parent) = groups_file().parent() { let _ = fs::create_dir_all(parent); }
     let _ = winrust_common::style::write_atomic_bytes(&groups_file(), out.as_bytes());
 }
@@ -166,6 +176,11 @@ pub(crate) fn plan_boxes(counts: &[usize], collapsed: &[bool], grid_cols: i32, g
     plans
 }
 
+/// A dragged box position kept wholly on the grid. Pure.
+pub(crate) fn clamp_pos(col: i32, row: i32, box_cols: i32, box_rows: i32, grid_cols: i32, grid_rows: i32) -> (i32, i32) {
+    (col.clamp(0, (grid_cols - box_cols).max(0)), row.clamp(0, (grid_rows - box_rows).max(0)))
+}
+
 /// Desktop right-click "View" rows: toggle, per-group collapse, custom-group rules.
 pub(crate) unsafe fn menu_append(view: HMENU) {
     let cfg = load_cfg();
@@ -229,6 +244,13 @@ mod tests {
         assert_eq!(classify("invoice-2026.txt", false, &d, &cfg.manual), 0);
         cfg.manual.insert("a.pdf".into(), d[3].name.clone());
         assert_eq!(classify("a.pdf", false, &d, &cfg.manual), 3);
+    }
+
+    #[test]
+    fn dragged_pos_stays_on_grid() {
+        assert_eq!(clamp_pos(-2, 99, 3, 2, 16, 9), (0, 7));
+        assert_eq!(clamp_pos(20, -1, 3, 2, 16, 9), (13, 0));
+        assert_eq!(clamp_pos(4, 3, 3, 2, 16, 9), (4, 3));
     }
 
     #[test]

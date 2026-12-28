@@ -63,6 +63,7 @@ pub(crate) fn opt_smooth(o: Opt) -> bool { smooth_effective(opt(o), opt_touched(
 pub(crate) fn opt_smooth_value(o: Opt) -> u32 { if opt_smooth(o) { opt(o).max(1) } else { 0 } }
 pub(crate) fn island_rest_effective(raw: u32, touched: bool, smooth: bool) -> u32 { if smooth && !touched { 2 } else { raw.min(2) } }
 pub(crate) fn island_rest_value() -> u32 { island_rest_effective(opt(Opt::IslandRest), opt_touched(Opt::IslandRest), crate::smooth_style()) }
+pub(crate) fn mid_click() -> u32 { if opt_touched(Opt::MidNew) { opt(Opt::MidNew) } else { 1 } } // middle click: 0 close, 1 new window (default), 2 nothing
 
 /// Windows-style Start's Recent layout. The original toggle saved 1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

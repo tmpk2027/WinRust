@@ -18,7 +18,14 @@ pub(crate) fn shell_owned(mods: u32) -> bool {
 
 /// The taken combinations worth a warning: not shell-owned, and not already reported.
 pub(crate) fn warnable(taken: Vec<String>, shell: &[String], warned: &mut Vec<String>) -> Vec<String> {
-    taken.into_iter().filter(|k| !shell.contains(k) && !warned.contains(k)).inspect(|k| warned.push(k.clone())).collect()
+    let mut out = Vec::new();
+    for k in taken {
+        if !shell.contains(&k) && !warned.contains(&k) {
+            warned.push(k.clone());
+            out.push(k);
+        }
+    }
+    out
 }
 
 pub(crate) fn launcher_hotkey_sig(table: &winrust_common::shortcuts::Table, bar: bool) -> ([u32; 3], bool) {

@@ -48,8 +48,16 @@ fn count_todo(s: &str) -> usize {
 pub(super) fn weather_text() -> String {
     static LAST: Mutex<Option<(Instant, String, String)>> = Mutex::new(None); // (when, city, text)
     static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    let city = std::fs::read_to_string(weather_file()).unwrap_or_default()
-        .lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('#')).unwrap_or("").to_string();
+    let city = {
+        static CITY: Mutex<Option<(Instant, String)>> = Mutex::new(None);
+        let mut cached = CITY.lock().unwrap();
+        if cached.as_ref().is_none_or(|(at, _)| at.elapsed() >= Duration::from_secs(5)) {
+            let city = std::fs::read_to_string(weather_file()).unwrap_or_default()
+                .lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('#')).unwrap_or("").to_string();
+            *cached = Some((Instant::now(), city));
+        }
+        cached.as_ref().unwrap().1.clone()
+    };
     if city.is_empty() {
         return "☁ –".into();
     }

@@ -57,7 +57,12 @@ pub(crate) fn smooth_default_opt(o: Opt) -> bool { matches!(o, Opt::Island | Opt
 pub(super) static OPT_TOUCHED: std::sync::OnceLock<[std::sync::atomic::AtomicBool; OPTS.len()]> = std::sync::OnceLock::new();
 pub(crate) fn opt_touched(o: Opt) -> bool { OPT_TOUCHED.get_or_init(|| OPTS.map(|(_, f)| std::sync::atomic::AtomicBool::new(appdata_file(f).exists())))[o as usize].load(Relaxed) }
 /// A Smooth-default option as the user left it: their switch wins, the default fills only the untouched.
-pub(crate) fn opt_smooth(o: Opt) -> bool { opt(o) != 0 || (crate::smooth_style() && !opt_touched(o)) } pub(crate) fn mid_click() -> u32 { if opt_touched(Opt::MidNew) { opt(Opt::MidNew) } else { 1 } } // middle click: 0 close, 1 new window (default), 2 nothing
+pub(crate) fn smooth_effective(raw: u32, touched: bool, smooth: bool) -> bool { raw != 0 || (smooth && !touched) }
+pub(crate) fn opt_smooth(o: Opt) -> bool { smooth_effective(opt(o), opt_touched(o), crate::smooth_style()) }
+/// A Smooth-default choice as shown in settings: untouched in Smooth reads as its on value (1), never as off, so the switch matches the pill and one click turns it off.
+pub(crate) fn opt_smooth_value(o: Opt) -> u32 { if opt_smooth(o) { opt(o).max(1) } else { 0 } }
+pub(crate) fn island_rest_effective(raw: u32, touched: bool, smooth: bool) -> u32 { if smooth && !touched { 2 } else { raw.min(2) } }
+pub(crate) fn island_rest_value() -> u32 { island_rest_effective(opt(Opt::IslandRest), opt_touched(Opt::IslandRest), crate::smooth_style()) }
 
 /// Windows-style Start's Recent layout. The original toggle saved 1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,12 +118,8 @@ pub(crate) fn icon_air() -> i32 {
 
 /// PrtSc and the island's Screenshot button share this choice. 1 selects an area, 2 captures the whole screen;
 /// unset defaults to the whole screen, regardless of the selected style.
-pub(crate) fn prtsc_region() -> bool {
-    prtsc_region_of(opt(Opt::PrtScRegion))
-}
-pub(crate) fn prtsc_region_of(set: u32) -> bool {
-    set == 1
-}
+pub(crate) fn prtsc_region() -> bool { prtsc_region_of(opt(Opt::PrtScRegion)) }
+pub(crate) fn prtsc_region_of(set: u32) -> bool { set == 1 }
 
 pub(crate) fn uncombine() -> bool {
     opt(Opt::NeverCombine) != 0 || side_titles()
@@ -131,9 +132,7 @@ pub(crate) fn side_titles() -> bool {
 
 /// Windows 7 style: every taskbar button is a wide pane with the app's name on it, a two-column Start menu and a dark
 /// taskbar with its tools behind one dropdown.
-pub(crate) fn win7() -> bool {
-    style() == Style::Win7
-}
+pub(crate) fn win7() -> bool { style() == Style::Win7 }
 
 /// Whether the Settings gear shows at the bar's left end. The Windows 7 style keeps it in the tools dropdown.
 pub(crate) fn gear_on_bar() -> bool {
@@ -318,6 +317,20 @@ mod tests {
         let order = [1, 2, 0, 3, 4].map(width);
         assert!(order.windows(2).all(|p| p[0] < p[1]), "{order:?}");
         assert!(SPACING_AIR.iter().all(|&a| a > 0));
+    }
+
+    #[test]
+    fn smooth_defaults_show_on_and_one_flip_turns_them_off() {
+        // untouched in Smooth/Glow: on (the pill shows), so settings must show on too
+        assert!(smooth_effective(0, false, true));
+        // the user switched it off once: the explicit 0 file is touched, off for good
+        assert!(!smooth_effective(0, true, true));
+        assert!(smooth_effective(1, true, true));
+        assert!(!smooth_effective(0, false, false)); // other styles: untouched is off
+        assert!(smooth_effective(2, false, false));
+        assert_eq!(island_rest_effective(0, false, true), 2); // untouched Smooth rest is the clock pill
+        assert_eq!(island_rest_effective(0, true, true), 0);
+        assert_eq!(island_rest_effective(1, false, false), 1);
     }
 
     #[test]

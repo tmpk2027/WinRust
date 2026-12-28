@@ -1,6 +1,6 @@
 //! Topbar page sections and dropdown choice tables (`Op::BarOpt(id)`).
 
-use super::{ClockFormat, appdata_dir, clock_format, flag_fn, island_rest, read_opt, reload_topbar, sections_more, set_clock_format, write_opt, write_opt_in};
+use super::{ClockFormat, appdata_dir, clock_format, flag_fn, island_rest, read_opt, reload_topbar, sections_more, set_clock_format, smooth_value, write_opt, write_opt_in};
 use crate::*;
 
 pub(super) fn sw<const ID: u8>(label: &str) -> Row { Row::Switch(label.into(), flag_fn::<ID>, Op::BarFlag(ID)) }
@@ -98,7 +98,7 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
             t!("Выкл.", "Off", ja: "オフ", pt: "Desligado", zh: "关", es: "Desactivado", tw: "關閉", uk: "Вимк.", fr: "Désactivé", de: "Aus", tr: "Kapalı").into(),
             t!("Проценты (%)", "Percent (%)", zh: "百分比 (%)", tw: "百分比 (%)", es: "Porcentaje (%)", ja: "パーセント (%)", pt: "Porcentagem (%)", uk: "Відсотки (%)", fr: "Pourcentage (%)", de: "Prozent (%)", tr: "Yüzde (%)").into(),
             t!("График", "Graph", ja: "グラフ", pt: "Gráfico", zh: "波形", es: "Gráfico", tw: "圖表", uk: "Графік", fr: "Graphique", de: "Diagramm", tr: "Grafik").into(),
-        ], Some(read_opt("topbar-widget-cpu.txt").min(2) as usize)),
+        ], Some(smooth_value("topbar-widget-cpu.txt").min(2) as usize)),
         14 => (vec![
             t!("Выкл", "Off", zh: "关闭", es: "Desactivado", tw: "關閉", uk: "Вимк", fr: "Désactivé", de: "Aus", tr: "Kapalı").into(),
             t!("Значки в ряд", "Horizontal icons", zh: "横排图标", es: "Iconos horizontales", tw: "橫排圖示", uk: "Значки в ряд", fr: "Icônes en ligne", de: "Symbole nebeneinander", tr: "Yatay simgeler").into(),

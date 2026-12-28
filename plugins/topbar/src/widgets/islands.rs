@@ -21,10 +21,18 @@ fn first_line(path: &PathBuf) -> String {
 /// The AI quota pill: the fullest line of `topbar-ai-quota.txt` — `name used/total` or `name 62%`,
 /// written by the user or a script of theirs (no service is asked and no key is read here).
 pub(super) fn ai_text() -> String {
-    match ai_worst(&std::fs::read_to_string(ai_file()).unwrap_or_default()) {
+    // read at most once in 5 s, like the to-do/countdown/wallpaper pills: the bar polls every second
+    static LAST: Mutex<Option<(Instant, String)>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap();
+    if let Some((at, s)) = &*last && at.elapsed() < Duration::from_secs(5) {
+        return s.clone();
+    }
+    let s = match ai_worst(&std::fs::read_to_string(ai_file()).unwrap_or_default()) {
         Some(pct) => format!("🤖 {pct}%"),
         None => "🤖 –".into(),
-    }
+    };
+    *last = Some((Instant::now(), s.clone()));
+    s
 }
 
 /// The highest used percent in the quota file, so the pill warns about the tightest quota first.
@@ -47,7 +55,14 @@ fn ai_worst(s: &str) -> Option<u32> {
 pub(super) fn github_text() -> String {
     static LAST: Mutex<Option<(Instant, String, String)>> = Mutex::new(None); // (when, user, text)
     static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    let user = first_line(&github_file());
+    let user = {
+        static NAME: Mutex<Option<(Instant, String)>> = Mutex::new(None);
+        let mut name = NAME.lock().unwrap();
+        if name.as_ref().is_none_or(|(at, _)| at.elapsed() >= Duration::from_secs(5)) {
+            *name = Some((Instant::now(), first_line(&github_file())));
+        }
+        name.as_ref().unwrap().1.clone()
+    };
     if user.is_empty() || !user.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
         return "🐙 –".into();
     }

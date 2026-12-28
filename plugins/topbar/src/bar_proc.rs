@@ -279,22 +279,22 @@ unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
     next[Opt::Attention as usize] = attention::Mode::from_opt(next[Opt::Attention as usize]) as u32;
     let vals = options::opt_vals();
     let old = std::array::from_fn::<u32, { OPTS.len() }, _>(|i| vals[i].swap(next[i], Relaxed));
-    // An explicit 0 file written by Settings is "touched" too: without this, Smooth would keep the option on until restart.
-    if let Some(t) = options::OPT_TOUCHED.get() { for (i, (_, f)) in OPTS.iter().enumerate() { t[i].store(options::appdata_file(f).exists(), Relaxed); } }
+    // An explicit 0 file written by Settings is "touched" too (else Smooth keeps it on until restart); raw 0 -> explicit 0 flips the effective state, so repaint at once.
+    let mut touched_changed = false;
+    if let Some(t) = options::OPT_TOUCHED.get() { for (i, (o, f)) in OPTS.iter().enumerate() { let now = options::appdata_file(f).exists(); if options::smooth_default_opt(*o) && t[i].swap(now, Relaxed) != now { touched_changed = true; } } }
     let diff = |o: Opt| old[o as usize] != next[o as usize];
     let clock_changed = settings::clock_format::reload();
     snap::reload_stick(); tiler::reload();
-    if diff(Opt::Attention) { PostMessageW(hwnd, ATTENTION_CHANGED, 0, 0); }
-    if diff(Opt::DimIdle) || diff(Opt::DimStrength) || diff(Opt::DimDelay) { PostMessageW(hwnd, DIM_CHANGED, 0, 0); }
+    if diff(Opt::Attention) { PostMessageW(hwnd, ATTENTION_CHANGED, 0, 0); } if diff(Opt::DimIdle) || diff(Opt::DimStrength) || diff(Opt::DimDelay) { PostMessageW(hwnd, DIM_CHANGED, 0, 0); }
     if diff(Opt::NoStartPins) { fly::pinned_page_option_changed(); }
     if diff(Opt::NoStartSearch) || diff(Opt::NoStartPins) || diff(Opt::HideStartPower) { fly::preview_start_settings(); }
     if diff(Opt::StartAll) { crate::shared::spawn(fly::load_apps); }
     if diff(Opt::StartRecent) && next[Opt::StartRecent as usize] == 0 { fly::clear_windows_recent(); }
     if diff(Opt::NoEmoji) && next[Opt::NoEmoji as usize] != 0 { emoji::close(); }
-    if diff(Opt::CpuWidget) || diff(Opt::MemWidget) || diff(Opt::GpuWidget) || diff(Opt::NetWidget) || diff(Opt::DiskWidget) || diff(Opt::WeatherWidget) || diff(Opt::TodoWidget) || diff(Opt::DayWidget) || diff(Opt::CountdownWidget) || diff(Opt::AiWidget) || diff(Opt::GithubWidget) || diff(Opt::ScreenWidget) || diff(Opt::WallpaperWidget) || diff(Opt::CompactStats) { widgets::poll(); }
+    if diff(Opt::CpuWidget) || diff(Opt::MemWidget) || diff(Opt::GpuWidget) || diff(Opt::NetWidget) || diff(Opt::DiskWidget) || diff(Opt::WeatherWidget) || diff(Opt::TodoWidget) || diff(Opt::DayWidget) || diff(Opt::CountdownWidget) || diff(Opt::AiWidget) || diff(Opt::GithubWidget) || diff(Opt::ScreenWidget) || diff(Opt::WallpaperWidget) || diff(Opt::CompactStats) || touched_changed { widgets::poll(); }
     if diff(Opt::AppIconPx) { reload_icons(); }
     if hint == 1 { island::preview_size(next[Opt::IslandAlertSize as usize]); } else { island::update(); }
     if diff(Opt::NeverCombine) || diff(Opt::SideTitles) || diff(Opt::AppIconPx) { refresh_buttons(); }
     second::invalidate();
-    if second::follow_settings() | clock_changed || old != next { relook(true); }
+    if second::follow_settings() | clock_changed || old != next || touched_changed { relook(true); }
 }

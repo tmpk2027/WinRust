@@ -157,7 +157,7 @@ pub(super) unsafe fn island_rows() -> Vec<Row> {
             let sizes = island::SIZES.map(|(id, percent)| (id, format!("{percent}%")));
     vec![
         head(t!("Остров", "Island", ja: "アイランド", pt: "Ilha", zh: "岛", es: "Isla", tw: "動態島", uk: "Острів", fr: "Île", de: "Insel", tr: "Ada")),
-        toggle(t!("Показывать вверху экрана", "Show at the top of the screen", ja: "画面上部に表示", pt: "Mostrar no topo da tela", zh: "在屏幕顶部显示", es: "Mostrar en la parte superior de la pantalla", tw: "顯示於螢幕頂端", uk: "Показувати вгорі екрана", fr: "Afficher en haut de l’écran", de: "Oben auf dem Bildschirm anzeigen", tr: "Ekranın üstünde göster"), crate::opt(Opt::Island) != 0, || {
+        toggle(t!("Показывать вверху экрана", "Show at the top of the screen", ja: "画面上部に表示", pt: "Mostrar no topo da tela", zh: "在屏幕顶部显示", es: "Mostrar en la parte superior de la pantalla", tw: "顯示於螢幕頂端", uk: "Показувати вгорі екрана", fr: "Afficher en haut de l’écran", de: "Oben auf dem Bildschirm anzeigen", tr: "Ekranın üstünde göster"), crate::opt_smooth(Opt::Island), || {
                     // Only the legacy default ties the two switches together.
                     if crate::opt(Opt::IslandQuiet) == 0 {
                         crate::set_opt(Opt::IslandQuiet, if island::hud_on() { 2 } else { 1 });
@@ -173,7 +173,7 @@ pub(super) unsafe fn island_rows() -> Vec<Row> {
             crate::set_opt(Opt::IslandNotch, v);
             island::update();
         }),
-        choice(t!("В покое", "When idle", tw: "閒置時", zh: "空闲时", es: "En reposo", uk: "У спокої", fr: "Au repos", de: "Im Leerlauf", tr: "Boştayken"), &rests, crate::opt(Opt::IslandRest), |v| {
+        choice(t!("В покое", "When idle", tw: "閒置時", zh: "空闲时", es: "En reposo", uk: "У спокої", fr: "Au repos", de: "Im Leerlauf", tr: "Boştayken"), &rests, crate::island_rest_value(), |v| {
             crate::set_opt(Opt::IslandRest, v);
             island::update();
         }),
@@ -190,7 +190,7 @@ pub(super) unsafe fn island_rows() -> Vec<Row> {
             crate::agent::switch(!crate::agent::hooks::installed());
             island::update();
         }).hint(t!("добавляет хуки в settings.json Claude Code и делает его копию; без острова вопросы остаются в терминале", "adds hooks to Claude Code's settings.json and keeps a copy of it; without the island questions stay in the terminal", zh: "向 Claude Code 的 settings.json 添加钩子并保留副本", tw: "在 Claude Code 的 settings.json 加入掛鉤並保留備份", es: "añade hooks a settings.json de Claude Code y guarda una copia", uk: "додає хуки в settings.json Claude Code і зберігає копію")),
-        toggle(t!("Показывать процессор, память, видеокарту и сеть", "Show the processor, memory, graphics card and network", ja: "プロセッサ、メモリ、GPU、ネットワークを表示", pt: "Mostrar o processador, a memória, a placa de vídeo e a rede", zh: "显示处理器、内存、显卡和网络", cs: "Zobrazit procesor, paměť, grafickou kartu a síť", es: "Mostrar el procesador, la memoria, la GPU y la red", de: "Prozessor, Arbeitsspeicher, Grafikkarte und Netzwerk anzeigen", fr: "Afficher le processeur, la mémoire, la carte graphique et le réseau", tr: "İşlemciyi, belleği, ekran kartını ve ağı göster", tw: "顯示處理器、記憶體、顯示卡和網路", ko: "프로세서, 메모리, 그래픽 카드, 네트워크 표시", uk: "Показувати процесор, пам'ять, відеокарту і мережу"), crate::opt(Opt::IslandStats) != 0, || {
+        toggle(t!("Показывать процессор, память, видеокарту и сеть", "Show the processor, memory, graphics card and network", ja: "プロセッサ、メモリ、GPU、ネットワークを表示", pt: "Mostrar o processador, a memória, a placa de vídeo e a rede", zh: "显示处理器、内存、显卡和网络", cs: "Zobrazit procesor, paměť, grafickou kartu a síť", es: "Mostrar el procesador, la memoria, la GPU y la red", de: "Prozessor, Arbeitsspeicher, Grafikkarte und Netzwerk anzeigen", fr: "Afficher le processeur, la mémoire, la carte graphique et le réseau", tr: "İşlemciyi, belleği, ekran kartını ve ağı göster", tw: "顯示處理器、記憶體、顯示卡和網路", ko: "프로세서, 메모리, 그래픽 카드, 네트워크 표시", uk: "Показувати процесор, пам'ять, відеокарту і мережу"), crate::opt_smooth(Opt::IslandStats), || {
             flip(Opt::IslandStats);
             island::update();
         }),

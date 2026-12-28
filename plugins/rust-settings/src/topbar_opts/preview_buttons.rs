@@ -1,6 +1,6 @@
 //! Miniature Buttons & widgets live preview with real Segoe Fluent/MDL2 icons and dividers.
 
-use super::read_opt;
+use super::{read_opt, smooth_on, smooth_value};
 use crate::*;
 use winrust_common::style as st;
 
@@ -8,7 +8,7 @@ pub(super) unsafe fn paint_buttons(dc: HDC, ink: &mut Ink, b: RECT, t: &Theme, p
     let (sl, al, sf) = (st::start_left(), st::align_left(), read_opt("topbar-start-first.txt") != 0);
     let (ss, stv, rb) = (read_opt("topbar-no-search.txt") == 0, read_opt("topbar-no-taskview.txt") == 0, read_opt("topbar-recycle-bin.txt") != 0);
     let wide = ss && read_opt("topbar-search-pill.txt") != 0;
-    let (cpu, mem, gpu, net) = (read_opt("topbar-widget-cpu.txt"), read_opt("topbar-widget-memory.txt") != 0, read_opt("topbar-widget-gpu.txt") != 0, read_opt("topbar-widget-network.txt") != 0);
+    let (cpu, mem, gpu, net) = (smooth_value("topbar-widget-cpu.txt"), smooth_on("topbar-widget-memory.txt"), read_opt("topbar-widget-gpu.txt") != 0, smooth_on("topbar-widget-network.txt"));
     let (compact, show_net, show_vol) = (read_opt("topbar-compact-stats.txt") != 0, read_opt("topbar-no-network.txt") == 0, read_opt("topbar-no-sound.txt") == 0);
     let order = super::position_ui::POWER_ORDERS[read_opt("topbar-power-order.txt").min(5) as usize];
     let p_glyphs = ["\u{E777}", "\u{E823}", "\u{E7E8}"];

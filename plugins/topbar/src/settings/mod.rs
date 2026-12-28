@@ -68,12 +68,8 @@ impl Row {
 fn head(label: &str) -> Row {
     Row::new(label, Kind::Head, |_| {})
 }
-fn radio(label: impl Into<String>, on: bool, f: impl Fn() + 'static) -> Row {
-    Row::new(label, Kind::Radio(on), move |_| f())
-}
-fn toggle(label: impl Into<String>, on: bool, f: impl Fn() + 'static) -> Row {
-    Row::new(label, Kind::Toggle(on), move |_| f())
-}
+fn radio(label: impl Into<String>, on: bool, f: impl Fn() + 'static) -> Row { Row::new(label, Kind::Radio(on), move |_| f()) }
+fn toggle(label: impl Into<String>, on: bool, f: impl Fn() + 'static) -> Row { Row::new(label, Kind::Toggle(on), move |_| f()) }
 fn choice<T: Copy + PartialEq + 'static>(label: &str, opts: &[(T, String)], cur: T, f: impl Fn(T) + 'static) -> Row {
     let vals: Vec<T> = opts.iter().map(|o| o.0).collect();
     Row::new(label, Kind::Choice(opts.iter().map(|o| o.1.clone()).collect(), vals.iter().position(|&v| v == cur)), move |i| {
@@ -82,8 +78,9 @@ fn choice<T: Copy + PartialEq + 'static>(label: &str, opts: &[(T, String)], cur:
         }
     })
 }
-fn flip(o: Opt) {
-    crate::set_opt(o, (crate::opt(o) == 0) as u32);
+fn flip(o: Opt) { // Smooth defaults are on while untouched (raw 0): flip the state the user sees, so one click writes the explicit 0 that turns it off
+    let on = if crate::smooth_default_opt(o) { crate::opt_smooth(o) } else { crate::opt(o) != 0 };
+    crate::set_opt(o, (!on) as u32);
 }
 
 /// Where a name longer than its place has slid to at `ms`: out to the end of its room and back, at 24 px a

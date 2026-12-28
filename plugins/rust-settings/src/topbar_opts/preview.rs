@@ -171,7 +171,7 @@ unsafe fn paint_clock(dc: HDC, ink: &mut Ink, b: RECT, t: &Theme, p: &dyn Fn(i32
 }
 
 unsafe fn paint_island(dc: HDC, ink: &mut Ink, b: RECT, t: &Theme, p: &dyn Fn(i32) -> i32, rd: &dyn Fn(i32) -> i32) {
-    let on = read_opt("topbar-island.txt") != 0;
+    let on = super::smooth_on("topbar-island.txt");
     let notch = read_opt("topbar-island-notch.txt") != 0;
     let rest = island_rest();
     let f = clock_format();

@@ -47,7 +47,7 @@ pub(crate) fn go_cards() { VIEW.set(TopbarView::Home); }
 pub(crate) fn close_view() { VIEW.set(if VIEW.get() == TopbarView::BarMenu { TopbarView::More } else { TopbarView::Home }); }
 
 fn island_pill() -> (bool, &'static str) {
-    if read_opt("topbar-island.txt") != 0 {
+    if super::smooth_on("topbar-island.txt") {
         if read_opt("topbar-island-notch.txt") != 0 {
             (true, t!("Вырез", "Notch", zh: "刘海", tw: "瀏海", es: "Muesca", ja: "ノッチ", pt: "Entalhe", uk: "Виріз", fr: "Encoche", de: "Notch", tr: "Çentik"))
         } else {

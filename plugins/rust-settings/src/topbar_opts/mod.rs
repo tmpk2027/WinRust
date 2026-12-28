@@ -72,9 +72,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (78, "topbar-no-emoji.txt", true),
 ];
 
-fn appdata_dir() -> Option<PathBuf> {
-    std::env::var_os("APPDATA").map(PathBuf::from)
-}
+fn appdata_dir() -> Option<PathBuf> { std::env::var_os("APPDATA").map(PathBuf::from) }
 
 fn read_opt_in(dir: &std::path::Path, name: &str) -> Option<u32> {
     std::fs::read_to_string(dir.join(name)).ok().and_then(|s| s.trim().parse().ok())
@@ -92,6 +90,12 @@ fn write_opt_in(dir: &std::path::Path, name: &str, v: u32) {
 pub(super) fn read_opt(name: &str) -> u32 {
     appdata_dir().and_then(|d| read_opt_in(&d, name)).unwrap_or(0)
 }
+
+/// Smooth/Glow turn the Smooth-default options on while their file is absent (topbar's `opt_smooth`): switches show that effective state, else they read off while the pill shows and the first click only writes 1 (still on).
+pub(super) fn smooth_style() -> bool { matches!(winrust_common::style::style(), winrust_common::style::Style::Smooth | winrust_common::style::Style::Glow) }
+pub(super) fn smooth_on_in(dir: &std::path::Path, name: &str, smooth: bool) -> bool { match read_opt_in(dir, name) { Some(v) => v != 0, None => smooth && SMOOTH_DEFAULT_FILES.contains(&name) } }
+pub(super) fn smooth_on(name: &str) -> bool { appdata_dir().is_some_and(|d| smooth_on_in(&d, name, smooth_style())) }
+pub(super) fn smooth_value(name: &str) -> u32 { if smooth_on(name) { read_opt(name).max(1) } else { 0 } } // untouched in Smooth reads as on (1), never off
 
 pub(super) fn write_opt(name: &str, v: u32, hint: usize) {
     if let Some(d) = appdata_dir() {
@@ -126,15 +130,13 @@ pub(super) fn alerts_enabled(setting: u32, island: bool) -> bool {
 
 pub(super) fn island_rest() -> u32 {
     let Some(d) = appdata_dir() else { return 0 };
-    resolve_island_rest(
-        read_opt_in(&d, "topbar-island-rest.txt"),
-        read_opt_in(&d, "topbar-island-slim.txt"),
-        read_opt_in(&d, "topbar-island-keep-open.txt"),
-    ).min(2)
+    let (rest, slim, keep) = (read_opt_in(&d, "topbar-island-rest.txt"), read_opt_in(&d, "topbar-island-slim.txt"), read_opt_in(&d, "topbar-island-keep-open.txt"));
+    if smooth_style() && rest.is_none() && slim.is_none() && keep.is_none() { return 2; } // untouched in Smooth/Glow: rests as the clock pill (topbar's rest_mode)
+    resolve_island_rest(rest, slim, keep).min(2)
 }
 
 pub(super) fn island_hud_on() -> bool {
-    alerts_enabled(read_opt("topbar-island-quiet.txt"), read_opt("topbar-island.txt") != 0)
+    alerts_enabled(read_opt("topbar-island-quiet.txt"), smooth_on("topbar-island.txt"))
 }
 
 /// Binary 4-byte clock format shared with `topbar/src/settings/clock_format.rs`.
@@ -194,7 +196,7 @@ pub(super) fn toggle_start_power_in(dir: &std::path::Path, power_id: u8) -> u32 
 
 pub(super) fn flag_state(id: u8) -> Option<bool> {
     let on = match id {
-        0 => read_opt("topbar-island.txt") != 0,
+        0 => smooth_on("topbar-island.txt"),
         1 => island_hud_on(),
         47 => read_opt("topbar-prtsc-region.txt") == 1,
         49 => read_opt("topbar-shot-no-clipboard.txt") == 0,
@@ -209,8 +211,7 @@ pub(super) fn flag_state(id: u8) -> Option<bool> {
         START_POWER_FLAG_BASE..=96 => appdata_dir().is_none_or(|d| start_power_shown_in(&d, id - START_POWER_FLAG_BASE)),
         _ => {
             let &(_, file, inv) = FLAGS.iter().find(|f| f.0 == id as usize)?;
-            let v = read_opt(file);
-            if inv { v == 0 } else { v != 0 }
+            if SMOOTH_DEFAULT_FILES.contains(&file) { smooth_on(file) } else if inv { read_opt(file) == 0 } else { read_opt(file) != 0 }
         }
     };
     Some(on)
@@ -224,7 +225,7 @@ pub(crate) fn toggle_flag(id: u8) {
             if read_opt("topbar-island-quiet.txt") == 0 {
                 write_opt("topbar-island-quiet.txt", if island_hud_on() { 2 } else { 1 }, 0);
             }
-            write_opt("topbar-island.txt", (read_opt("topbar-island.txt") == 0) as u32, 0);
+            write_opt("topbar-island.txt", (!smooth_on("topbar-island.txt")) as u32, 0);
         }
         1 => write_opt("topbar-island-quiet.txt", if island_hud_on() { 1 } else { 2 }, 0),
         47 => write_opt("topbar-prtsc-region.txt", if read_opt("topbar-prtsc-region.txt") == 1 { 2 } else { 1 }, 0),
@@ -259,14 +260,14 @@ pub(crate) fn toggle_flag(id: u8) {
         }
         _ => {
             let Some(&(_, file, _)) = FLAGS.iter().find(|f| f.0 == id as usize) else { return };
-            write_opt(file, (read_opt(file) == 0) as u32, 0);
+            // flip the effective state: an untouched Smooth default is on, one click writes explicit 0
+            let on = if SMOOTH_DEFAULT_FILES.contains(&file) { smooth_on(file) } else { read_opt(file) != 0 };
+            write_opt(file, (!on) as u32, 0);
         }
     }
 }
 
-pub(super) fn flag_fn<const ID: u8>() -> Option<bool> {
-    flag_state(ID)
-}
+pub(super) fn flag_fn<const ID: u8>() -> Option<bool> { flag_state(ID) }
 
 pub(crate) fn choice_value<const ID: u8>() -> String {
     let (mut list, cur) = choices(ID);
@@ -285,9 +286,7 @@ pub(crate) fn choose(id: u8, i: usize) {
     sections::choose(id, i);
 }
 
-pub(crate) fn rows() -> Vec<Row> {
-    sections::rows_for(cards::current_view())
-}
+pub(crate) fn rows() -> Vec<Row> { sections::rows_for(cards::current_view()) }
 
 #[cfg(test)]
 mod tests {
@@ -328,6 +327,23 @@ mod tests {
             write_opt_in(&dir, name, 0);
             assert_eq!(read_opt_in(&dir, name), Some(0), "{name}");
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn smooth_defaults_show_on_and_one_click_turns_them_off() {
+        let dir = std::env::temp_dir().join(format!("wr_smooth_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in SMOOTH_DEFAULT_FILES {
+            assert!(smooth_on_in(&dir, name, true), "{name} untouched in Smooth is on");
+            assert!(!smooth_on_in(&dir, name, false), "{name} untouched elsewhere is off");
+            write_opt_in(&dir, name, 0); // one click off: explicit 0, stays off
+            assert!(!smooth_on_in(&dir, name, true), "{name}");
+            write_opt_in(&dir, name, 1);
+            assert!(smooth_on_in(&dir, name, true), "{name}");
+        }
+        assert!(!smooth_on_in(&dir, "topbar-widget-gpu.txt", true)); // not a Smooth default
         let _ = std::fs::remove_dir_all(&dir);
     }
 

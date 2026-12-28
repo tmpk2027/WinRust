@@ -5,8 +5,10 @@ use super::*;
 
 mod launch;
 mod nav;
+mod runas;
 pub(super) use launch::*;
 pub(super) use nav::*;
+pub(super) use runas::{run_verb, script_verbs};
 
 /// The toolbar's New menu. `at`: the screen point under the button (None: at the pointer).
 pub(super) fn new_menu(h: HWND, at: Option<POINT>) {
@@ -121,31 +123,6 @@ pub(super) fn rename_label() -> &'static str { t!("Переименовать", 
 /// The switch in the folder menu and in the desktop's View menu (#1425).
 pub(super) fn full_menu_label() -> &'static str {
     t!("Полное меню Windows по правому щелчку", "Show the full Windows menu on right-click", ja: "右クリックで Windows の完全なメニューを表示", pt: "Mostrar o menu completo do Windows ao clicar com o botão direito", zh: "右键单击时显示完整的 Windows 菜单", es: "Mostrar el menú completo de Windows al hacer clic derecho", de: "Beim Rechtsklick das vollständige Windows-Menü anzeigen", fr: "Afficher le menu Windows complet au clic droit", tr: "Sağ tıklamada tam Windows menüsünü göster", tw: "按一下滑鼠右鍵時顯示完整的 Windows 功能表", ko: "마우스 오른쪽 단추를 클릭하면 전체 Windows 메뉴 표시", uk: "Повне меню Windows за правим клацанням")
-}
-
-/// (offers "Run as administrator", offers "Edit"), by extension: the types Windows registers those verbs for.
-fn script_verbs(path: &Path) -> (bool, bool) {
-    let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
-    let script = matches!(ext.as_str(), "bat" | "cmd" | "ps1");
-    (matches!(ext.as_str(), "bat" | "cmd" | "exe" | "msc"), script)
-}
-
-fn run_verb(h: HWND, path: &Path, verb: &str) {
-    // edit / run as administrator / PowerShell: the file's own folder, and a plain word when it is gone
-    let base = std::env::current_dir().unwrap_or_default();
-    let path = sh::normalize_shell_path(path, &base);
-    if !sh::missing_paths(std::slice::from_ref(&path), &base, |p| crate::exact::symlink_metadata(p).is_ok()).is_empty() {
-        let names = path.to_string_lossy();
-        return warn(h, &tf!("Не удалось найти файл: {names}. Возможно, его переместили или удалили. Обновите список и попробуйте ещё раз.", "Couldn't find the file: {names}. It may have been moved or deleted. Refresh the list and try again.", ja: "ファイルが見つかりません: {names}。移動または削除された可能性があります。一覧を更新して、もう一度お試しください。", pt: "Não foi possível encontrar o arquivo: {names}. Ele pode ter sido movido ou excluído. Atualize a lista e tente de novo.", zh: "找不到这个文件：{names}。它可能已被移动或删除。刷新列表后再试一次。", es: "No se encontró el archivo: {names}. Puede que se haya movido o eliminado. Actualiza la lista e inténtalo de nuevo.", de: "Die Datei wurde nicht gefunden: {names}. Sie wurde vielleicht verschoben oder gelöscht. Aktualisieren Sie die Liste und versuchen Sie es erneut.", fr: "Fichier introuvable : {names}. Il a peut-être été déplacé ou supprimé. Actualisez la liste et réessayez.", tr: "Dosya bulunamadı: {names}. Taşınmış veya silinmiş olabilir. Listeyi yenileyip tekrar deneyin.", tw: "找不到這個檔案：{names}。它可能已被移動或刪除。重新整理清單後再試一次。", ko: "파일을 찾을 수 없습니다: {names}. 이동되었거나 삭제되었을 수 있습니다. 목록을 새로 고친 뒤 다시 시도하세요.", uk: "Не вдалося знайти файл: {names}. Можливо, його перемістили або видалили. Оновіть список і спробуйте ще раз."));
-    }
-    let (f, v) = (w(&path.to_string_lossy()), w(verb));
-    let dir = path.parent().map(|d| w(&d.to_string_lossy()));
-    let mut sei: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
-    sei.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
-    sei.hwnd = h;
-    sei.lpVerb = v.as_ptr(); sei.lpFile = f.as_ptr(); sei.nShow = SW_SHOWNORMAL;
-    sei.lpDirectory = dir.as_ref().map_or(ptr::null(), |d| d.as_ptr());
-    unsafe { ShellExecuteExW(&mut sei) }; // failures and a refused UAC prompt are reported by the Shell itself
 }
 
 /// The folder `item` is worked on in. A search hit lies anywhere, not in `dir`, the folder the search started from. Elsewhere it

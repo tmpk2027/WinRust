@@ -145,7 +145,7 @@ pub(super) fn shell_verb_is_read_only(verb: &str) -> bool {
         "open" | "openas" | "openwith" | "opennew" | "opencontaining" | "explore" | "find" |
         "properties" | "copy" | "cut" | "copyaspath" | "print" | "printto" | "preview" | "share" |
         "pintohome" | "unpinfromhome" | "pintostart" | "unpinfromstart" | "pin" | "unpin" |
-        "link" | "edit" | "play" | "browse" | "select" | "view" | "refresh" | "customize" | "tiles" | "window"
+        "link" | "edit" | "play" | "browse" | "select" | "view" | "refresh" | "customize" | "tiles" | "window" | "runas" | "windows.powershell.run"
     )
 }
 

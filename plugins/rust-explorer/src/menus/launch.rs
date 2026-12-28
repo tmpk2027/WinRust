@@ -70,7 +70,10 @@ pub(crate) fn open_admin(h: HWND, dir: &Path, ps: bool) {
     sei.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
     sei.hwnd = h;
     sei.lpVerb = v.as_ptr(); sei.lpFile = f.as_ptr(); sei.lpParameters = a.as_ptr(); sei.lpDirectory = cwd.as_ptr(); sei.nShow = SW_SHOWNORMAL;
-    unsafe { ShellExecuteExW(&mut sei) }; // "No" in the prompt: nothing opens, nothing to report
+    sei.fMask = 0x0000_0100 | 0x0000_0400; // SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI: we report a refusal ourselves
+    let ok = unsafe { SetForegroundWindow(h); ShellExecuteExW(&mut sei) != 0 };
+    // "No" in the UAC prompt is not an error; anything else used to fail in silence
+    if !ok && unsafe { GetLastError() } != ERROR_CANCELLED { cant_start(h, &exe.to_string_lossy()); }
 }
 
 pub(crate) fn cmd_admin_label() -> &'static str { t!("Открыть cmd от имени администратора", "Open cmd as administrator", ja: "管理者としてコマンド プロンプトを開く", pt: "Abrir cmd como administrador", zh: "以管理员身份打开命令提示符", es: "Abrir cmd como administrador", de: "cmd als Administrator öffnen", fr: "Ouvrir l’invite de commandes en tant qu’administrateur", tr: "cmd'yi yönetici olarak aç", tw: "以系統管理員身分開啟命令提示字元", uk: "Відкрити cmd від імені адміністратора") }
@@ -136,6 +139,28 @@ pub(crate) fn link_path(lnk: &Path) -> Option<PathBuf> {
     }
 }
 
+/// A shortcut's target, its arguments and its working folder (empty when it sets none):
+/// starting the target directly, as the elevated fallback does, must keep all three.
+pub(crate) fn link_details(lnk: &Path) -> Option<(PathBuf, String, PathBuf)> {
+    use windows::{core::{Interface, PCWSTR}, Win32::{System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, IPersistFile, STGM_READ}, UI::Shell::{IShellLinkW, ShellLink}}};
+    if !lnk.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")) { return None; }
+    unsafe {
+        let l: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
+        l.cast::<IPersistFile>().ok()?.Load(PCWSTR(w(&lnk.to_string_lossy()).as_ptr()), STGM_READ).ok()?;
+        let text = |get: &dyn Fn(&mut [u16]) -> windows::core::Result<()>| {
+            let mut b = [0u16; 1024];
+            if get(&mut b).is_err() { return String::new(); }
+            let n = b.iter().position(|&c| c == 0).unwrap_or(b.len());
+            String::from_utf16_lossy(&b[..n])
+        };
+        let target = text(&|b| l.GetPath(b, ptr::null_mut(), 0));
+        if target.is_empty() { return None; }
+        let args = text(&|b| l.GetArguments(b));
+        let work = text(&|b| l.GetWorkingDirectory(b));
+        Some((PathBuf::from(target), args, PathBuf::from(work)))
+    }
+}
+
 /// Opens a folder window on `target`'s folder with it selected (the file manager's own `/select` command line).
 pub(crate) fn show_in_folder(target: &Path) {
     use std::os::windows::process::CommandExt;
@@ -172,7 +197,7 @@ mod launch_tests {
     #[test]
     fn scripts_and_programs_get_their_verbs() {
         assert_eq!(super::super::script_verbs(Path::new(r"C:\a\x.BAT")), (true, true));
-        assert_eq!(super::super::script_verbs(Path::new("x.ps1")), (false, true));
+        assert_eq!(super::super::script_verbs(Path::new("x.ps1")), (true, true));
         assert_eq!(super::super::script_verbs(Path::new("x.exe")), (true, false));
         assert_eq!(super::super::script_verbs(Path::new("x.txt")), (false, false));
     }

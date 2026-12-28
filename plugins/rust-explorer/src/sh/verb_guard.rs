@@ -53,3 +53,16 @@ fn print_portable(hwnd: HWND, paths: &[PathBuf], verb: &str) {
     }
 }
 
+/// Verbs answered by WinRust itself on the main thread instead of `InvokeCommand` from the
+/// menu's worker/host window: "properties" failed from there, and "runas" needs its UAC prompt
+/// owned by the foreground window, not by a thread that is about to exit. One selected file only.
+pub(super) fn intercepted_verb(target: &MenuTarget, verb: Option<&str>) -> Option<u32> {
+    if target.paths().len() != 1 { return None; }
+    match verb {
+        Some("runas") => Some(crate::MENU_RUNAS),
+        Some("edit") => Some(crate::MENU_EDIT),
+        Some("windows.powershell.run") => Some(crate::MENU_PS_RUN),
+        _ => None,
+    }
+}
+

@@ -1,18 +1,13 @@
 use std::{ffi::c_void, path::PathBuf};
 use windows::{core::*, Win32::{Foundation::*, System::Ole::*, UI::{Shell::*, WindowsAndMessaging::*}}};
-use super::{is_portable, verb_guard::preflight, bg_menu::folder_bg_context_menu, clip::selection_ui, menu_util::{CMIC_MASK_ASYNCOK, CMIC_MASK_NOASYNC, QUERY_TIMEOUT_MS, MenuMessages, SHELL_MENU_BUSY, MENU_HOST_REG, MenuMessagesGuard, strip_system_zip, hide_shell_pins, insert_extra_items, MenuChoice, command_verb, shell_verb_is_read_only, invoke_shell_verb, menu_host_proc, normalize_shell_path, selection_dir}};
+use super::{is_portable, verb_guard::{intercepted_verb, preflight}, bg_menu::folder_bg_context_menu, clip::selection_ui, menu_util::{CMIC_MASK_ASYNCOK, CMIC_MASK_NOASYNC, QUERY_TIMEOUT_MS, MenuMessages, SHELL_MENU_BUSY, MENU_HOST_REG, MenuMessagesGuard, strip_system_zip, hide_shell_pins, insert_extra_items, MenuChoice, command_verb, shell_verb_is_read_only, invoke_shell_verb, menu_host_proc, normalize_shell_path, selection_dir}};
 #[cfg(test)]
 use super::{clip::ui, menu_util::is_plain_command};
 
-pub(super) enum MenuTarget {
-    Selection(Vec<PathBuf>),
-    FolderBg(PathBuf),
-}
+pub(super) enum MenuTarget { Selection(Vec<PathBuf>), FolderBg(PathBuf) }
 
 impl MenuTarget {
-    fn is_portable(&self) -> bool {
-        matches!(self, Self::Selection(paths) if paths.iter().any(is_portable))
-    }
+    fn is_portable(&self) -> bool { matches!(self, Self::Selection(paths) if paths.iter().any(is_portable)) }
     unsafe fn context_menu(&self, hwnd: HWND, desktop: bool) -> Result<IContextMenu> {
         match self {
             Self::Selection(paths) => selection_ui(hwnd, paths, desktop),
@@ -24,9 +19,7 @@ impl MenuTarget {
         if shift { base | CMF_EXTENDEDVERBS } else { base }
     }
     fn extra_at_bottom(&self) -> bool { matches!(self, Self::FolderBg(_)) }
-    fn intercept_properties(&self) -> bool {
-        match self { Self::Selection(paths) => !paths.is_empty(), Self::FolderBg(_) => true }
-    }
+    fn intercept_properties(&self) -> bool { match self { Self::Selection(paths) => !paths.is_empty(), Self::FolderBg(_) => true } }
     /// The verb's working folder: the files' own folder (see `selection_dir`); none was the print bug.
     pub(super) fn invoke_dir(&self) -> Option<PathBuf> {
         let base = std::env::current_dir().unwrap_or_default();
@@ -63,6 +56,7 @@ unsafe fn show_inline(hwnd: HWND, target: &MenuTarget, extra: &[(u32, &str)], pt
                 return Ok(MenuChoice::Custom(crate::MENU_PROPERTIES));
             }
             let verb = command_verb(&cm, id); // always: print and friends are checked before they run
+            if let Some(custom) = intercepted_verb(target, verb.as_deref()) { return Ok(MenuChoice::Custom(custom)); }
             match verb.as_deref() {
                 Some("delete") if undoable => return Ok(MenuChoice::Delete),
                 Some("rename") if undoable => return Ok(MenuChoice::Rename),
@@ -233,6 +227,10 @@ pub(super) fn show_target(h: *mut c_void, target: MenuTarget, extra: &[(u32, &st
                 return;
             }
             let verb = command_verb(&cm, id); // always: print and friends are checked before they run
+            if let Some(custom) = intercepted_verb(&target, verb.as_deref()) {
+                if GetForegroundWindow() == host { let _ = SetForegroundWindow(HWND(main_raw as *mut c_void)); }
+                signal(Ok(MenuChoice::Custom(custom))); return;
+            }
             let intercepted = match verb.as_deref() {
                 Some("delete") if undoable => Some(MenuChoice::Delete),
                 Some("rename") if undoable => Some(MenuChoice::Rename),

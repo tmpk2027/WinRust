@@ -15,6 +15,7 @@ fn icon_top_left(list: HWND, row: usize, px: i32) -> (i32, i32) {
 }
 
 pub(crate) fn hide_preview_ghost(list: HWND) {
+    PREVIEW.with_borrow_mut(|p| if let Some(p) = p { p.last = None; }); // re-entering at the same cells must paint again
     if !list.is_null() { unsafe { desk_alpha::set_drag_ghost(list, None); } }
 }
 
@@ -47,7 +48,7 @@ pub fn drag_preview_begin(list: HWND) {
         sys_idx: row_icon(row),
         link: crate::desktop_arrow_shown() && ST.with_borrow(|st| st.rows.get(row).is_some_and(|r| desk_arrow::is_shortcut_name(&r.name))),
     }).collect();
-    PREVIEW.with_borrow_mut(|p| *p = Some(DragPreview { grid, items, taken }));
+    PREVIEW.with_borrow_mut(|p| *p = Some(DragPreview { grid, items, taken, last: None }));
 }
 
 /// Recompute the snapped target cells from the pointer and paint ghost icons exactly there.
@@ -72,12 +73,19 @@ pub(crate) fn drag_update_preview_at(at: (i32, i32)) {
         let is_selected = (put(list, LVM_GETITEMSTATE, tgt as usize, LVIS_SELECTED as isize) as u32 & LVIS_SELECTED) != 0;
         if !is_selected {
             let target = ST.with_borrow(|st| st.rows.get(tgt as usize).is_some_and(|r| !r.hdr && (r.dir || r.name == BIN || sh::takes_files(Path::new(&r.name)))));
-            if target { hide_preview_ghost(list); return; }
+            if target {
+                PREVIEW.with_borrow_mut(|p| if let Some(p) = p { p.last = None; });
+                hide_preview_ghost(list); return;
+            }
         }
     }
-    let ghost = PREVIEW.with_borrow(|p| {
-        let p = p.as_ref()?;
+    let ghost = PREVIEW.with_borrow_mut(|p| {
+        let p = p.as_mut()?;
         let (dx, dy) = (pt.x - from.0, pt.y - from.1);
+        // DragOver fires at pointer rate; the snapped ghost only changes when a desired cell does.
+        let desired: Vec<(i32, i32)> = p.items.iter().map(|item| p.grid.nearest((item.cell.0 + dx, item.cell.1 + dy))).collect();
+        if p.last.as_ref() == Some(&desired) { return None; }
+        p.last = Some(desired);
         let mut taken = p.taken.clone();
         let cells: Vec<(i32, i32)> = p.items.iter().map(|item| item.cell).collect();
         let targets = placed_targets(&p.grid, &cells, dx, dy, &mut taken);
@@ -92,6 +100,8 @@ pub(crate) fn drag_update_preview_at(at: (i32, i32)) {
         }
         Some(desk_alpha::DragGhost { icons })
     });
+    // None with a live preview = desired cells unchanged, the ghost on screen is already right
+    if ghost.is_none() && PREVIEW.with_borrow(|p| p.is_some()) { return; }
     let ghost = ghost.filter(|g| !g.icons.is_empty());
     unsafe { desk_alpha::set_drag_ghost(list, ghost); }
 }

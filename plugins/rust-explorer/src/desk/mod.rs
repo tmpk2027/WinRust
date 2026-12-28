@@ -22,6 +22,9 @@ struct DragPreview {
     grid: Grid,
     items: Vec<DragItem>,
     taken: HashSet<(i32, i32)>,
+    /// The desired cells the ghost was last computed for: DragOver fires far oftener than the
+    /// snapped cells change, and recomputing (taken-set clone included) each time is pure waste.
+    last: Option<Vec<(i32, i32)>>,
 }
 
 thread_local! {
@@ -203,7 +206,14 @@ impl Grid {
     fn nearest(&self, (x, y): (i32, i32)) -> (i32, i32) { ((x + self.cx / 2).div_euclid(self.cx), (y + self.cy / 2).div_euclid(self.cy)) }
     /// Nearest cell to a position; None if it is on no monitor (one was unplugged or got smaller).
     fn cell(&self, p: (i32, i32)) -> Option<(i32, i32)> {
-        Some(self.nearest(p)).filter(|c| self.cells.contains(c))
+        // arithmetic membership (the same ranges Grid::new enumerates), not a scan of every cell:
+        // this runs per dragged icon on every DragOver
+        let c = self.nearest(p);
+        self.areas.iter().any(|&(l, t, r, b)| {
+            let (first, mut end) = ((l + self.cx - 1).div_euclid(self.cx), r.div_euclid(self.cx));
+            if first < end && (r - end * self.cx) * 6 >= self.cx * 5 { end += 1; } // the flush right-edge column
+            (first..end).contains(&c.0) && ((t + self.cy - 1).div_euclid(self.cy)..b.div_euclid(self.cy)).contains(&c.1)
+        }).then_some(c)
     }
     fn at(&self, (c, r): (i32, i32)) -> (i32, i32) { (self.edge.get(&(c, r)).copied().unwrap_or(c * self.cx), r * self.cy) }
     /// Free cell nearest to `want`; with no wish the first free one going down the columns, like Windows.

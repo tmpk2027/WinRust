@@ -5,7 +5,7 @@ use super::{async_drop, drop_util::{ask, hdrop_paths, create_shortcut}, drop::{f
 /// Files dropped onto a tab go into that tab's folder; held over another tab for a moment, that tab opens, so they
 /// can be dropped into its list (or a second window's) instead.
 #[implement(IDropTarget)]
-struct TabDrop { main: isize, chrome: isize, dragged: RefCell<Vec<PathBuf>>, right: std::cell::Cell<bool> }
+struct TabDrop { main: isize, chrome: isize, dragged: RefCell<Vec<PathBuf>>, right: std::cell::Cell<bool>, dir_ok: RefCell<Option<(usize, PathBuf, bool)>> }
 
 thread_local! { static OVER: std::cell::Cell<Option<(usize, std::time::Instant)>> = const { std::cell::Cell::new(None) }; }
 
@@ -18,7 +18,12 @@ impl TabDrop {
             crate::ui::tab_at(self.chrome as _, p.x, p.y)?
         };
         let dir = crate::ST.with(|c| c.try_borrow().ok().and_then(|s| s.tabs.get(i).map(|t| t.dir.clone())))?;
-        dir.is_dir().then_some((i, dir))
+        // DragOver fires at pointer rate: asking the disk is_dir() each time stutters the drag
+        let ok = match &*self.dir_ok.borrow() {
+            Some((j, d, ok)) if *j == i && *d == dir => *ok,
+            _ => { let ok = dir.is_dir(); *self.dir_ok.borrow_mut() = Some((i, dir.clone(), ok)); ok }
+        };
+        ok.then_some((i, dir))
     }
 
     fn over(&self, k: MODIFIERKEYS_FLAGS, pt: &POINTL, allowed: DROPEFFECT) -> DROPEFFECT {
@@ -97,7 +102,7 @@ impl IDropTarget_Impl for TabDrop_Impl {
 }
 
 pub fn register_tab_drop(chrome: *mut c_void, main: isize) -> Result<()> {
-    let t: IDropTarget = TabDrop { main, chrome: chrome as isize, dragged: Default::default(), right: Default::default() }.into();
+    let t: IDropTarget = TabDrop { main, chrome: chrome as isize, dragged: Default::default(), right: Default::default(), dir_ok: Default::default() }.into();
     unsafe { RegisterDragDrop(HWND(chrome), &t) }
 }
 

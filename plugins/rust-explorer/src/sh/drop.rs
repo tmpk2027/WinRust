@@ -3,7 +3,7 @@ use windows::{core::*, Win32::{Foundation::*, System::{Com::*, Ole::*, SystemSer
 use super::{async_drop, fileop::{has_shell_items, has_virtual_files, paste_data_object}, drop_util::{DropAt, handle_right_drop, hdrop_paths, takes_files, open_with_files, create_shortcut}};
 
 #[implement(IDropTarget)]
-struct DropT { main: isize, own: isize, dragged: std::cell::RefCell<Vec<PathBuf>>, pin: std::cell::Cell<bool>, pin_ok: std::cell::Cell<bool>, lit: std::cell::Cell<isize>, right: std::cell::Cell<bool>, helper: Option<IDropTargetHelper>, virtual_files: std::cell::Cell<bool> }
+struct DropT { main: isize, own: isize, dragged: std::cell::RefCell<Vec<PathBuf>>, pin: std::cell::Cell<bool>, pin_ok: std::cell::Cell<bool>, lit: std::cell::Cell<isize>, right: std::cell::Cell<bool>, helper: Option<IDropTargetHelper>, virtual_files: std::cell::Cell<bool>, last_offer: std::cell::Cell<Option<(i32, i32, u32, u32, u32)>> }
 
 pub(super) fn transfer(keys: MODIFIERKEYS_FLAGS, allowed: DROPEFFECT, paths: &[PathBuf], to: &std::path::Path) -> DROPEFFECT {
     DROPEFFECT(crate::drop_effect::choose(keys.0, allowed.0, paths, to))
@@ -68,7 +68,7 @@ impl DropT {
             it.stateMask = crate::LVIS_DROPHILITED;
             it.state = state;
             crate::put(list, crate::LVM_SETITEMSTATE, row as usize, &it as *const _ as isize);
-            crate::put(list, crate::LVM_REDRAWITEMS, row as usize, row);
+            if !crate::desk() { crate::put(list, crate::LVM_REDRAWITEMS, row as usize, row); } // desktop: set_drop_lit paints, a native redraw renders twice
         }
         if crate::desk() { unsafe { crate::desk_alpha::set_drop_lit(list, old, i) }; }
     }
@@ -78,6 +78,10 @@ impl DropT {
     }
 
     unsafe fn offer(&self, k: MODIFIERKEYS_FLAGS, pt: &POINTL, e: *mut DROPEFFECT) {
+        if let Some((x, y, keys, allowed, eff)) = self.last_offer.get() { // OLE repeats DragOver at one point: same answer
+            if (x, y, keys, allowed) == (pt.x, pt.y, k.0, unsafe { (*e).0 }) { unsafe { *e = DROPEFFECT(eff) }; return; }
+        }
+        let (keys, allowed) = (k.0, unsafe { (*e).0 });
         let to = self.target(pt);
         unsafe {
             *e = if self.pin.get() {
@@ -101,6 +105,7 @@ impl DropT {
                 }
             }
         };
+        self.last_offer.set(Some((pt.x, pt.y, keys, allowed, unsafe { (*e).0 })));
     }
     fn notify_drop(&self, o: &Ref<'_, IDataObject>, pt: &POINTL, eff: DROPEFFECT) {
         if let (Some(h), Ok(obj)) = (&self.helper, o.ok()) {
@@ -118,6 +123,7 @@ impl IDropTarget_Impl for DropT_Impl {
         if paths.is_empty() { if let Ok(obj) = o.ok() { async_drop::allow(obj); } } // a phone / virtual files: may land asynchronously
         *self.dragged.borrow_mut() = paths;
         self.right.set(k.contains(MK_RBUTTON));
+        self.last_offer.set(None);
         unsafe {
             self.offer(k, pt, e);
             if let (Some(h), Ok(obj)) = (&self.helper, o.ok()) {
@@ -138,6 +144,7 @@ impl IDropTarget_Impl for DropT_Impl {
         Ok(())
     }
     fn DragLeave(&self) -> Result<()> {
+        self.last_offer.set(None);
         self.unlight();
         if crate::desk::dragging() {
             let list = crate::ST.with_borrow(|st| st.list);
@@ -285,7 +292,7 @@ pub(super) fn restore_dropped(main: isize, paths: &[PathBuf], to: &Path) -> Resu
 
 pub fn register_drop(list: *mut c_void, main: isize) -> Result<()> {
     let helper = unsafe { CoCreateInstance::<_, IDropTargetHelper>(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER).ok() };
-    let t: IDropTarget = DropT { main, own: list as isize, dragged: Default::default(), pin: Default::default(), pin_ok: Default::default(), lit: std::cell::Cell::new(-1), right: Default::default(), helper, virtual_files: Default::default() }.into();
+    let t: IDropTarget = DropT { main, own: list as isize, dragged: Default::default(), pin: Default::default(), pin_ok: Default::default(), lit: std::cell::Cell::new(-1), right: Default::default(), helper, virtual_files: Default::default(), last_offer: Default::default() }.into();
     unsafe { RegisterDragDrop(HWND(list), &t) }
 }
 

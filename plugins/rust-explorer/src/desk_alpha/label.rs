@@ -158,33 +158,83 @@ pub(super) fn drag_ghost_bounds(g: &DragGhost, px: i32) -> Option<RECT> {
     (!rect_empty(bounds)).then_some(bounds)
 }
 
+/// Repaint `rects` (old and new positions of a moving thing) as separate dirty rects when their
+/// union bounding box would repaint far more than both together: a ghost jumping across the
+/// desktop otherwise repaints everything between its old and new cells, every frame.
+pub(super) unsafe fn render_rects(list: HWND, rects: &[RECT]) {
+    let rects: Vec<RECT> = rects.iter().copied().filter(|r| !rect_empty(*r)).collect();
+    if rects.is_empty() { return; }
+    let area = |r: &RECT| (r.right - r.left) as i64 * (r.bottom - r.top) as i64;
+    let union = rects.iter().fold(rects[0], |a, &b| rect_union(a, b));
+    if rects.len() > 1 && area(&union) > rects.iter().map(area).sum::<i64>() * 3 / 2 {
+        for r in rects { render_core(list, Some(r), None); }
+    } else {
+        render_core(list, Some(union), None);
+    }
+}
+
+thread_local! {
+    /// (bits, w, h, bitmap, graphics): the GDI+ wrapper of the surface, rebuilt only when it moves/resizes.
+    static GP_SURFACE: Cell<(usize, i32, i32, usize, usize)> = const { Cell::new((0, 0, 0, 0, 0)) };
+    static ALPHA_ATTRS: RefCell<Vec<(u32, usize)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The cached GDI+ graphics over the surface bits (null on failure). Creating the bitmap+graphics
+/// pair from scratch was part of every drag frame; the surface itself rarely moves.
+pub(super) unsafe fn gp_surface(bits: *mut u32, w: i32, h: i32) -> *mut GpGraphics {
+    let (b, cw, ch, bmp, g) = GP_SURFACE.get();
+    if b == bits as usize && cw == w && ch == h && g != 0 { return g as *mut GpGraphics; }
+    if g != 0 { GdipDeleteGraphics(g as *mut GpGraphics); }
+    if bmp != 0 { GdipDisposeImage(bmp as *mut GpImage); }
+    GP_SURFACE.set((0, 0, 0, 0, 0));
+    let mut bmp: *mut GpBitmap = ptr::null_mut();
+    if GdipCreateBitmapFromScan0(w, h, w * 4, PX_PARGB, bits as *mut u8, &mut bmp) != 0 || bmp.is_null() { return ptr::null_mut(); }
+    let mut g: *mut GpGraphics = ptr::null_mut();
+    if GdipGetImageGraphicsContext(bmp as *mut GpImage, &mut g) != 0 || g.is_null() {
+        GdipDisposeImage(bmp as *mut GpImage);
+        return ptr::null_mut();
+    }
+    GP_SURFACE.set((bits as usize, w, h, bmp as usize, g as usize));
+    g
+}
+
+/// A cached constant-alpha image attribute (the drag ghost at 0.72, cut files at 0.5): building
+/// one per icon per frame was pure churn. Never disposed; a handful live for the process.
+pub(super) unsafe fn alpha_attrs(alpha: f32) -> *mut GpImageAttributes {
+    let key = alpha.to_bits();
+    if let Some(ia) = ALPHA_ATTRS.with_borrow(|v| v.iter().find(|(k, _)| *k == key).map(|&(_, ia)| ia)) { return ia as *mut GpImageAttributes; }
+    let mut ia: *mut GpImageAttributes = ptr::null_mut();
+    if GdipCreateImageAttributes(&mut ia) != 0 || ia.is_null() { return ptr::null_mut(); }
+    let cm = ColorMatrix { m: [1.0,0.0,0.0,0.0,0.0, 0.0,1.0,0.0,0.0,0.0, 0.0,0.0,1.0,0.0,0.0, 0.0,0.0,0.0,alpha,0.0, 0.0,0.0,0.0,0.0,1.0] };
+    GdipSetImageAttributesColorMatrix(ia, ColorAdjustTypeBitmap, 1, &cm, ptr::null(), ColorMatrixFlagsDefault);
+    ALPHA_ATTRS.with_borrow_mut(|v| v.push((key, ia as usize)));
+    ia
+}
+
 pub unsafe fn set_drag_ghost(list: HWND, ghost: Option<DragGhost>) {
     let px = STATE.with_borrow(|s| s.icon_px.max(1));
     let same = STATE.with_borrow(|s| s.drag_ghost == ghost);
     if same { return; }
     let new_rect = ghost.as_ref().and_then(|g| drag_ghost_bounds(g, px));
     let old = STATE.with_borrow_mut(|s| std::mem::replace(&mut s.drag_ghost, ghost));
-    let mut dirty = new_rect.unwrap_or(RECT { left: 0, top: 0, right: 0, bottom: 0 });
-    if let Some(g) = old {
-        if let Some(r) = drag_ghost_bounds(&g, px) { dirty = rect_union(dirty, r); }
-    }
-    if !rect_empty(dirty) { render_core(list, Some(dirty), None); }
+    let old_rect = old.as_ref().and_then(|g| drag_ghost_bounds(g, px));
+    render_rects(list, &[old_rect.unwrap_or_default(), new_rect.unwrap_or_default()]);
 }
 
 /// The drop highlight moved from item `old` to item `new`: repaint only those two tiles.
 pub unsafe fn set_drop_lit(list: HWND, old: isize, new: isize) {
     let dirty = STATE.with_borrow_mut(|s| {
-        let mut dirty = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        let mut dirty = Vec::new();
         for it in s.items_mut() {
             let want = it.idx as isize == new;
             if it.drop_lit != want && (it.idx as isize == old || want) {
                 it.drop_lit = want;
-                dirty = rect_union(dirty, rect_inflate(it.tile, 6));
+                dirty.push(rect_inflate(it.tile, 6));
             }
         }
         dirty
     });
-    if !rect_empty(dirty) { render_core(list, Some(dirty), None); }
+    render_rects(list, &dirty);
 }
 
 pub unsafe fn attach(list: HWND) {

@@ -1,4 +1,4 @@
-use super::*; use super::label::{ensure_label, mark_surface_dirty, request_render}; use super::render::{render_core};
+use super::*; use super::label::{ensure_label, mark_surface_dirty, render_rects, request_render}; use super::render::{render_core};
 use std::mem::size_of;
 use crate::{desk, put, ui};
 use crate::wm::WM_DESK_RENDER;
@@ -250,8 +250,8 @@ pub(super) unsafe extern "system" fn desk_list_sub(h: HWND, m: u32, wp: WPARAM, 
             if desk::dragging() { return 0; } // no hover/hot-tracking repaints under the drag ghost
             let step = STATE.with_borrow_mut(|s| s.marquee.as_mut().map(|(st, cur)| { let old = norm_rect(*st, *cur); *cur = pt; (old, norm_rect(*st, pt), s.marquee_base.clone()) }));
             if let Some((old_r, new_r, base)) = step {
-                let d = rect_union(rect_union(rect_inflate(old_r, 3), rect_inflate(new_r, 3)), apply_item_sel(h, |it| rects_intersect(new_r, it.tile) || base.contains(&it.idx), true));
-                render_core(h, Some(d), None);
+                let sel_d = apply_item_sel(h, |it| rects_intersect(new_r, it.tile) || base.contains(&it.idx), true);
+                render_rects(h, &[rect_inflate(old_r, 3), rect_inflate(new_r, 3), sel_d]);
                 return 0;
             }
             let i = hit_item(h, pt);

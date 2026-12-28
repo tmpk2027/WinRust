@@ -1,11 +1,11 @@
 use super::*;
 use std::result::Result::Ok;
 use super::font::label_font_px;
-use super::label::{draw_crisp_marquee, ensure_label, request_render, surface_extent};
+use super::label::{alpha_attrs, draw_crisp_marquee, ensure_label, gp_surface, request_render, surface_extent};
 use super::edit_box::draw_edit_text;
 use super::rename::{blink_on, blink_start, blink_stop, box_for_text};
 use std::{mem::size_of, ptr};
-use crate::{ST, WALL, desk, put, shown_name, ui, desk_icons::{self, PX_PARGB, argb, draw_rounded_rect}};
+use crate::{ST, WALL, desk, put, shown_name, ui, desk_icons::{self, argb, draw_rounded_rect}};
 // ---------- Dirty-Rect Compositor ----------
 
 struct RenderGuard;
@@ -110,12 +110,8 @@ unsafe fn draw_link_arrow(g: *mut GpGraphics, x: i32, y: i32, px: i32, faded: bo
 
 /// An icon at half strength (a cut file waiting to be pasted).
 unsafe fn draw_faded(g: *mut GpGraphics, gp: *mut GpBitmap, x: i32, y: i32, px: i32) {
-    let mut ia: *mut GpImageAttributes = ptr::null_mut();
-    if GdipCreateImageAttributes(&mut ia) != 0 || ia.is_null() { return; }
-    let cm = ColorMatrix { m: [1.0,0.0,0.0,0.0,0.0, 0.0,1.0,0.0,0.0,0.0, 0.0,0.0,1.0,0.0,0.0, 0.0,0.0,0.0,0.5,0.0, 0.0,0.0,0.0,0.0,1.0] };
-    GdipSetImageAttributesColorMatrix(ia, ColorAdjustTypeBitmap, 1, &cm, ptr::null(), ColorMatrixFlagsDefault);
-    GdipDrawImageRectRectI(g, gp as *mut GpImage, x, y, px, px, 0, 0, px, px, UnitPixel, ia, 0, ptr::null_mut());
-    GdipDisposeImageAttributes(ia);
+    let ia = alpha_attrs(0.5);
+    if !ia.is_null() { GdipDrawImageRectRectI(g, gp as *mut GpImage, x, y, px, px, 0, 0, px, px, UnitPixel, ia, 0, ptr::null_mut()); }
 }
 
 pub(super) unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: Option<HDC>) {
@@ -184,7 +180,7 @@ pub(super) unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: 
             let thumb = it.thumb_path.as_ref().map_or(ptr::null_mut(), |p| crate::desk_thumbs::get(p, icon_px));
             if thumb.is_null() { let _ = desk_icons::ensure_cached(it.sys_idx, icon_px); }
             if it.link { let _ = crate::desk_arrow::ensure(icon_px); }
-            if let Some(p) = &it.thumb_path { crate::desk_thumbs::ensure(list, p, icon_px); }
+            if need_full { if let Some(p) = &it.thumb_path { crate::desk_thumbs::ensure(list, p, icon_px); } } // no new thumbnail loads mid-drag/hover
         }
     }
     if let Some(ghost) = &drag_ghost {
@@ -204,10 +200,8 @@ pub(super) unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: 
         let eff = if !was_ready { full } else { dirty };
         fill_bg_dirty(surf, eff, live, &cutouts);
 
-        let mut gpbmp: *mut GpBitmap = ptr::null_mut();
-        if GdipCreateBitmapFromScan0(cw, ch, cw * 4, PX_PARGB, surf.bits as *mut u8, &mut gpbmp) == 0 && !gpbmp.is_null() {
-            let mut g: *mut GpGraphics = ptr::null_mut();
-            if GdipGetImageGraphicsContext(gpbmp as *mut GpImage, &mut g) == 0 && !g.is_null() {
+        let g = gp_surface(surf.bits, cw, ch);
+        if !g.is_null() {
                 GdipSetClipRectI(g, eff.left, eff.top, eff.right - eff.left, eff.bottom - eff.top, CombineModeReplace);
                 GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
                 GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
@@ -246,10 +240,8 @@ pub(super) unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: 
                     if rects_intersect(rect_inflate(mr, 2), eff) { draw_crisp_marquee(g, mr, accent); }
                 }
                 if let Some(ghost) = &drag_ghost {
-                    let mut ia: *mut GpImageAttributes = ptr::null_mut();
-                    if GdipCreateImageAttributes(&mut ia) == 0 && !ia.is_null() {
-                        let cm = ColorMatrix { m: [1.0,0.0,0.0,0.0,0.0, 0.0,1.0,0.0,0.0,0.0, 0.0,0.0,1.0,0.0,0.0, 0.0,0.0,0.0,0.72,0.0, 0.0,0.0,0.0,0.0,1.0] };
-                        GdipSetImageAttributesColorMatrix(ia, ColorAdjustTypeBitmap, 1, &cm, ptr::null(), ColorMatrixFlagsDefault);
+                    let ia = alpha_attrs(0.72);
+                    if !ia.is_null() {
                         for icon in ghost.icons.iter().rev() {
                             let gp = desk_icons::get_cached(icon.sys_idx, icon_px);
                             if !gp.is_null() {
@@ -262,16 +254,13 @@ pub(super) unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: 
                                 }
                             }
                         }
-                        GdipDisposeImageAttributes(ia);
                     }
                 }
                 if let Some((br, ref txt, s0, s1)) = edit_snap {
                     draw_rounded_rect(g, br, 3.0, 0xEE1E_1E1E, Some((argb(235, accent), 1.5)));
                     draw_edit_text(g, txt, br, s0, s1, accent, blink_on());
                 }
-                GdipResetClip(g); GdipDeleteGraphics(g);
-            }
-            GdipDisposeImage(gpbmp as *mut GpImage);
+                GdipResetClip(g);
         }
         surf.ready = true;
 

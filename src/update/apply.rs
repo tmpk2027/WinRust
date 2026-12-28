@@ -160,7 +160,7 @@ pub(crate) fn autoupdate(approved: Option<&str>) -> Result<String, String> {
 /// (version.txt is this copy's own version), this copy replaces installed plugins that differ from the ones it carries,
 /// once per version (plugins.txt). A plugin updated by hand afterwards (`update`, a dev build) is left alone.
 pub(super) fn from_self(work: &Path) -> Result<String, String> {
-    let own = format!("v{}", env!("CARGO_PKG_VERSION"));
+    let own = format!("v{}", env!("WINRUST_VERSION"));
     let read = |f: &str| fs::read_to_string(home().join(f)).map(|s| s.trim().to_string()).unwrap_or_default();
     let me = env::current_exe().ok().and_then(|p| p.canonicalize().ok());
     if read("version.txt") != own || read("plugins.txt") == own || me != self_exe().canonicalize().ok() {

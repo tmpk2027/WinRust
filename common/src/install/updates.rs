@@ -172,16 +172,16 @@ pub fn friendly_update_error(raw: &str) -> String {
     }
     if lower.contains("returned error: 404") || lower.contains("http 404") {
         return t!(
-            "Ошибка обновления: файлы релиза не найдены на GitHub.",
-            "Update failed: Release files were not found on GitHub (404).",
+            "Ошибка обновления: у этой сборки нет подписанного релиза на GitHub, автообновление недоступно. Скачайте новый WinRust.exe вручную (https://github.com/tmpk2027/WinRust/releases или Actions) и запустите его поверх установленного.",
+            "Update failed: this build has no signed release on GitHub, so automatic update is unavailable. Download the newest WinRust.exe manually (https://github.com/tmpk2027/WinRust/releases or Actions) and run it over the installed one.",
             ja: "更新エラー: GitHub 上にリリースファイルが見つかりませんでした (404)。",
             pt: "Falha na atualização: arquivos da versão não encontrados no GitHub (404).",
-            zh: "更新失败：在 GitHub 上未找到发布文件 (404)。",
+            zh: "更新失败：这个版本在 GitHub 上没有带签名的发布包，自动更新用不了。请手动下载最新 WinRust.exe（https://github.com/tmpk2027/WinRust/releases 或 Actions 里的新包），直接运行覆盖安装即可。",
             es: "Error al actualizar: no se encontraron los archivos de la versión en GitHub (404).",
             de: "Update fehlgeschlagen: Release-Dateien wurden auf GitHub nicht gefunden (404).",
             fr: "Échec de la mise à jour : fichiers de version introuvables sur GitHub (404).",
             tr: "Güncelleme başarısız: Sürüm dosyaları GitHub’da bulunamadı (404).",
-            tw: "更新失敗：在 GitHub 上找不到發行檔案 (404)。",
+            tw: "更新失敗：這個版本在 GitHub 上沒有帶簽章的發行包，自動更新無法使用。請手動下載最新 WinRust.exe（https://github.com/tmpk2027/WinRust/releases 或 Actions 中的新包），直接執行覆蓋安裝即可。",
             ko: "업데이트 실패: GitHub에서 릴리스 파일을 찾을 수 없습니다 (404).", uk: "Помилка оновлення: файли релізу не знайдено на GitHub (404)."
         ).into();
     }
@@ -202,16 +202,16 @@ pub fn friendly_update_error(raw: &str) -> String {
     }
     if lower.contains("hash") || lower.contains("signature") || lower.contains("invalid sig") {
         return t!(
-            "Ошибка обновления: проверка подписи или хеша не пройдена.",
-            "Update failed: Verification failed (invalid signature or file hash).",
+            "Ошибка обновления: подпись релиза не совпала (у этой сборки нет подписанного релиза). Скачайте новый WinRust.exe вручную и запустите его поверх установленного.",
+            "Update failed: the release signature does not match (this build has no signed release). Download the newest WinRust.exe manually and run it over the installed one.",
             ja: "更新エラー: 署名またはハッシュの検証に失敗しました。",
             pt: "Falha na atualização: falha na verificação (assinatura ou hash inválido).",
-            zh: "更新失败：校验失败（签名或文件哈希无效）。",
+            zh: "更新失败：发布包签名对不上（这个版本没有带签名的发布包，自动更新用不了）。请手动下载最新 WinRust.exe，直接运行覆盖安装即可。",
             es: "Error al actualizar: falló la verificación (firma o hash no válido).",
             de: "Update fehlgeschlagen: Überprüfung fehlgeschlagen (ungültige Signatur oder Datei-Hash).",
             fr: "Échec de la mise à jour : échec de la vérification (signature ou hachage non valide).",
             tr: "Güncelleme başarısız: Doğrulama başarısız (geçersiz imza veya dosya karması).",
-            tw: "更新失敗：驗證失敗（簽章或檔案雜湊無效）。",
+            tw: "更新失敗：發行包簽章不符（這個版本沒有帶簽章的發行包，自動更新無法使用）。請手動下載最新 WinRust.exe，直接執行覆蓋安裝即可。",
             ko: "업데이트 실패: 검증에 실패했습니다 (잘못된 서명 또는 파일 해시).", uk: "Помилка оновлення: не пройдено перевірку підпису або хешу."
         ).into();
     }

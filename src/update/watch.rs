@@ -5,7 +5,7 @@ pub(crate) static NEWER: Mutex<Option<String>> = Mutex::new(None);
 
 /// This build's version. Not the installed one: an old WinRust.exe then called itself new and hid the update (#311).
 pub(crate) fn current() -> &'static str {
-    concat!("v", env!("CARGO_PKG_VERSION"))
+    concat!("v", env!("WINRUST_VERSION"))
 }
 
 /// Asks GitHub for the latest signed manifest (only to compare versions, nothing is installed); remembers a newer one in `NEWER`.

@@ -1,0 +1,197 @@
+//! Full removal (`rollback`) and the pre-install environment check. Components live in their own
+//! Program Files folders (topbar, rs-search, rtaskmgr, ...), not in Program Files\WinRust: that one
+//! holds only the installer copy and the journal. A removal that deletes just WinRust\ leaves every
+//! component, its task and its registry takeover behind, so rollback stops the update task first,
+//! uninstalls every plugin that is installed or merely left over, then sweeps the known folders and
+//! says plainly which path could not be deleted instead of reporting success.
+use crate::*;
+
+/// Something of the plugin is still there although its main exe is gone (an antivirus took it, a
+/// half-finished install): it must stay removable, or its task/IFEO/shell takeover is orphaned.
+pub(crate) fn leftovers(name: &str) -> bool {
+    let dir = match name {
+        // its uninstall replays the journal; the folder counts too (rs.exe may be gone, tasks stay)
+        "rust-search" => return program_files().join(r"WinRust\journal\rust-search.txt").is_file() || prog_dir().is_dir(),
+        "rtaskmgr-win32" => return tm_dir().is_dir() || tm_installed(),
+        "topbar" => bar_dir(),
+        "rust-explorer" => rx_dir(),
+        "wiztree" => wz_dir(),
+        "photoview" => pv_dir(),
+        "rust-settings" => st_dir(),
+        "rust-shortcuts" => ks_dir(),
+        "rust-explorer-app" => files_dir(),
+        "wintools" => wt_dir(), // Notepad and the rest are still redirected to the exe that is gone
+        "debloat" => db_dir(),
+        "purge" => pu_dir(),
+        "rust-store" => store_dir(),
+        _ => return false,
+    };
+    dir.is_dir()
+}
+
+/// Every folder a component installs into. Never Program Files\wiztree: that may be the real
+/// WizTree's folder (#410); our old exe there is taken out by wiztree's own uninstall.
+fn component_dirs() -> Vec<PathBuf> {
+    vec![prog_dir(), tm_dir(), bar_dir(), rx_dir(), wz_dir(), pv_dir(), st_dir(), ks_dir(), files_dir(), wt_dir(), db_dir(), pu_dir(), store_dir()]
+}
+
+/// Deletes the known component folders that an uninstall left behind (a running exe, rs-du.exe next
+/// to the task manager, a file an antivirus held). Running copies are ended by path first and a
+/// still-locked exe is renamed aside (Windows allows renaming a running exe) and deleted again.
+/// Returns the paths that are still there. The disk cleaner's quarantine is kept: it holds the
+/// user's deleted files for recovery, and its warning already said so.
+fn sweep() -> Vec<String> {
+    let mut left = vec![];
+    for dir in component_dirs() {
+        if !dir.is_dir() {
+            continue;
+        }
+        if dir == tm_dir() && ('A'..='Z').any(|d| fs::metadata(dir.join(format!("quarantine-{d}.tsv"))).is_ok_and(|m| m.len() > 0)) {
+            continue;
+        }
+        for _ in 0..25 {
+            if fs::remove_dir_all(&dir).is_ok() || !dir.exists() {
+                break;
+            }
+            // end whatever still runs out of this folder, then try again
+            if let Ok(entries) = fs::read_dir(&dir) {
+                for e in entries.flatten() {
+                    if e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("exe")) {
+                        i18n::proc::kill_exe(&e.path());
+                    }
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+        if dir.is_dir() {
+            if let Ok(entries) = fs::read_dir(&dir) {
+                for e in entries.flatten() {
+                    let p = e.path();
+                    if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("exe")) {
+                        let aside = PathBuf::from(format!("{}.del-{}", p.display(), std::process::id()));
+                        let _ = fs::rename(&p, &aside);
+                        let _ = fs::remove_file(&aside);
+                    }
+                }
+            }
+            let _ = fs::remove_dir_all(&dir);
+        }
+        if dir.is_dir() {
+            left.push(dir.display().to_string());
+        }
+    }
+    left
+}
+
+pub(crate) fn rollback() -> Result<String, String> {
+    need_admin()?;
+    WARN.lock().unwrap().clear();
+    init_soft();
+    // the SYSTEM watcher runs from Program Files\WinRust\WinRust.exe and would lock it (and could
+    // reinstall a component mid-removal): stop and delete its task before anything else
+    let _ = crate::task::stop("WinRust-update");
+    let _ = crate::task::delete("WinRust-update");
+    i18n::proc::kill_exe(&i18n::install::updater_exe());
+    // reverse install order: rust-explorer (which switched Explorer off) goes before topbar, else the session is left with no panel and no shell
+    let mut errs: Vec<String> = PLUGINS.iter().rev().filter(|p| (p.installed)() || leftovers(p.name)).filter_map(|p| p.actions.and_then(|a| a.1().err().map(|e| format!("{}: {e}", p.name)))).collect();
+    updater_sync(); // nothing left: the update task, the ARP entry and the installer copy go too
+    let left = sweep();
+    if !left.is_empty() {
+        let paths = left.join(", ");
+        errs.push(tf!("не удалось удалить папки: {paths}. Перезагрузите компьютер и запустите удаление ещё раз; если папка останется, удалите её вручную от имени администратора",
+            "could not delete these folders: {paths}. Restart the PC and run the removal again; if a folder stays, delete it manually as administrator",
+            ja: "次のフォルダーを削除できませんでした: {paths}。PC を再起動してもう一度削除を実行してください。残る場合は管理者として手動で削除してください",
+            pt: "não foi possível excluir estas pastas: {paths}. Reinicie o PC e execute a remoção de novo; se uma pasta ficar, exclua-a manualmente como administrador",
+            zh: "没能删掉这些文件夹：{paths}。请重启电脑后再运行一次卸载；如果还在，就以管理员身份手动删掉它",
+            es: "no se pudieron eliminar estas carpetas: {paths}. Reinicia el PC y ejecuta la desinstalación de nuevo; si una carpeta queda, elimínala manualmente como administrador",
+            de: "diese Ordner konnten nicht gelöscht werden: {paths}. PC neu starten und die Entfernung erneut ausführen; bleibt ein Ordner, als Administrator manuell löschen",
+            fr: "impossible de supprimer ces dossiers : {paths}. Redémarrez le PC et relancez la désinstallation ; si un dossier reste, supprimez-le manuellement en administrateur",
+            tr: "bu klasörler silinemedi: {paths}. Bilgisayarı yeniden başlatıp kaldırmayı tekrar çalıştırın; klasör kalırsa yönetici olarak elle silin",
+            tw: "沒能刪掉這些資料夾：{paths}。請重新啟動電腦後再執行一次解除安裝；如果還在，就以系統管理員身分手動刪掉它",
+            uk: "не вдалося видалити ці папки: {paths}. Перезавантажте комп'ютер і запустіть видалення ще раз; якщо папка лишиться, видаліть її вручну від імені адміністратора"));
+    }
+    let warnings = WARN.lock().unwrap().join(" | ");
+    let note = if warnings.is_empty() { String::new() } else {
+        log(&format!("rollback: {warnings}"));
+        t!(" Есть предупреждения (см. %ProgramData%\\plugin-launcher\\install.log).", " See warnings in %ProgramData%\\plugin-launcher\\install.log.", ja: " 警告は %ProgramData%\\plugin-launcher\\install.log を参照してください。", pt: " Veja os avisos em %ProgramData%\\plugin-launcher\\install.log.", zh: " 警告请见 %ProgramData%\\plugin-launcher\\install.log。", es: " Consulta las advertencias en %ProgramData%\\plugin-launcher\\install.log.", de: " Warnungen siehe %ProgramData%\\plugin-launcher\\install.log.", fr: " Voir les avertissements dans %ProgramData%\\plugin-launcher\\install.log.", tr: " %ProgramData%\\plugin-launcher\\install.log dosyasındaki uyarıları inceleyin.", tw: " 請參閱 %ProgramData%\\plugin-launcher\\install.log 中的警告。", uk: " Див. попередження у %ProgramData%\\plugin-launcher\\install.log.").to_string()
+    };
+    if errs.is_empty() {
+        Ok(tf!("Все плагины удалены.{note}", "All plugins removed.{note}", ja: "すべてのプラグインを削除しました。{note}", pt: "Todos os plugins foram removidos.{note}", zh: "所有插件已移除。{note}", es: "Se quitaron todos los plugins.{note}", de: "Alle Plugins entfernt.{note}", fr: "Tous les composants ont été supprimés.{note}", tr: "Bütün pluginler yok edildi 💥.{note}", tw: "所有外掛程式已移除。{note}", uk: "Усі плагіни видалено.{note}"))
+    } else {
+        Err(format!("{}{note}", errs.join("; ")))
+    }
+}
+
+/// Before installing: the differences that make the same package install on one PC and fail on
+/// another, checked up front and logged, so a failure names its cause instead of a bare os error.
+/// Hard stops only where installing cannot work; the rest become warnings in install.log.
+pub(crate) fn preflight() -> Result<(), String> {
+    let build = i18n::windows_build();
+    log(&format!("preflight: windows build {build}, arch {}, elevated {}", std::env::consts::ARCH, i18n::proc::elevated()));
+    if build != 0 && build < 19045 {
+        return Err(tf!("Windows слишком старая (сборка {build}): WinRust нужен Windows 10 22H2 (19045) или Windows 11. Обновите Windows и попробуйте снова",
+            "Windows is too old (build {build}): WinRust needs Windows 10 22H2 (19045) or Windows 11. Update Windows and try again",
+            ja: "Windows が古すぎます (ビルド {build}): WinRust には Windows 10 22H2 (19045) 以降か Windows 11 が必要です。Windows を更新してください",
+            pt: "O Windows é antigo demais (build {build}): o WinRust precisa do Windows 10 22H2 (19045) ou Windows 11. Atualize o Windows e tente de novo",
+            zh: "Windows 版本太旧（内部版本 {build}）：WinRust 需要 Windows 10 22H2（19045）或 Windows 11。请先更新 Windows 再装",
+            es: "Windows es demasiado antiguo (compilación {build}): WinRust necesita Windows 10 22H2 (19045) o Windows 11. Actualiza Windows e inténtalo de nuevo",
+            de: "Windows ist zu alt (Build {build}): WinRust braucht Windows 10 22H2 (19045) oder Windows 11. Windows aktualisieren und erneut versuchen",
+            fr: "Windows est trop ancien (build {build}) : WinRust exige Windows 10 22H2 (19045) ou Windows 11. Mettez Windows à jour et réessayez",
+            tr: "Windows çok eski (yapı {build}): WinRust için Windows 10 22H2 (19045) veya Windows 11 gerekir. Windows'u güncelleyip tekrar deneyin",
+            tw: "Windows 版本太舊（組建 {build}）：WinRust 需要 Windows 10 22H2（19045）或 Windows 11。請先更新 Windows 再安裝",
+            uk: "Windows застара (збірка {build}): WinRust потребує Windows 10 22H2 (19045) або Windows 11. Оновіть Windows і спробуйте ще раз"));
+    }
+    if !i18n::install::RELEASES_FIT_CPU {
+        WARN.lock().unwrap().push(i18n::install::no_release_for_cpu());
+    }
+    Ok(())
+}
+
+/// A raw install failure in plain words: what probably caused it on this PC and what to do.
+/// The original error stays at the end for the log.
+pub(crate) fn explain(e: &str) -> String {
+    let low = e.to_ascii_lowercase();
+    let hint: Option<&str> = if low.contains("os error 5") || low.contains("access is denied") || low.contains("access denied") {
+        Some(t!("нет доступа: чаще всего это антивирус, блокирующий неподписанный установщик, или старая копия компонента, которая ещё работает. Разрешите WinRust в антивирусе (или временно отключите его), закройте старые компоненты и попробуйте снова",
+            "access denied: most often an antivirus blocking the unsigned installer, or an old copy of the component still running. Allow WinRust in the antivirus (or pause it), close the old components and try again",
+            ja: "アクセスが拒否されました: 多くは未署名インストーラーを止めるウイルス対策ソフトか、まだ動いている旧コンポーネントです。ウイルス対策で WinRust を許可し、旧コンポーネントを閉じて再試行してください",
+            pt: "acesso negado: geralmente um antivírus bloqueando o instalador não assinado, ou uma cópia antiga do componente ainda em execução. Permita o WinRust no antivírus, feche os componentes antigos e tente de novo",
+            zh: "没权限/被拒绝：最常见是杀毒软件拦了这个没签名的安装包，或者旧组件还在运行。请在杀毒软件里放行 WinRust（或暂时关掉它），关掉旧组件后再装",
+            es: "acceso denegado: casi siempre un antivirus bloqueando el instalador sin firmar, o una copia antigua del componente aún en ejecución. Permite WinRust en el antivirus, cierra los componentes antiguos e inténtalo de nuevo",
+            de: "Zugriff verweigert: meist ein Antivirenprogramm, das den unsignierten Installer blockiert, oder eine noch laufende alte Komponente. WinRust im Antivirenprogramm erlauben, alte Komponenten schließen und erneut versuchen",
+            fr: "accès refusé : le plus souvent un antivirus qui bloque l’installeur non signé, ou une ancienne copie du composant encore en cours. Autorisez WinRust dans l’antivirus, fermez les anciens composants et réessayez",
+            tr: "erişim reddedildi: çoğu zaman imzasız kurucuyu engelleyen antivirüs ya da hâlâ çalışan eski bileşen. Antivirüste WinRust'a izin verin, eski bileşenleri kapatıp tekrar deneyin",
+            tw: "沒權限/被拒絕：最常見是防毒軟體攔了這個沒簽章的安裝包，或者舊元件還在執行。請在防毒軟體裡放行 WinRust（或暫時關掉它），關掉舊元件後再安裝",
+            uk: "доступ заборонено: найчастіше антивірус блокує непідписаний інсталятор або стара копія компонента ще працює. Дозвольте WinRust в антивірусі, закрийте старі компоненти і спробуйте ще раз"))
+    } else if low.contains("os error 32") || low.contains("being used by another process") || low.contains("sharing violation") {
+        Some(t!("файл занят работающей программой: закройте компонент (или перезагрузите компьютер) и попробуйте снова",
+            "the file is in use by a running program: close the component (or restart the PC) and try again",
+            ja: "ファイルが実行中のプログラムに使われています: コンポーネントを閉じるか PC を再起動して再試行してください",
+            pt: "o arquivo está em uso por um programa em execução: feche o componente (ou reinicie o PC) e tente de novo",
+            zh: "文件被正在运行的程序占用：请关掉那个组件（或重启电脑）后再装",
+            es: "el archivo está en uso por un programa en ejecución: cierra el componente (o reinicia el PC) e inténtalo de nuevo",
+            de: "die Datei wird von einem laufenden Programm benutzt: Komponente schließen (oder PC neu starten) und erneut versuchen",
+            fr: "le fichier est utilisé par un programme en cours : fermez le composant (ou redémarrez le PC) et réessayez",
+            tr: "dosya çalışan bir program tarafından kullanılıyor: bileşeni kapatın (veya bilgisayarı yeniden başlatın) ve tekrar deneyin",
+            tw: "檔案被正在執行的程式占用：請關掉那個元件（或重新啟動電腦）後再安裝",
+            uk: "файл зайнятий програмою, що працює: закрийте компонент (або перезавантажте комп'ютер) і спробуйте ще раз"))
+    } else if low.contains("task ") || low.contains("0x8007") {
+        Some(t!("не удалось создать задачу планировщика: на этом компьютере это может запрещать политика безопасности или антивирус. Компонент может работать без автозапуска; проверьте политику и антивирус",
+            "could not create the scheduled task: a security policy or an antivirus may forbid it on this PC. The component may run without autostart; check the policy and the antivirus",
+            ja: "スケジュール タスクを作成できませんでした: この PC ではセキュリティ ポリシーかウイルス対策が禁止している可能性があります。ポリシーとウイルス対策を確認してください",
+            pt: "não foi possível criar a tarefa agendada: uma política de segurança ou um antivírus pode proibir isso neste PC. Verifique a política e o antivírus",
+            zh: "计划任务建不出来：这台电脑的安全策略或杀毒软件可能拦了它。组件可能装上了但不会开机自启；请检查策略和杀毒软件",
+            es: "no se pudo crear la tarea programada: una política de seguridad o un antivirus puede prohibirlo en este PC. Revisa la política y el antivirus",
+            de: "die geplante Aufgabe konnte nicht erstellt werden: eine Sicherheitsrichtlinie oder ein Antivirenprogramm kann das auf diesem PC verbieten. Richtlinie und Antivirenprogramm prüfen",
+            fr: "impossible de créer la tâche planifiée : une stratégie de sécurité ou un antivirus peut l’interdire sur ce PC. Vérifiez la stratégie et l’antivirus",
+            tr: "zamanlanmış görev oluşturulamadı: bu bilgisayarda güvenlik ilkesi veya antivirüs bunu yasaklıyor olabilir. İlkeyi ve antivirüsü kontrol edin",
+            tw: "排程工作建不出來：這台電腦的安全原則或防毒軟體可能攔了它。元件可能裝上了但不會開機自啟；請檢查原則和防毒軟體",
+            uk: "не вдалося створити завдання планувальника: на цьому комп'ютері це може забороняти політика безпеки або антивірус. Перевірте політику й антивірус"))
+    } else {
+        None
+    };
+    match hint {
+        Some(h) => format!("{h} ({e})"),
+        None => e.to_string(),
+    }
+}

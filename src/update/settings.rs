@@ -72,11 +72,21 @@ pub(crate) fn updater_sync() {
         let _ = fs::remove_file(i18n::install::updater_exe());
         notify_ui::unregister_toast();
         let _ = run("reg", &["delete", ARP, "/f"]);
-        // removed from "Installed apps" this very copy runs from there: its own exe has to stay
+        // Removed from "Installed apps" this very copy runs from there: a running exe cannot delete
+        // itself, so home() used to stay behind and the removal looked unfinished. Leave a marker
+        // and a detached cmd that deletes the folder a few seconds after this process exits; a
+        // reinstall in between removes the marker (enable) and cancels the deletion.
         let own = env::current_exe().and_then(|p| p.canonicalize()).ok().zip(home().canonicalize().ok()).is_some_and(|(me, h)| me.starts_with(h));
-        let r = swap::remove_dir(&home(), if own { 1 } else { 50 });
-        if !own {
-            soft("WinRust", r);
+        if own {
+            let marker = home().join(".uninstall-pending");
+            let _ = fs::write(&marker, b"");
+            let cmd = format!("timeout /t 3 /nobreak >nul & if exist \"{}\" rmdir /s /q \"{}\"", marker.display(), home().display());
+            let spawned = Command::new(i18n::launch::system_program("cmd.exe")).args(["/c", &cmd]).creation_flags(0x0800_0000).spawn();
+            if spawned.is_err() {
+                soft("WinRust", swap::remove_dir(&home(), 1));
+            }
+        } else {
+            soft("WinRust", swap::remove_dir(&home(), 50));
         }
     }
 }
@@ -165,6 +175,7 @@ pub(super) fn register_watch_task() -> Result<(), String> {
 pub(super) fn enable() -> Result<(), String> {
     let me = env::current_exe().map_err(|e| e.to_string())?;
     fs::create_dir_all(home()).map_err(|e| e.to_string())?;
+    let _ = fs::remove_file(home().join(".uninstall-pending")); // a reinstall cancels the pending self-delete
     let same = me.canonicalize().ok().zip(self_exe().canonicalize().ok()).is_some_and(|(a, b)| a == b);
     // a long-ago downloaded installer must not replace a newer updater: version.txt would go on calling it current
     let newer = fs::read_to_string(version_file()).ok().filter(|s| self_exe().is_file() && marker_outdated(current(), s));
@@ -179,7 +190,7 @@ pub(super) fn enable() -> Result<(), String> {
     }
     let exe = self_exe().display().to_string();
     let uninstall = format!("\"{exe}\" rollback --yes");
-    let vals = [("DisplayName", "REG_SZ", "WinRust"), ("DisplayVersion", "REG_SZ", env!("CARGO_PKG_VERSION")), ("Publisher", "REG_SZ", "Lemxy"), ("DisplayIcon", "REG_SZ", &exe), ("UninstallString", "REG_SZ", &uninstall), ("NoModify", "REG_DWORD", "1"), ("NoRepair", "REG_DWORD", "1")];
+    let vals = [("DisplayName", "REG_SZ", "WinRust"), ("DisplayVersion", "REG_SZ", env!("WINRUST_VERSION")), ("Publisher", "REG_SZ", "Lemxy"), ("DisplayIcon", "REG_SZ", &exe), ("UninstallString", "REG_SZ", &uninstall), ("NoModify", "REG_DWORD", "1"), ("NoRepair", "REG_DWORD", "1")];
     for (name, kind, data) in vals {
         soft(t!("нет записи в «Установленных приложениях»", "no entry in Installed apps", ja: "インストール済みアプリに登録されませんでした", pt: "sem entrada em Aplicativos instalados", zh: "未添加到“已安装的应用”", es: "no hay entrada en Aplicaciones instaladas", de: "kein Eintrag unter „Installierte Apps“", fr: "aucune entrée dans les applications installées", tr: "Yüklü uygulamalar listesinde kayıt yok", tw: "「已安裝的應用程式」中沒有項目", uk: "немає запису в «Установлених програмах»"), run("reg", &["add", ARP, "/v", name, "/t", kind, "/d", data, "/f"]));
     }

@@ -51,7 +51,7 @@ impl Side {
         width - self.width()
     }
 
-    /// CLOCK, CHEV or TAPP + the icon's place at `x` on a bar `width` wide, NONE on the widgets and right of the last cell when no clock follows,
+    /// CLOCK, CHEV or TAPP + the icon's place at `x` on a bar `width` wide, WIDGET on the widgets, NONE right of the last cell when no clock follows,
     /// None left of the group (all of the bar when nothing is shown there): the buttons' side.
     pub(super) fn hit(&self, width: i32, x: i32) -> Option<i32> {
         if self.clock && x >= width - self.clock_w {

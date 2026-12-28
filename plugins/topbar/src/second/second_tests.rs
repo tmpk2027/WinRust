@@ -371,7 +371,7 @@ fn the_clock_is_measured_again_only_when_its_key_changes() {
 }
 
 #[test]
-fn widgets_sit_left_of_the_tray_and_are_no_button() {
+fn widgets_sit_left_of_the_tray_and_open_the_task_manager() {
     const W: i32 = 1920;
     for (tray, clock) in [(true, true), (true, false), (false, true), (false, false)] {
         let at = format!("tray {tray} clock {clock}");
@@ -382,7 +382,7 @@ fn widgets_sit_left_of_the_tray_and_are_no_button() {
         assert_eq!(right - left, 150, "{at}");
         assert_eq!(side.hit(W, left - 1), None, "{at}: the buttons' side");
         for x in [left, right - 1] {
-            assert_eq!(side.hit(W, x), Some(NONE), "{at}: a widget");
+            assert_eq!(side.hit(W, x), Some(crate::WIDGET), "{at}: a widget opens the task manager");
         }
         for x in right..W {
             assert_eq!(side.hit(W, x), plain.hit(W, x), "{at}: the tray and the clock stay in place at {x}");

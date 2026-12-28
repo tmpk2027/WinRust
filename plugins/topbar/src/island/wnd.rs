@@ -224,12 +224,8 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             agent::answer("", now()); // a card goes to the terminal
             let host = HWND_ISL.load(Relaxed) as HWND;
             ST.with_borrow_mut(|s| {
-                if s.hot == Some(Btn::Stash) {
-                    home::stash_clear();
-                    s.flash_prio("\u{E8B7}", t!("Тайник очищен", "Stash cleared", tw: "暫存已清空", zh: "暂存已清空", es: "Guardados borrados", uk: "Сховок очищено").to_string(), -1, 1800, Prio::Note);
-                } else if s.hot == Some(Btn::Timer) && s.timer_end != 0 {
+                if s.hot == Some(Btn::Timer) && s.timer_end != 0 {
                     s.timer_end = 0; // on the running timer: stop it
-                    s.focus_on = false;
                 } else {
                     (s.hover, s.pinned, s.block) = (false, false, true); // anywhere else: close
                     s.hud = None;

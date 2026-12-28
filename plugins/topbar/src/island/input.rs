@@ -1,23 +1,11 @@
-//! Island input that is not a plain click: files dropped on the pill (the stash), scrubbing
-//! the track position, and dragging a stashed file or a fresh screenshot back out.
+//! Island input that is not a plain click: scrubbing the track position and dragging a
+//! fresh screenshot back out.
 
 use super::*;
 
 /// Handles the message when it is one of ours; None lets the window procedure carry on.
 pub(super) unsafe fn handle(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
     Some(match msg {
-        WM_DROPFILES => {
-            // files dropped on the pill are stashed, ready to drag back out into any program
-            let paths = dropped_files(wp as HDROP);
-            DragFinish(wp as HDROP);
-            if !paths.is_empty() && home_on() {
-                let n = home::stash_add(&paths);
-                let msg = tf!("В тайнике файлов: {n} · раскройте остров, чтобы перетащить", "Stashed {n} file(s) · open the island to drag one out", tw: "已暫存 {n} 個檔案 · 展開靈動島即可拖出", zh: "已暂存 {n} 个文件 · 展开灵动岛即可拖出", es: "{n} archivo(s) guardados", uk: "У сховку файлів: {n}");
-                ST.with_borrow_mut(|s| { (s.hover, s.pinned) = (true, true); s.flash_prio("\u{E8B7}", msg, -1, 3000, Prio::Note); s.dirty = true; });
-                SetTimer(h, TIMER, FRAME_MS, None);
-            }
-            0
-        }
         WM_MOUSEMOVE if drag::active() => { drag::moved(); 0 }
         WM_LBUTTONDBLCLK => { drag::centre(); 0 }
         WM_MOUSEMOVE => {
@@ -85,28 +73,6 @@ pub(super) unsafe fn handle(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option
                     crate::quick::seek(((x - r.left) as f32 / (r.right - r.left).max(1) as f32).clamp(0.0, 1.0));
                     ST.with_borrow_mut(|s| s.seek_drag = true); // and scrubbing by dragging along it
                     SetCapture(h);
-                }
-                Some((_, Btn::Focus)) => ST.with_borrow_mut(|s| {
-                    if s.focus_on {
-                        (s.focus_on, s.timer_end) = (false, 0);
-                        s.flash_prio(G_TIMER, t!("Фокус выключен", "Focus off", tw: "專注模式已關閉", zh: "专注模式已关闭", es: "Enfoque apagado", uk: "Фокус вимкнено").to_string(), -1, 2000, Prio::Note);
-                    } else {
-                        (s.focus_on, s.focus_break, s.focus_round) = (true, false, 0);
-                        s.timer_end = now() + 25 * 60_000;
-                        s.flash_prio(G_TIMER, t!("Фокус: 25 мин, уведомления подождут", "Focus: 25 min, alerts will wait", tw: "專注 25 分鐘，普通通知先擋下", zh: "专注 25 分钟，普通通知先挡下", es: "Enfoque: 25 min", uk: "Фокус: 25 хв").to_string(), -1, 2500, Prio::Note);
-                    }
-                }),
-                Some((_, Btn::Stash)) => {
-                    // press and move drags the newest stashed file out; a click opens the list (Win+V
-                    // for copied things), right click clears the stash
-                    if let Some(path) = home::stash().into_iter().next() {
-                        ST.with_borrow_mut(|s| s.drag = Some((path, x, y)));
-                        SetCapture(h);
-                    }
-                }
-                Some((_, Btn::Mute)) => {
-                    toggle_mute();
-                    ST.with_borrow_mut(|s| s.vol = None); // its own doing: nothing to announce
                 }
                 Some((_, Btn::Output)) => next_output(),
                 Some((_, Btn::Shot)) => {

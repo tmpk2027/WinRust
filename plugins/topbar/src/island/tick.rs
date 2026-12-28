@@ -8,19 +8,7 @@ use super::*;
 pub(super) unsafe fn watch(t: u64) {
     let rang = ST.with_borrow_mut(|s| {
         let rang = s.timer_end != 0 && t >= s.timer_end;
-        if rang && s.focus_on {
-            // focus mode rolls on by itself: work -> break -> work (long break every fourth round)
-            let (brk, secs, round) = pure::focus_next(s.focus_round, s.focus_break);
-            (s.focus_break, s.focus_round) = (brk, round);
-            s.timer_end = t + secs * 1000;
-            let mins = secs / 60;
-            let msg = if brk {
-                tf!("Фокус: перерыв {mins} мин", "Focus: {mins} min break", tw: "專注完成，休息 {mins} 分鐘", zh: "专注完成，休息 {mins} 分钟", es: "Enfoque: pausa de {mins} min", uk: "Фокус: перерва {mins} хв")
-            } else {
-                tf!("Фокус: работа {mins} мин", "Focus: {mins} min of work", tw: "專注開始，{mins} 分鐘", zh: "专注开始，{mins} 分钟", es: "Enfoque: {mins} min de trabajo", uk: "Фокус: робота {mins} хв")
-            };
-            s.flash_prio(G_TIMER, msg, -1, 6000, Prio::Urgent);
-        } else if rang {
+        if rang {
             s.timer_end = 0;
             s.flash_prio(G_TIMER, t!("Таймер закончился", "Timer finished", tw: "計時器時間到", zh: "计时结束", es: "Temporizador terminado", uk: "Таймер завершився", fr: "Minuteur terminé", de: "Timer abgelaufen", tr: "Zamanlayıcı bitti").to_string(), -1, 6000, Prio::Urgent);
         }

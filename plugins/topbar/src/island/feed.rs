@@ -28,12 +28,6 @@ pub(crate) unsafe fn update() {
         } else {
             dims(target(false, false, rest_mode(), false, covered(), false), false, false)
         };
-        // files dropped on the pill go to the stash; the message filters let a normal-rights
-        // Explorer drop onto an elevated bar's island, as on the bar itself
-        DragAcceptFiles(h, 1);
-        for msg in [WM_DROPFILES, 0x49 /* WM_COPYGLOBALDATA */] {
-            ChangeWindowMessageFilterEx(h, msg, MSGFLT_ALLOW, null_mut());
-        }
         ST.with_borrow_mut(|s| {
             s.hwnd = h;
             HWND_ISL.store(h as isize, Relaxed);
@@ -142,10 +136,9 @@ pub(super) fn announce(glyph: &'static str, text: &str, ms: u64, prio: Prio) {
     announce_action(glyph, text, ms, prio, None);
 }
 
-/// The same, carrying an action (copy the code / drag the screenshot out). In a focus work
-/// phase only urgent changes show; the rest wait in their lists.
+/// The same, carrying an action (copy the code / drag the screenshot out).
 pub(super) fn announce_action(glyph: &'static str, text: &str, ms: u64, prio: Prio, action: Option<HudAction>) {
-    if !alerting() || (focus_work() && prio < Prio::Urgent) {
+    if !alerting() {
         return;
     }
     let h = ST.with_borrow_mut(|s| {

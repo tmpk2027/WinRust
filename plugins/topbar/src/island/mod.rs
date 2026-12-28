@@ -3,7 +3,7 @@
 //! It grows by itself only to say that something changed, for a second or two and still click-through:
 //! the volume, the brightness, Caps Lock, Num Lock, Scroll Lock, the sound output, the charger, a new track, a reminder, a timer that ran out.
 //! It opens when the pointer rests on the top edge of the screen over it: the track with its position and
-//! previous / play-pause / next, or the time and date, and four buttons (mute, next sound output, screenshot, timer).
+//! previous / play-pause / next, or the time and date, and three buttons (next sound output, screenshot, timer).
 //! A click keeps it open (a second click lets it go), a right click closes it. It hides while a fullscreen app runs:
 //! only the answer to a key (the volume, the brightness, a lock key) still shows there, and not even that over a game
 //! that owns the screen.
@@ -106,12 +106,9 @@ enum Btn {
     Prev,
     Play,
     Next,
-    Mute,
     Output,
     Shot,
     Timer,
-    Focus, // focus mode: 25 min work / 5 min break, alerts held back while working
-    Stash, // files dropped on the pill: drag the newest back out, right click clears
     Date, // the date under the clock: opens the month
     Deny,
     Term,
@@ -199,7 +196,6 @@ struct State {
     last_top: u64,
     burst: u64,     // a volume key was pressed: look often until this tick
     timer_end: u64, // the tick the timer runs out at, 0 = no timer
-    focus_on: bool, focus_break: bool, focus_round: u32, // focus mode riding on the timer
     priv_seen: (bool, bool), // microphone / camera in use as last announced
     drag: Option<(String, i32, i32)>, // a file pressed on the island, drags out past a few px
     seek_drag: bool, // the pointer is scrubbing the track position
@@ -216,7 +212,7 @@ thread_local! {
     static ST: RefCell<State> = const { RefCell::new(State {
         hwnd: null_mut(), w: 0.0, h: 0.0, vw: 0.0, vh: 0.0, alpha: 0.0, hover: false, pinned: false, block: false, enter: 0, left: 0, pt: (0, 0), moved: 0,
         hot: None, hud: None, track: String::new(), phase: 0.0, shown: false, through: true, dirty: false, last_frame: None, last_draw: 0,
-        last_poll: 0, last_watch: 0, last_top: 0, burst: 0, timer_end: 0, focus_on: false, focus_break: false, focus_round: 0, priv_seen: (false, false), drag: None, seek_drag: false, vol: None, out: String::new(), ac: None, bright: None,
+        last_poll: 0, last_watch: 0, last_top: 0, burst: 0, timer_end: 0, priv_seen: (false, false), drag: None, seek_drag: false, vol: None, out: String::new(), ac: None, bright: None,
         last_bright: 0, out_until: 0,
     }) };
 }
@@ -362,7 +358,7 @@ mod tests {
                 let (w, h) = (sc(size.0 as i32), sc(size.1 as i32));
                 let b = buttons(w, h, has_media, timer, date_w);
                 // the date is a button only without a player, and only once it has been drawn
-                assert_eq!(b.len(), if has_media { 10 } else if date_w > 0 { 7 } else { 6 });
+                assert_eq!(b.len(), if has_media { 7 } else if date_w > 0 { 4 } else { 3 });
                 assert!(b.iter().all(|(r, _)| r.left >= 0 && r.right <= w && r.top >= 0 && r.bottom <= h && r.left < r.right));
                 for (i, (a, _)) in b.iter().enumerate() {
                     for (c, _) in &b[i + 1..] {

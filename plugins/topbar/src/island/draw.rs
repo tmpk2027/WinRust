@@ -59,17 +59,13 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
         // open
         let y = |v: i32| top_pad + sc(v);
         let btns = buttons(w, h, m.is_some(), timer, DATE_W.get());
-        let muted = VOL.get().1;
         // what the button under the pointer does, in the place of the second line
         let label: Option<String> = match hot {
             Some(Btn::Seek) => m.filter(|m| m.len > 0).map(|m| format!("{} / {}", mmss(pos_now(m)), mmss(m.len))),
-            Some(Btn::Mute) => Some(if muted { t!("Включить звук", "Unmute", tw: "取消靜音", zh: "取消静音", es: "Activar sonido", uk: "Увімкнути звук", fr: "Réactiver le son", de: "Ton ein", tr: "Sesi aç") } else { t!("Выключить звук", "Mute", tw: "靜音", zh: "静音", es: "Silenciar", uk: "Вимкнути звук", fr: "Couper le son", de: "Ton aus", tr: "Sesi kapat") }.to_string()),
             Some(Btn::Output) => Some(OUTPUT_NAME.with_borrow(|n| if n.is_empty() { t!("Устройство звука", "Sound output", tw: "音效輸出", zh: "声音输出", es: "Salida de sonido", uk: "Пристрій виведення звуку", fr: "Sortie audio", de: "Audioausgabe", tr: "Ses çıkışı").to_string() } else { n.clone() })),
             Some(Btn::Shot) => Some(t!("Снимок экрана", "Screenshot", tw: "截圖", zh: "截图", es: "Captura de pantalla", uk: "Знімок екрана", fr: "Capture d’écran", de: "Bildschirmfoto", tr: "Ekran görüntüsü").to_string()),
             Some(Btn::Timer) if timer => Some(t!("+5 мин, правый клик — стоп", "+5 min, right click stops", tw: "+5 分鐘，按右鍵停止", zh: "增加 5 分钟，右键停止", es: "+5 min, clic derecho detiene", uk: "+5 хв, права кнопка — стоп", fr: "+5 min, clic droit pour arrêter", de: "+5 Min., Rechtsklick beendet", tr: "+5 dk, sağ tık durdurur").to_string()),
             Some(Btn::Timer) => Some(t!("Таймер: 5 мин", "Timer: 5 min", tw: "計時器：5 分鐘", zh: "计时 5 分钟", es: "Temporizador: 5 min", uk: "Таймер: 5 хв", fr: "Minuteur : 5 min", de: "Timer: 5 Min.", tr: "Zamanlayıcı: 5 dk").to_string()),
-            Some(Btn::Focus) => Some(if ST.with_borrow(|s| s.focus_on) { t!("Фокус идёт: нажмите, чтобы остановить", "Focus running: click to stop", tw: "專注進行中，點按停止", zh: "专注进行中，点按停止", es: "Enfoque activo: clic para parar", uk: "Фокус іде: натисніть, щоб зупинити") } else { t!("Фокус: 25 мин работы, 5 мин отдыха", "Focus: 25 min work, 5 min break", tw: "專注模式：25 分鐘工作、5 分鐘休息", zh: "专注模式：25 分钟工作、5 分钟休息", es: "Enfoque: 25 min / 5 min", uk: "Фокус: 25 хв роботи, 5 хв відпочинку") }.to_string()),
-            Some(Btn::Stash) => Some(t!("Тайник: бросьте файлы на остров, тяните отсюда", "Stash: drop files on the pill, drag them back out here", tw: "暫存：把檔案拖到島上，再從這裡拖出（右鍵清空）", zh: "暂存：把文件拖到岛上，再从这里拖出（右键清空）", es: "Guardados: suelta archivos en la isla", uk: "Сховок: киньте файли на острів").to_string()),
             _ => None,
         };
         match m {
@@ -121,7 +117,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
                 }
             }
         }
-        // the home panel: to-dos, notifications, the next event, the stash, the last copy
+        // the home panel: to-dos, notifications, the next event, the last copy
         if home_on() && has_controls(h) {
             let lines = home::home_lines();
             let top = if m.is_some() { y(56) } else { y(50) };
@@ -138,7 +134,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             }
             if lines.is_empty() {
                 SelectObject(dc, fonts.small);
-                text(dc, t!("Бросьте файл на остров — он подождёт здесь", "Drop a file on the pill and it waits here", tw: "把檔案拖到靈動島上，就會暫存在這裡", zh: "把文件拖到灵动岛上，就会暂存在这里", es: "Suelta un archivo en la isla", uk: "Киньте файл на острів"), RECT { left: sc(16), top, right: w - sc(16), bottom: top + sc(18) }, dim, DT_LEFT);
+                text(dc, t!("Задач и уведомлений нет", "No to-dos or notifications", tw: "沒有待辦或通知", zh: "没有待办或通知", es: "Sin tareas ni avisos", uk: "Немає завдань чи сповіщень"), RECT { left: sc(16), top, right: w - sc(16), bottom: top + sc(18) }, dim, DT_LEFT);
             }
         }
         if has_controls(h) {
@@ -172,15 +168,10 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
                         text(dc, &mmss(left_ms), *r, white, DT_CENTER);
                     }
                     _ => {
-                        let lit = *b == Btn::Mute && muted;
-                        round_fill(dc, *r, if lit { mix(bg, accent, if is_hot { 0.6 } else { 0.45 }) } else { wash(if is_hot { 0.22 } else { 0.11 }) }, d);
+                        round_fill(dc, *r, wash(if is_hot { 0.22 } else { 0.11 }), d);
                         let g = match b {
-                            Btn::Mute if muted => G_MUTE,
-                            Btn::Mute => "\u{E767}",
                             Btn::Output => G_OUTPUT,
                             Btn::Shot => G_SHOT,
-                            Btn::Focus => "\u{E945}",
-                            Btn::Stash => "\u{E8B7}",
                             _ => G_TIMER,
                         };
                         text(dc, g, *r, white, DT_CENTER);

@@ -1,52 +1,16 @@
-//! The island's home panel data: the stash (files dropped on the pill, kept in
-//! `%APPDATA%\topbar-island-stash.txt`), dragging a stashed file or a fresh screenshot back out
-//! into any program, microphone/camera-in-use from Windows' own ConsentStore, the live output
+//! The island's home panel data: dragging a fresh screenshot back out into any program,
+//! microphone/camera-in-use from Windows' own ConsentStore, the live output
 //! peak for the music waveform, and the panel's summary lines (to-dos, notifications, calendar).
 //! Every read is local and failure-isolated: a missing file or key just means an empty line.
 
 use super::*;
 
-pub(super) const STASH_CAP: usize = 12;
 thread_local! {
-    static STASH: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
     static PRIVACY: Cell<(u64, bool, bool)> = const { Cell::new((0, false, false)) }; // read at, mic, camera
     static PEAK: Cell<(u64, f32)> = const { Cell::new((0, 0.0)) };
 }
 
-fn stash_file() -> std::path::PathBuf { crate::appdata_file("topbar-island-stash.txt") }
-
-/// The stashed file paths, newest first. Paths that no longer exist are dropped (and the file
-/// rewritten) so the panel never offers a dead drag.
-pub(super) fn stash() -> Vec<String> {
-    STASH.with_borrow_mut(|s| {
-        let v = s.get_or_insert_with(|| {
-            std::fs::read_to_string(stash_file()).unwrap_or_default().lines().map(str::to_string).collect()
-        });
-        let alive: Vec<String> = v.iter().filter(|p| std::path::Path::new(p).exists()).cloned().collect();
-        if alive.len() != v.len() {
-            *v = alive;
-            save(v);
-        }
-        v.clone()
-    })
-}
-fn save(v: &[String]) {
-    let _ = std::fs::write(stash_file(), v.iter().map(|p| format!("{p}\n")).collect::<String>());
-}
-/// Files dropped on the pill join the stash; returns how many are held now.
-pub(super) fn stash_add(paths: &[String]) -> usize {
-    let ok: Vec<String> = paths.iter().filter(|p| !p.contains(['\n', '\r']) && std::path::Path::new(p).exists()).cloned().collect();
-    let merged = pure::stash_merge(&stash(), &ok, STASH_CAP);
-    save(&merged);
-    let n = merged.len();
-    STASH.with_borrow_mut(|s| *s = Some(merged));
-    n
-}
-pub(super) fn stash_clear() {
-    save(&[]);
-    STASH.with_borrow_mut(|s| *s = Some(Vec::new()));
-}
-/// A stashed file's short name for the panel.
+/// A file's short name for the panel.
 pub(super) fn short_name(path: &str) -> String {
     std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.to_string())
 }
@@ -120,7 +84,7 @@ fn read_peak() -> Option<f32> {
 }
 
 /// One summary line of the home panel: (glyph, text). To-dos from the same file as the to-do
-/// widget, notifications from Windows' list the calendar shows, the next reminder, the stash
+/// widget, notifications from Windows' list the calendar shows, the next reminder
 /// and the last copied text. Empty parts are left out.
 pub(super) fn home_lines() -> Vec<(&'static str, String)> {
     let mut out = Vec::new();
@@ -143,11 +107,6 @@ pub(super) fn home_lines() -> Vec<(&'static str, String)> {
     }
     if let Some(r) = next_reminder() {
         out.push(("\u{E787}", r));
-    }
-    let held = stash();
-    if !held.is_empty() {
-        let (n, name) = (held.len(), short_name(&held[0]));
-        out.push(("\u{E8B7}", tf!("В тайнике: {n} · {name}", "Stashed: {n} · {name}", tw: "暫存 {n} 個檔案 · {name}（拖出即可用）", zh: "暂存 {n} 个文件 · {name}（拖出即可用）", es: "Guardados: {n} · {name}", uk: "У сховку: {n} · {name}")));
     }
     if let Some(text) = crate::hist::recent_text() {
         let one = text.lines().next().unwrap_or("").trim().to_string();

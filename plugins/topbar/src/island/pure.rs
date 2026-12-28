@@ -1,5 +1,5 @@
-//! Pure rules of the island's home panel: login-code extraction, natural-language events, the stash list,
-//! focus cycles and privacy-in-use. No Windows calls, so every rule is host-tested. Written from the
+//! Pure rules of the island's home panel: login-code extraction, natural-language events
+//! and privacy-in-use. No Windows calls, so every rule is host-tested. Written from the
 //! feature idea only; no third-party code.
 
 /// A login code in a notification, if it really looks like one: a code word must be present and the
@@ -187,26 +187,6 @@ pub(super) fn natural_event(input: &str, today: (i32, i32, i32)) -> Option<((i32
     Some(((day.0, day.1, day.2, h, m), title))
 }
 
-/// The stash: file paths dropped on the pill, newest first, no duplicates, capped. Serialized one
-/// path per line (paths with newlines are refused by the caller).
-pub(super) fn stash_merge(old: &[String], add: &[String], cap: usize) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for p in add.iter().chain(old.iter()) {
-        let p = p.trim().to_string();
-        if !p.is_empty() && !out.iter().any(|x| x.eq_ignore_ascii_case(&p)) { out.push(p); }
-        if out.len() >= cap { break; }
-    }
-    out
-}
-
-/// Focus mode: 25 min work, 5 min break, after four rounds a 15 min break. Returns
-/// (next phase is break, seconds, round after this phase).
-pub(super) fn focus_next(round: u32, was_break: bool) -> (bool, u64, u32) {
-    if was_break { (false, 25 * 60, round + 1) }
-    else if round % 4 == 3 { (true, 15 * 60, round) }
-    else { (true, 5 * 60, round) }
-}
-
 /// Windows' ConsentStore: an app is using the mic/camera while LastUsedTimeStart > LastUsedTimeStop
 /// (a stop of 0 means still running).
 pub(super) fn in_use(start: u64, stop: u64) -> bool { start > 0 && (stop == 0 || start > stop) }
@@ -252,15 +232,7 @@ mod tests {
         assert_eq!(natural_event("明天牙医", today), None); // no time said
     }
     #[test]
-    fn stash_is_newest_first_deduped_and_capped() {
-        let old = vec!["C:\\a.txt".into(), "C:\\b.txt".into()];
-        assert_eq!(stash_merge(&old, &["C:\\B.txt".into(), "C:\\c.txt".into()], 3), vec!["C:\\B.txt", "C:\\c.txt", "C:\\a.txt"]);
-    }
-    #[test]
-    fn focus_cycles_and_privacy_and_wave() {
-        assert_eq!(focus_next(0, false), (true, 300, 0));
-        assert_eq!(focus_next(3, false), (true, 900, 3));
-        assert_eq!(focus_next(0, true), (false, 1500, 1));
+    fn privacy_and_wave() {
         assert!(in_use(10, 0) && in_use(10, 5) && !in_use(5, 10) && !in_use(0, 0));
         let b = wave_bars(0.9, 1.0, 9);
         assert_eq!(b.len(), 9);

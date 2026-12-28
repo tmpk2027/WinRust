@@ -32,13 +32,10 @@ impl State {
     }
 }
 
-/// The home panel (stash, to-dos, notifications, calendar lines) in the open island.
+/// The home panel (to-dos, notifications, calendar lines) in the open island.
 pub(super) fn home_on() -> bool { crate::opt(Opt::IslandHomeOff) == 0 }
 /// Login codes from local notifications, one click to copy (never sent anywhere).
 pub(super) fn code_on() -> bool { crate::opt(Opt::IslandCodeOff) == 0 }
-/// A focus work phase is running: ordinary alerts wait, urgent ones (reminder, code) still show.
-pub(super) fn focus_work() -> bool { ST.with_borrow(|s| s.focus_on && !s.focus_break && s.timer_end != 0) }
-
 pub(super) fn on() -> bool {
     // the Smooth style is built around the centre pill: it is on there even without the island switch
     crate::opt_smooth(Opt::Island)
@@ -224,11 +221,11 @@ pub(super) unsafe fn edge_y() -> i32 {
 }
 
 /// The open island's buttons, in window px. With a player: its position line and previous, play / pause, next at the
-/// left of the bottom row. Always: mute, the next sound output, a screenshot and the timer (wider while it runs: it
+/// left of the bottom row. Always: the next sound output, a screenshot and the timer (wider while it runs: it
 /// shows the time left) at the right, in the bottom row with a player and beside the clock without one. Without a player
 /// the date line under the clock (`date_w` px wide, 0 when it is not drawn) opens the month; it stops short of the battery.
 pub(super) fn buttons(w: i32, h: i32, has_media: bool, timer: bool, date_w: i32) -> Vec<(RECT, Btn)> {
-    let mut v = Vec::with_capacity(9);
+    let mut v = Vec::with_capacity(7);
     if !has_media && date_w > 0 {
         let cy = h - sc(19);
         v.push((RECT { left: sc(9), top: cy - sc(12), right: (sc(25) + date_w).min(w - sc(104)), bottom: cy + sc(12) }, Btn::Date));
@@ -244,7 +241,7 @@ pub(super) fn buttons(w: i32, h: i32, has_media: bool, timer: bool, date_w: i32)
     let tw = sc(if timer { 54 } else { 26 });
     let mut x = w - sc(14) - tw;
     v.push((RECT { left: x, top: cy - sc(13), right: x + tw, bottom: cy - sc(13) + sc(26) }, Btn::Timer));
-    for b in [Btn::Shot, Btn::Output, Btn::Mute, Btn::Stash, Btn::Focus] {
+    for b in [Btn::Shot, Btn::Output] {
         x -= sc(32);
         v.push((sq(x, sc(26)), b));
     }

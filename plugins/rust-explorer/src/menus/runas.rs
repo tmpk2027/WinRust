@@ -133,7 +133,7 @@ mod runas_tests {
         let sys = Path::new(r"C:\Windows\System32");
         let bat = fallback("runas", Path::new(r"C:\my tools\clean up.bat"), None, sys).unwrap();
         assert_eq!(bat.1, sys.join("cmd.exe"));
-        assert_eq!(bat.2, r#"/c ""C:\my tools\clean up.bat""#);
+        assert_eq!(bat.2, r#"/c ""C:\my tools\clean up.bat"""#);
         assert_eq!(bat.3, Path::new(r"C:\my tools"));
         let ps1 = fallback("runas", Path::new(r"C:\a\fix.ps1"), None, sys).unwrap();
         assert!(ps1.1.ends_with(r"WindowsPowerShell\v1.0\powershell.exe"));

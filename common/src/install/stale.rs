@@ -203,13 +203,8 @@ pub fn restart_stale_component(
         let sh = pf.join(r"rust-explorer\rs-shell.exe");
         // Prefer starting rs-shell directly with the desktop user's normal token: `explorer.exe <shortcut>`
         // shows error -2147219195 when Explorer is replaced by WinRust.
-        if !(sh.is_file() && crate::launch::executable_args(&sh, &["--overlay"])) {
-            let pd = crate::launch::program_data_dir();
-            let lnk = PathBuf::from(pd).join(r"plugin-launcher\rs-overlay.lnk");
-            if lnk.is_file() {
-                let _ = std::process::Command::new(crate::launch::system_program("explorer.exe")).arg(&lnk).spawn();
-            }
-        }
+        // No `explorer.exe <shortcut>` fallback: it popped a native Explorer window up on updates.
+        let _ = sh.is_file() && crate::launch::executable_args(&sh, &["--overlay"]);
     }
     if need_rs_search && run_task_prefix("rs-search-") == 0 {
         use std::os::windows::process::CommandExt;

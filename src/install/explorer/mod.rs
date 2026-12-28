@@ -181,10 +181,14 @@ pub(crate) fn rx_install() -> Result<(), String> {
         if first_setup || winrust_common::reg::get_dword(&switch_key, "ReplaceExplorer").is_none() {
             run("reg", &["add", &switch_key, "/v", "ReplaceExplorer", "/t", "REG_DWORD", "/d", "1", "/f"])?;
         }
-        if first_setup || has_snapshot {
+        // Replacement on: Windows must not bring Explorer back while an update has our desktop
+        // stopped (that popped the native Explorer up on every update). Capture the original
+        // first if an older install never did, then set 0 on updates too, not only first setup.
+        if winrust_common::reg::get_dword(&switch_key, "ReplaceExplorer") != Some(0) {
+            if !has_snapshot && !first_setup {
+                AUTO_RESTART_SHELL.capture(trim_read, trim_write)?;
+            }
             trim_write(AUTO_RESTART_SHELL.target, 0)?;
-        } else {
-            WARN.lock().unwrap().push(MISSING_AUTO_RESTART_BACKUP.get().into());
         }
         give_back_services();
         if first_setup {
@@ -199,15 +203,18 @@ pub(crate) fn rx_install() -> Result<(), String> {
         let lnk = rx_lnk();
         let _ = fs::create_dir_all(lnk.parent().unwrap());
         soft(t!("overlay не запущен сейчас: он стартует при следующем входе", "overlay is not running now: it starts at the next logon", ja: "オーバーレイは現在動作していません: 次回のログオン時に起動します", pt: "o overlay não está em execução agora: ele inicia no próximo logon", zh: "rs-overlay 当前未运行：它会在下次登录时启动", es: "el overlay no está en marcha ahora: se iniciará en el próximo inicio de sesión", de: "overlay läuft derzeit nicht: Es startet bei der nächsten Anmeldung", fr: "la surcouche n’est pas active pour le moment : elle démarrera à la prochaine ouverture de session", tr: "Arayüz şuan çalışmıyor:bir sonraki açışında belki gözükür", tw: "overlay 目前未執行：它將在下次登入時啟動", uk: "overlay зараз не запущено: він стартує під час наступного входу"), shortcut(&lnk, &sh, "--overlay"));
+        // Never `explorer.exe <shortcut>` here: on an update, when the task run fails (the old
+        // overlay instance is still registered), that popped a native Explorer window up every
+        // time. Start rs-shell directly with the desktop user's token instead.
         if !(task_ok && crate::task::run("rs-overlay").is_ok()) {
-            let _ = Command::new(winrust_common::launch::system_program("explorer.exe")).arg(&lnk).spawn();
+            let _ = winrust_common::launch::executable_args(&sh, &["--overlay"]);
         }
         Ok(())
     });
     // An update that failed after the overlay was stopped (the antivirus took the new rs-shell.exe, a registry write was
     // denied): start the installed one again instead of leaving the session without its desktop until the next sign-in.
     if r.is_err() && stopped && !first_setup && rx_dir().join("rs-shell.exe").is_file() && crate::task::run("rs-overlay").is_err() {
-        let _ = Command::new(winrust_common::launch::system_program("explorer.exe")).arg(rx_lnk()).spawn();
+        let _ = winrust_common::launch::executable_args(&rx_dir().join("rs-shell.exe"), &["--overlay"]);
     }
     r
 }

@@ -185,7 +185,7 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
             };
             let ic = if ic.is_null() { b.wins.first().map_or(ic, |&w| icon_of(w)) } else { ic };
             let ic = crisp_icon(b, ic);
-            let tr = run_t(i as i32, !away && !b.wins.is_empty());
+            let tr = run_t(b, !away && !b.wins.is_empty(), away);
             if titles {
                 let full = fit::side_icon(bh, icon_px().min(labeled_icon_cap()), sc(2));
                 let isz = (full as f32 * app_icon::running_scale(tr)).min((bh - sc(2)) as f32) as i32;

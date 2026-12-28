@@ -80,14 +80,54 @@ pub(super) unsafe fn hv(key: i32, on: bool) -> f32 {
     ease(v)
 }
 
-/// Eased 0..1 "this app is running" value for button `i`: drives the bigger running icon
-/// (app_icon::running_scale). Off with Opt::NoRunGrow, which restores the old active tint.
-/// While it moves, the second screens' bars repaint too, so their icons glide with the main bar's.
-pub(super) unsafe fn run_t(i: i32, running: bool) -> f32 {
-    let on = running && opt(Opt::NoRunGrow) == 0;
-    let v = hv(4000 + i, on);
-    if v != if on { 1.0 } else { 0.0 } { second::invalidate(); }
-    v
+/// Which app a running-icon animation belongs to, keyed by the app, never by its slot: an unpinned
+/// app closing slides the rest left, and a slot key handed its big icon to the next app, which then
+/// shrank though it had never opened. The bool keeps a second bar's "away" showing apart.
+#[derive(PartialEq)]
+enum RunId { Pin(u64, bool), Wins(Vec<isize>, bool) }
+
+thread_local! { static RUN: RefCell<Vec<(RunId, f32, u64)>> = const { RefCell::new(Vec::new()) }; }
+
+fn run_id(b: &Btn, away: bool) -> RunId {
+    match b.pin {
+        Some(p) => RunId::Pin(PINS.with_borrow(|pins| pins.get(p).map_or(p as u64, |pin| {
+            let mut h = 0xcbf2_9ce4_8422_2325u64; // FNV-1a over the shortcut, its arguments and its app id
+            for x in pin.lnk.iter().map(|&c| u64::from(c)).chain(pin.args.bytes().map(u64::from)).chain(pin.aumid.bytes().map(u64::from)) {
+                h = (h ^ x).wrapping_mul(0x100_0000_01b3);
+            }
+            h
+        })), away),
+        None => RunId::Wins(b.wins.iter().map(|&w| w as isize).collect(), away),
+    }
+}
+
+/// Eased 0..1 "this app is running" value: drives the bigger running icon (app_icon::running_scale),
+/// gliding back to the plain size when the last window closes (tray-resident too: no window, no big
+/// icon, no line). Off with Opt::NoRunGrow. While it moves, second bars repaint and glide along.
+pub(super) unsafe fn run_t(b: &Btn, running: bool, away: bool) -> f32 {
+    let target = if running && opt(Opt::NoRunGrow) == 0 { 1.0 } else { 0.0 };
+    if !winrust_common::motion::enabled() { return target; }
+    let (id, now) = (run_id(b, away), now_ms());
+    let v = RUN.with_borrow_mut(|run| {
+        if run.len() > 48 { // apps long gone leave their entry behind; their windows are dead
+            run.retain(|(k, _, _)| matches!(k, RunId::Pin(..)) || matches!(k, RunId::Wins(ws, _) if ws.iter().any(|&w| IsWindow(w as HWND) != 0)));
+        }
+        let at = run.iter().position(|(k, _, _)| *k == id).or_else(|| match &id {
+            RunId::Wins(ws, a) => run.iter().position(|(k, _, _)| matches!(k, RunId::Wins(old, oa) if oa == a && old.iter().any(|w| ws.contains(w)))),
+            RunId::Pin(..) => None,
+        });
+        let e = match at {
+            Some(i) => { run[i].0 = id; &mut run[i] }
+            None => { run.push((id, 0.0, now)); run.last_mut().unwrap() }
+        };
+        let dt = now.saturating_sub(e.2).min(50) as f32;
+        e.2 = now;
+        let (up, down) = if smooth_style() { (60.0, 110.0) } else if mac() { (85.0, 150.0) } else { (130.0, 180.0) };
+        e.1 = if e.1 < target { (e.1 + dt / up).min(target) } else { (e.1 - dt / down).max(target) };
+        e.1
+    });
+    if v != target { BUSY.set(true); second::invalidate(); }
+    ease(v)
 }
 
 /// Rounded highlight that fades in and out; `from` is the colour it sits on. A click also flashes it in the accent colour.

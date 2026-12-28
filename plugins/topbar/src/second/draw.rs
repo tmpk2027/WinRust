@@ -100,7 +100,7 @@ unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             };
             let ic = if ic.is_null() { b.wins.first().map_or(ic, |&w| icon_of(w)) } else { ic };
             let ic = crisp_icon(b, ic);
-            let tr = run_t(i as i32, !away && !b.wins.is_empty());
+            let tr = run_t(b, !away && !b.wins.is_empty(), away);
             if labeled {
                 let base = icon_px().min(labeled_icon_cap()).min((bot - top - sc(8)).max(sc(12)));
                 let isz = (base as f32 * app_icon::running_scale(tr)).min((bot - top - sc(2)) as f32) as i32;

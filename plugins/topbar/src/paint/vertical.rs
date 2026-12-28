@@ -26,7 +26,7 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             let mid = y + l.bw / 2;
             let act = b.wins.contains(&fg);
             let att = !act && flash_phase() && flashing_in(&b.wins); // flashing: blinks until it is activated (#129)
-            let (th, ta, tp, tr) = (hv(i as i32, hot == i as i32), hv(2000 + i as i32, act && opt(Opt::NoRunGrow) != 0), press_t(i as i32), run_t(i as i32, !b.wins.is_empty()));
+            let (th, ta, tp, tr) = (hv(i as i32, hot == i as i32), hv(2000 + i as i32, act && opt(Opt::NoRunGrow) != 0), press_t(i as i32), run_t(b, !b.wins.is_empty(), false));
             if th > 0.01 || ta > 0.01 || tp > 0.0 {
                 fill(dc, r, mix(mix(mix(pal().bg, pal().hover, th), active_bg, ta), pal().accent, 0.5 * tp), sc(8));
             }

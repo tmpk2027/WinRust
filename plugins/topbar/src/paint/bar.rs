@@ -100,7 +100,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             let labeled = show_labels() && i > 0 && !b.wins.is_empty() && bw > l.bw + sc(16);
             let act = b.wins.contains(&fg);
             let att = !act && flash_phase() && flashing_in(&b.wins); // flashing: blinks until it is activated (#129)
-            let (th, ta, tp, tr) = (if lifted { 1.0 } else { hv(i as i32, hot == i as i32) }, hv(2000 + i as i32, act && opt(Opt::NoRunGrow) != 0), press_t(i as i32), run_t(i as i32, !b.wins.is_empty()));
+            let (th, ta, tp, tr) = (if lifted { 1.0 } else { hv(i as i32, hot == i as i32) }, hv(2000 + i as i32, act && opt(Opt::NoRunGrow) != 0), press_t(i as i32), run_t(b, !b.wins.is_empty(), false));
             if th > 0.01 || ta > 0.01 || tp > 0.0 {
                 let base = if labeled { mix(pal().bg, pal().text, 0.05) } else { pal().bg };
                 fill(dc, r, mix(mix(mix(base, pal().hover, th), active_bg, ta), pal().accent, 0.5 * tp), rad);

@@ -77,7 +77,7 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             let key = b.pin.map(|p| -(p as isize) - 1).or_else(|| b.wins.first().map(|&w| w as isize)).unwrap_or(0);
             let att = !act && flash_phase() && flashing_in(&b.wins);
             wash(dc, tile(x, l.bw), if act && opt(Opt::NoRunGrow) != 0 { 0.13 } else { 0.0 } + lit(k, hot == k), sc(9));
-            let s = (app_rest * (0.7 + 0.3 * appear(key)) * app_icon::running_scale(run_t(k, !b.wins.is_empty()))).min((l.bw - sc(4)) as f32).min((h - sc(8)) as f32).round();
+            let s = (app_rest * (0.7 + 0.3 * appear(key)) * app_icon::running_scale(run_t(b, !b.wins.is_empty(), false))).min((l.bw - sc(4)) as f32).min((h - sc(8)) as f32).round();
             let lift = hop(key, !b.wins.is_empty(), att && attention_mode() == attention::Mode::Blink) * sc(4) as f32;
             let ic = match b.pin {
                 Some(p) => PINS.with_borrow(|pins| pins.get(p).map_or(null_mut(), |p| p.icon)),

@@ -174,8 +174,16 @@ pub(super) fn cant_start(h: HWND, what: &str) {
 
 /// "Open with…" for one file. Windows' picker first (it works when Explorer is the shell); without Explorer our own list at the pointer.
 pub(super) fn open_with(h: HWND, file: &Path) {
+    let base = std::env::current_dir().unwrap_or_default();
+    let file = &sh::normalize_shell_path(file, &base);
+    if !sh::missing_paths(std::slice::from_ref(file), &base, |p| crate::exact::symlink_metadata(p).is_ok()).is_empty() {
+        let names = file.to_string_lossy();
+        return warn(h, &tf!("Не удалось найти файл: {names}. Возможно, его переместили или удалили. Обновите список и попробуйте ещё раз.", "Couldn't find the file: {names}. It may have been moved or deleted. Refresh the list and try again.", ja: "ファイルが見つかりません: {names}。移動または削除された可能性があります。一覧を更新して、もう一度お試しください。", pt: "Não foi possível encontrar o arquivo: {names}. Ele pode ter sido movido ou excluído. Atualize a lista e tente de novo.", zh: "找不到这个文件：{names}。它可能已被移动或删除。刷新列表后再试一次。", es: "No se encontró el archivo: {names}. Puede que se haya movido o eliminado. Actualiza la lista e inténtalo de nuevo.", de: "Die Datei wurde nicht gefunden: {names}. Sie wurde vielleicht verschoben oder gelöscht. Aktualisieren Sie die Liste und versuchen Sie es erneut.", fr: "Fichier introuvable : {names}. Il a peut-être été déplacé ou supprimé. Actualisez la liste et réessayez.", tr: "Dosya bulunamadı: {names}. Taşınmış veya silinmiş olabilir. Listeyi yenileyip tekrar deneyin.", tw: "找不到這個檔案：{names}。它可能已被移動或刪除。重新整理清單後再試一次。", ko: "파일을 찾을 수 없습니다: {names}. 이동되었거나 삭제되었을 수 있습니다. 목록을 새로 고친 뒤 다시 시도하세요.", uk: "Не вдалося знайти файл: {names}. Можливо, його перемістили або видалили. Оновіть список і спробуйте ще раз."));
+    }
     let before = sh::top_windows();
-    let r = unsafe { ShellExecuteW(h, w("openas").as_ptr(), w(&file.to_string_lossy()).as_ptr(), ptr::null(), ptr::null(), SW_SHOWNORMAL) } as usize;
+    let dir = file.parent().map(|d| w(&d.to_string_lossy()));
+    let dir_ptr = dir.as_ref().map_or(ptr::null(), |d| d.as_ptr());
+    let r = unsafe { ShellExecuteW(h, w("openas").as_ptr(), w(&file.to_string_lossy()).as_ptr(), ptr::null(), dir_ptr, SW_SHOWNORMAL) } as usize;
     if r > 32 {
         sh::keep_on_screen(before);
         return;

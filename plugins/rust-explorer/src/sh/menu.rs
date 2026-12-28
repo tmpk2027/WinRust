@@ -1,6 +1,6 @@
-use std::{ffi::c_void, path::{Path, PathBuf}};
+use std::{ffi::c_void, path::PathBuf};
 use windows::{core::*, Win32::{Foundation::*, System::Ole::*, UI::{Shell::*, WindowsAndMessaging::*}}};
-use super::{is_portable, bg_menu::folder_bg_context_menu, clip::selection_ui, menu_util::{CMIC_MASK_ASYNCOK, CMIC_MASK_NOASYNC, QUERY_TIMEOUT_MS, MenuMessages, SHELL_MENU_BUSY, MENU_HOST_REG, MenuMessagesGuard, strip_system_zip, hide_shell_pins, insert_extra_items, MenuChoice, command_verb, shell_verb_is_read_only, invoke_shell_verb, menu_host_proc}};
+use super::{is_portable, verb_guard::preflight, bg_menu::folder_bg_context_menu, clip::selection_ui, menu_util::{CMIC_MASK_ASYNCOK, CMIC_MASK_NOASYNC, QUERY_TIMEOUT_MS, MenuMessages, SHELL_MENU_BUSY, MENU_HOST_REG, MenuMessagesGuard, strip_system_zip, hide_shell_pins, insert_extra_items, MenuChoice, command_verb, shell_verb_is_read_only, invoke_shell_verb, menu_host_proc, normalize_shell_path, selection_dir}};
 #[cfg(test)]
 use super::{clip::ui, menu_util::is_plain_command};
 
@@ -27,9 +27,15 @@ impl MenuTarget {
     fn intercept_properties(&self) -> bool {
         match self { Self::Selection(paths) => !paths.is_empty(), Self::FolderBg(_) => true }
     }
-    fn invoke_dir(&self) -> Option<&Path> {
-        match self { Self::Selection(_) => None, Self::FolderBg(dir) => Some(dir.as_path()) }
+    /// The verb's working folder: the files' own folder (see `selection_dir`); none was the print bug.
+    pub(super) fn invoke_dir(&self) -> Option<PathBuf> {
+        let base = std::env::current_dir().unwrap_or_default();
+        match self {
+            Self::Selection(paths) => selection_dir(paths, &base).map(|(dir, _)| dir),
+            Self::FolderBg(dir) => Some(normalize_shell_path(dir, &base)),
+        }
     }
+    pub(super) fn paths(&self) -> &[PathBuf] { match self { Self::Selection(p) => p, Self::FolderBg(_) => &[] } }
 }
 
 /// Runs the shell menu synchronously on the current thread (used for MTP portable items whose IShellItem lives in main TLS, or fallback).
@@ -56,14 +62,15 @@ unsafe fn show_inline(hwnd: HWND, target: &MenuTarget, extra: &[(u32, &str)], pt
             if target.intercept_properties() && command_verb(&cm, id).as_deref() == Some("properties") {
                 return Ok(MenuChoice::Custom(crate::MENU_PROPERTIES));
             }
-            let verb = if undoable { command_verb(&cm, id) } else { None };
+            let verb = command_verb(&cm, id); // always: print and friends are checked before they run
             match verb.as_deref() {
-                Some("delete") => return Ok(MenuChoice::Delete),
-                Some("rename") => return Ok(MenuChoice::Rename),
-                Some("paste") => return Ok(MenuChoice::Paste),
+                Some("delete") if undoable => return Ok(MenuChoice::Delete),
+                Some("rename") if undoable => return Ok(MenuChoice::Rename),
+                Some("paste") if undoable => return Ok(MenuChoice::Paste),
                 _ => {}
             }
-            invoke_shell_verb(&cm, hwnd, id, pt, CMIC_MASK_ASYNCOK, target.invoke_dir())?;
+            if !preflight(hwnd, target, verb.as_deref()) { return Ok(MenuChoice::Dismissed); }
+            invoke_shell_verb(&cm, hwnd, id, pt, CMIC_MASK_ASYNCOK, target.invoke_dir().as_deref())?;
             let mutates = undoable && !verb.as_deref().is_some_and(shell_verb_is_read_only);
             return Ok(MenuChoice::Shell { mutates });
         }
@@ -216,9 +223,7 @@ pub(super) fn show_target(h: *mut c_void, target: MenuTarget, extra: &[(u32, &st
             drop(_guard);
 
             if id == 0 || extra_owned.iter().any(|e| e.0 as i32 == id) {
-                if !desktop && GetForegroundWindow() == host {
-                    let _ = SetForegroundWindow(HWND(main_raw as *mut c_void));
-                }
+                if !desktop && GetForegroundWindow() == host { let _ = SetForegroundWindow(HWND(main_raw as *mut c_void)); }
                 signal(Ok(if id == 0 { MenuChoice::Dismissed } else { MenuChoice::Custom(id as u32) }));
                 return;
             }
@@ -227,24 +232,27 @@ pub(super) fn show_target(h: *mut c_void, target: MenuTarget, extra: &[(u32, &st
                 signal(Ok(MenuChoice::Custom(crate::MENU_PROPERTIES)));
                 return;
             }
-            let verb = if undoable { command_verb(&cm, id) } else { None };
+            let verb = command_verb(&cm, id); // always: print and friends are checked before they run
             let intercepted = match verb.as_deref() {
-                Some("delete") => Some(MenuChoice::Delete),
-                Some("rename") => Some(MenuChoice::Rename),
-                Some("paste") => Some(MenuChoice::Paste),
+                Some("delete") if undoable => Some(MenuChoice::Delete),
+                Some("rename") if undoable => Some(MenuChoice::Rename),
+                Some("paste") if undoable => Some(MenuChoice::Paste),
                 _ => None,
             };
             if let Some(choice) = intercepted {
-                if !desktop && GetForegroundWindow() == host {
-                    let _ = SetForegroundWindow(HWND(main_raw as *mut c_void));
-                }
+                if !desktop && GetForegroundWindow() == host { let _ = SetForegroundWindow(HWND(main_raw as *mut c_void)); }
                 signal(Ok(choice));
+                return;
+            }
+            if !preflight(HWND(main_raw as *mut c_void), &target, verb.as_deref()) {
+                if !desktop && GetForegroundWindow() == host { let _ = SetForegroundWindow(HWND(main_raw as *mut c_void)); }
+                signal(Ok(MenuChoice::Dismissed));
                 return;
             }
             let mutates = undoable && !verb.as_deref().is_some_and(shell_verb_is_read_only);
             // Release the main UI thread immediately while InvokeCommand runs off-thread.
             signal(Ok(MenuChoice::Shell { mutates }));
-            let _ = invoke_shell_verb(&cm, HWND(main_raw as *mut c_void), id, pt, CMIC_MASK_NOASYNC, target.invoke_dir());
+            let _ = invoke_shell_verb(&cm, HWND(main_raw as *mut c_void), id, pt, CMIC_MASK_NOASYNC, target.invoke_dir().as_deref());
             // Preserve any clipboard data (e.g. Copy / Cut / Copy as path) before OleUninitialize.
             let _ = OleFlushClipboard();
             let _ = PostMessageW(Some(HWND(main_raw as *mut c_void)), crate::WM_APP, WPARAM(0), LPARAM(0));

@@ -204,6 +204,68 @@ fn path_to_acp(dir: &Path) -> Vec<u8> {
     }
 }
 
+/// A path the Shell can be handed: absolute, without the literal `\\?\` form it cannot parse.
+/// A relative path is taken from `base` (the process folder), never left for a verb handler
+/// (the picture-print wizard above all) to resolve against whatever folder it starts in.
+pub(crate) fn normalize_shell_path(p: &Path, base: &Path) -> PathBuf {
+    let shown = p.to_string_lossy();
+    if let Some(rest) = shown.strip_prefix(r"\\?\UNC\") { return PathBuf::from(format!(r"\\{rest}")); }
+    if let Some(rest) = shown.strip_prefix(r"\\?\") { return PathBuf::from(rest); }
+    if p.is_absolute() { p.to_path_buf() } else { base.join(p) }
+}
+
+/// A real file-system path (a drive or a UNC share), not a shell namespace name (`::{...}`),
+/// a phone's readable fake path or a bare file name.
+pub(crate) fn is_fs_path(p: &Path) -> bool {
+    let s = p.to_string_lossy();
+    let b = s.as_bytes();
+    (b.len() >= 3 && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/'))
+        || (s.starts_with(r"\\") && !s.starts_with(r"\\?\"))
+}
+
+/// The folder a selection's verb runs in, and whether every file lies in it. One folder: that
+/// folder. Several (search hits, the user and public desktops): the first file's folder — the
+/// Shell still gets every file by its absolute item, this only sets the working folder a handler
+/// resolves a bare name against, so one folder is the steadiest choice for a single invocation.
+/// None when nothing selected is a real file (a phone, the Recycle Bin): no folder to give.
+pub(crate) fn selection_dir(paths: &[PathBuf], base: &Path) -> Option<(PathBuf, bool)> {
+    let mut dirs = paths.iter().map(|p| normalize_shell_path(p, base))
+        .filter(|p| is_fs_path(p)).filter_map(|p| p.parent().map(Path::to_path_buf));
+    let first = dirs.next()?;
+    let same = dirs.all(|d| d.to_string_lossy().eq_ignore_ascii_case(&first.to_string_lossy()));
+    Some((first, same))
+}
+
+/// Verbs that open the file itself: when it is gone they must say so plainly instead of letting
+/// Windows' handler report it cannot find the picture / document. Other verbs (copy, send to,
+/// extensions) keep the Shell's own handling, and namespace items are never judged here.
+pub(crate) fn verb_needs_existing_file(verb: &str) -> bool {
+    matches!(verb, "print" | "printto" | "open" | "openas" | "openwith" | "edit" | "preview" | "play" | "runas")
+}
+
+/// The selected real files that are no longer there (moved or deleted since the list was read).
+pub(crate) fn missing_paths(paths: &[PathBuf], base: &Path, exists: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
+    paths.iter().map(|p| normalize_shell_path(p, base))
+        .filter(|p| is_fs_path(p) && !exists(p)).collect()
+}
+
+/// Prints real files one by one through the Shell's "print" verb, each started in its own folder
+/// (wide paths throughout, so Chinese names and spaces pass through untouched). For files the
+/// context menu cannot print as they are: a phone's copy in a temp folder, a picture in a zip.
+pub(crate) fn print_files(hwnd: HWND, paths: &[PathBuf]) -> std::result::Result<(), String> {
+    let base = std::env::current_dir().unwrap_or_default();
+    for p in paths {
+        let file = normalize_shell_path(p, &base);
+        let dir = file.parent().map(Path::to_path_buf).unwrap_or_else(|| base.clone());
+        let (f, d, v) = (wide_path(&file), wide_path(&dir), wide_path(Path::new("print")));
+        let r = unsafe { ShellExecuteW(Some(hwnd), PCWSTR(v.as_ptr()), PCWSTR(f.as_ptr()), PCWSTR::null(), PCWSTR(d.as_ptr()), SW_SHOWNORMAL) };
+        if r.0 as isize <= 32 { return Err(file.to_string_lossy().into_owned()); }
+    }
+    Ok(())
+}
+
+fn wide_path(p: &Path) -> Vec<u16> { p.as_os_str().encode_wide().chain([0]).collect() }
+
 /// `wait`: CMIC_MASK_ASYNCOK on a thread with a message loop, CMIC_MASK_NOASYNC on one that ends after the call.
 /// When `dir` is `Some`, passes both `lpDirectoryW` (with `CMIC_MASK_UNICODE`) and ANSI `lpDirectory` so
 /// `Directory\Background\shell` verbs execute in that folder.
@@ -230,4 +292,49 @@ pub(super) unsafe fn invoke_shell_verb(cm: &IContextMenu, hwnd: HWND, id: i32, p
     let res = unsafe { cm.InvokeCommand(&ci as *const _ as *const CMINVOKECOMMANDINFO) };
     if res.is_ok() { keep_on_screen(before); }
     res
+}
+
+#[cfg(test)]
+mod print_path_tests {
+    use super::*;
+
+    fn paths(v: &[&str]) -> Vec<PathBuf> { v.iter().map(PathBuf::from).collect() }
+
+    #[test]
+    fn a_selection_runs_in_its_own_folder() {
+        let base = Path::new(r"C:\Windows");
+        let one = paths(&[r"C:\Users\me\Pictures\照片 1.jpg"]);
+        assert_eq!(selection_dir(&one, base), Some((PathBuf::from(r"C:\Users\me\Pictures"), true)));
+        let same = paths(&[r"C:\a\1.jpg", r"c:\A\2.jpg"]);
+        assert_eq!(selection_dir(&same, base), Some((PathBuf::from(r"C:\a"), true)));
+        // search hits / user + public desktop: the first file's folder, flagged as mixed
+        let mixed = paths(&[r"C:\Users\me\Desktop\1.jpg", r"C:\Users\Public\Desktop\2.jpg"]);
+        assert_eq!(selection_dir(&mixed, base), Some((PathBuf::from(r"C:\Users\me\Desktop"), false)));
+        // a phone's fake path and the Recycle Bin have no folder to give
+        assert_eq!(selection_dir(&paths(&[r"Portable devices\Phone\DCIM\1.jpg"]), base), None);
+        assert_eq!(selection_dir(&[], base), None);
+    }
+
+    #[test]
+    fn shell_paths_are_absolute_and_never_literal() {
+        let base = Path::new(r"C:\Users\me\Pictures");
+        assert_eq!(normalize_shell_path(Path::new("照片 1.jpg"), base), PathBuf::from(r"C:\Users\me\Pictures\照片 1.jpg"));
+        assert_eq!(normalize_shell_path(Path::new(r"\\?\C:\a b\照片.jpg"), base), PathBuf::from(r"C:\a b\照片.jpg"));
+        assert_eq!(normalize_shell_path(Path::new(r"\\?\UNC\server\share\照片.jpg"), base), PathBuf::from(r"\\server\share\照片.jpg"));
+        assert_eq!(normalize_shell_path(Path::new(r"D:\x\y.jpg"), base), PathBuf::from(r"D:\x\y.jpg"));
+        assert!(is_fs_path(Path::new(r"C:\x\y.jpg")) && is_fs_path(Path::new(r"\\server\share\y.jpg")));
+        assert!(!is_fs_path(Path::new(r"::{645FF040-5081-101B-9F08-00AA002F954E}")));
+        assert!(!is_fs_path(Path::new("y.jpg")));
+    }
+
+    #[test]
+    fn only_file_verbs_are_stopped_for_a_missing_file() {
+        assert!(verb_needs_existing_file("print") && verb_needs_existing_file("printto"));
+        assert!(verb_needs_existing_file("open") && verb_needs_existing_file("edit"));
+        assert!(!verb_needs_existing_file("copy") && !verb_needs_existing_file("sendto"));
+        let base = Path::new(r"C:\Windows");
+        let sel = paths(&[r"C:\a\here.jpg", r"C:\a\gone.jpg", r"Portable devices\Phone\1.jpg"]);
+        let missing = missing_paths(&sel, base, |p| p.ends_with("here.jpg"));
+        assert_eq!(missing, paths(&[r"C:\a\gone.jpg"]));
+    }
 }

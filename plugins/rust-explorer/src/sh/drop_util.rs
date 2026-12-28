@@ -117,8 +117,10 @@ pub(super) fn drop_args(paths: &[PathBuf]) -> String {
 
 /// Runs `target` with the dropped files as its command line, like Explorer's drop on a file (#1055).
 pub fn open_with_files(h: HWND, target: &Path, paths: &[PathBuf]) {
-    let params = drop_args(paths);
-    let target = target.to_path_buf();
+    let base = std::env::current_dir().unwrap_or_default();
+    let paths: Vec<PathBuf> = paths.iter().map(|p| super::menu_util::normalize_shell_path(p, &base)).collect();
+    let params = drop_args(&paths);
+    let target = super::menu_util::normalize_shell_path(target, &base);
     let dir = target.parent().map(|p| p.to_path_buf());
     let hw = h.0 as usize;
     std::thread::spawn(move || unsafe {

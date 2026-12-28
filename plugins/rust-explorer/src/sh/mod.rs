@@ -14,6 +14,7 @@ mod menu_util;
 #[allow(clippy::duplicate_mod)]
 mod menu;
 mod bg_menu;
+mod verb_guard;
 mod drop_util;
 mod async_drop;
 mod drop;
@@ -29,6 +30,7 @@ pub use fileop::test_provider_conflicts;
 pub use clip::{start_thumbs, image, pad_group, clip_set, has_files, can_paste, can_paste_link, clip_get, clip_clear, clip_text, clip_text_get, data_object_for, when_free};
 
 pub use menu_util::{menu_msg, MenuChoice};
+pub(crate) use menu_util::{normalize_shell_path, print_files, missing_paths};
 #[cfg(test)]
 pub(crate) use menu_util::system_zip_name;
 pub(crate) use menu_util::{strip_system_zip, top_windows, keep_on_screen};

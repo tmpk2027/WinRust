@@ -175,7 +175,8 @@ pub(crate) fn icon_res(res: &str) -> (String, i32) {
     (expand_env(file.trim().trim_matches('"')), idx)
 }
 
-/// An icon resource (see `icon_res`) rendered at `px` pixels; null if it cannot be loaded.
+/// An icon resource (see `icon_res`) rendered at the supersampled source size for a `px` px drawing
+/// (`app_icon::load_px`); null if it cannot be loaded.
 pub(crate) unsafe fn relaunch_icon(res: &str, px: i32) -> HICON {
     use windows_sys::Win32::UI::Shell::SHDefExtractIconW;
     let (file, idx) = icon_res(res);
@@ -183,7 +184,7 @@ pub(crate) unsafe fn relaunch_icon(res: &str, px: i32) -> HICON {
         return null_mut();
     }
     let mut big: HICON = null_mut();
-    let hr = SHDefExtractIconW(wide(&file).as_ptr(), idx, 0, &mut big, null_mut(), px as u32 & 0xFFFF);
+    let hr = SHDefExtractIconW(wide(&file).as_ptr(), idx, 0, &mut big, null_mut(), app_icon::load_px(px) as u32 & 0xFFFF);
     if hr != 0 { null_mut() } else { big }
 }
 

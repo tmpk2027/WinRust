@@ -169,7 +169,7 @@ pub(crate) unsafe fn task_icon(dc: HDC, icon: HICON, x: i32, y: i32, size: i32, 
     let badge = overlay_for(wins);
     if !badge.is_null() {
         let d = (size * 3 / 5).max(1);
-        DrawIconEx(dc, x + size - d, y + size - d, badge, d, d, 0, null_mut(), DI_NORMAL);
+        crate::mac::draw_icon(dc, badge, (x + size - d) as f32, (y + size - d) as f32, d as f32, 0.0);
     } else if let Some(n) = discord_for(wins) {
         count_badge(dc, x, y, size, &discord::label(n));
     } else if attention {

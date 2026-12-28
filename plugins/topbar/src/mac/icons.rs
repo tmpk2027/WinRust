@@ -153,8 +153,9 @@ pub(crate) unsafe fn draw_icon(dc: HDC, ic: HICON, x: f32, y: f32, s: f32, dark:
     DrawIconEx(dc, x as i32, y as i32, ic, s as i32, s as i32, 0, null_mut(), DI_NORMAL);
 }
 
-/// Draws a tray icon like `draw_icon_temp`, its bitmap kept between frames: a hover repaints the whole dock at the
-/// screen's rate. Apps replace these icons and their handles are reused: `forget_tray_icons` whenever one changes.
+/// Draws an icon like `draw_icon_temp`, its bitmap kept between frames: a hover repaints the whole bar at the
+/// screen's rate. Tray apps replace these icons and their handles are reused: `forget_tray_icons` whenever one
+/// changes (`icon_contrast::clear_cache` does it); app icons are ours and cleared on reload.
 pub(crate) unsafe fn draw_tray_icon(dc: HDC, ic: HICON, x: f32, y: f32, s: f32) -> bool {
     if ic.is_null() {
         return false;
@@ -163,6 +164,9 @@ pub(crate) unsafe fn draw_tray_icon(dc: HDC, ic: HICON, x: f32, y: f32, s: f32) 
         Some(b) => b.0,
         None => {
             let Some((b, px)) = load_bitmap(ic) else { return 0 };
+            if m.len() > 400 {
+                forget_icons_in(m); // supersampled sources are bigger: do not keep every handle ever seen
+            }
             m.insert(ic as isize, (b as usize, px));
             b as usize
         }

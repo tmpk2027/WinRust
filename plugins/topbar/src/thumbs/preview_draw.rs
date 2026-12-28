@@ -124,7 +124,7 @@ pub(super) unsafe fn paint_pv(host: HWND, p: &PvState) {
             PreviewCard::Window(w) => {
                 let ic = p.icons.get(k).and_then(|v| v.first()).map_or(null_mut(), resolve_icon);
                 let ic = if ic.is_null() { LoadIconW(null_mut(), IDI_APPLICATION) } else { ic };
-                DrawIconEx(mem, c.left + sc(8), c.top + (t - sc(16)) / 2, ic, sc(16), sc(16), 0, null_mut(), DI_NORMAL);
+                crate::mac::draw_icon(mem, ic, (c.left + sc(8)) as f32, (c.top + (t - sc(16)) / 2) as f32, sc(16) as f32, 0.0);
                 text(mem, &win_title(*w), RECT { left: c.left + sc(30), top: c.top, right: x.left - sc(4), bottom: c.top + t }, pal().text, 0);
                 if on {
                     let hot = close_hot(host, c);
@@ -137,7 +137,7 @@ pub(super) unsafe fn paint_pv(host: HWND, p: &PvState) {
                 let a = p.thumbs.get(k).and_then(|v| v.first()).and_then(Option::as_ref).map_or_else(|| preview_area_with(c, p.media.get(k).copied().unwrap_or(false)), |thumb| thumb.destination);
                 let s = sc(48).min(a.right - a.left).min(a.bottom - a.top);
                 if s > 0 {
-                    DrawIconEx(mem, (a.left + a.right - s) / 2, (a.top + a.bottom - s) / 2, ic, s, s, 0, null_mut(), DI_NORMAL);
+                    crate::mac::draw_icon(mem, ic, ((a.left + a.right - s) / 2) as f32, ((a.top + a.bottom - s) / 2) as f32, s as f32, 0.0);
                 }
                 if p.media.get(k).copied().unwrap_or(false) {
                     let sep_y = c.bottom - sc(MEDIA_H);
@@ -176,7 +176,7 @@ pub(super) unsafe fn paint_pv(host: HWND, p: &PvState) {
                             let ic = tb[j].icon as HICON;
                             let s = sc(16);
                             if !ic.is_null() {
-                                DrawIconEx(mem, (br.left + br.right - s) / 2, (br.top + br.bottom - s) / 2, ic, s, s, 0, null_mut(), DI_NORMAL);
+                                crate::mac::draw_icon(mem, ic, ((br.left + br.right - s) / 2) as f32, ((br.top + br.bottom - s) / 2) as f32, s as f32, 0.0);
                             }
                         }
                     }
@@ -210,7 +210,7 @@ pub(super) unsafe fn paint_pv(host: HWND, p: &PvState) {
                         let a = p.thumbs.get(k).and_then(|v| v.get(mi)).and_then(Option::as_ref).map_or(slot, |thumb| thumb.destination);
                         let s = sc(28).min(a.right - a.left).min(a.bottom - a.top);
                         if s > 0 {
-                            DrawIconEx(mem, (a.left + a.right - s) / 2, (a.top + a.bottom - s) / 2, ic, s, s, 0, null_mut(), DI_NORMAL);
+                            crate::mac::draw_icon(mem, ic, ((a.left + a.right - s) / 2) as f32, ((a.top + a.bottom - s) / 2) as f32, s as f32, 0.0);
                         }
                     }
                 }

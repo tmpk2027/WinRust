@@ -85,7 +85,9 @@ pub(super) fn clear_cache() {
 pub(super) unsafe fn draw(dc: HDC, x: i32, y: i32, icon: HICON, size: i32) {
     if icon.is_null() || size <= 0 { return; }
     if opt(Opt::NoIconContrast) != 0 {
-        if !crate::mac::draw_icon_temp(dc, icon, x as f32, y as f32, size as f32) {
+        // the cached bitmap, not draw_icon_temp: re-reading the icon's pixels every frame is the slow path,
+        // and DrawIconEx resampling the supersampled source down is what made it look soft
+        if !crate::mac::draw_tray_icon(dc, icon, x as f32, y as f32, size as f32) {
             DrawIconEx(dc, x, y, icon, size, size, 0, null_mut(), DI_NORMAL);
         }
         return;
@@ -96,7 +98,14 @@ pub(super) unsafe fn draw(dc: HDC, x: i32, y: i32, icon: HICON, size: i32) {
         if cache.len() >= 512 && !cache.contains_key(&key) { cache.clear(); }
         cache.entry(key).or_insert_with(|| variant(icon, size, p.bg, p.text)).0
     });
-    DrawIconEx(dc, x, y, if alt.is_null() { icon } else { alt }, size, size, 0, null_mut(), DI_NORMAL);
+    if alt.is_null() {
+        // no contrast variant needed: scale the supersampled source down with GDI+ (cached bitmap), not GDI
+        if !crate::mac::draw_tray_icon(dc, icon, x as f32, y as f32, size as f32) {
+            DrawIconEx(dc, x, y, icon, size, size, 0, null_mut(), DI_NORMAL);
+        }
+    } else {
+        DrawIconEx(dc, x, y, alt, size, size, 0, null_mut(), DI_NORMAL); // the variant is already exactly `size` px
+    }
 }
 
 #[cfg(test)]

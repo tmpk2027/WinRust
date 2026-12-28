@@ -32,6 +32,15 @@ pub fn logical(bar_size: u8, icons_pct: u8, setting: u32) -> i32 {
     }
 }
 
+/// Source size an icon drawn at `display` px is loaded at: at least 64, twice the drawn size, at most 256.
+/// Loading at exactly the drawn size left nothing for the running/hover grow (1.28x / 1.18x, the dock's 1.35x
+/// magnification) or a denser monitor, so DrawIconEx stretched a 24 px bitmap and it came out jagged; the
+/// shell renders the bigger source from the app's largest image and GDI+ scales it down smoothly. The cap
+/// keeps a 256 px jumbo bitmap (256 KB with its pixels) out of every cache entry.
+pub fn load_px(display: i32) -> i32 {
+    display.saturating_mul(2).clamp(64, 256)
+}
+
 /// How much bigger a running app's icon is drawn: `t` eases 0..1 as the app opens/closes, so the
 /// icon glides instead of jumping. The button slot never changes, so neighbours never move.
 pub fn running_scale(t: f32) -> f32 { 1.0 + 0.28 * t.clamp(0.0, 1.0) }
@@ -57,6 +66,21 @@ mod tests {
     fn navigation_icons_keep_auto_and_invalid_values_on_the_original_path() {
         for setting in [0, 1, 15, 21, 33, u32::MAX] {
             assert_eq!(navigation_px(setting, 1.0, 56), None);
+        }
+    }
+
+    #[test]
+    fn icons_load_supersampled_for_the_grow_and_dense_displays() {
+        assert_eq!(load_px(16), 64);
+        assert_eq!(load_px(24), 64);
+        assert_eq!(load_px(32), 64);
+        assert_eq!(load_px(48), 96);
+        assert_eq!(load_px(64), 128);
+        assert_eq!(load_px(200), 256);
+        assert_eq!(load_px(0), 64);
+        // the source always covers the running grow with room to spare
+        for display in [16, 24, 32, 48, 64] {
+            assert!(load_px(display) as f32 >= display as f32 * running_scale(1.0) * 1.5);
         }
     }
 

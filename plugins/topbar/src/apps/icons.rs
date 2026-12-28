@@ -22,7 +22,7 @@ pub(crate) unsafe fn lnk_icon_at(lnk: &[u16], px: i32) -> HICON {
         if !ic.is_null() {
             return ic;
         }
-        ExtractIconExW(wide(&target).as_ptr(), 0, &mut icon, null_mut(), 1);
+        icon = extract_icon_hd(&target, px);
     }
     if icon.is_null() {
         let mut sfi: SHFILEINFOW = zeroed();
@@ -48,7 +48,7 @@ pub(crate) unsafe fn lnk_icon(lnk: &[u16], target: &str) -> HICON {
         if !ic.is_null() {
             return ic;
         }
-        ExtractIconExW(wide(target).as_ptr(), 0, &mut icon, null_mut(), 1);
+        icon = extract_icon_hd(target, icon_px());
     }
     if icon.is_null() {
         let mut sfi: SHFILEINFOW = zeroed();
@@ -118,8 +118,19 @@ pub(super) fn with_app_ids<R>(ids: &AppIds, f: impl FnOnce() -> R) -> R {
     f()
 }
 
-/// Size app icons are drawn at. Icons are loaded at exactly this size:
-/// a 32 px icon stretched by DrawIconEx comes out jagged.
+/// An exe/dll icon at the supersampled source size (`app_icon::load_px`): `ExtractIconExW`'s large icon is
+/// 32 px whatever the display, which the running grow then stretches. Null if the file carries none.
+pub(super) unsafe fn extract_icon_hd(file: &str, display_px: i32) -> HICON {
+    use windows_sys::Win32::UI::Shell::SHDefExtractIconW;
+    let mut icon: HICON = null_mut();
+    let px = app_icon::load_px(display_px);
+    if SHDefExtractIconW(wide(file).as_ptr(), 0, 0, &mut icon, null_mut(), px as u32 & 0xFFFF) != 0 {
+        return null_mut();
+    }
+    icon
+}
+
+/// Size app icons are drawn at (layout only: the source bitmap is loaded bigger, see `app_icon::load_px`).
 pub(crate) fn icon_px() -> i32 {
     if mac_dock() {
         return mac::icon_load_px();
@@ -144,12 +155,14 @@ fn load_icon_at_size<T>(px: i32, mut load: impl FnMut(i32) -> Option<T>) -> Opti
 }
 
 /// Icon of a file, shortcut (its target's icon, no arrow) or shell item ("shell:AppsFolder\<app id>") rendered by the
-/// shell at the requested size, retrying at 48 pixels if a larger icon is unavailable. Null if the shell has none.
+/// shell at the supersampled source size for a `px` px drawing (`app_icon::load_px`), retrying at 48 pixels if a
+/// larger icon is unavailable. Null if the shell has none.
 pub(crate) unsafe fn item_icon(path: &str, px: i32) -> HICON {
     use windows::Win32::UI::Shell::{IShellItem, IShellItemImageFactory, SHCreateItemFromParsingName};
     if px <= 0 {
         return null_mut();
     }
+    let px = app_icon::load_px(px);
     let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(wide(path).as_ptr()), None) else { return null_mut() };
     let Ok(f) = item.cast::<IShellItemImageFactory>() else { return null_mut() };
     load_icon_at_size(px, |size| {

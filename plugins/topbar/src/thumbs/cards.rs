@@ -45,7 +45,7 @@ unsafe fn paint_cards(host: HWND, wins: &[HWND], rects: &[RECT], ids: &[Option<T
         let ic = card_icon(host, k);
         let ic = if ic.is_null() { LoadIconW(null_mut(), IDI_APPLICATION) } else { ic };
         let t = sc(TITLE);
-        DrawIconEx(mem, c.left + sc(8), c.top + (t - sc(16)) / 2, ic, sc(16), sc(16), 0, null_mut(), DI_NORMAL);
+        crate::mac::draw_icon(mem, ic, (c.left + sc(8)) as f32, (c.top + (t - sc(16)) / 2) as f32, sc(16) as f32, 0.0);
         let x = close_rect(c);
         // the number key that jumps straight to this card, in the title row (a DWM preview would cover
         // anything drawn over the card body); the title makes room for it on the first nine cards
@@ -70,7 +70,7 @@ unsafe fn paint_cards(host: HWND, wins: &[HWND], rects: &[RECT], ids: &[Option<T
         let a = ids.get(k).and_then(Option::as_ref).map_or_else(|| preview_area_with(c, media_here), |thumb| thumb.destination);
         let s = sc(48).min(a.right - a.left).min(a.bottom - a.top);
         if s > 0 {
-            DrawIconEx(mem, (a.left + a.right - s) / 2, (a.top + a.bottom - s) / 2, ic, s, s, 0, null_mut(), DI_NORMAL);
+            crate::mac::draw_icon(mem, ic, ((a.left + a.right - s) / 2) as f32, ((a.top + a.bottom - s) / 2) as f32, s as f32, 0.0);
         }
         if media_here {
             let playing = crate::quick::MEDIA.lock().unwrap().as_ref().is_some_and(|m| m.playing);

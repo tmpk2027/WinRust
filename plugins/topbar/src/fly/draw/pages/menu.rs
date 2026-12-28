@@ -31,7 +31,7 @@ pub(in crate::fly::draw) unsafe fn paint_menu(dc: HDC, k: Kind, w: i32, f_txt: H
                 let tile = r(14, 12, 48, 46);
                 fill(dc, tile, mix(pal().bg, pal().accent, 0.16), sc(10));
                 if !ic.is_null() {
-                    DrawIconEx(dc, tile.left + sc(5), tile.top + sc(5), *ic, sc(24), sc(24), 0, null_mut(), DI_NORMAL);
+                    crate::mac::draw_icon(dc, *ic, (tile.left + sc(5)) as f32, (tile.top + sc(5)) as f32, sc(24) as f32, 0.0);
                 } else {
                     SelectObject(dc, f_glyph); // no app icon (Style, Language): the menu's own symbol
                     text(dc, glyph, tile, pal().accent, DT_CENTER);
@@ -76,7 +76,7 @@ pub(in crate::fly::draw) unsafe fn paint_menu(dc: HDC, k: Kind, w: i32, f_txt: H
                 // plain text rows: a window's own icon is the only picture; the current choice gets an accent dot
                 let mut lx = rc.left + sc(14);
                 if !it.icon.is_null() {
-                    DrawIconEx(dc, lx, (rc.top + rc.bottom) / 2 - sc(8), it.icon, sc(16), sc(16), 0, null_mut(), DI_NORMAL);
+                    crate::mac::draw_icon(dc, it.icon, lx as f32, ((rc.top + rc.bottom) / 2 - sc(8)) as f32, sc(16) as f32, 0.0);
                     lx += sc(26);
                 }
                 let mut rx = rc.right - sc(14);
@@ -113,11 +113,7 @@ pub(in crate::fly::draw) unsafe fn menu_two_lines(dc: HDC, rc: RECT, it: &MItem,
     if !it.icon.is_null() {
         let px = sc(20);
         let (x, y) = ((l + m - px) / 2, mid - px / 2);
-        if crate::mac() {
-            crate::mac::draw_icon(dc, it.icon, x as f32, y as f32, px as f32, 0.0);
-        } else {
-            DrawIconEx(dc, x, y, it.icon, px, px, 0, null_mut(), DI_NORMAL);
-        }
+        crate::mac::draw_icon(dc, it.icon, x as f32, y as f32, px as f32, 0.0);
     }
     let tag = it.icon.is_null();
     SelectObject(dc, f_semi);

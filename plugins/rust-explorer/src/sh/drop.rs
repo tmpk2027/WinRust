@@ -70,7 +70,7 @@ impl DropT {
             crate::put(list, crate::LVM_SETITEMSTATE, row as usize, &it as *const _ as isize);
             crate::put(list, crate::LVM_REDRAWITEMS, row as usize, row);
         }
-        if crate::desk() { unsafe { crate::desk_alpha::request_render(list) }; }
+        if crate::desk() { unsafe { crate::desk_alpha::set_drop_lit(list, old, i) }; }
     }
 
     fn unlight(&self) {

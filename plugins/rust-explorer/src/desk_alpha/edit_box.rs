@@ -142,7 +142,7 @@ pub(super) unsafe fn draw_edit_text(g: *mut GpGraphics, s: &str, r: RECT, sel_st
             let x_line = r.left + pad_x + (max_w - layout.widths[li]) / 2;
             let (_, pref) = edit_span(&line.text, 0, col, max_w);
             let caret_x = (x_line + pref).min(x_line + layout.widths[li]);
-            let bar_w = ((layout.line_h as f32 * 0.09).round() as i32).max(2);
+            let bar_w = ((layout.line_h as f32 * 0.12).round() as i32).max(crate::ui::sc(2).max(2));
             let y = text_top + li as i32 * layout.line_h;
             let mut caret_br: *mut GpSolidFill = ptr::null_mut();
             if GdipCreateSolidFill(0xFFFF_FFFF, &mut caret_br) == 0 && !caret_br.is_null() {

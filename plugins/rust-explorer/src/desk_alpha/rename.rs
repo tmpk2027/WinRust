@@ -18,6 +18,9 @@ thread_local! {
     static ANCHOR: RefCell<Option<(i32, i32, i32, i32)>> = const { RefCell::new(None) };
     static BLINK_ON: Cell<bool> = const { Cell::new(true) };
     static BLINK_TIMER: Cell<bool> = const { Cell::new(false) };
+    /// The native EDIT caret is hidden exactly once per rename (HideCaret/ShowCaret are counted:
+    /// hiding on every render/keystroke drove the count so negative no later caret could show).
+    static NATIVE_CARET_HIDDEN: Cell<bool> = const { Cell::new(false) };
 }
 
 pub(super) const BLINK_TIMER_ID: usize = 0x0D57;
@@ -27,6 +30,15 @@ pub(super) fn box_rect() -> Option<RECT> { BOX.with_borrow(|b| *b) }
 pub(super) fn blink_on() -> bool { BLINK_ON.get() }
 pub(super) fn blink_toggle() { BLINK_ON.set(!BLINK_ON.get()); }
 pub(crate) fn reset_blink() { BLINK_ON.set(true); }
+/// Hides the native EDIT caret once, after it has focus (before focus the EDIT shows it again on
+/// WM_SETFOCUS, so hiding then would be undone and leave a second caret beside the drawn one).
+pub(crate) unsafe fn hide_native_caret(edit: HWND) {
+    if !edit.is_null() && GetFocus() == edit && !NATIVE_CARET_HIDDEN.replace(true) { HideCaret(edit); }
+}
+/// Balances `hide_native_caret` when the rename ends, while the EDIT still owns the caret.
+pub(crate) unsafe fn show_native_caret(edit: HWND) {
+    if !edit.is_null() && NATIVE_CARET_HIDDEN.replace(false) { ShowCaret(edit); }
+}
 pub(super) unsafe fn blink_start(list: HWND) {
     if !BLINK_TIMER.replace(true) {
         BLINK_ON.set(true);
@@ -100,7 +112,7 @@ pub(crate) unsafe fn begin_rename(list: HWND, edit: HWND, item: usize, is_dir: b
     // `a.b.c` (last dot only); a name without an extension (or a folder) is selected whole.
     let stem = crate::ui::stem_utf16_len(&shown, is_dir);
     let _ = crate::wm::LABEL_FULL.post(edit as isize, (w(&shown), stem));
-    HideCaret(edit);
+    hide_native_caret(edit);
 }
 /// One blink of the caret: only the box is painted again.
 pub(super) unsafe fn blink_tick(list: HWND) {

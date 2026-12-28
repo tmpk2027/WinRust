@@ -234,7 +234,7 @@ pub(in crate::fly::draw) unsafe fn paint_open_group(dc: HDC, w: i32, h: i32, app
             fill_alpha(dc, RECT { left: x0 - sc(1), top: title_rc.top + sc(4), right: x1 + sc(1), bottom: title_rc.bottom - sc(5) }, accent_argb(0x48), sc(4));
         }
         text(dc, &ren.buf, RECT { left: tx, right: inner.right, ..title_rc }, pal().text, DT_LEFT);
-        if lo == hi && CARET_ON.get() {
+        if CARET_ON.get() {
             let b = char_byte_idx(&ren.buf, ren.cursor.min(ren.buf.chars().count()));
             let mut pre_rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
             if b > 0 {

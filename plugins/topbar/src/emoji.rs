@@ -160,10 +160,9 @@ unsafe fn paint(hw: HWND) {
                 fill(mem, RECT { left: txt_r.left - sc(1), top: caret_top - sc(1), right: txt_r.left + tw + sc(1), bottom: caret_bot + sc(1) }, mix(p.bg, p.accent, 0.45), sc(3));
             }
             text(mem, q, txt_r, p.text, DT_LEFT);
-            if !sel_all {
-                let cx = (txt_r.left + tw + sc(1)).min(txt_r.right - sc(1));
-                fill(mem, RECT { left: cx, top: caret_top, right: cx + sc(1).max(1), bottom: caret_bot }, p.text, 0);
-            }
+            // the caret stays visible at the active end even while all is selected
+            let cx = (txt_r.left + tw + sc(1)).min(txt_r.right - sc(1));
+            fill(mem, RECT { left: cx, top: caret_top, right: cx + sc(2).max(2), bottom: caret_bot }, p.text, 0);
         }
     });
     text(mem, "⌕", RECT { left: sr.right - sc(24), top: sr.top, right: sr.right - sc(6), bottom: sr.bottom }, p.dim, DT_CENTER);

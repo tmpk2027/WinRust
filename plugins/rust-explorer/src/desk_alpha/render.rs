@@ -166,7 +166,7 @@ pub(super) unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: 
                 RECT { left: tl.x, top: tl.y, right: rb.x, bottom: rb.y }
             }
         };
-        HideCaret(edit_hwnd);
+        super::rename::hide_native_caret(edit_hwnd);
         Some((br, txt, s0 as usize, s1 as usize))
     }).flatten();
 

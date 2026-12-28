@@ -149,7 +149,7 @@ pub(crate) unsafe fn draw(dc: HDC, w: i32, hgt: i32, v: &View) {
             }
         }
         let at = origin + widths[v.cursor];
-        if v.caret && v.range.is_empty() {
+        if v.caret {
             fill(dc, at, mid - p(13), at + p(2), mid + p(13), c_accent());
         }
         RestoreDC(dc, saved);

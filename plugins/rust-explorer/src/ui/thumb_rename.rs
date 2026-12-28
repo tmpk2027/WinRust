@@ -216,6 +216,10 @@ pub unsafe fn clamp_rename_pos(lp: LPARAM) {
 
 /// Clears inline rename state and repaints the row when editing ends or cancels.
 pub unsafe fn end_rename(list: HWND) {
+    if desk() {
+        let edit = SendMessageW(list, LVM_GETEDITCONTROL, 0, 0) as HWND;
+        crate::desk_alpha::show_native_caret(edit);
+    }
     let prev = EDIT_ROW.replace(-1);
     if prev >= 0 { redraw_row(list, prev); }
 }

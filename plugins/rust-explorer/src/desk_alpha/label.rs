@@ -136,6 +136,10 @@ pub unsafe fn invalidate_wallpaper(list: HWND) { mark_surface_dirty(); request_r
 
 pub unsafe fn request_render(list: HWND) {
     if list.is_null() || !ATTACHED.get() || SUPPRESS_POST.get() { return; }
+    // While icons are being dragged, a full-surface render on every item-state change made every
+    // other icon flicker; the ghost and drop highlight paint only their own dirty rects, and the
+    // drag's end asks for the full render again.
+    if crate::desk::dragging() { return; } // the drag's end asks for the full render again
     let post = STATE.with_borrow_mut(|s| if s.pending { false } else { s.pending = true; true });
     if post && PostMessageW(list, WM_DESK_RENDER, 0, 0) == 0 {
         // Message queue full or window gone: never leave `pending` stuck true (that swallowed every later render until a
@@ -164,6 +168,22 @@ pub unsafe fn set_drag_ghost(list: HWND, ghost: Option<DragGhost>) {
     if let Some(g) = old {
         if let Some(r) = drag_ghost_bounds(&g, px) { dirty = rect_union(dirty, r); }
     }
+    if !rect_empty(dirty) { render_core(list, Some(dirty), None); }
+}
+
+/// The drop highlight moved from item `old` to item `new`: repaint only those two tiles.
+pub unsafe fn set_drop_lit(list: HWND, old: isize, new: isize) {
+    let dirty = STATE.with_borrow_mut(|s| {
+        let mut dirty = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        for it in s.items_mut() {
+            let want = it.idx as isize == new;
+            if it.drop_lit != want && (it.idx as isize == old || want) {
+                it.drop_lit = want;
+                dirty = rect_union(dirty, rect_inflate(it.tile, 6));
+            }
+        }
+        dirty
+    });
     if !rect_empty(dirty) { render_core(list, Some(dirty), None); }
 }
 

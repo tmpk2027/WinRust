@@ -16,7 +16,16 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                     if hdr { return 1; }
                 }
             }
-            LVN_ITEMCHANGED | LVN_ODSTATECHANGED => { ui::status_dirty(h); details::refresh(); if desk() { desk_alpha::request_render(list); } }
+            LVN_ITEMCHANGED | LVN_ODSTATECHANGED => {
+                ui::status_dirty(h); details::refresh();
+                // a drop-highlight-only change is painted tile-locally by the drop target; a full
+                // render for it made every other desktop icon flicker while dragging over folders
+                let lv = &*(lp as *const NMLISTVIEW);
+                let lit_only = nm.code == LVN_ITEMCHANGED && lv.uChanged & LVIF_STATE != 0
+                    && (lv.uNewState ^ lv.uOldState) & !LVIS_DROPHILITED == 0
+                    && (lv.uNewState ^ lv.uOldState) & LVIS_DROPHILITED != 0;
+                if desk() && !lit_only { desk_alpha::request_render(list); }
+            }
             LVN_GETDISPINFOW => {
                 let it = &mut (*(lp as *mut NMLVDISPINFOW)).item;
                 // a request that arrives while ST is borrowed is skipped; icon extraction runs outside the borrow (#722)

@@ -195,7 +195,9 @@ pub(super) unsafe extern "system" fn desk_list_sub(h: HWND, m: u32, wp: WPARAM, 
             // positions, and live mode validated before an early-return render that drew nothing, so icons vanished.
             let mut ps: PAINTSTRUCT = std::mem::zeroed();
             let hdc = BeginPaint(h, &mut ps);
-            if LIVE_MODE.get() { EndPaint(h, &ps); render_core(h, None, None); }
+            // mid-drag invalidations are tile-sized; a whole-surface repaint for each flickered the other icons
+            if desk::dragging() && !rect_empty(ps.rcPaint) { let dirty = ps.rcPaint; EndPaint(h, &ps); render_core(h, Some(dirty), None); }
+            else if LIVE_MODE.get() { EndPaint(h, &ps); render_core(h, None, None); }
             else {
                 if !hdc.is_null() { render_core(h, None, Some(hdc)); }
                 EndPaint(h, &ps);
@@ -245,6 +247,7 @@ pub(super) unsafe extern "system" fn desk_list_sub(h: HWND, m: u32, wp: WPARAM, 
             return r;
         }
         WM_MOUSEMOVE => {
+            if desk::dragging() { return 0; } // no hover/hot-tracking repaints under the drag ghost
             let step = STATE.with_borrow_mut(|s| s.marquee.as_mut().map(|(st, cur)| { let old = norm_rect(*st, *cur); *cur = pt; (old, norm_rect(*st, pt), s.marquee_base.clone()) }));
             if let Some((old_r, new_r, base)) = step {
                 let d = rect_union(rect_union(rect_inflate(old_r, 3), rect_inflate(new_r, 3)), apply_item_sel(h, |it| rects_intersect(new_r, it.tile) || base.contains(&it.idx), true));

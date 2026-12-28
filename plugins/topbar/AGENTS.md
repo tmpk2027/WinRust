@@ -45,13 +45,14 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `fly/tiles.rs` | the quick settings tiles, sliders and the media card. |
 | `fly/uninstall.rs` | "Uninstall" of Store apps in the right click menu of Start: which packages may go, the question, the removal. |
 | `fullscreen/` | getting out of the way of full screen windows. |
+| `genie.rs` | Muelle-style Genie minimize into the button (Opt::GenieMin, off by default): DWM thumbnail strips over the system minimize, any failure falls back to it. |
 | `gesture.rs` | three-finger touchpad swipes: which gesture a stream of contacts (in mm) is, per direction the bar takes (pure, tested). |
 | `geometry.rs` | where the bar and its parts go: sides, floating mode, DPI scaling and widths. |
 | `grouping.rs` | Which taskbar buttons windows share. One button per app, but a generic host process (Store apps in Application |
 | `launchpad/` | Launchpad (Ctrl+Alt+L, `BarLaunchpad`): a full-screen app grid over Start's own app list and icon cache (`fly::pad_apps`), typing filters with Start's ranking; `grid.rs` is pure. Ctrl+Alt+H (`BarDesktopIcons`) hides/shows Explorer's desktop icons (`desk_icons::toggle_icons`). The countdown pill is a life widget (`widgets/life.rs`, `topbar-countdown.txt`). |
 | `hist/` | Win+V without Explorer (#171): the bar listens to the clipboard and keeps the last texts and images copied (`mod.rs`, `clipboard.rs`, `draw.rs`, `layout.rs`, `pack.rs` (images packed without loss, their previews), `panel.rs`, `store.rs`, `wnd.rs`, `hist_tests.rs`). |
 | `icon_contrast.rs` | readable variants of tray and app icons |
-| `island/` | the Dynamic Island (`mod.rs`, `draw.rs`, `feed.rs`, `gfx.rs`, `layout.rs`, `tick.rs`, `wnd.rs`, `input.rs`): a pill (or a notch hanging from the top edge) in the middle of the top of the primary screen. HUD changes carry a priority (`Prio` in `mod.rs`): reminder / verification code > screenshot > notification > volume / brightness; a lower one never covers a higher one still showing. `home.rs`/`pure.rs`: the home panel (stash of files dropped on the pill in `topbar-island-stash.txt`, drag back out, to-dos/notifications/calendar/last copy), login codes from local notifications (click copies, never sent anywhere), mic/camera in use (ConsentStore), live-peak waveform, focus mode (25/5 on the timer), natural-language calendar events ("明天下午3点牙医"). Switches: `IslandHomeOff`, `IslandCodeOff` |
+| `island/` | the Dynamic Island (`mod.rs`, `draw.rs`, `feed.rs`, `gfx.rs`, `layout.rs`, `tick.rs`, `wnd.rs`): a pill (or a notch hanging from the top edge) in the middle of the top of the primary screen. HUD changes carry a priority (`Prio` in `mod.rs`): reminder / verification code > screenshot > notification > volume / brightness; a lower one never covers a higher one still showing |
 | `lang.rs` | the keyboard layout button |
 | `launch.rs` | starting our other programs and media keys. |
 | `layout_state.rs` | layout structs, drag/slide state, shell hook helpers, and attention blink state. |
@@ -109,6 +110,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `tray/proc.rs` | tray host window procedure, appbar queries, and icon bounds. |
 | `tray_icon.rs` | The rule for a tray icon update (NIF_ICON), kept free of Windows types so it can be tested on any host. |
 | `week.rs` | the week number of a date by the region's rule (pure, tested) |
+| `widgets/muelle.rs` | Muelle extras on the widget poll: break reminder (45 active min), wallpaper rotation (30 min), accessory low-battery note; each off by default. |
 | `widgets/net.rs` | the network speed: adapter counters read on a worker. |
 | `widgets.rs` | widgets: the built-in processor and memory ones (#205) and the mods'. The `widget` blocks of the mods run in r |
 | `wmi.rs` | WMI over COM: what used to be a PowerShell `Get-CimInstance` (~0.5 s and a new process per call). / Connects t |

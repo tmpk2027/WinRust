@@ -88,6 +88,7 @@ impl BarDropT {
         let quoted: Vec<String> = files.iter().map(|f| format!(r#""{f}""#)).collect();
         match h {
             NONE => {} // empty space: nothing of a file's is to happen there
+            TRASH => recycle_files(&files), // Muelle: drop on the bin sends to the bin
             0 => {
                 for f in &files {
                     fly::start_pin(f);

@@ -227,6 +227,19 @@ fn button_app(h: i32) -> Option<(String, String, bool)> {
 
 /// `files` dropped on the button `h` of the bar `hwnd` (that bar's hit test): Start adds them to Start, an app's button has
 /// the app open them (like Windows' own taskbar), anywhere else pins.
+/// Muelle: files dropped on the Recycle Bin button go to the bin (undoable), never pin themselves.
+pub(crate) unsafe fn recycle_files(files: &[String]) {
+    if files.is_empty() { return; }
+    let mut list: Vec<u16> = Vec::new();
+    for f in files { list.extend(f.encode_utf16()); list.push(0); }
+    list.push(0);
+    let mut op: SHFILEOPSTRUCTW = zeroed();
+    op.wFunc = FO_DELETE;
+    op.pFrom = list.as_ptr();
+    op.fFlags = (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT) as u16;
+    SHFileOperationW(&mut op);
+}
+
 pub(super) unsafe fn drop_files(hwnd: HWND, h: i32, files: Vec<String>) {
     if hwnd == BAR.load(Relaxed) as HWND {
         press(if h == NONE { 0 } else { h });
@@ -252,6 +265,8 @@ pub(super) unsafe fn drop_files(hwnd: HWND, h: i32, files: Vec<String>) {
             dropopen::Plan::Folders => files.iter().filter(|f| std::path::Path::new(f).is_dir()).for_each(|f| activate::open(&wide(f))),
             dropopen::Plan::Nothing => {}
         }
+    } else if h == TRASH {
+        recycle_files(&files);
     } else if h < 1 {
         files.iter().for_each(|f| pin_exe(f, ""));
         refresh_buttons();

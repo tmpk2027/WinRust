@@ -202,7 +202,7 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
                 inside,
                 on_btn: if PV_BAR.get().is_null() { HOT.get() == PV_BTN.get() } else { crate::second::hovered() == (PV_BAR.get(), PV_BTN.get()) },
                 down: hold != PreviewHold::Hover && mouse_down(),
-                esc: hold != PreviewHold::Hover && GetAsyncKeyState(VK_ESCAPE as i32) < 0,
+                esc: GetAsyncKeyState(VK_ESCAPE as i32) < 0,
                 fly_open: fly::any_open(),
                 fg: if hold != PreviewHold::Hover { GetForegroundWindow() as isize } else { 0 },
             };

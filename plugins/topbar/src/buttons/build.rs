@@ -64,6 +64,7 @@ pub(crate) fn in_seen_order(wins: &mut [HWND]) {
 pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
     SEEN.with_borrow_mut(|s| note_seen(s, &wins.iter().map(|&w| w as isize).collect::<Vec<_>>()));
     let split = uncombine();
+    let min_thumbs = opt(Opt::MinThumbs) != 0; // Muelle: minimized windows stand as their own buttons
     let ordered = if split {
         ORDER.with_borrow_mut(|o| {
             o.retain(|w| wins.contains(w));
@@ -110,7 +111,7 @@ pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
                 .or_else(|| (0..p.len()).find(|&i| !p[i].file_manager && pin_of_other_exe(&p[i].target, &p[i].args, &p[i].aumid, &exe, &id)))
         });
         match pin {
-            Some(i) if !split || btns[1 + i].wins.is_empty() => {
+            Some(i) if (!split && !(min_thumbs && unsafe { IsIconic(w) } != 0)) || (btns[1 + i].wins.is_empty() && !(min_thumbs && unsafe { IsIconic(w) } != 0)) => {
                 btns[1 + i].wins.push(w);
                 if win7() && !split {
                     btns[1 + i].title = unsafe { win7_label(btns[1 + i].pin, w) }; // the app's name, not one window's title
@@ -147,7 +148,8 @@ pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
                 // the window's own AppUserModelID, which is part of the key: a web app installed from Brave runs as brave.exe too (#118, #117)
                 let exe = unsafe { exe_of(w) };
                 let meta = unsafe { win_meta(w) };
-                let key = if active && unsafe { file_manager::window(w, &exe) } { Some(file_manager::UNPINNED.to_string()) }
+                let key = if min_thumbs && unsafe { IsIconic(w) } != 0 { Some(format!("min:{}", w as isize)) }
+                    else if active && unsafe { file_manager::window(w, &exe) } { Some(file_manager::UNPINNED.to_string()) }
                     else { group_key(&exe, &meta.0) };
                 let same = key.as_ref().and_then(|key| keys.iter().position(|k| k == key));
                 match same {

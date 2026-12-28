@@ -46,6 +46,11 @@ fn answers_for_language(q: &str, mods: &[Mod], procs: impl FnOnce() -> Vec<(u32,
         let s = if winrust_common::numbers::decimal_comma() { num(x).replace('.', ",") } else { num(x) }; // as it may be typed
         v.push(row(&format!("= {s}"), t!("Калькулятор · ↵ результат · Shift+↵ выражение", "Calculator · ↵ copy · Shift+↵ copy equation", zh: "计算器 · ↵ 复制 · Shift+↵ 复制算式", tw: "小算盤 · ↵ 複製 · Shift+↵ 複製算式", ja: "電卓 · ↵ コピー · Shift+↵ 式をコピー", pt: "Calculadora · ↵ copiar · Shift+↵ copiar equação", cs: "Kalkulačka · ↵ kopírovat · Shift+↵ kopírovat výraz", es: "Calculadora · ↵ copiar · Shift+↵ copiar operación", de: "Rechner · ↵ kopieren · Shift+↵ Gleichung kopieren", fr: "Calculatrice · ↵ copier · Shift+↵ copier le calcul", tr: "Hesap makinesi · ↵ kopyala · Shift+↵ işlemi kopyala", ko: "계산기 · ↵ 복사 · Shift+↵ 수식 복사", uk: "Калькулятор · ↵ результат · Shift+↵ вираз"), "\u{E8EF}", &format!("copy:{s}")));
     }
+    if let Some(word) = q.strip_prefix("define ").map(str::trim).filter(|w| !w.is_empty()) {
+        // Muelle's dictionary: hand the word to the translate window (it says the text goes online)
+        v.push(row(&tf!("Словарь: {word}", "Define: {word}", zh: "查词：{word}", tw: "查詞：{word}", es: "Definir: {word}", uk: "Словник: {word}"), t!("Откроет окно перевода WinRust", "Opens the WinRust translate window", zh: "打开 WinRust 翻译窗", tw: "開啟 WinRust 翻譯窗", es: "Abre la ventana de traducción de WinRust", uk: "Відкриє вікно перекладу WinRust"), "\u{E82D}", &format!("define:{word}")));
+        return v;
+    }
     if let Some(name) = ql.strip_prefix("kill ").map(str::trim).filter(|n| !n.is_empty()) {
         let mut p: Vec<(u32, String)> = procs().into_iter().filter(|(pid, n)| *pid > 4 && n.to_lowercase().contains(name)).collect();
         p.sort_by_key(|a| a.1.to_lowercase());

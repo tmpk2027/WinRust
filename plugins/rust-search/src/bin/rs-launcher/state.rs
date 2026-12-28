@@ -215,6 +215,31 @@ pub(crate) fn close_after_deactivate(visible: bool, target_alpha: f32, foregroun
     visible && target_alpha > 0.0 && !foreground_is_card
 }
 
+/// The chips switch lives with the bar's options (topbar-search-chips.txt); off unless set.
+pub(crate) fn chips_on() -> bool {
+    std::env::var_os("APPDATA").map(std::path::PathBuf::from)
+        .and_then(|d| std::fs::read_to_string(d.join("topbar-search-chips.txt")).ok())
+        .is_some_and(|v| v.trim() != "0" && !v.trim().is_empty())
+}
+
+/// Muelle search chips (Ctrl+1..4): rewrite the query into the category's existing syntax,
+/// stripping any chip prefix already there. 1 all, 2 apps, 3 files, 4 file contents.
+pub(crate) fn chip_query(cat: u16, current: &str) -> String {
+    let mut q = current.trim().to_string();
+    for prefix in ["ext:exe;lnk ", "file: ", "text:"] {
+        if let Some(rest) = q.strip_prefix(prefix) {
+            q = rest.trim_start().to_string();
+            break;
+        }
+    }
+    match cat {
+        2 => format!("ext:exe;lnk {q}").trim_end().to_string(),
+        3 => format!("file: {q}").trim_end().to_string(),
+        4 => format!("text:{q}"),
+        _ => q,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -274,5 +299,12 @@ mod tests {
     fn a_hidden_or_already_closing_card_is_left_alone() {
         assert!(!close_after_deactivate(false, 1.0, false));
         assert!(!close_after_deactivate(true, 0.0, false));
+    }
+    #[test]
+    fn chips_rewrite_without_stacking() {
+        assert_eq!(chip_query(2, "code"), "ext:exe;lnk code");
+        assert_eq!(chip_query(4, "ext:exe;lnk code"), "text:code");
+        assert_eq!(chip_query(1, "text:code"), "code");
+        assert_eq!(chip_query(3, ""), "file:");
     }
 }

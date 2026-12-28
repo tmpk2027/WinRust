@@ -9,7 +9,7 @@
 use super::*;
 use std::sync::Mutex;
 
-mod disk; mod islands; // AI quota / GitHub / screen time / wallpaper
+mod disk; mod islands; mod muelle; // AI quota / GitHub / screen time / wallpaper
 mod life; // weather / to-dos / day progress
 mod draw; mod net; mod parts;
 pub(crate) use {draw::{own_width, pill_span, tip}, islands::{cycle_wallpaper, open_island_file}, life::{fetch as fetch_text, json_num as json_number, open_countdown_file, open_life_file}, net::island_stats};
@@ -248,7 +248,7 @@ fn texts() -> Vec<String> {
 }
 
 /// Once a second: true when a widget's text changed.
-pub(crate) fn poll() -> bool {
+pub(crate) fn poll() -> bool { muelle::tick();
     let (new, kinds, meter_changed) = own();
     let kinds_changed = std::mem::replace(&mut *OWN_KINDS.lock().unwrap(), kinds.clone()) != kinds;
     let changed = std::mem::replace(&mut *OWN.lock().unwrap(), new.clone()) != new || kinds_changed;

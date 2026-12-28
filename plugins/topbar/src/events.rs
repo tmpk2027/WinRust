@@ -69,6 +69,9 @@ pub(super) unsafe extern "system" fn win_event(_: windows_sys::Win32::UI::Access
         return; // only whole windows (not carets, cursors, parts of controls)
     }
     center_open_with_once(ev, w);
+    if ev == 0x0016 { // EVENT_SYSTEM_MINIMIZESTART: the Genie fold, when the user turned it on
+        crate::genie::on_minimize(w, BAR.load(Relaxed) as HWND);
+    }
     if ev == 0x8001 || (ev == 0x8003 && IsWindowVisible(w) == 0) {
         snap_group::remove_window(w);
         sw_remove_window(w); // EVENT_OBJECT_DESTROY / HIDE (including apps that close to the tray)

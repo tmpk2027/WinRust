@@ -145,6 +145,24 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
                         (p.file_manager, p.lnk.clone(), p.target.clone())
                     }));
                     if let Some((manager, lnk, target)) = launch {
+                        // Muelle's shortcuts folder: a pinned folder opens as a menu of its contents
+                        if !manager && std::path::Path::new(&target).is_dir() {
+                            let mut entries: Vec<std::path::PathBuf> = std::fs::read_dir(&target)
+                                .map(|rd| rd.flatten().map(|e| e.path()).collect()).unwrap_or_default();
+                            entries.sort_by_key(|p| p.file_name().unwrap_or_default().to_string_lossy().to_lowercase());
+                            entries.truncate(30);
+                            if !entries.is_empty() {
+                                let items = entries.iter().map(|p| {
+                                    let name = p.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+                                    fly::MItem::new(name)
+                                }).collect();
+                                let bar = BAR.load(Relaxed) as HWND;
+                                fly::menu(tip_cx(&bar_layout(bar), h), None, items, move |i| {
+                                    if let Some(p) = entries.get(i) { open(&wide(&p.to_string_lossy())); }
+                                });
+                                return;
+                            }
+                        }
                         if mac_dock() {
                             // the Mac's launch bounce, until the app's window shows up
                             if let Some(p) = pin {
@@ -177,6 +195,11 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
                 // several windows of one app: pick which one (the same list the right-click menu opens with)
                 (Some(_), true) if wins.len() > 1 => {
                     clear_toggle();
+                    // Muelle: clicking the app already in front minimizes it, grouped or not
+                    let fg = GetForegroundWindow();
+                    if wins.contains(&fg) && IsIconic(fg) == 0 && opt(Opt::GroupClick) == 0 {
+                        toggle_window(fg, fg, true);
+                    } else
                     if !click_group(&wins) {
                         let bar = BAR.load(Relaxed) as HWND;
                         if opt(Opt::MenuClick) != 0 || !thumbs::show_preview(h, tip_cx(&bar_layout(bar), h)) {

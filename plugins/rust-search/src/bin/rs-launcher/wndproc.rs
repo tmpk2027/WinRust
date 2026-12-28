@@ -151,6 +151,15 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
                     st(|s| s.erase(key == VK_DELETE, ctrl));
                     text_changed(h);
                 }
+                k @ (0x31..=0x34) if ctrl && chips_on() => {
+                    // Muelle chips: Ctrl+1 all, Ctrl+2 apps, Ctrl+3 files, Ctrl+4 contents
+                    st(|s| {
+                        let q = chip_query(k - 0x30, &String::from_utf16_lossy(&s.text));
+                        s.text = q.encode_utf16().collect();
+                        s.reset_edit(false);
+                    });
+                    text_changed(h);
+                }
                 0x41 if ctrl => {
                     st(|s| s.reset_edit(true));
                     ime_follow(h);

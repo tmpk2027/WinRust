@@ -67,6 +67,9 @@ pub(super) enum HoldStep {
 }
 
 pub(super) fn step_hold(hold: PreviewHold, away: u64, now: u64, i: HoldInput) -> HoldStep {
+    if i.esc {
+        return HoldStep::Hide; // Muelle: Escape dismisses the previews in every mode, hover included
+    }
     if i.fly_open {
         return HoldStep::Hide; // never leave a preview sitting behind an open menu or flyout
     }
@@ -280,6 +283,7 @@ fn port_move_cards() {
 }
 
 pub(super) unsafe fn begin_drag(hwnd: HWND, x: i32, y: i32) {
+    if i18n::reg::get_dword(r"HKCU\Software\WinRust\Enhancements", "DragPreviews") != Some(1) { return; }
     let source = PV.with_borrow(|p| {
         let k = card_at(&p.rects, x, y)?;
         let rect = p.rects.get(k)?;

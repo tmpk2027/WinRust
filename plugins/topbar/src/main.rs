@@ -85,6 +85,7 @@ mod switcher_hover; // when an Alt+Tab hover may take the selection
 mod taskbar;
 mod placement;
 mod desk_icons;
+mod genie; // Muelle-style Genie minimize into the button (opt-in, off by default)
 mod launchpad; // Launchpad: a full-screen app grid over Start's app list (Ctrl+Alt+L)
 mod apps;
 mod pins;

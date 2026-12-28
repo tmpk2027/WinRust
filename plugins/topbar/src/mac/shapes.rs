@@ -54,8 +54,48 @@ pub(crate) unsafe fn field(dc: HDC, r: RECT, lit: f32, rad: i32) {
     fill_round(dc, r.left as f32, r.top as f32, (r.right - r.left) as f32, (r.bottom - r.top) as f32, rad as f32, rgb(255, 255, 255), a);
 }
 
-/// Start: four rounded squares in the text colour.
+/// Muelle's custom logo: %APPDATA%\topbar-logo.png (square PNG/ICO/JPG/BMP, up to 1 MB) replaces
+/// the Start mark; anything unreadable or oversized falls back to the drawn mark. Cached by mtime.
+unsafe fn custom_logo(dc: HDC, cx: f32, cy: f32, s: f32) -> bool {
+    use windows_sys::Win32::Graphics::GdiPlus::{GdipDisposeImage, GdipDrawImageRect, GdipLoadImageFromFile, GpImage};
+    thread_local! { static LOGO: Cell<(u64, usize)> = const { Cell::new((0, 0)) }; }
+    let path = crate::appdata_file("topbar-logo.png");
+    let stamp = std::fs::metadata(&path).ok()
+        .filter(|m| m.len() <= 1_000_000)
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs());
+    if stamp == 0 {
+        return false;
+    }
+    let (was, img) = LOGO.get();
+    let img = if was == stamp && img != 0 {
+        img as *mut GpImage
+    } else {
+        if img != 0 { GdipDisposeImage(img as *mut GpImage); }
+        let mut loaded: *mut GpImage = null_mut();
+        let wide_path = wide(&path.to_string_lossy());
+        if GdipLoadImageFromFile(wide_path.as_ptr(), &mut loaded) != 0 || loaded.is_null() {
+            LOGO.set((stamp, 0));
+            return false;
+        }
+        LOGO.set((stamp, loaded as usize));
+        loaded
+    };
+    let g = canvas(dc);
+    if g.is_null() {
+        return false;
+    }
+    let ok = GdipDrawImageRect(g, img, cx - s / 2.0, cy - s / 2.0, s, s) == 0;
+    GdipDeleteGraphics(g);
+    ok
+}
+
+/// Start: four rounded squares in the text colour, or the user's own logo picture.
 pub(super) unsafe fn start_mark(dc: HDC, cx: f32, cy: f32, s: f32, c: u32, a: f32) {
+    if custom_logo(dc, cx, cy, s * 1.15) {
+        return;
+    }
     let gap = (s * 0.1).round().max(1.0);
     let q = ((s - gap) / 2.0).round();
     let (x, y) = ((cx - q - gap / 2.0).round(), (cy - q - gap / 2.0).round());

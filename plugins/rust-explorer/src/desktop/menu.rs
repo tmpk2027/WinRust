@@ -187,9 +187,6 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         menu::item(view, 64, "\u{E8B7}", &folder_program_label(program.as_deref()), program.is_some());
         menu::item(view, 57, "\u{E712}", full_menu_label(), full_menu_marker().exists());
         super::groups::menu_append(view);
-                menu::item(view, 89, "\u{E710}", t!("Своя группа (правила)…", "Custom group (rules)…", zh: "自己建组（编辑规则）…", tw: "自建群組（編輯規則）…"), false);
-            }
-        }
         menu::submenu(m, "\u{E890}", t!("Просмотр", "View", ja: "表示", pt: "Exibir", zh: "查看", es: "Ver", de: "Ansicht", fr: "Affichage", tr: "Görünüm", tw: "檢視", uk: "Перегляд"), view);
         layouts_menu.append(m, layouts::Store::local());
         apps.append(m);

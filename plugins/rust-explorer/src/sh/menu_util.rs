@@ -223,13 +223,17 @@ pub(crate) fn is_fs_path(p: &Path) -> bool {
         || (s.starts_with(r"\\") && !s.starts_with(r"\\?\"))
 }
 
+/// A phone's readable fake path or a shell namespace name: no folder on disk, never judged as a
+/// missing file and never joined onto the process folder as if it were a relative real path.
+fn is_virtual(p: &Path) -> bool { super::is_portable(&p.to_path_buf()) || p.to_string_lossy().starts_with("::") }
+
 /// The folder a selection's verb runs in, and whether every file lies in it. One folder: that
 /// folder. Several (search hits, the user and public desktops): the first file's folder — the
 /// Shell still gets every file by its absolute item, this only sets the working folder a handler
 /// resolves a bare name against, so one folder is the steadiest choice for a single invocation.
 /// None when nothing selected is a real file (a phone, the Recycle Bin): no folder to give.
 pub(crate) fn selection_dir(paths: &[PathBuf], base: &Path) -> Option<(PathBuf, bool)> {
-    let mut dirs = paths.iter().map(|p| normalize_shell_path(p, base))
+    let mut dirs = paths.iter().filter(|p| !is_virtual(p)).map(|p| normalize_shell_path(p, base))
         .filter(|p| is_fs_path(p)).filter_map(|p| p.parent().map(Path::to_path_buf));
     let first = dirs.next()?;
     let same = dirs.all(|d| d.to_string_lossy().eq_ignore_ascii_case(&first.to_string_lossy()));
@@ -245,7 +249,7 @@ pub(crate) fn verb_needs_existing_file(verb: &str) -> bool {
 
 /// The selected real files that are no longer there (moved or deleted since the list was read).
 pub(crate) fn missing_paths(paths: &[PathBuf], base: &Path, exists: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
-    paths.iter().map(|p| normalize_shell_path(p, base))
+    paths.iter().filter(|p| !is_virtual(p)).map(|p| normalize_shell_path(p, base))
         .filter(|p| is_fs_path(p) && !exists(p)).collect()
 }
 

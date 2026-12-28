@@ -74,7 +74,9 @@ fn decode(text: &str) -> Option<Vec<String>> {
     let raw: Vec<String> = serde_json::from_str(text).ok()?;
     let mut out: Vec<String> = Vec::new();
     for s in raw {
-        if s.trim().is_empty() || s.len() > MAX_PIN_BYTES || out.contains(&s) {
+        // A login code never comes back from disk (Smooth 0.6): an old pins file
+        // holding one drops it here, and the next save leaves it out for good.
+        if s.trim().is_empty() || s.len() > MAX_PIN_BYTES || out.contains(&s) || crate::island::pure::extract_code(&s).is_some() {
             continue;
         }
         out.push(s);
@@ -91,7 +93,8 @@ fn pinned_texts(v: &[Entry]) -> Vec<&str> {
     let mut out: Vec<&str> = Vec::new();
     for e in v.iter().filter(|e| e.pinned) {
         if let Content::Text(s) = &e.content {
-            if s.len() <= MAX_PIN_BYTES && !out.contains(&s.as_str()) {
+            // pinned for this run only: a text carrying a login code is never written
+            if s.len() <= MAX_PIN_BYTES && !out.contains(&s.as_str()) && crate::island::pure::extract_code(s).is_none() {
                 out.push(s);
                 if out.len() == MAX_PINS {
                     break;
@@ -133,6 +136,15 @@ mod tests {
         ];
         let json = serde_json::to_string_pretty(&pinned_texts(&v)).unwrap();
         assert_eq!(decode(&json).unwrap(), ["first\nline", "second"]);
+    }
+
+    #[test]
+    fn a_login_code_is_never_written_or_read_back() {
+        let code = entry(Content::Text("Your verification code is 123456".into()), true);
+        let plain = entry(Content::Text("123456".into()), true); // bare digits may be a PIN the user chose to keep
+        assert_eq!(pinned_texts(&[code, plain]), ["123456"]);
+        let json = serde_json::to_string(&vec!["验证码 654321，请勿泄露", "keep me"]).unwrap();
+        assert_eq!(decode(&json).unwrap(), ["keep me"]);
     }
 
     #[test]

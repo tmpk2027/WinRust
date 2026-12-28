@@ -77,7 +77,10 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             let key = b.pin.map(|p| -(p as isize) - 1).or_else(|| b.wins.first().map(|&w| w as isize)).unwrap_or(0);
             let att = !act && flash_phase() && flashing_in(&b.wins);
             wash(dc, tile(x, l.bw), if act && opt(Opt::NoRunGrow) != 0 { 0.13 } else { 0.0 } + lit(k, hot == k), sc(9));
-            let s = (app_rest * (0.7 + 0.3 * appear(key)) * app_icon::running_scale(run_t(b, !b.wins.is_empty(), false))).min((l.bw - sc(4)) as f32).min((h - sc(8)) as f32).round();
+            // Muelle-style magnification: the icon under the pointer grows most, its
+            // neighbours less, the layout itself never moves (hit-testing stays put).
+            let mag = magnify(hv(k, hot == k), hv(k - 1, hot == k - 1).max(hv(k + 1, hot == k + 1)), hv(k - 2, hot == k - 2).max(hv(k + 2, hot == k + 2)));
+            let s = (app_rest * (0.7 + 0.3 * appear(key)) * app_icon::running_scale(run_t(b, !b.wins.is_empty(), false)) * mag).min((l.bw - sc(4)) as f32).min((h - sc(8)) as f32).round();
             let lift = hop(key, !b.wins.is_empty(), att && attention_mode() == attention::Mode::Blink) * sc(4) as f32;
             let ic = match b.pin {
                 Some(p) => PINS.with_borrow(|pins| pins.get(p).map_or(null_mut(), |p| p.icon)),
@@ -222,4 +225,23 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     SelectObject(dc, f_txt);
     text(dc, &clock_line(), cb, ink, DT_CENTER);
     winrust_common::dwrite::finish_text_frame();
+}
+
+/// Icon scale from the hover animation of this icon and its neighbours (0..1 each):
+/// +35% under the pointer, less beside it, and it eases back as the hover values fall.
+fn magnify(own: f32, near: f32, far: f32) -> f32 {
+    1.0 + 0.35 * (own.clamp(0.0, 1.0) + 0.55 * near.clamp(0.0, 1.0) + 0.22 * far.clamp(0.0, 1.0)).min(1.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::magnify;
+
+    #[test]
+    fn magnification_fades_with_distance() {
+        assert_eq!(magnify(0.0, 0.0, 0.0), 1.0);
+        assert!((magnify(1.0, 0.0, 0.0) - 1.35).abs() < 0.001);
+        assert!(magnify(0.0, 1.0, 0.0) > magnify(0.0, 0.0, 1.0) && magnify(0.0, 0.0, 1.0) > 1.0);
+        assert_eq!(magnify(2.0, 2.0, 2.0), magnify(1.0, 0.0, 0.0), "clamped, never past +35%");
+    }
 }

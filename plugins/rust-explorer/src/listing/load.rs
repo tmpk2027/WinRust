@@ -32,6 +32,7 @@ pub(crate) fn relist(h: HWND) {
 type Ready = (Option<std::time::SystemTime>, (usize, bool), Vec<Row>);
 
 fn load_with(h: HWND, dir: PathBuf, ready: Option<Ready>) {
+    let t0 = std::time::Instant::now();
     let moved = ST.with_borrow(|st| st.dir != dir);
     if moved || ui::searching() { wm::NETWORK_NAV.bump(); } // hits still on their way must not take the folder's place
     let seen = ready.as_ref().map_or_else(|| changed_at(&dir), |r| r.0); // taken before reading, so a change in between is not missed
@@ -65,6 +66,7 @@ fn load_with(h: HWND, dir: PathBuf, ready: Option<Ready>) {
     };
     if moved && !desk() { folders::visited(&dir); }
     load_rows(h, dir, seen, rows, false);
+    if moved && !desk() { LOAD_MS.set(Some(t0.elapsed().as_millis() as u64)); }
 }
 
 /// Shows `rows` of another folder, sorted by `sort`: the second half of `load`, for rows read on a worker.

@@ -6,7 +6,7 @@
 /// digits (4-8, optionally split by a space or dash) must stand near it. Years and long numbers
 /// (phone numbers, order numbers) are not codes. The code never leaves this machine: the caller
 /// only puts it on the local clipboard when the user clicks.
-pub(super) fn extract_code(text: &str) -> Option<String> {
+pub(crate) fn extract_code(text: &str) -> Option<String> {
     let low = text.to_lowercase();
     let words = ["验证码", "驗證碼", "校验码", "校驗碼", "动态码", "動態碼", "verification code", "security code", "one-time code", "one time code", "login code", "otp", "код подтверждения"];
     let at = words.iter().filter_map(|w| low.find(w).map(|i| (i, i + w.len()))).min_by_key(|(i, _)| *i)?;

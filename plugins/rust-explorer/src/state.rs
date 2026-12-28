@@ -221,6 +221,7 @@ fn this_pc_addresses_and_navigation_stay_in_the_supported_drive_view() {
     assert_eq!(up_target(Path::new(THIS_PC)), None);
 }
 
+thread_local!(pub(crate) static LOAD_MS: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) }); // how long the folder on screen took to open, for the status line (Glint shows it too)
 thread_local!(pub(crate) static SEEN_CHANGE: std::cell::Cell<Option<std::time::SystemTime>> = const { std::cell::Cell::new(None) });
 thread_local!(pub(crate) static ABSORB_POLLS: std::cell::Cell<u8> = const { std::cell::Cell::new(0) }); // rename's folder-time update settling: absorb without reload
 pub(crate) static RENAMING: AtomicBool = AtomicBool::new(false); // sh::rename pumps messages; the polling refresh waits

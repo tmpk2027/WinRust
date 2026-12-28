@@ -20,7 +20,7 @@ mod card;
 mod drag;
 mod home;
 mod input;
-mod pure;
+pub(crate) mod pure;
 mod draw;
 mod feed;
 mod gfx;

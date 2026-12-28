@@ -24,17 +24,58 @@ impl<'a> Query<'a> {
     }
 
     pub(super) fn finds(&self, p: &Proc) -> bool {
-        self.q.is_empty()
-            || matches_with(p, self.q, |e| self.d.res.get(e))
+        if self.q.is_empty() { return true; }
+        // Argus-style field search: `user:system name:svchost`, `|` for or. A plain
+        // text with no field and no `|` keeps the old behaviour exactly.
+        if let Some(groups) = field_groups(self.q) {
+            return groups.iter().any(|g| g.iter().all(|t| self.finds_term(p, t)));
+        }
+        self.finds_plain(p, self.q)
+    }
+
+    fn finds_plain(&self, p: &Proc, q: &str) -> bool {
+        matches_with(p, q, |e| self.d.res.get(e))
             || self.hosts.contains(&p.pid)
             || self.svchost && p.name.eq_ignore_ascii_case("svchost.exe")
             || self.path.as_deref().is_some_and(|q| p.exe.as_deref().is_some_and(|e| e.to_lowercase().contains(q)))
+    }
+
+    fn finds_term(&self, p: &Proc, t: &Term) -> bool {
+        match t.field {
+            None => matches_with(p, &t.value, |e| self.d.res.get(e))
+                || self.d.svcs.iter().any(|s| s.pid == p.pid && (s.name.to_lowercase().contains(&t.value) || s.display.to_lowercase().contains(&t.value)))
+                || (service_host().to_lowercase().contains(&t.value) && p.name.eq_ignore_ascii_case("svchost.exe"))
+                || (t.value.contains(['\\', '/']) && p.exe.as_deref().is_some_and(|e| e.to_lowercase().contains(&t.value.trim_matches('"').replace('/', "\\")))),
+            Some("name") => p.name.to_lowercase().contains(&t.value),
+            Some("pid") => p.pid.to_string() == t.value,
+            Some("user") => p.user.to_lowercase().contains(&t.value),
+            Some("title") => p.title.as_deref().is_some_and(|x| x.to_lowercase().contains(&t.value)),
+            Some("path") => p.exe.as_deref().is_some_and(|e| e.to_lowercase().contains(&t.value.replace('/', "\\"))),
+            Some("svc") => self.d.svcs.iter().any(|s| s.pid == p.pid && (s.name.to_lowercase().contains(&t.value) || s.display.to_lowercase().contains(&t.value))),
+            Some(_) => false,
+        }
     }
 
     /// Details shows the command line, so its arguments are searched there too ("server.js" tells one node.exe from another).
     pub(super) fn finds_args(&self, cmd: &str) -> bool {
         args(cmd).to_lowercase().contains(self.q)
     }
+}
+
+struct Term { field: Option<&'static str>, value: String }
+
+/// `a b | c` -> [[a, b], [c]] when the text uses a known field or `|`; None for plain text.
+/// An unknown `word:` stays a plain term, so searching a path or a title with a colon still works.
+fn field_groups(q: &str) -> Option<Vec<Vec<Term>>> {
+    const FIELDS: [&str; 6] = ["name", "pid", "user", "title", "path", "svc"];
+    if !q.contains('|') && !FIELDS.iter().any(|f| q.split_whitespace().any(|w| w.starts_with(&format!("{f}:")))) {
+        return None;
+    }
+    let groups: Vec<Vec<Term>> = q.split('|').map(|g| g.split_whitespace().map(|w| match w.split_once(':') {
+        Some((f, v)) if FIELDS.contains(&f) && !v.is_empty() => Term { field: FIELDS.iter().find(|x| **x == f).copied(), value: v.to_string() },
+        _ => Term { field: None, value: w.to_string() },
+    }).collect()).filter(|g: &Vec<Term>| !g.is_empty()).collect();
+    (!groups.is_empty()).then_some(groups)
 }
 
 /// A command line without the program it starts.
@@ -153,6 +194,20 @@ mod tests {
         assert_eq!(args(r"cmd /c C:\x\run.exe"), r" /c C:\x\run.exe");
         assert_eq!(args("node"), "");
         assert_eq!(args(""), "");
+    }
+
+    #[test]
+    fn field_search_combines_and_alternates() {
+        let d = system();
+        let find = |q: &str| keys(&d, Page::Details, q, &[]);
+        assert_eq!(find("user:me name:note"), ["11", "12", "13"]);
+        assert_eq!(find("name:note pid:12"), ["12"]);
+        assert_eq!(find("pid:11 | pid:21"), ["11", "21"]);
+        assert_eq!(find("svc:wuauserv"), ["21"]);
+        assert_eq!(find("title:shopping"), ["11"]);
+        assert!(find("user:nobody name:note").is_empty());
+        assert!(field_groups("note").is_none(), "plain text keeps the old search");
+        assert!(field_groups(r"c:\\note").is_none(), "a colon alone is not a field");
     }
 
     #[test]

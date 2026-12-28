@@ -1,4 +1,5 @@
 //! Console, terminal, VS Code, shortcut target, and shared menu label helpers.
+use crate::openwith::cant_start;
 use crate::*;
 
 /// Opens a command prompt in `dir`.

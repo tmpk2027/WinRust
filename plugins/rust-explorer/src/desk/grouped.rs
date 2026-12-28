@@ -45,7 +45,7 @@ thread_local! {
     /// A box drag by its title row: (group, press point, box col/row then, cell w/h,
     /// box cols/rows, grid cols/rows). Icons are never grabbed this way: the caller
     /// only starts it where no icon is hit.
-    static BOX_DRAG: Cell<Option<(String, (i32, i32), (i32, i32), (i32, i32), (i32, i32), (i32, i32))>> = const { Cell::new(None) };
+    static BOX_DRAG: RefCell<Option<(String, (i32, i32), (i32, i32), (i32, i32), (i32, i32), (i32, i32))>> = const { RefCell::new(None) };
 }
 
 /// Press on a box title row starts dragging the whole box. True when grabbed.

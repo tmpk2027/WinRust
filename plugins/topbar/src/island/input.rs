@@ -4,7 +4,7 @@
 use super::*;
 
 /// Handles the message when it is one of ours; None lets the window procedure carry on.
-pub(super) unsafe fn handle(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+pub(super) unsafe fn handle(h: HWND, msg: u32, _wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
     Some(match msg {
         WM_MOUSEMOVE if drag::active() => { drag::moved(); 0 }
         WM_LBUTTONDBLCLK => { drag::centre(); 0 }

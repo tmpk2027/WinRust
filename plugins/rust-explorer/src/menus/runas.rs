@@ -24,7 +24,7 @@ pub(super) fn verb_flags(ext: &str, target: Option<&str>) -> (bool, bool) {
 }
 
 /// (offers "Run as administrator", offers "Edit"), resolving a shortcut to what it points at.
-pub(super) fn script_verbs(path: &Path) -> (bool, bool) {
+pub(crate) fn script_verbs(path: &Path) -> (bool, bool) {
     let ext = ext_of(path);
     let target = (ext == "lnk").then(|| link_path(path)).flatten().map(|t| ext_of(&t));
     verb_flags(&ext, target.as_deref())
@@ -82,7 +82,7 @@ fn shell_execute(h: HWND, verb: &str, file: &Path, params: &str, dir: &Path) -> 
     }
 }
 
-pub(super) fn run_verb(h: HWND, path: &Path, verb: &str) {
+pub(crate) fn run_verb(h: HWND, path: &Path, verb: &str) {
     let base = std::env::current_dir().unwrap_or_default();
     let path = sh::normalize_shell_path(path, &base);
     if !sh::missing_paths(std::slice::from_ref(&path), &base, |p| crate::exact::symlink_metadata(p).is_ok()).is_empty() {

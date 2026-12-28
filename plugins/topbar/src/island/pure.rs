@@ -65,6 +65,26 @@ fn cn_num(s: &str) -> Option<i32> {
     }
 }
 
+/// Cut a standalone English word (am/pm) out of `rest`, not the same letters inside "exam"/"team".
+fn cut_word(rest: &mut String, word: &str) -> bool {
+    let low = rest.to_lowercase();
+    let mut from = 0;
+    while from < low.len() {
+        let Some(rel) = low[from..].find(word) else { break };
+        let i = from + rel;
+        if i + word.len() <= rest.len() && rest.is_char_boundary(i) && rest.is_char_boundary(i + word.len()) {
+            let before_ok = rest[..i].chars().last().is_none_or(|c| !c.is_alphabetic());
+            let after_ok = rest[i + word.len()..].chars().next().is_none_or(|c| !c.is_alphabetic());
+            if before_ok && after_ok {
+                rest.replace_range(i..i + word.len(), " ");
+                return true;
+            }
+        }
+        from = i + word.len();
+    }
+    false
+}
+
 /// "明天下午3点牙医" / "后天 15:30 开会" / "下周五上午十点体检" / "dentist at 3 pm tomorrow" ->
 /// ((y, m, d, hh, mm), title). None when no day or no time is said (the plain reminder parser
 /// keeps handling those). `today` is the local date.
@@ -104,7 +124,8 @@ pub(super) fn natural_event(input: &str, today: (i32, i32, i32)) -> Option<((i32
     // time: HH:MM, H点[半|MM分], H am/pm, with 上午/下午/晚上/中午
     let mut pm: Option<bool> = None;
     for (word, v) in [("下午", true), ("晚上", true), ("傍晚", true), ("中午", true), ("上午", false), ("早上", false), ("凌晨", false), ("pm", true), ("am", false)] {
-        if cut(&mut rest, word) { pm = Some(v); break; }
+        let hit = if word == "pm" || word == "am" { cut_word(&mut rest, word) } else { cut(&mut rest, word) };
+        if hit { pm = Some(v); break; }
     }
     let _ = low;
     let chars: Vec<char> = rest.chars().collect();
@@ -155,8 +176,13 @@ pub(super) fn natural_event(input: &str, today: (i32, i32, i32)) -> Option<((i32
         _ => {}
     }
     let title: String = chars.iter().enumerate().filter(|(n, _)| *n < a || *n >= b).map(|(_, c)| c).collect();
-    let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
-    let title = title.trim_matches(|c| "，。,.、:：-— at".contains(c)).trim().to_string();
+    // Drop a standalone "at" left by "dentist at 3 pm"; trimming the letters a/t as punctuation
+    // would also eat the end of "dentist" itself.
+    let punct = |c: char| "，。,.、:：-—".contains(c);
+    let mut words: Vec<&str> = title.split_whitespace().collect();
+    while words.first().is_some_and(|w| w.trim_matches(punct).eq_ignore_ascii_case("at")) { words.remove(0); }
+    while words.last().is_some_and(|w| w.trim_matches(punct).eq_ignore_ascii_case("at")) { words.pop(); }
+    let title = words.join(" ").trim_matches(punct).trim().to_string();
     if title.is_empty() { return None; }
     Some(((day.0, day.1, day.2, h, m), title))
 }
@@ -219,6 +245,9 @@ mod tests {
         assert_eq!(natural_event("明天二十一点开会", today).map(|x| x.0), Some((2026, 12, 29, 21, 0)));
         assert_eq!(natural_event("下周五晚上8点聚餐", today), Some(((2027, 1, 8, 20, 0), "聚餐".into())));
         assert_eq!(natural_event("dentist at 3 pm tomorrow", today), Some(((2026, 12, 29, 15, 0), "dentist".into())));
+        assert_eq!(natural_event("tea at 3 pm tomorrow", today), Some(((2026, 12, 29, 15, 0), "tea".into())));
+        assert_eq!(natural_event("exam tomorrow 15:30", today), Some(((2026, 12, 29, 15, 30), "exam".into())));
+        assert_eq!(natural_event("team lunch tomorrow 12:30", today), Some(((2026, 12, 29, 12, 30), "team lunch".into())));
         assert_eq!(natural_event("牙医", today), None);
         assert_eq!(natural_event("明天牙医", today), None); // no time said
     }

@@ -208,6 +208,7 @@ pub(super) unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: 
                 let (accent, style) = (ui::pal().accent, crate::desktop_icon_style());
                 let rad = ui::sc([4, 10, 2][style.min(2) as usize]) as f32;
 
+                super::groups_draw::draw_boxes(g, eff, font_px);
                 // Draw expanded labels over the neighbouring rows, without disturbing index order.
                 for it in items.iter().filter(|it| !it.sel).chain(items.iter().filter(|it| it.sel)) {
                     if !rects_intersect(rect_inflate(it.tile, 6), eff) { continue; }

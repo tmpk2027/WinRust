@@ -208,6 +208,20 @@ pub fn drag_end(h: HWND, list: HWND) -> bool {
             return true;
         }
     }
+    // Smart grouping: dropping onto a box assigns the icons to that group (manual
+    // assignment wins over rules); the computed layout then reflows. Original
+    // positions stay untouched, so turning grouping off restores the desktop.
+    if crate::desktop::groups::groups_enabled() {
+        if let Some(group) = super::group_at((pt.x, pt.y)) {
+            let mut cfg = crate::desktop::groups::load_cfg();
+            let names = ST.with_borrow(|st| sel.iter().filter_map(|&i| st.rows.get(i).map(|r| r.name.clone())).collect::<Vec<_>>());
+            for n in names { cfg.manual.insert(n.to_lowercase(), group.clone()); }
+            crate::desktop::groups::save_cfg(&cfg);
+        }
+        super::relayout(list);
+        unsafe { desk_alpha::request_render(list) };
+        return true;
+    }
     let before = snapshot(list).0;
     let g = Grid::of(list);
     let n = put(list, LVM_GETITEMCOUNT, 0, 0).max(0) as usize;

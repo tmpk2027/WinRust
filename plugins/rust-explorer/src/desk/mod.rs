@@ -32,6 +32,8 @@ thread_local! {
     static DROP_AT: Cell<Option<(i32, i32)>> = const { Cell::new(None) }; // ...and where it was dropped (screen coords)
     static PREVIEW: RefCell<Option<DragPreview>> = const { RefCell::new(None) };
     static WORKERW: Cell<isize> = const { Cell::new(0) };
+    /// Smart-group boxes on screen (list coords): title, rect, collapsed, member count.
+    pub(crate) static GROUP_BOXES: RefCell<Vec<(String, (i32, i32, i32, i32), bool, usize)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// The live-wallpaper window follows the desktop's size (monitors added, removed or resized).
@@ -143,6 +145,8 @@ pub fn snapshot(list: HWND) -> (String, Vec<String>) {
 
 pub fn save(list: HWND) {
     if RENAMING.load(Relaxed) { return; }
+    // grouped positions are computed, not the user's layout: never save over it
+    if crate::desktop::groups::groups_enabled() { return; }
     let (text, _) = snapshot(list);
     if !text.is_empty() { layouts::persist(list, &text); }
 }
@@ -259,6 +263,12 @@ fn layout_grid(list: HWND, persist_new: bool) {
     let names = names();
     // not filled yet: saving now would wipe the saved positions
     if names.is_empty() || put(list, LVM_GETITEMCOUNT, 0, 0) as usize != names.len() { return; }
+    if crate::desktop::groups::groups_enabled() {
+        layout_grouped(list, &names);
+        unsafe { desk_alpha::request_render(list) };
+        return;
+    }
+    GROUP_BOXES.with_borrow_mut(|b| b.clear());
     let (g, mut old) = (Grid::of(list), saved());
     // just created here: a saved cell under its name is a deleted file's
     let pending = place::take_pending_area_pt(list, &names);
@@ -287,6 +297,9 @@ fn layout_grid(list: HWND, persist_new: bool) {
 // ---------- moving icons ----------
 
 mod drag;
+mod grouped;
+pub(crate) use grouped::group_at;
+use grouped::layout_grouped;
 mod place;
 mod wallpaper;
 mod wallpaper_we;

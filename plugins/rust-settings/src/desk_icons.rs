@@ -46,6 +46,7 @@ pub(crate) fn rows() -> Vec<Row> {
         Row::Cycle(t!("Стиль значков рабочего стола", "Desktop icon style", zh: "桌面图标样式", tw: "桌面圖示樣式").into(), style_text, Op::DeskIcon(3)),
         Row::Cycle(t!("Строк в подписи значка", "Icon label lines", zh: "图标文字行数", tw: "圖示文字行數").into(), lines_text, Op::DeskIcon(4)),
         Row::Cycle(t!("Стрелка ярлыка", "Shortcut arrow", zh: "快捷方式箭头", tw: "捷徑箭頭").into(), arrow_text, Op::DeskIcon(5)),
+        Row::Cycle(t!("Умная группировка рабочего стола", "Desktop smart grouping", zh: "桌面智能分组", tw: "桌面智慧分組").into(), groups_text, Op::DeskIcon(6)),
     ]
 }
 
@@ -87,7 +88,8 @@ pub(crate) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
         2 => pcts(&SPACINGS, read_num("desktop-spacing.txt", &SPACINGS, 100)),
         3 => (style_names(), Some(read_num("desktop-icon-style.txt", &[0, 1, 2], 0) as usize)),
         4 => (LABEL_LINES.iter().map(|n| n.to_string()).collect(), LABEL_LINES.iter().position(|&n| n == read_num("desktop-label-lines.txt", &LABEL_LINES, 2))),
-        _ => (vec![arrow_text_on(), arrow_text_off()], Some(if arrow_shown() { 0 } else { 1 })),
+        5 => (vec![arrow_text_on(), arrow_text_off()], Some(if arrow_shown() { 0 } else { 1 })),
+        _ => (vec![t!("Включена", "On", zh: "开", tw: "開").into(), t!("Выключена", "Off", zh: "关", tw: "關").into()], Some(if groups_on() { 0 } else { 1 })),
     }
 }
 
@@ -101,6 +103,23 @@ pub(crate) fn choose(id: u8, i: usize) {
         2 => if let Some(&v) = SPACINGS.get(i) { write_num("desktop-spacing.txt", v); },
         3 => write_num("desktop-icon-style.txt", i.min(2) as u32),
         4 => if let Some(&v) = LABEL_LINES.get(i) { write_num("desktop-label-lines.txt", v); },
-        _ => write_num("desktop-arrow.txt", if i == 0 { 1 } else { 0 }),
+        5 => write_num("desktop-arrow.txt", if i == 0 { 1 } else { 0 }),
+        _ => set_groups_on(i == 0),
     }
+}
+
+fn groups_on() -> bool {
+    std::fs::read_to_string(file("desktop-groups.txt")).is_ok_and(|s| s.lines().any(|l| l == "enabled\t1"))
+}
+pub(crate) fn groups_text() -> String {
+    if groups_on() { t!("Включена", "On", zh: "开", tw: "開").into() } else { t!("Выключена", "Off", zh: "关", tw: "關").into() }
+}
+fn set_groups_on(on: bool) {
+    let k = file("desktop-groups.txt");
+    let old = std::fs::read_to_string(&k).unwrap_or_default();
+    let mut lines: Vec<String> = old.lines().filter(|l| !l.starts_with("enabled\t")).map(str::to_string).collect();
+    lines.insert(0, format!("enabled\t{}", u8::from(on)));
+    if let Some(parent) = k.parent() { let _ = std::fs::create_dir_all(parent); }
+    let _ = winrust_common::style::write_atomic_bytes(&k, (lines.join("\n") + "\n").as_bytes());
+    broadcast();
 }

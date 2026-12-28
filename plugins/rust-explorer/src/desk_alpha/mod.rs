@@ -190,11 +190,12 @@ pub fn composite_label(text_alpha: &[u8], w: usize, h: usize, shadow: bool) -> V
 
 mod edit_box;
 mod font;
+mod groups_draw;
 mod input;
 mod label;
 mod rename;
 mod render;
-pub use label::{clear_label_cache, set_live, invalidate_wallpaper, request_render, set_drag_ghost, set_drop_lit, attach};
+pub use label::{clear_label_cache, set_live, invalidate_wallpaper, request_render, render_item_state, set_drag_ghost, set_drop_lit, attach};
 pub(crate) use rename::{begin_rename, hide_native_caret, reset_blink, show_native_caret};
 #[cfg(test)]
 use font::{font_family_candidates, wrap_label};

@@ -24,7 +24,16 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                 let lit_only = nm.code == LVN_ITEMCHANGED && lv.uChanged & LVIF_STATE != 0
                     && (lv.uNewState ^ lv.uOldState) & !LVIS_DROPHILITED == 0
                     && (lv.uNewState ^ lv.uOldState) & LVIS_DROPHILITED != 0;
-                if desk() && !lit_only { desk_alpha::request_render(list); }
+                if desk() && !lit_only {
+                    // selection/focus-only changes repaint just that tile; a full
+                    // render per click flickered neighbouring icons
+                    let sel_only = nm.code == LVN_ITEMCHANGED && lv.uChanged & LVIF_STATE != 0
+                        && (lv.uNewState ^ lv.uOldState) & !(LVIS_SELECTED | LVIS_FOCUSED | LVIS_DROPHILITED) == 0;
+                    if sel_only && lv.iItem >= 0 { desk_alpha::render_item_state(list, lv.iItem as usize); }
+                    else if nm.code == LVN_ODSTATECHANGED { desk_alpha::request_render(list); }
+                    else if lv.iItem >= 0 { desk_alpha::render_item_state(list, lv.iItem as usize); }
+                    else { desk_alpha::request_render(list); }
+                }
             }
             LVN_GETDISPINFOW => {
                 let it = &mut (*(lp as *mut NMLVDISPINFOW)).item;

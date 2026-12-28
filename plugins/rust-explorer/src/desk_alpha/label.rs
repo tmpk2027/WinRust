@@ -161,6 +161,25 @@ pub(super) fn drag_ghost_bounds(g: &DragGhost, px: i32) -> Option<RECT> {
 /// Repaint `rects` (old and new positions of a moving thing) as separate dirty rects when their
 /// union bounding box would repaint far more than both together: a ghost jumping across the
 /// desktop otherwise repaints everything between its old and new cells, every frame.
+/// Repaint only one icon's tile after a selection/focus change. A full-surface
+/// render for every click made neighbouring icons flicker (wallpaper blit +
+/// every label redrawn); the tile (plus room for the expanded label) is enough.
+pub unsafe fn render_item_state(list: HWND, idx: usize) {
+    if list.is_null() || !ATTACHED.get() || crate::desk::dragging() { return; }
+    let st = SendMessageW(list, LVM_GETITEMSTATE, idx, (LVIS_SELECTED | LVIS_DROPHILITED) as isize) as u32;
+    let tile = STATE.with_borrow_mut(|s| {
+        let it = s.items_mut().get_mut(idx)?;
+        it.sel = st & LVIS_SELECTED != 0;
+        it.drop_lit = st & LVIS_DROPHILITED != 0;
+        Some(it.tile)
+    });
+    if let Some(tile) = tile {
+        render_rects(list, &[rect_inflate(tile, crate::ui::sc(28))]);
+    } else {
+        request_render(list);
+    }
+}
+
 pub(super) unsafe fn render_rects(list: HWND, rects: &[RECT]) {
     let rects: Vec<RECT> = rects.iter().copied().filter(|r| !rect_empty(*r)).collect();
     if rects.is_empty() { return; }

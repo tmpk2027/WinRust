@@ -1,0 +1,245 @@
+//! Desktop smart grouping (optional, off by default): icons are classified into glass
+//! group boxes — apps, folders, text files, scripts, other — plus user-made groups
+//! (name + extension/keyword rules in `desktop-groups.txt`). Grouped positions are
+//! computed, never saved over the user's own layout: turning it off restores the
+//! desktop exactly as it was. Pure classification/layout here; drawing in desk_alpha.
+
+use super::*;
+use std::collections::HashMap;
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct GroupDef {
+    pub name: String,
+    pub exts: Vec<String>,
+    pub keys: Vec<String>,
+    pub collapsed: bool,
+    pub custom: bool,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct GroupsCfg {
+    pub enabled: bool,
+    pub custom: Vec<GroupDef>,
+    pub collapsed: Vec<String>,
+    pub manual: HashMap<String, String>, // icon name (lower) -> group name
+}
+
+pub(crate) fn groups_file() -> PathBuf { icons_marker().with_file_name("desktop-groups.txt") }
+
+fn builtin_defs() -> Vec<GroupDef> {
+    let mk = |name: &str| GroupDef { name: name.into(), exts: vec![], keys: vec![], collapsed: false, custom: false };
+    vec![
+        mk(t!("Приложения", "Apps", zh: "应用", tw: "應用程式")),
+        mk(t!("Папки", "Folders", zh: "文件夹", tw: "資料夾")),
+        mk(t!("Текстовые файлы", "Text files", zh: "文本文件", tw: "文字檔案")),
+        mk(t!("Скрипты", "Scripts", zh: "脚本", tw: "指令碼")),
+        mk(t!("Прочее", "Other", zh: "其他", tw: "其他")),
+    ]
+}
+
+pub(crate) fn load_cfg() -> GroupsCfg {
+    let mut cfg = GroupsCfg::default();
+    let text = fs::read_to_string(groups_file()).unwrap_or_default();
+    for line in text.lines() {
+        let mut p = line.splitn(2, '\t');
+        match (p.next(), p.next()) {
+            (Some("enabled"), Some(v)) => cfg.enabled = v.trim() == "1",
+            (Some("group"), Some(v)) => {
+                let f: Vec<&str> = v.split('|').collect();
+                if f.len() >= 3 && !f[0].trim().is_empty() {
+                    cfg.custom.push(GroupDef {
+                        name: f[0].trim().into(),
+                        exts: f[1].split(',').map(|s| s.trim().trim_start_matches('.').to_lowercase()).filter(|s| !s.is_empty()).collect(),
+                        keys: f[2].split(',').map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()).collect(),
+                        collapsed: false,
+                        custom: true,
+                    });
+                }
+            }
+            (Some("collapsed"), Some(v)) => cfg.collapsed.push(v.trim().into()),
+            (Some("manual"), Some(v)) => {
+                if let Some((n, g)) = v.rsplit_once('|') { cfg.manual.insert(n.trim().to_lowercase(), g.trim().into()); }
+            }
+            _ => {}
+        }
+    }
+    cfg
+}
+
+pub(crate) fn save_cfg(cfg: &GroupsCfg) {
+    let mut out = format!("enabled\t{}\n", u8::from(cfg.enabled));
+    for g in &cfg.custom {
+        out += &format!("group\t{}|{}|{}\n", g.name, g.exts.join(","), g.keys.join(","));
+    }
+    for c in &cfg.collapsed { out += &format!("collapsed\t{c}\n"); }
+    for (n, g) in &cfg.manual { out += &format!("manual\t{n}|{g}\n"); }
+    if let Some(parent) = groups_file().parent() { let _ = fs::create_dir_all(parent); }
+    let _ = winrust_common::style::write_atomic_bytes(&groups_file(), out.as_bytes());
+}
+
+pub(crate) fn groups_enabled() -> bool { load_cfg().enabled }
+
+pub(crate) fn set_groups_enabled(on: bool) {
+    let mut cfg = load_cfg();
+    cfg.enabled = on;
+    save_cfg(&cfg);
+}
+
+/// All groups in display order: custom first (their rules win), then built-ins.
+pub(crate) fn all_defs(cfg: &GroupsCfg) -> Vec<GroupDef> {
+    let mut defs = cfg.custom.clone();
+    defs.extend(builtin_defs());
+    for d in &mut defs { d.collapsed = cfg.collapsed.iter().any(|c| c == &d.name); }
+    defs
+}
+
+const APP_EXTS: &[&str] = &["exe", "lnk", "url", "msi", "appref-ms", "com", "scr"];
+const TEXT_EXTS: &[&str] = &["txt", "md", "doc", "docx", "rtf", "odt", "pdf", "xls", "xlsx", "ppt", "pptx", "csv", "log", "ini", "json", "xml", "yaml", "yml", "toml"];
+const SCRIPT_EXTS: &[&str] = &["bat", "cmd", "ps1", "py", "js", "ts", "vbs", "sh", "rb", "pl", "lua", "ahk", "reg"];
+
+fn ext_of(name: &str) -> String {
+    Path::new(name).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
+}
+
+/// Which group (index into `defs`) an icon belongs to. Manual assignment wins,
+/// then custom rules, then the built-in kind. Pure.
+pub(crate) fn classify(name: &str, is_dir: bool, defs: &[GroupDef], manual: &HashMap<String, String>) -> usize {
+    if let Some(g) = manual.get(&name.to_lowercase()) {
+        if let Some(i) = defs.iter().position(|d| &d.name == g) { return i; }
+    }
+    let (ext, lower) = (ext_of(name), name.to_lowercase());
+    for (i, d) in defs.iter().enumerate() {
+        if d.custom && ((!ext.is_empty() && d.exts.contains(&ext)) || d.keys.iter().any(|k| lower.contains(k))) {
+            return i;
+        }
+    }
+    let builtin = defs.len() - 5;
+    if is_dir { return builtin + 1; }
+    if APP_EXTS.contains(&ext.as_str()) { return builtin; }
+    if SCRIPT_EXTS.contains(&ext.as_str()) { return builtin + 3; }
+    if TEXT_EXTS.contains(&ext.as_str()) { return builtin + 2; }
+    builtin + 4
+}
+
+/// One laid-out box in grid cells: title row on top, icons below in columns.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct BoxPlan {
+    pub group: usize,
+    pub col: i32,
+    pub row: i32,
+    pub cols: i32,
+    pub rows: i32, // including the title row
+    pub cells: Vec<(i32, i32)>, // per member, same order as input members
+}
+
+/// Lay boxes left-to-right, wrapping to a new band when a box would overflow the
+/// grid width; box width adapts to member count so the desktop stays balanced.
+/// Collapsed boxes are one title row tall and members stack under the title. Pure.
+pub(crate) fn plan_boxes(counts: &[usize], collapsed: &[bool], grid_cols: i32, grid_rows: i32) -> Vec<BoxPlan> {
+    let (grid_cols, grid_rows) = (grid_cols.max(4), grid_rows.max(3));
+    let mut plans = Vec::new();
+    let (mut x, mut y, mut band_h) = (0i32, 0i32, 0i32);
+    for (group, &n) in counts.iter().enumerate() {
+        if n == 0 { continue; }
+        let is_collapsed = collapsed.get(group).copied().unwrap_or(false);
+        let avail_rows = (grid_rows - 1).max(1);
+        let cols = if is_collapsed { 2 } else {
+            ((n as f32).sqrt().ceil() as i32).clamp(2, 5).max(((n as i32) + avail_rows - 1) / avail_rows)
+        }.min(grid_cols);
+        let icon_rows = if is_collapsed { 0 } else { ((n as i32) + cols - 1) / cols };
+        let rows = 1 + icon_rows;
+        if x + cols > grid_cols && x > 0 {
+            x = 0;
+            y += band_h + 1;
+            band_h = 0;
+        }
+        if y + rows > grid_rows && y > 0 {
+            // out of vertical room: keep flowing below; the grid clips, nothing is lost
+        }
+        let cells = (0..n).map(|i| {
+            if is_collapsed { (x, y) } else { (x + (i as i32) % cols, y + 1 + (i as i32) / cols) }
+        }).collect();
+        plans.push(BoxPlan { group, col: x, row: y, cols, rows, cells });
+        x += cols + 1;
+        band_h = band_h.max(rows);
+    }
+    plans
+}
+
+/// Desktop right-click "View" rows: toggle, per-group collapse, custom-group rules.
+pub(crate) unsafe fn menu_append(view: HMENU) {
+    let cfg = load_cfg();
+    crate::menu::sep(view);
+    crate::menu::item(view, 88, "\u{E8B7}", t!("Умная группировка рабочего стола", "Desktop smart grouping", zh: "桌面智能分组", tw: "桌面智慧分組"), cfg.enabled);
+    if cfg.enabled {
+        for (i, d) in all_defs(&cfg).iter().enumerate() {
+            crate::menu::item(view, 300 + i, "\u{E70D}", &format!("{} — {}", d.name, t!("свернуть", "collapse", zh: "折叠", tw: "摺疊")), d.collapsed);
+        }
+        crate::menu::item(view, 89, "\u{E710}", t!("Своя группа (правила)…", "Custom group (rules)…", zh: "自己建组（编辑规则）…", tw: "自建群組（編輯規則）…"), false);
+    }
+}
+
+pub(crate) fn menu_pick(id: i32) {
+    match id {
+        88 => { set_groups_enabled(!groups_enabled()); desk::relayout(ST.with_borrow(|st| st.list)); }
+        89 => {
+            // seed an example custom group once, then open the rules file for editing
+            let mut cfg = load_cfg();
+            if cfg.custom.is_empty() {
+                cfg.custom.push(GroupDef { name: t!("Моя группа", "My group", zh: "我的组", tw: "我的群組").into(), exts: vec!["pdf".into()], keys: vec![], collapsed: false, custom: true });
+                save_cfg(&cfg);
+            }
+            let _ = std::process::Command::new(winrust_common::launch::system_program("notepad.exe")).arg(groups_file()).spawn();
+        }
+        _ => {
+            let mut cfg = load_cfg();
+            if let Some(d) = all_defs(&cfg).get((id - 300) as usize) {
+                if cfg.collapsed.contains(&d.name) { cfg.collapsed.retain(|c| c != &d.name); } else { cfg.collapsed.push(d.name.clone()); }
+                save_cfg(&cfg);
+                desk::relayout(ST.with_borrow(|st| st.list));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn defs() -> Vec<GroupDef> { all_defs(&GroupsCfg::default()) }
+
+    #[test]
+    fn classify_builtin_kinds() {
+        let (d, m) = (defs(), HashMap::new());
+        assert_eq!(d[classify("WeChat.lnk", false, &d, &m)].name, d[0].name);
+        assert_eq!(classify("Work", true, &d, &m), 1);
+        assert_eq!(classify("notes.txt", false, &d, &m), 2);
+        assert_eq!(classify("report.docx", false, &d, &m), 2);
+        assert_eq!(classify("backup.bat", false, &d, &m), 3);
+        assert_eq!(classify("tool.py", false, &d, &m), 3);
+        assert_eq!(classify("photo.png", false, &d, &m), 4);
+    }
+
+    #[test]
+    fn custom_rules_and_manual_win() {
+        let mut cfg = GroupsCfg::default();
+        cfg.custom.push(GroupDef { name: "Invoices".into(), exts: vec!["pdf".into()], keys: vec!["invoice".into()], collapsed: false, custom: true });
+        let d = all_defs(&cfg);
+        assert_eq!(classify("a.pdf", false, &d, &cfg.manual), 0);
+        assert_eq!(classify("invoice-2026.txt", false, &d, &cfg.manual), 0);
+        cfg.manual.insert("a.pdf".into(), d[3].name.clone());
+        assert_eq!(classify("a.pdf", false, &d, &cfg.manual), 3);
+    }
+
+    #[test]
+    fn boxes_do_not_overlap() {
+        let plans = plan_boxes(&[12, 4, 8, 3, 5], &[false; 5], 16, 9);
+        let mut seen = std::collections::HashSet::new();
+        for p in &plans {
+            for c in &p.cells { assert!(seen.insert(*c), "cell {c:?} reused"); }
+            assert!(p.col + p.cols <= 17);
+        }
+        let collapsed = plan_boxes(&[12, 4], &[true, false], 16, 9);
+        assert_eq!(collapsed[0].rows, 1);
+    }
+}

@@ -31,9 +31,9 @@ unsafe fn fill_flat(dc: HDC, r: RECT, c: u32, rad: i32) {
         use windows_sys::Win32::Graphics::Gdi::{DC_BRUSH, SetDCBrushColor};
         let prev = SetDCBrushColor(dc, c);
         if rad <= 0 {
-            FillRect(dc, &r, GetStockObject(DC_BRUSH as i32) as _);
+            FillRect(dc, &r, GetStockObject(DC_BRUSH) as _);
         } else {
-            let (ob, op) = (SelectObject(dc, GetStockObject(DC_BRUSH as i32)), SelectObject(dc, GetStockObject(NULL_PEN)));
+            let (ob, op) = (SelectObject(dc, GetStockObject(DC_BRUSH)), SelectObject(dc, GetStockObject(NULL_PEN)));
             RoundRect(dc, r.left, r.top, r.right + 1, r.bottom + 1, rad, rad);
             SelectObject(dc, ob);
             SelectObject(dc, op);

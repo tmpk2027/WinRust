@@ -53,11 +53,14 @@ fn weekday((y, m, d): (i32, i32, i32)) -> i32 {
     (y + y / 4 - y / 100 + y / 400 + t[(m - 1) as usize] + d).rem_euclid(7)
 }
 fn cn_num(s: &str) -> Option<i32> {
-    let mut it = s.chars();
-    match (it.next()?, it.next()) {
-        (c, None) => "零一二三四五六七八九".chars().position(|x| x == c).map(|i| i as i32).or_else(|| c.to_digit(10).map(|v| v as i32)),
-        ('十', Some(c)) => "一二三四五六七八九".chars().position(|x| x == c).map(|i| 11 + i as i32),
-        (c, Some('十')) => "一二三四五六七八九".chars().position(|x| x == c).map(|i| (1 + i as i32) * 10),
+    let digit = |c: char| "零一二三四五六七八九".chars().position(|x| x == c).map(|i| i as i32);
+    let chars: Vec<char> = s.chars().collect();
+    match chars.as_slice() {
+        ['十'] => Some(10),
+        [c] => digit(*c).or_else(|| c.to_digit(10).map(|v| v as i32)),
+        ['十', c] => digit(*c).filter(|v| *v > 0).map(|v| 10 + v),
+        [c, '十'] => digit(*c).filter(|v| *v > 0).map(|v| v * 10),
+        [a, '十', b] => Some(digit(*a).filter(|v| *v > 0)? * 10 + digit(*b)?),
         _ => None,
     }
 }
@@ -212,6 +215,8 @@ mod tests {
         assert_eq!(natural_event("后天 15:30 开会", today), Some(((2026, 12, 30, 15, 30), "开会".into())));
         assert_eq!(natural_event("明早上午十点半体检", today).map(|x| x.0), None); // 明早 is not a day word: no guess
         assert_eq!(natural_event("明天上午十点半体检", today), Some(((2026, 12, 29, 10, 30), "体检".into())));
+        assert_eq!(natural_event("明天中午十二点吃饭", today).map(|x| x.0), Some((2026, 12, 29, 12, 0)));
+        assert_eq!(natural_event("明天二十一点开会", today).map(|x| x.0), Some((2026, 12, 29, 21, 0)));
         assert_eq!(natural_event("下周五晚上8点聚餐", today), Some(((2027, 1, 8, 20, 0), "聚餐".into())));
         assert_eq!(natural_event("dentist at 3 pm tomorrow", today), Some(((2026, 12, 29, 15, 0), "dentist".into())));
         assert_eq!(natural_event("牙医", today), None);

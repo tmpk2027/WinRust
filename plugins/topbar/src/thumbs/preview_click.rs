@@ -160,7 +160,8 @@ mod tests {
     fn a_dropped_preview_centres_on_the_pointer_and_stays_reachable() {
         let work = RECT { left: 1920, top: 0, right: 3840, bottom: 1040 }; // the second screen
         assert_eq!(drop_pos((2880, 520), 800, work), (2480, 500));
-        assert_eq!(drop_pos((1920, 0), 800, work), (1920 - 720, 0)); // title strip still on screen
+        assert_eq!(drop_pos((1920, 0), 800, work), (1920 - 400, 0)); // centred on the edge, half still on screen
+        assert_eq!(drop_pos((0, 0), 800, work), (1920 - 720, 0)); // clamped: an 80px title strip stays reachable
         assert_eq!(drop_pos((9999, 9999), 800, work), (3840 - 80, 1000));
     }
 }

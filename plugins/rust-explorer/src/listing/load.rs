@@ -103,14 +103,39 @@ pub(super) fn load_rows(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTim
     let grouped_icons = thumbs && by.is_some();
     let groups = group_titles(&rows, by);
     let hidden = if grouped_icons { vec![] } else { insert_headers(&mut rows, &groups, &collapsed) };
+    // the first row that differs from the one on screen: a reload of the same folder (a folder moved
+    // into another, a paste, the poll) repaints from there down, not the whole list (that flashed)
+    let first_diff = same.then(|| ST.with_borrow(|st| {
+        let key = |r: &Row| (r.name.clone(), r.dir, r.size, r.time, r.hdr, r.grp);
+        st.rows.iter().map(key).zip(rows.iter().map(key)).position(|(a, b)| a != b)
+            .or_else(|| (st.rows.len() != rows.len()).then(|| st.rows.len().min(rows.len())))
+    })).flatten();
+    if same { // an unchanged file keeps the icon already read for it, desktop included
+        ST.with_borrow(|st| {
+            let had: std::collections::HashMap<&str, i32> = st.rows.iter().chain(st.hidden.iter().flatten())
+                .filter(|r| !r.hdr && r.icon >= 0).map(|r| (r.name.as_str(), r.icon)).collect();
+            for r in rows.iter_mut().filter(|r| !r.hdr && r.icon < 0) {
+                if let Some(&i) = had.get(r.name.as_str()) { r.icon = i; }
+            }
+        });
+    }
     SEEN_CHANGE.set(seen);
-    if !desk() { before_load(same); }
+    before_load(same);
     ABSORB_POLLS.set(0);
     if !desk() { unsafe { SetWindowTextW(h, w(&address_text(&dir)).as_ptr()) }; }
     // before the rows change: anything below may repaint the list, and a picture asked for then under the old
     // listing's number was dropped on arrival while its row stayed "asked", blank until Refresh
     if same && thumbs && !desk() && old_active == ST.with_borrow(|st| if grouped_icons { st.glist } else { st.main_list }) {
         pictures::keep(&mut rows);
+    } else if same && desk() {
+        // the desktop's pictures stay for the icons still there; only the listing number moves on
+        pictures::renumber();
+        let keep: std::collections::HashSet<PathBuf> = rows.iter()
+            .filter_map(|r| crate::desk_thumbs::thumb_path(&dir, &r.name, r.dir, r.hdr)).collect();
+        crate::desk_thumbs::retain(&keep);
+        let (himl, ghiml) = ST.with_borrow(|st| (st.himl, st.ghiml));
+        unsafe { ImageList_Remove(himl as _, -1); if ghiml != 0 { ImageList_Remove(ghiml as _, -1); } }
+        pictures::forget();
     } else {
         reset_thumbs();
     }
@@ -139,20 +164,22 @@ pub(super) fn load_rows(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTim
     tab_text(tab, active, &label(&dir), false);
     ui::nav_dirty(); // the pane highlights where we are
     if desk() {
-        put(list, LVM_DELETEALLITEMS, 0, 0);
-        desk::fill(list, n);
+        desk::fill(list, n); // only what came/went is touched; the compositor repaints
     } else if grouped_icons {
         unsafe { fill_icon_groups(list, same && old_active == list); }
+        if !same { unsafe { InvalidateRect(list, ptr::null(), 0) }; }
     } else if same {
         let mut none: LVITEMW = unsafe { std::mem::zeroed() };
         none.stateMask = LVIS_SELECTED | LVIS_FOCUSED;
         put(list, LVM_SETITEMSTATE, usize::MAX, &none as *const _ as isize); // rows moved: selection would hit others
-        put(list, LVM_SETITEMCOUNT, n, 2); // LVSICF_NOSCROLL
+        put(list, LVM_SETITEMCOUNT, n, 3); // LVSICF_NOINVALIDATEALL | LVSICF_NOSCROLL: no whole-list repaint
+        if let Some(i) = first_diff.filter(|&i| i < n) { put(list, LVM_REDRAWITEMS, i, (n - 1) as isize); }
+        else if first_diff.is_some() { unsafe { InvalidateRect(list, ptr::null(), 0) }; } // rows only went: the tail must clear
     } else {
         put(list, LVM_DELETEALLITEMS, 0, 0);
         put(list, LVM_SETITEMCOUNT, n, 0);
+        unsafe { InvalidateRect(list, ptr::null(), 0) }; // one full repaint: no row of the folder or tab we left stays on screen
     }
-    unsafe { InvalidateRect(list, ptr::null(), 0) }; // one full repaint: no row of the folder or tab we left stays on screen
     if let Some(child) = (!desk()).then(|| came_from(&from, &dir)).flatten() {
         select_row(&child);
     }

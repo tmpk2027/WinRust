@@ -45,6 +45,14 @@ pub(crate) fn get(path: &Path, px: i32) -> *mut GpBitmap {
 /// Drops every picture (a new listing, a rename, or a desktop icon size change).
 pub(crate) fn reset() { CACHE.with_borrow_mut(|m| m.clear()); }
 
+/// The same desktop read again (a folder moved into another, a paste landed): pictures of the
+/// icons still there stay, so they do not blink back to the plain icon and reload. Ones still
+/// loading are dropped: their result belongs to the old listing and would be refused, and a
+/// `Loading` entry left behind would never be asked for again.
+pub(crate) fn retain(keep: &std::collections::HashSet<PathBuf>) {
+    CACHE.with_borrow_mut(|m| m.retain(|p, e| keep.contains(p) && !matches!(e, Entry::Loading { .. })));
+}
+
 /// Makes sure `path`'s picture at `px` has been asked for. A cache hit is cheap; Shell COM runs on the loader threads.
 pub(crate) unsafe fn ensure(list: *mut c_void, path: &Path, px: i32) {
     if px <= 0 { return; }

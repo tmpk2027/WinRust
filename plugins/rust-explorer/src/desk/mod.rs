@@ -127,6 +127,7 @@ fn pos(list: HWND, i: usize) -> (i32, i32) {
 }
 
 fn set_pos(list: HWND, i: usize, (x, y): (i32, i32)) {
+    if pos(list, i) == (x, y) { return; } // already there: setting it again repaints the icon for nothing
     let o = origin(); let p = POINT { x: x + o.0 + inset(list), y: y + o.1 };
     put(list, LVM_SETITEMPOSITION32, i, &p as *const _ as isize);
 }
@@ -235,21 +236,6 @@ fn placed_targets(grid: &Grid, cells: &[(i32, i32)], dx: i32, dy: i32, taken: &m
     }).collect()
 }
 
-/// Fills the (non-virtual) desktop list with `n` rows and puts every icon on its saved cell, new ones on free cells.
-pub fn fill(list: HWND, n: usize) {
-    layouts::on_first_fill(list);
-    for i in 0..n {
-        let mut it: LVITEMW = unsafe { std::mem::zeroed() };
-        it.mask = LVIF_TEXT | LVIF_IMAGE;
-        it.iItem = i as i32;
-        it.pszText = usize::MAX as *mut u16; // LPSTR_TEXTCALLBACKW: text and icon come from LVN_GETDISPINFO
-        it.iImage = -1; // I_IMAGECALLBACK
-        put(list, LVM_INSERTITEMW, 0, &it as *const _ as isize);
-    }
-    layout_grid(list, true);
-    unsafe { desk_alpha::request_render(list) };
-}
-
 pub fn relayout(list: HWND) { layout_grid(list, false); }
 
 fn layout_grid(list: HWND, persist_new: bool) {
@@ -289,7 +275,8 @@ fn layout_grid(list: HWND, persist_new: bool) {
 
 // ---------- moving icons ----------
 
-mod drag; mod grouped; mod place; mod wallpaper; mod wallpaper_we;
+mod drag; mod fill; mod grouped; mod place; mod wallpaper; mod wallpaper_we;
+pub use fill::fill;
 pub(crate) use grouped::group_at; use grouped::layout_grouped;
 pub use drag::{drag_end, drag_icon, drag_preview_begin, drag_start, dragging, dropped_here, forget_if_cancelled};
 pub(super) use drag::{drag_update_preview_at, hide_preview_ghost}; pub(crate) use place::expect_new_at;

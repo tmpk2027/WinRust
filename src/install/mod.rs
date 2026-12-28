@@ -97,25 +97,92 @@ pub(crate) fn disk_payload() -> Option<PathBuf> {
     d.ends_with(r"target\release").then(|| d.join(r"..\..\payload")).filter(|p| p.is_dir())
 }
 
-/// Unpacks the `need`ed bundled plugins, runs `f` on them, deletes them. The folder is under Program Files (admin-only writable),
-/// not %TEMP%: a user-level process must not be able to swap an exe that is about to be installed as a SYSTEM task.
+/// A fresh unpack folder under Program Files, or why none could be made. It is never %TEMP% (a user-level
+/// process must not swap an exe about to be installed as a SYSTEM task) and never a reused name: a leftover
+/// `plugin-launcher-tmp-<pid>` from a cut-short run, another account's folder, or an exe still running out of
+/// it made the next component fail with "access denied" (os error 5) writing into Program Files' root.
+/// Each try makes a brand-new folder (create_dir, so a planted one is refused) under our own WinRust
+/// folder first, then Program Files itself; a denied try waits and tries another name.
+fn payload_dir() -> Result<PathBuf, String> {
+    use std::sync::atomic::AtomicU32;
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let bases = [program_files().join("WinRust"), program_files()];
+    let mut last = String::new();
+    for try_no in 0..8 {
+        let base = &bases[try_no % bases.len()];
+        let _ = fs::create_dir_all(base);
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+        let d = base.join(format!("plugin-launcher-tmp-{}-{}-{stamp}", std::process::id(), NEXT.fetch_add(1, Relaxed)));
+        match fs::create_dir(&d) {
+            Ok(()) => return Ok(d),
+            Err(e) => {
+                last = format!("{}: {e}", d.display());
+                std::thread::sleep(std::time::Duration::from_millis(250));
+            }
+        }
+    }
+    Err(tf!("не удалось создать временную папку в Program Files ({last}): запустите установщик от имени администратора и проверьте, не блокирует ли его антивирус",
+        "could not create a temporary folder in Program Files ({last}): run the installer as administrator and check that an antivirus is not blocking it",
+        ja: "Program Files に一時フォルダーを作成できませんでした ({last}): 管理者として実行し、ウイルス対策ソフトがブロックしていないか確認してください",
+        pt: "não foi possível criar uma pasta temporária em Program Files ({last}): execute o instalador como administrador e verifique se um antivírus não está bloqueando",
+        zh: "无法在 Program Files 里创建临时文件夹（{last}）：请以管理员身份运行安装程序，并检查杀毒软件是否拦截",
+        es: "no se pudo crear una carpeta temporal en Program Files ({last}): ejecuta el instalador como administrador y comprueba que un antivirus no lo bloquee",
+        de: "temporärer Ordner in Program Files konnte nicht erstellt werden ({last}): Installer als Administrator ausführen und prüfen, ob ein Antivirenprogramm blockiert",
+        fr: "impossible de créer un dossier temporaire dans Program Files ({last}) : lancez l’installeur en tant qu’administrateur et vérifiez qu’un antivirus ne le bloque pas",
+        tr: "Program Files içinde geçici klasör oluşturulamadı ({last}): kurucuyu yönetici olarak çalıştırın ve antivirüsün engellemediğini kontrol edin",
+        tw: "無法在 Program Files 中建立暫存資料夾（{last}）：請以系統管理員身分執行安裝程式，並檢查防毒軟體是否攔截",
+        uk: "не вдалося створити тимчасову папку в Program Files ({last}): запустіть інсталятор від імені адміністратора і перевірте, чи не блокує його антивірус"))
+}
+
+/// Unpacks the `need`ed bundled plugins, runs `f` on them, deletes them. The folder is under Program Files
+/// (admin-only writable), not %TEMP%: a user-level process must not be able to swap an exe that is about to
+/// be installed as a SYSTEM task. An unpack refused with access denied / sharing (an antivirus scan, a
+/// leftover lock) is retried in a fresh folder; `f` itself runs once, so nothing is installed twice.
 pub(crate) fn with_payload<T>(need: &[&str], f: impl FnOnce(&Path) -> Result<T, String>) -> Result<T, String> {
-    let d = program_files().join(format!("plugin-launcher-tmp-{}", std::process::id()));
-    fs::create_dir_all(&d).map_err(|e| format!("{}: {e}", d.display()))?;
     let disk = disk_payload();
-    let unpack = |n: &&str| -> Result<(), String> {
+    let unpack = |d: &Path, n: &&str| -> Result<(), String> {
         let bytes = PAYLOAD.iter().find(|(m, _)| m == n).ok_or(tf!("нет {n} в сборке", "{n} is missing from the build", ja: "{n} がビルドに含まれていません", pt: "{n} não está na compilação", zh: "构建中缺少 {n}", es: "falta {n} en la compilación", de: "{n} fehlt im Build", fr: "{n} est absent de la compilation", tr: "Derlemede {n} eksik", tw: "組建中缺少 {n}", uk: "{n} відсутній у збірці"))?.1;
         match disk.as_ref().map(|p| p.join(n)).filter(|p| p.is_file()) {
             Some(src) => {
-                log(&tf!("{n}: из {}", "{n}: from {}", ja: "{n}: {} から", pt: "{n}: de {}", zh: "{n}：来自 {}", es: "{n}: desde {}", de: "{n}: aus {}", fr: "{n} : depuis {}", tr: "{n}: buradan {}", tw: "{n}：來自 {}", uk: "{n}: з {}", src.display()));
+                log(&tf!("{n}: из {}", "{n}: from {}", ja: "{n}: {} から", pt: "{n}: de {}", zh: "{n}：来自 {}", es: "{n}: desde {}", de: "{n}: aus {}", fr: "{n} : depuis {}", tr: "{n}: buradan {}", tw: "{n}：來自 {}", uk: "{n}: з {}", src.display()));
                 fs::copy(src, d.join(n)).map(|_| ())
             }
             None => fs::write(d.join(n), bytes),
         }
-        .map_err(|e| tf!("распаковка {n}: {e}", "unpacking {n}: {e}", ja: "{n} を展開中: {e}", pt: "descompactando {n}: {e}", zh: "正在解压 {n}：{e}", es: "desempaquetando {n}: {e}", de: "{n} wird entpackt: {e}", fr: "décompression de {n} : {e}", tr: "çıkarılıyor {n}: {e}", tw: "正在解壓縮 {n}：{e}", uk: "розпакування {n}: {e}"))
+        .map_err(|e| tf!("распаковка {n}: {e}", "unpacking {n}: {e}", ja: "{n} を展開中: {e}", pt: "descompactando {n}: {e}", zh: "正在解压 {n}：{e}", es: "desempaquetando {n}: {e}", de: "{n} wird entpackt: {e}", fr: "décompression de {n} : {e}", tr: "çıkarılıyor {n}: {e}", tw: "正在解壓縮 {n}：{e}", uk: "розпакування {n}: {e}"))
     };
-    let r = need.iter().try_for_each(unpack).and_then(|_| f(&d));
-    let _ = fs::remove_dir_all(&d);
+    let mut last = String::new();
+    let mut staged = None;
+    for try_no in 0..3 {
+        let d = payload_dir()?;
+        match need.iter().try_for_each(|n| unpack(&d, n)) {
+            Ok(()) => { staged = Some(d); break; }
+            Err(e) => {
+                last = e;
+                let _ = fs::remove_dir_all(&d);
+                if try_no < 2 { std::thread::sleep(std::time::Duration::from_millis(400)); }
+            }
+        }
+    }
+    let Some(d) = staged else {
+        return Err(tf!("{last}. Не удалось распаковать в Program Files: запустите установщик от имени администратора и проверьте антивирус",
+        "{last}. Could not unpack into Program Files: run the installer as administrator and check your antivirus",
+        ja: "{last}。Program Files に展開できませんでした: 管理者として実行し、ウイルス対策ソフトを確認してください",
+        pt: "{last}. Não foi possível descompactar em Program Files: execute como administrador e verifique o antivírus",
+        zh: "{last}。无法解压到 Program Files：请以管理员身份运行，并检查杀毒软件是否拦截",
+        es: "{last}. No se pudo descomprimir en Program Files: ejecuta como administrador y revisa el antivirus",
+        de: "{last}. Entpacken nach Program Files fehlgeschlagen: als Administrator ausführen und Antivirenprogramm prüfen",
+        fr: "{last}. Décompression dans Program Files impossible : lancez en tant qu’administrateur et vérifiez l’antivirus",
+        tr: "{last}. Program Files içine çıkarılamadı: yönetici olarak çalıştırın ve antivirüsü kontrol edin",
+        tw: "{last}。無法解壓縮到 Program Files：請以系統管理員身分執行，並檢查防毒軟體是否攔截",
+        uk: "{last}. Не вдалося розпакувати в Program Files: запустіть від імені адміністратора і перевірте антивірус"));
+    };
+    let r = f(&d);
+    for _ in 0..10 { // an exe just run from here may still be closing
+        if fs::remove_dir_all(&d).is_ok() || !d.exists() { break; }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    if d.exists() { log(&format!("left behind: {}", d.display())); }
     r
 }
 
@@ -132,7 +199,25 @@ pub(crate) fn checkpoint() -> Result<(), String> {
 }
 
 // Shared by the window and the command line, so both do exactly the same thing.
+/// Installing writes Program Files, services and HKLM: without admin every step would fail halfway
+/// ("access denied" on the unpack folder first), so say so before anything is touched.
+fn need_admin() -> Result<(), String> {
+    if winrust_common::proc::elevated() { return Ok(()); }
+    Err(t!("нет прав администратора: запустите установщик от имени администратора (правой кнопкой — «Запуск от имени администратора»)",
+        "not an administrator: run the installer as administrator (right-click, \u{201C}Run as administrator\u{201D})",
+        ja: "管理者権限がありません: 管理者として実行してください",
+        pt: "sem direitos de administrador: execute o instalador como administrador",
+        zh: "没有管理员权限：请右键以管理员身份运行安装程序",
+        es: "sin derechos de administrador: ejecuta el instalador como administrador",
+        de: "keine Administratorrechte: Installer als Administrator ausführen",
+        fr: "pas de droits d’administrateur : lancez l’installeur en tant qu’administrateur",
+        tr: "yönetici hakkı yok: kurucuyu yönetici olarak çalıştırın",
+        tw: "沒有系統管理員權限：請以系統管理員身分執行安裝程式",
+        uk: "немає прав адміністратора: запустіть інсталятор від імені адміністратора").into())
+}
+
 pub(crate) fn install_plugin(i: usize) -> Result<String, String> {
+    need_admin()?;
     let p = &PLUGINS[i];
     let (inst, uninst) = p.actions.ok_or(t!("установка недоступна", "installation is not available", ja: "インストールは利用できません", pt: "a instalação não está disponível", zh: "安装不可用", es: "la instalación no está disponible", de: "Installation nicht verfügbar", fr: "l’installation n’est pas disponible", tr: "yükleme maalesef mevcut değil", tw: "安裝功能無法使用", uk: "установлення недоступне"))?;
     init().inspect_err(|e| log(&tf!("{}: ОШИБКА {e}", "{}: ERROR {e}", ja: "{}: エラー {e}", pt: "{}: ERRO {e}", zh: "{}：错误 {e}", es: "{}: ERROR {e}", de: "{}: FEHLER {e}", fr: "{} : ERREUR {e}", tr: "{}: HATA {e}", tw: "{}：錯誤 {e}", uk: "{}: ПОМИЛКА {e}", p.name)))?; // before anything is written: no user, no install
@@ -163,6 +248,7 @@ pub(crate) fn install_plugin(i: usize) -> Result<String, String> {
 }
 
 pub(crate) fn uninstall_plugin(i: usize) -> Result<String, String> {
+    need_admin()?;
     let p = &PLUGINS[i];
     let (_, uninst) = p.actions.ok_or(t!("удаление недоступно", "uninstall is not available", ja: "アンインストールは利用できません", pt: "a desinstalação não está disponível", zh: "卸载不可用", es: "la desinstalación no está disponible", de: "Deinstallation nicht verfügbar", fr: "la désinstallation n’est pas disponible", tr: "gerikaldırma'n mümkün değil", tw: "解除安裝功能無法使用", uk: "видалення недоступне"))?;
     WARN.lock().unwrap().clear();

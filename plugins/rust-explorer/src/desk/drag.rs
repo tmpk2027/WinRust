@@ -204,7 +204,9 @@ pub fn drag_end(h: HWND, list: HWND) -> bool {
                 sh::open_with_files(windows::Win32::Foundation::HWND(h), &t, &paths); // onto a file: run it with the dropped files
                 return true;
             }
-            unsafe { PostMessageW(h, WM_APP, 0, 0) }; // reload: the moved icons are gone from here
+            // no reload yet: the transfer runs on a worker, and reloading now (icons still here)
+            // only rebuilt the whole desktop, then the finish reloaded it again — that was the flash.
+            // finish_move / the delete job reload once, when the icons are really gone.
             return true;
         }
     }

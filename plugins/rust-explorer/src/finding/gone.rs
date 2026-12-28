@@ -39,7 +39,7 @@ pub(crate) fn drop_hits(h: HWND, gone: HashSet<PathBuf>) {
     // Pictures come back by row number. A new listing number drops those under way, but would also stop the search: wait for its end.
     if live && ST.with_borrow(|st| st.thumbs) { return LATER.with_borrow_mut(|l| l.extend(gone)); }
     let is_gone = |r: &Row| gone.contains(Path::new(&r.name));
-    if !ST.with_borrow(|st| st.rows.iter().any(is_gone)) { return; }
+    let Some(first_gone) = ST.with_borrow(|st| st.rows.iter().position(is_gone)) else { return; };
     let (list, _, keep) = selected();
     put(list, LVM_CANCELEDITLABEL, 0, 0); // an open name box would stay where it is while the rows move, as a reload closes it
     let mark = usize::try_from(put(list, LVM_GETSELECTIONMARK, 0, 0)).ok().and_then(|i| ST.with_borrow(|st| st.rows.get(i).map(|r| r.name.clone())));
@@ -50,13 +50,13 @@ pub(crate) fn drop_hits(h: HWND, gone: HashSet<PathBuf>) {
         st.labels.clear(); // kept by row number too
         st.rows.len()
     });
-    put(list, LVM_SETITEMCOUNT, n, 2); // LVSICF_NOSCROLL
+    put(list, LVM_SETITEMCOUNT, n, 3); // LVSICF_NOINVALIDATEALL | LVSICF_NOSCROLL
     unsafe {
         // the list keeps the selection by row number, and so the row where a Shift selection starts
         let (_, first) = set_selection(&keep, true);
         let mark = mark.and_then(|m| ST.with_borrow(|st| st.rows.iter().position(|r| r.name == m))).or(first);
         put(list, LVM_SETSELECTIONMARK, 0, mark.map_or(-1, |i| i as isize));
-        InvalidateRect(list, ptr::null(), 1);
+        if first_gone < n { put(list, LVM_REDRAWITEMS, first_gone, (n - 1) as isize); } else { InvalidateRect(list, ptr::null(), 0); }
     }
     let (where_, more) = TITLE.with_borrow(|t| t.clone());
     show_title(h, &ui::search_query().unwrap_or_default(), n, &where_, &more, live);

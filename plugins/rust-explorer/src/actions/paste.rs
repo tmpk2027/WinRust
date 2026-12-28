@@ -118,6 +118,10 @@ pub(crate) fn finish_move(h: HWND) {
     });
     if MOVING.with_borrow(|m| m.is_empty()) { unsafe { KillTimer(h, MOVE_TIMER) }; }
     for job in done {
+        // a cut out of the folder on screen (desktop icons into a folder icon, paste into a subfolder):
+        // it is read again when the transfer ends, not before it and not by the poll a second later
+        let here = cur_dir();
+        let from_here = matches!(&job.work, ShellWork::Paste(p) if p.cut && p.paths.iter().any(|x| x.parent() == Some(here.as_path())));
         let result = job.worker.join();
         let arrived = match (job.work, result) {
             (ShellWork::Paste(paste), Ok(Ok(done))) => finish_shell_paste(paste, if done { sh::Outcome::Done } else { sh::Outcome::Cancelled }),
@@ -133,7 +137,7 @@ pub(crate) fn finish_move(h: HWND) {
         };
         if clear_cut(arrived, job.clipboard, clipboard_sequence()) { sh::clip_clear(); }
         if job.close && MOVING.with_borrow(|m| m.is_empty()) { unsafe { PostMessageW(h, WM_CLOSE, 0, 0) }; }
-        else if cur_dir() == job.dest { after_job(h); }
+        else if here == job.dest || from_here { after_job(h); }
     }
 }
 

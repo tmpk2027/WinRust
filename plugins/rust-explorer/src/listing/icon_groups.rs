@@ -145,10 +145,10 @@ unsafe fn change_items(list: HWND, old: &[(String, i32)], new: &[(String, i32)],
 
 /// A step of `edits`: the item now at this index goes, or the item of the new list with this index comes in there.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Edit { Drop(usize), Add(usize) }
+pub(crate) enum Edit { Drop(usize), Add(usize) }
 
 /// The steps, in order, that make `new` out of `old`; None when there are more than `most`.
-fn edits<T: Eq + std::hash::Hash>(old: &[T], new: &[T], most: usize) -> Option<Vec<Edit>> {
+pub(crate) fn edits<T: Eq + std::hash::Hash>(old: &[T], new: &[T], most: usize) -> Option<Vec<Edit>> {
     use std::collections::HashMap;
     let (in_old, in_new): (HashMap<&T, usize>, HashMap<&T, usize>) = (old.iter().zip(0..).collect(), new.iter().zip(0..).collect());
     let (mut out, mut i, mut j) = (Vec::new(), 0, 0);

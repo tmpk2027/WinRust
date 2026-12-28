@@ -200,12 +200,9 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             enqueue_missing_icons();
             T0.set(now_ms()); // start the fade with the complete list
         }
-        if k == Kind::Start || k == Kind::Tools || glass {
-            // The fade changes only opacity and position. Draw Start before it begins.
-            // Glass: a layered window gets no paint message for being shown, so every panel but Start stayed empty
-            // until its once-a-second refresh came round: up to a second of nothing after the click.
-            RedrawWindow(hw, null(), null_mut(), RDW_INVALIDATE | RDW_UPDATENOW);
-        }
+        // Every panel drawn whole before the fade begins, so no paint lands mid-transition and the first
+        // visible frame is already complete (a layered window gets no paint message for being shown).
+        RedrawWindow(hw, null(), null_mut(), RDW_INVALIDATE | RDW_UPDATENOW);
         if activate && !quiet {
             force_fg(hw);
         }

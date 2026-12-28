@@ -13,16 +13,16 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         let mut rc: RECT = std::mem::zeroed();
         GetClientRect(hwnd, &mut rc);
         let (cw, ch) = (rc.right, rc.bottom);
-        let mem = CreateCompatibleDC(dc);
-        let bmp = SURFACE.with(|c| match c.get() {
-            Some((bmp, w, h)) if (w, h) == (cw, ch) => bmp,
-            _ => {
-                if let Some((old, ..)) = c.get() {
-                    DeleteObject(old as _);
+        let (mem, bmp) = SURFACE.with(|c| match c.get() {
+            Some((mem, bmp, w, h)) if (w, h) == (cw, ch) && !mem.is_null() => (mem, bmp),
+            old => {
+                if let Some((_, old_bmp, ..)) = old {
+                    DeleteObject(old_bmp as _);
                 }
+                let mem = old.map_or_else(|| CreateCompatibleDC(dc), |(mem, ..)| if mem.is_null() { CreateCompatibleDC(dc) } else { mem });
                 let bmp = glass::dib(dc, cw.max(1), ch.max(1)).map_or(null_mut(), |b| b.0);
-                c.set(Some((bmp, cw, ch)));
-                bmp
+                c.set(Some((mem, bmp, cw, ch)));
+                (mem, bmp)
             }
         });
         let old = SelectObject(mem, bmp);
@@ -68,8 +68,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             paint_pick(mem, a, &t, cw, ch);
         });
         BitBlt(dc, 0, 0, cw, ch, mem, 0, 0, SRCCOPY);
-        SelectObject(mem, old);
-        DeleteDC(mem);
+        SelectObject(mem, old); // the mem dc itself stays cached in SURFACE for the next frame
         EndPaint(hwnd, &ps);
         // the next frame, at the display's own rate, only while something moves
         let moving = fx::FX.with_borrow(|f| f.moving());

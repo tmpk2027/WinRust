@@ -28,12 +28,6 @@ pub(crate) unsafe fn update() {
         } else {
             dims(target(false, false, rest_mode(), false, covered(), false), false, false)
         };
-        // files dropped on the pill go to the stash; the message filters let a normal-rights
-        // Explorer drop onto an elevated bar's island, as on the bar itself
-        DragAcceptFiles(h, 1);
-        for msg in [WM_DROPFILES, 0x49 /* WM_COPYGLOBALDATA */] {
-            ChangeWindowMessageFilterEx(h, msg, MSGFLT_ALLOW, null_mut());
-        }
         ST.with_borrow_mut(|s| {
             s.hwnd = h;
             HWND_ISL.store(h as isize, Relaxed);
@@ -49,7 +43,7 @@ pub(crate) unsafe fn update() {
         s.hwnd
     });
     screens::sync(h);
-    SetTimer(h, TIMER, FRAME_MS, None); // step() fades it in or out and slows the timer when it rests
+    winrust_common::frames::next(h, TIMER); // step() fades it in or out and slows the timer when it rests
 }
 
 /// Reads the media session on a worker thread (WinRT calls wait); one at a time.
@@ -139,26 +133,17 @@ pub(super) unsafe fn covered() -> bool {
 
 /// A change shown on the bar thread when alerts are enabled.
 pub(super) fn announce(glyph: &'static str, text: &str, ms: u64, prio: Prio) {
-    announce_action(glyph, text, ms, prio, None);
-}
-
-/// The same, carrying an action (copy the code / drag the screenshot out). In a focus work
-/// phase only urgent changes show; the rest wait in their lists.
-pub(super) fn announce_action(glyph: &'static str, text: &str, ms: u64, prio: Prio, action: Option<HudAction>) {
-    if !alerting() || (focus_work() && prio < Prio::Urgent) {
+    if !alerting() {
         return;
     }
     let h = ST.with_borrow_mut(|s| {
         if !s.hwnd.is_null() {
-            match action {
-                Some(a) => { s.flash_action(glyph, text.to_string(), ms, prio, a); }
-                None => { s.flash_prio(glyph, text.to_string(), -1, ms, prio); }
-            }
+            s.flash_prio(glyph, text.to_string(), -1, ms, prio);
         }
         s.hwnd
     });
     if !h.is_null() {
-        unsafe { SetTimer(h, TIMER, FRAME_MS, None) };
+        unsafe { winrust_common::frames::next(h, TIMER) };
     }
 }
 
@@ -167,34 +152,22 @@ pub(crate) fn remind(text: &str) {
     announce(G_BELL, text, 6000, Prio::Urgent);
 }
 
-/// A notification came in (the bar shows them itself when Explorer is not there to). A login
-/// code in it (read only from this machine's notifications, never sent anywhere) is shown big
-/// with one click to copy, and outranks everything else.
+/// Whether a notification carries a verification code: those are read at once, so they outrank everything else.
+fn looks_like_code(text: &str) -> bool {
+    let low = text.to_lowercase();
+    ["验证码", "驗證碼", "校验码", "校驗碼", "动态码", "verification code", "security code", "one-time code", "otp", "код подтверждения"]
+        .iter()
+        .any(|w| low.contains(*w))
+}
+
+/// A notification came in (the bar shows them itself when Explorer is not there to).
 pub(crate) fn note(app: &str, text: &str) {
-    if code_on() {
-        if let Some(code) = pure::extract_code(text) {
-            let line = tf!("Код входа: {code} · нажмите, чтобы скопировать", "Login code: {code} · click to copy (stays on this PC)", tw: "登入驗證碼 {code} · 點按複製（只在本機）", zh: "登录验证码 {code} · 点按复制（只在本机）", es: "Código: {code} · clic para copiar", uk: "Код входу: {code} · натисніть, щоб скопіювати");
-            announce_action(G_KEYS, &line, 12_000, Prio::Urgent, Some(HudAction::Code(code)));
-            return;
-        }
-    }
     let line = if text.is_empty() { app.to_string() } else { format!("{app}: {}", text.lines().next().unwrap_or("")) };
-    announce(G_BELL, &line, 4000, Prio::Note);
+    let prio = if looks_like_code(&line) { Prio::Urgent } else { Prio::Note };
+    announce(G_BELL, &line, if prio == Prio::Urgent { 8000 } else { 4000 }, prio);
 }
 
-/// A screenshot or a recording just finished: it flies into the pill and waits there — drag it
-/// straight into a chat or a folder, or click it to annotate in the editor.
-pub(crate) fn shot_file(path: &str, text: &str) {
-    if path.is_empty() {
-        shot(text);
-        return;
-    }
-    let name = home::short_name(path);
-    let line = tf!("{name} · перетащите или нажмите для правки", "{name} · drag out, or click to annotate", tw: "{name} · 可拖出，或點按標註", zh: "{name} · 可拖出，或点按标注", es: "{name} · arrastra o clic para anotar", uk: "{name} · перетягніть або натисніть для правки");
-    announce_action(G_SHOT, &line, 6000, Prio::Shot, Some(HudAction::Shot(path.to_string())));
-}
-
-/// A screenshot or a recording just finished, without its file: flash the words only.
+/// A screenshot or a recording just finished: flash it on the island as well as the notice over the bar.
 pub(crate) fn shot(text: &str) {
     announce(G_SHOT, text.lines().next().unwrap_or(text), 3000, Prio::Shot);
 }
@@ -251,13 +224,18 @@ pub(super) unsafe fn lock_state(h: HWND, wp: WPARAM, lp: LPARAM) {
             (_, false) => t!("Caps Lock выключен", "Caps Lock off", zh: "大写锁定已关闭", es: "Bloq Mayús desactivado", tw: "Caps Lock 已關閉", uk: "Caps Lock вимкнено", fr: "Verr. maj. désactivé", de: "Feststelltaste aus", tr: "Caps Lock kapalı"),
         };
         ST.with_borrow_mut(|s| s.answer(G_KEYS, msg.to_string(), -1, 1500));
-        SetTimer(h, TIMER, FRAME_MS, None);
+        winrust_common::frames::next(h, TIMER);
     }
 }
 
-/// A natural-language event typed in the calendar ("明天下午3点牙医") as a reminder, if it says
-/// both a day and a time. The plain "HH:MM text" parser keeps everything else.
-pub(crate) fn natural_reminder(text: &str, now: (i32, i32, i32, i32, i32)) -> Option<crate::rem::Rem> {
-    let (at, title) = pure::natural_event(text, (now.0, now.1, now.2))?;
-    Some(crate::rem::Rem { at, text: title, every: crate::rem::Every::Once })
+#[cfg(test)]
+mod code_tests {
+    #[test]
+    fn verification_codes_are_told_from_plain_notifications() {
+        assert!(super::looks_like_code("【银行】您的验证码是 123456"));
+        assert!(super::looks_like_code("Your verification code is 123456"));
+        assert!(super::looks_like_code("OTP: 123456"));
+        assert!(!super::looks_like_code("快递已放到驿站"));
+        assert!(!super::looks_like_code("Meeting moved to 15:00"));
+    }
 }

@@ -28,7 +28,22 @@ pub(crate) fn step_dt(elapsed_secs: Option<f32>, refresh_hz: u32) -> f32 {
     }
 }
 
+/// Cached for two seconds per window: paint asks every frame while a page moves, and
+/// EnumDisplaySettings on every frame is work the transition does not need.
 pub(crate) unsafe fn display_refresh_hz(hwnd: HWND) -> u32 {
+    thread_local! {
+        static CACHE: std::cell::Cell<(isize, u32, Option<std::time::Instant>)> = const { std::cell::Cell::new((0, 60, None)) };
+    }
+    let (w, hz, at) = CACHE.get();
+    if w == hwnd as isize && at.is_some_and(|t| t.elapsed() < Duration::from_millis(2000)) {
+        return hz;
+    }
+    let hz = unsafe { read_refresh_hz(hwnd) };
+    CACHE.set((hwnd as isize, hz, Some(std::time::Instant::now())));
+    hz
+}
+
+unsafe fn read_refresh_hz(hwnd: HWND) -> u32 {
     unsafe {
         // The window can be on a different monitor from the one selected on the Display page.
         let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);

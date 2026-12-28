@@ -4,8 +4,9 @@ use super::*;
 use std::{collections::BTreeMap, sync::{LazyLock, Mutex, mpsc}};
 
 thread_local! {
-    /// The window's picture, kept between paints: (bitmap, width, height).
-    pub(super) static SURFACE: std::cell::Cell<Option<(HBITMAP, i32, i32)>> = const { std::cell::Cell::new(None) };
+    /// The window's picture, kept between paints: (mem dc, bitmap, width, height). The dc is kept too:
+    /// creating and deleting one per frame is pure overhead while a page transition runs.
+    pub(super) static SURFACE: std::cell::Cell<Option<(HDC, HBITMAP, i32, i32)>> = const { std::cell::Cell::new(None) };
 }
 
 /// Program icons of the Apps page by (file, index, size), kept for the process. None: asked for, not here yet; 0: the file has
@@ -149,7 +150,10 @@ fn free_bitmap(bmp: HBITMAP) {
 
 /// Releases cached backbuffer and preview/thumbnail GDI bitmaps on window teardown.
 pub(crate) fn clear_caches() {
-    if let Some((bmp, ..)) = SURFACE.with(|c| c.take()) {
+    if let Some((mem, bmp, ..)) = SURFACE.with(|c| c.take()) {
+        if !mem.is_null() {
+            unsafe { DeleteDC(mem) };
+        }
         free_bitmap(bmp);
     }
     THUMBS.with_borrow_mut(|c| c.clear(free_bitmap));

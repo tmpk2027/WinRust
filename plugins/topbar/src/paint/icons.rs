@@ -21,16 +21,18 @@ unsafe fn fill_flat(dc: HDC, r: RECT, c: u32, rad: i32) {
     }
     let mut g: *mut GpGraphics = null_mut();
     if rad <= 0 || GdipCreateFromHDC(dc, &mut g) != 0 || g.is_null() {
-        let b = CreateSolidBrush(c);
+        // the stock DC brush recoloured in place: no brush created and deleted per fill, per frame
+        use windows_sys::Win32::Graphics::Gdi::{DC_BRUSH, SetDCBrushColor};
+        let prev = SetDCBrushColor(dc, c);
         if rad <= 0 {
-            FillRect(dc, &r, b);
+            FillRect(dc, &r, GetStockObject(DC_BRUSH as i32) as _);
         } else {
-            let (ob, op) = (SelectObject(dc, b), SelectObject(dc, GetStockObject(NULL_PEN)));
+            let (ob, op) = (SelectObject(dc, GetStockObject(DC_BRUSH as i32)), SelectObject(dc, GetStockObject(NULL_PEN)));
             RoundRect(dc, r.left, r.top, r.right + 1, r.bottom + 1, rad, rad);
             SelectObject(dc, ob);
             SelectObject(dc, op);
         }
-        DeleteObject(b);
+        SetDCBrushColor(dc, prev);
         return;
     }
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);

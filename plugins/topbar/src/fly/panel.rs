@@ -67,8 +67,7 @@ pub(super) fn opening_opacity(now: u64) -> f32 {
     if !winrust_common::motion::enabled() {
         return 1.0; // there at once with Windows' animation effects off
     }
-    let t = (now.saturating_sub(T0.get()) as f32 / 220.0).min(1.0);
-    1.0 - (1.0 - t).powi(3)
+    crate::curves::ease_out_cubic(now.saturating_sub(T0.get()) as f32 / 220.0)
 }
 
 /// One frame of a flyout fade: opening rises up from the bar while fading in, closing fades out while sinking back down.
@@ -103,7 +102,7 @@ pub(super) unsafe fn anim_step(hw: HWND) {
     }
     if hw == g {
         let t = (now.saturating_sub(gt0) as f32 / 150.0).min(1.0);
-        let q = t * t;
+        let q = crate::curves::ease_in_cubic(t); // leaving accelerates away, as arriving decelerates in
         SetLayeredWindowAttributes(hw, 0, ((1.0 - q) * 255.0) as u8, LWA_ALPHA);
         SetWindowPos(hw, null_mut(), gpos.0, gpos.1 + (q * sc(10) as f32) as i32, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         if t >= 1.0 {
@@ -115,7 +114,10 @@ pub(super) unsafe fn anim_step(hw: HWND) {
         let p = opening_opacity(now);
         SetLayeredWindowAttributes(hw, 0, (p * 255.0) as u8, LWA_ALPHA);
         let (x, y) = FIN.get();
-        SetWindowPos(hw, null_mut(), x, y + ((1.0 - p) * sc(14) as f32) as i32, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        // the rise overshoots a pixel or two past its place and settles back (spring feel);
+        // opacity above stays on the plain ease-out, never past opaque
+        let rise = crate::curves::ease_out_back(now.saturating_sub(T0.get()) as f32 / 220.0);
+        SetWindowPos(hw, null_mut(), x, y + ((1.0 - rise) * sc(14) as f32) as i32, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         if now.saturating_sub(T0.get()) >= 220 {
             if is_open(Kind::Cal) { hover_calendar(hw); }
             KillTimer(hw, 3);

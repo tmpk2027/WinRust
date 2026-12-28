@@ -258,7 +258,7 @@ pub(super) unsafe fn tf_progress(n: i32) -> f32 {
         return 1.0;
     }
     let age = now_ms().saturating_sub(TF_ANIM.get().0) as f32;
-    ease(((age - 25.0 * n as f32) / 200.0).clamp(0.0, 1.0))
+    crate::curves::ease_out_cubic((age - 25.0 * n as f32) / 200.0)
 }
 
 pub(super) fn fly_cell_at(lp: LPARAM, n: usize) -> i32 {

@@ -165,6 +165,12 @@ unsafe fn bring_ex(w: HWND, fast: bool, epoch: u64) {
             force_fg(w);
         }
     } else if was_iconic {
+        // Genie on: unfold from the button first (still minimized under the picture), then the
+        // real restore lands where the picture ended. A minimize clicked meanwhile bumped the
+        // generation: it wins, and this restore stands down instead of undoing it.
+        if !fast && crate::genie::restore_first(w) && !latest() {
+            return;
+        }
         if fast {
             force_fg_restore_async(w);
         } else {

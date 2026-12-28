@@ -1,8 +1,10 @@
-//! Muelle-style Genie minimize (opt-in, off by default): the window folds into its taskbar button in
-//! horizontal strips, each strip a DWM thumbnail of that slice of the window, narrowing toward the button.
-//! Any failure (no thumbnail, protected window, animations off) leaves the system minimize untouched:
-//! the overlay is only a picture over a minimize Windows already started, and the DWM transition guard
-//! is dropped when the animation ends, so a crash mid-flight restores normal transitions.
+//! Muelle-style Genie minimize and restore (opt-in, off by default): the window folds into its
+//! taskbar button in horizontal strips, each strip a DWM thumbnail of that slice of the window,
+//! narrowing toward the button; bringing it back from the bar plays the fold in reverse while the
+//! window is still minimized, then restores it for real. Any failure (no thumbnail, protected
+//! window, animations off) leaves the system minimize/restore untouched: the overlay is only a
+//! picture, and the DWM transition guard is dropped when the animation ends, so a crash
+//! mid-flight restores normal transitions.
 use super::*;
 use windows_sys::Win32::Graphics::Dwm::{
     DWM_THUMBNAIL_PROPERTIES, DWM_TNP_OPACITY, DWM_TNP_RECTDESTINATION, DWM_TNP_RECTSOURCE, DWM_TNP_VISIBLE,
@@ -12,6 +14,10 @@ use windows_sys::Win32::Graphics::Dwm::{
 const STRIPS: i32 = 28;
 const MS: u64 = 420;
 static BUSY: AtomicBool = AtomicBool::new(false);
+/// Where each Genie-minimized window was and which button it folded into, so the restore can
+/// unfold from the same button. A window minimized before the bar started (or with Genie off)
+/// has no entry and restores the plain way. Capped; dead windows are dropped on the way in.
+static FOLDED: Mutex<Vec<(isize, RECT, RECT)>> = Mutex::new(Vec::new());
 
 pub(crate) fn on() -> bool {
     opt(Opt::GenieMin) != 0 && winrust_common::motion::enabled()
@@ -66,17 +72,53 @@ pub(crate) unsafe fn on_minimize(w: HWND, bar: HWND) {
         return;
     }
     let dst = button_rect(w, bar);
+    {
+        let mut folded = FOLDED.lock().unwrap_or_else(|e| e.into_inner());
+        folded.retain(|&(x, _, _)| x != w as isize && IsWindow(x as HWND) != 0);
+        folded.push((w as isize, src, dst));
+        if folded.len() > 32 {
+            folded.remove(0);
+        }
+    }
     let (w, src, dst) = (w as isize, src, dst);
-    shared::spawn_one(&BUSY, move || unsafe { run(w as HWND, src, dst) });
+    shared::spawn_one(&BUSY, move || unsafe { run(w as HWND, src, dst, false) });
 }
 
-unsafe fn run(w: HWND, src: RECT, dst: RECT) {
+/// The window is gone for good: its fold record must not unfold a recycled handle later.
+pub(crate) fn forget(w: HWND) {
+    FOLDED.lock().unwrap_or_else(|e| e.into_inner()).retain(|&(x, _, _)| x != w as isize);
+}
+
+/// Bringing a Genie-minimized window back from the bar: unfold it from its button first (the
+/// window is still minimized under the picture), synchronously on the caller's switch thread.
+/// True when the unfold played; false (Genie off, no record, another fold in flight, protected)
+/// leaves the plain restore to the caller at once. Interrupting is safe: a newer switch request
+/// is checked by the caller after this returns, and a minimize during the unfold simply wins
+/// after it, as it would against the system animation.
+pub(crate) unsafe fn restore_first(w: HWND) -> bool {
+    if !on() || w.is_null() || IsIconic(w) == 0 {
+        return false;
+    }
+    let rec = {
+        let mut folded = FOLDED.lock().unwrap_or_else(|e| e.into_inner());
+        folded.iter().position(|&(x, _, _)| x == w as isize).map(|i| folded.remove(i))
+    };
+    let Some((_, src, dst)) = rec else { return false };
+    if BUSY.swap(true, Relaxed) {
+        return false; // one fold at a time; this restore goes the plain way, no queueing delay
+    }
+    let played = run(w, src, dst, true);
+    BUSY.store(false, Relaxed);
+    played
+}
+
+unsafe fn run(w: HWND, src: RECT, dst: RECT, reverse: bool) -> bool {
     // Skip DWM's own shrink while ours plays; dropping the guard restores it, crash or not.
     let _no_transitions = winrust_common::fg::NoTransitions::new(w);
     let origin = (src.left.min(dst.left), src.top.min(dst.top));
     let (ow, oh) = (src.right.max(dst.right) - origin.0, src.bottom.max(dst.bottom) - origin.1);
     if ow <= 0 || oh <= 0 {
-        return;
+        return false;
     }
     let class = wide("topbar_genie");
     let mut wc: WNDCLASSW = zeroed();
@@ -89,7 +131,7 @@ unsafe fn run(w: HWND, src: RECT, dst: RECT) {
         class.as_ptr(), null(), WS_POPUP, origin.0, origin.1, ow, oh, null_mut(), null_mut(), wc.hInstance, null(),
     );
     if overlay.is_null() {
-        return;
+        return false;
     }
     // Magenta key: the overlay itself is invisible, only the DWM strips show.
     SetLayeredWindowAttributes(overlay, 0x00FF00FF, 255, LWA_COLORKEY);
@@ -110,18 +152,20 @@ unsafe fn run(w: HWND, src: RECT, dst: RECT) {
     if thumbs.len() as i32 != STRIPS || size.cx <= 0 || size.cy <= 0 {
         for id in thumbs { DwmUnregisterThumbnail(id); }
         DestroyWindow(overlay);
-        return; // no picture: the system minimize carries on alone
+        return false; // no picture: the system minimize/restore carries on alone
     }
     ShowWindow(overlay, SW_SHOWNA);
     let start = GetTickCount64();
     loop {
         let t = ((GetTickCount64() - start) as f32 / MS as f32).min(1.0);
+        // minimizing folds 0 -> 1 into the button; restoring unfolds 1 -> 0 out of it
+        let fold = if reverse { 1.0 - t } else { t };
         for (row, &id) in thumbs.iter().enumerate() {
             let p = DWM_THUMBNAIL_PROPERTIES {
                 dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_RECTSOURCE | DWM_TNP_VISIBLE | DWM_TNP_OPACITY,
-                rcDestination: strip_dest(t, row as i32, src, dst, origin),
+                rcDestination: strip_dest(fold, row as i32, src, dst, origin),
                 rcSource: strip_src(row as i32, size),
-                opacity: (255.0 * (1.0 - t * t * 0.35)) as u8,
+                opacity: (255.0 * (1.0 - fold * fold * 0.35)) as u8,
                 fVisible: 1,
                 fSourceClientAreaOnly: 0,
             };
@@ -130,10 +174,16 @@ unsafe fn run(w: HWND, src: RECT, dst: RECT) {
         if t >= 1.0 {
             break;
         }
-        std::thread::sleep(std::time::Duration::from_millis(8));
+        // paced by the screen, like every other animation: a fixed 8 ms sleep beats against
+        // 120/144/165 Hz and judders; DwmFlush waits for the next composed frame
+        let frame = std::time::Instant::now();
+        if windows_sys::Win32::Graphics::Dwm::DwmFlush() < 0 || frame.elapsed() < std::time::Duration::from_millis(1) {
+            std::thread::sleep(std::time::Duration::from_millis(4)); // no composition (display off, remote): do not spin
+        }
     }
     for id in thumbs { DwmUnregisterThumbnail(id); }
     DestroyWindow(overlay);
+    true
 }
 
 #[cfg(test)]

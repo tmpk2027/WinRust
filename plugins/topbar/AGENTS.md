@@ -8,6 +8,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `activate/` | bringing a window to the front, opening and closing apps. |
 | `alt_order.rs` | Alt+Tab order for the switcher |
 | `anim.rs` | easing, hover and press animation, the bar sliding in and out. |
+| `curves.rs` | the shared window-transition curves (ease-out arriving, ease-in leaving, ease-out-back panel rise), pure. |
 | `dragbar.rs` | dragging the bar by an empty spot: snap to any edge (side.txt) or leave it floating (`topbar-bar-pos.txt`, no reserved strip); panels open toward the roomier half. |
 | `edge.rs` | the pointer at the screen's edge: when the hidden dock comes back or leaves. |
 | `assist/` | Tools3000-style helpers: OCR/translate/flow keys launching wintools, text expansion (`expand.txt`), keyboard remapping (`remap.txt`, mouse not mapped), file-dialog folder jump; typing features off by default, hook reads a cache and injects via a worker (`mod.rs`, `rules.rs` pure, `act.rs`, `dialog.rs`). Settings rows are `settings/tools_rows.rs`. |
@@ -45,7 +46,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `fly/tiles.rs` | the quick settings tiles, sliders and the media card. |
 | `fly/uninstall.rs` | "Uninstall" of Store apps in the right click menu of Start: which packages may go, the question, the removal. |
 | `fullscreen/` | getting out of the way of full screen windows. |
-| `genie.rs` | Muelle-style Genie minimize into the button (Opt::GenieMin, off by default): DWM thumbnail strips over the system minimize, any failure falls back to it. |
+| `genie.rs` | Muelle-style Genie minimize into the button and unfold on restore from the bar (Opt::GenieMin, off by default): DWM thumbnail strips, frame-paced, any failure falls back to the system transition. |
 | `gesture.rs` | three-finger touchpad swipes: which gesture a stream of contacts (in mm) is, per direction the bar takes (pure, tested). |
 | `geometry.rs` | where the bar and its parts go: sides, floating mode, DPI scaling and widths. |
 | `grouping.rs` | Which taskbar buttons windows share. One button per app, but a generic host process (Store apps in Application |

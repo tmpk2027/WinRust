@@ -54,7 +54,8 @@ fn write_zip(file: std::fs::File, from: &[PathBuf], dest: &Path, entries: &[Entr
     }
     let small: Vec<&Entry> = entries.iter().filter(|e| e.2.is_some_and(|s| s <= PAR_MAX)).collect();
     let hdd = from.iter().any(|p| seek_penalty(p)) || seek_penalty(dest);
-    let threads = if hdd { 1 } else { std::thread::available_parallelism().map_or(4, |n| n.get()) };
+    // leave a core for the window: packing on every core starved right-clicks and menus
+    let threads = if hdd { 1 } else { std::thread::available_parallelism().map_or(4, |n| n.get().saturating_sub(1).max(1)) };
     let next = AtomicU64::new(0);
     let (tx, rx) = std::sync::mpsc::sync_channel::<Result<Prepared, String>>(threads * 2); // bounded: memory stays small
     let written: Result<(), String> = std::thread::scope(|s| {
@@ -62,6 +63,7 @@ fn write_zip(file: std::fs::File, from: &[PathBuf], dest: &Path, entries: &[Entr
             let tx = tx.clone();
             let (small, next) = (&small, &next);
             s.spawn(move || {
+                background_io(); // scoped workers do not inherit the job thread's background mode
                 while let Some(e) = small.get(next.fetch_add(1, Relaxed) as usize) {
                     if !p.wait() { break; }
                     let r = zipx::prepare(zip_name(&e.1), &e.0).map_err(|x| format!("{}: {x}", e.0.display()));

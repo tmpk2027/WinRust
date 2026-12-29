@@ -48,7 +48,7 @@ pub(super) fn paste_data_object(h: HWND, data: &IDataObject, to: &PathBuf) -> Re
     unsafe {
         let dest = item(to)?;
         let fo: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
-        fo.SetOwnerWindow(h)?;
+        fo.SetOwnerWindow(HWND::default())?; // no owner: the shell dialog must not disable the main window
         fo.SetOperationFlags(FOF_ALLOWUNDO | FOF_NOCONFIRMMKDIR)?; // a taken name is asked about, like Explorer (#433)
         if fo.CopyItems(data, &dest).is_ok() {
             fo.PerformOperations()?;
@@ -143,7 +143,7 @@ pub fn fileop(h: *mut c_void, op: Op, from: &[PathBuf], to: &PathBuf) -> Outcome
     unsafe {
         let run = || -> Result<IFileOperation> {
             let fo: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
-            fo.SetOwnerWindow(HWND(h))?;
+            fo.SetOwnerWindow(HWND::default())?; // no owner: see paste_data_object
             fo.SetOperationFlags(match op {
                 Op::Erase => FILEOPERATION_FLAGS(0), // no undo and no FOF_NOCONFIRMATION: Windows' "delete permanently?" box
                 _ => FOF_ALLOWUNDO | FOF_NOCONFIRMMKDIR,
@@ -179,11 +179,11 @@ pub fn fileop(h: *mut c_void, op: Op, from: &[PathBuf], to: &PathBuf) -> Outcome
 
 /// Moves one item to an exact destination path through the shell. Using the destination's name directly avoids
 /// a staging move under the source's current name, which may already exist in the destination folder.
-pub fn move_as(h: *mut c_void, from: &Path, to: &Path) -> Outcome {
+pub fn move_as(_h: *mut c_void, from: &Path, to: &Path) -> Outcome {
     unsafe {
         let run = || -> Result<IFileOperation> {
             let fo: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
-            fo.SetOwnerWindow(HWND(h))?;
+            fo.SetOwnerWindow(HWND::default())?; // no owner: see paste_data_object
             fo.SetOperationFlags(FOF_ALLOWUNDO | FOF_NOCONFIRMMKDIR)?;
             let dest = item(&to.parent().ok_or_else(Error::empty)?.to_path_buf())?;
             let name = to.file_name().ok_or_else(Error::empty)?;
@@ -199,11 +199,11 @@ pub fn move_as(h: *mut c_void, from: &Path, to: &Path) -> Outcome {
 }
 
 /// Copies one item to an exact destination path through the shell (used when redoing a paste).
-pub fn copy_as(h: *mut c_void, from: &Path, to: &Path) -> Outcome {
+pub fn copy_as(_h: *mut c_void, from: &Path, to: &Path) -> Outcome {
     unsafe {
         let run = || -> Result<IFileOperation> {
             let fo: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
-            fo.SetOwnerWindow(HWND(h))?;
+            fo.SetOwnerWindow(HWND::default())?; // no owner: see paste_data_object
             fo.SetOperationFlags(FOF_ALLOWUNDO | FOF_NOCONFIRMMKDIR)?;
             let dest = item(&to.parent().ok_or_else(Error::empty)?.to_path_buf())?;
             let name = to.file_name().ok_or_else(Error::empty)?;
@@ -220,12 +220,12 @@ pub fn copy_as(h: *mut c_void, from: &Path, to: &Path) -> Outcome {
 
 /// Delete to the Recycle Bin with a progress sink, so the undo record knows exactly which items succeeded and
 /// where the shell put them without scanning every drive twice. `asked`: the user agreed in our own box already.
-pub fn delete_recycle(h: *mut c_void, from: &PathBuf, asked: bool, job: std::sync::Arc<crate::jobs::Progress>) -> DeleteResult {
+pub fn delete_recycle(_h: *mut c_void, from: &PathBuf, asked: bool, job: std::sync::Arc<crate::jobs::Progress>) -> DeleteResult {
     let items = std::sync::Arc::new(std::sync::Mutex::new(Deleted::default()));
     unsafe {
         let run = || -> Result<IFileOperation> {
             let fo: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
-            fo.SetOwnerWindow(HWND(h))?;
+            fo.SetOwnerWindow(HWND::default())?; // no owner: see paste_data_object
             // The job owns errors and progress, but never approves elevation or permanent deletion.
             // After our own question the shell keeps only its warning about what cannot be recycled.
             let quiet = if asked { FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING } else { FILEOPERATION_FLAGS(0) };

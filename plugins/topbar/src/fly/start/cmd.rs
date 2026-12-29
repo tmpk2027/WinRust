@@ -1,6 +1,8 @@
 //! Start search keyword commands, in the Smooth launcher's spirit: `timer 10` sets the island timer,
 //! `calc 1+2` (or a bare `1+2`) shows the result (Enter copies it), `gh` / `yt` / `web` plus words
-//! open a web search, and so do the bangs `!gh` / `!yt` / `!b` (Bilibili) / `!zh` (Zhihu).
+//! open a web search, and so do the bangs `!gh` / `!yt` / `!b` (Bilibili) / `!zh` (Zhihu) /
+//! `wiki` / `maps` / `so` / `crates` (GlassDrift-style site shortcuts, own code). `pomodoro [min]`
+//! starts a focus timer on the island (25 minutes by default).
 //! A command is one synthetic row at the top of the results; anything else searches apps as before,
 //! and the app and file results under a command row stay as they were.
 //! The calculator is a small hand-written parser for + - * / % ^, brackets, sqrt() and the
@@ -39,13 +41,16 @@ pub(in crate::fly) fn parse_command(q: &str) -> Option<Cmd> {
             return Some(Cmd { label: format!("= {r}"), action: format!("cmd:calc:{r}") });
         }
     }
+    if q.eq_ignore_ascii_case("pomodoro") || q == "番茄钟" {
+        return Some(Cmd { label: t!("Фокус-таймер на 25 мин", "Focus timer for 25 min", zh: "番茄钟 25 分钟", tw: "番茄鐘 25 分鐘", es: "Temporizador de enfoque de 25 min", uk: "Фокус-таймер на 25 хв", fr: "Minuteur de concentration de 25 min", de: "Fokus-Timer für 25 Min.", tr: "25 dakikalık odak zamanlayıcısı").into(), action: "cmd:timer:1500".into() });
+    }
     let (head, rest) = q.split_once(char::is_whitespace)?;
     let rest = rest.trim();
     if rest.is_empty() {
         return None;
     }
     match head.to_ascii_lowercase().as_str() {
-        "timer" => {
+        "timer" | "pomodoro" => {
             let mins: f64 = rest.trim_end_matches(['m', 'M']).trim().trim_end_matches("分钟").trim().parse().ok()?;
             if !mins.is_finite() || mins <= 0.0 || mins > 120.0 {
                 return None;
@@ -69,6 +74,10 @@ pub(in crate::fly) fn parse_command(q: &str) -> Option<Cmd> {
         "yt" | "!yt" => Some(web(tf!("Поиск на YouTube: {rest}", "Search YouTube for {rest}", zh: "在 YouTube 搜索：{rest}", tw: "在 YouTube 搜尋：{rest}", es: "Buscar en YouTube: {rest}", uk: "Пошук на YouTube: {rest}", fr: "Rechercher sur YouTube : {rest}", de: "Auf YouTube suchen: {rest}", tr: "YouTube'da ara: {rest}"), "https://www.youtube.com/results?search_query=", rest)),
         "!b" => Some(web(tf!("Поиск на Bilibili: {rest}", "Search Bilibili for {rest}", ja: "Bilibiliで検索: {rest}", pt: "Pesquisar no Bilibili: {rest}", zh: "在哔哩哔哩搜索：{rest}", cs: "Hledat na Bilibili: {rest}", es: "Buscar en Bilibili: {rest}", de: "Auf Bilibili suchen: {rest}", fr: "Rechercher sur Bilibili : {rest}", tr: "Bilibili'de ara: {rest}", tw: "在嗶哩嗶哩搜尋：{rest}", ko: "Bilibili에서 검색: {rest}", uk: "Пошук на Bilibili: {rest}"), "https://search.bilibili.com/all?keyword=", rest)),
         "!zh" => Some(web(tf!("Поиск на Zhihu: {rest}", "Search Zhihu for {rest}", ja: "Zhihuで検索: {rest}", pt: "Pesquisar no Zhihu: {rest}", zh: "在知乎搜索：{rest}", cs: "Hledat na Zhihu: {rest}", es: "Buscar en Zhihu: {rest}", de: "Auf Zhihu suchen: {rest}", fr: "Rechercher sur Zhihu : {rest}", tr: "Zhihu'da ara: {rest}", tw: "在知乎搜尋：{rest}", ko: "Zhihu에서 검색: {rest}", uk: "Пошук на Zhihu: {rest}"), "https://www.zhihu.com/search?type=content&q=", rest)),
+        "wiki" | "!wiki" => Some(web(tf!("Поиск в Википедии: {rest}", "Search Wikipedia for {rest}", zh: "在维基百科搜索：{rest}", tw: "在維基百科搜尋：{rest}", es: "Buscar en Wikipedia: {rest}", uk: "Пошук у Вікіпедії: {rest}", fr: "Rechercher sur Wikipédia : {rest}", de: "Auf Wikipedia suchen: {rest}", tr: "Vikipedi'de ara: {rest}"), "https://zh.wikipedia.org/w/index.php?search=", rest)),
+        "maps" | "!maps" => Some(web(tf!("Поиск на картах: {rest}", "Search Maps for {rest}", zh: "在地图搜索：{rest}", tw: "在地圖搜尋：{rest}", es: "Buscar en Mapas: {rest}", uk: "Пошук на картах: {rest}", fr: "Rechercher dans Maps : {rest}", de: "In Maps suchen: {rest}", tr: "Haritalar'da ara: {rest}"), "https://www.google.com/maps/search/?api=1&query=", rest)),
+        "so" | "!so" => Some(web(tf!("Поиск на Stack Overflow: {rest}", "Search Stack Overflow for {rest}", zh: "在 Stack Overflow 搜索：{rest}", tw: "在 Stack Overflow 搜尋：{rest}", es: "Buscar en Stack Overflow: {rest}", uk: "Пошук на Stack Overflow: {rest}", fr: "Rechercher sur Stack Overflow : {rest}", de: "Auf Stack Overflow suchen: {rest}", tr: "Stack Overflow'da ara: {rest}"), "https://stackoverflow.com/search?q=", rest)),
+        "crates" | "!crates" => Some(web(tf!("Поиск на crates.io: {rest}", "Search crates.io for {rest}", zh: "在 crates.io 搜索：{rest}", tw: "在 crates.io 搜尋：{rest}", es: "Buscar en crates.io: {rest}", uk: "Пошук на crates.io: {rest}", fr: "Rechercher sur crates.io : {rest}", de: "Auf crates.io suchen: {rest}", tr: "crates.io'da ara: {rest}"), "https://crates.io/search?q=", rest)),
         "web" => Some(web(tf!("Поиск в интернете: {rest}", "Search the web for {rest}", zh: "网页搜索：{rest}", tw: "網頁搜尋：{rest}", es: "Buscar en la web: {rest}", uk: "Пошук в інтернеті: {rest}", fr: "Rechercher sur le web : {rest}", de: "Im Web suchen: {rest}", tr: "Web'de ara: {rest}"), "https://www.google.com/search?q=", rest)),
         _ => None,
     }
@@ -331,6 +340,12 @@ mod tests {
         assert_eq!(parse_command("!gh rust").unwrap().action, parse_command("gh rust").unwrap().action);
         assert_eq!(parse_command("!yt rust").unwrap().action, parse_command("yt rust").unwrap().action);
         assert!(parse_command("!b").is_none());
+        assert!(parse_command("wiki rust").unwrap().action.contains("wikipedia.org"));
+        assert!(parse_command("maps 北京").unwrap().action.contains("google.com/maps"));
+        assert!(parse_command("so rust gui").unwrap().action.contains("stackoverflow.com"));
+        assert!(parse_command("crates serde").unwrap().action.contains("crates.io"));
+        assert_eq!(parse_command("pomodoro").unwrap().action, "cmd:timer:1500");
+        assert_eq!(parse_command("pomodoro 50").unwrap().action, "cmd:timer:3000");
         // bare expressions calculate; words, file names and lone numbers do not
         assert_eq!(parse_command("1+2*3").unwrap().action, "cmd:calc:7");
         assert_eq!(parse_command("1 + 2").unwrap().action, "cmd:calc:3");

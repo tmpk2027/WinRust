@@ -322,3 +322,12 @@ fn repushing_a_pinned_entry_preserves_pin_order() {
     assert!(v[3].protected && !v[3].pinned);
     assert_eq!(v[4].content, Content::Text("y".into()));
 }
+
+#[test]
+fn clipboard_exclusion_list_matches_exe_names() {
+    let list = "# password managers\nKeePass.exe\n  Bitwarden.exe  \n";
+    assert!(excluded_app(list, "keepass.exe"));
+    assert!(excluded_app(list, "Bitwarden.exe"));
+    assert!(!excluded_app(list, "notepad.exe"));
+    assert!(!excluded_app("", "keepass.exe"));
+}

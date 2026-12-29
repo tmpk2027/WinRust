@@ -63,6 +63,20 @@ pub(super) unsafe fn read() -> Option<Content> {
     if excluded || (!has_text && !has_dib) {
         return None;
     }
+    // per-app exclusion list: the copying app's exe name against the user's file
+    let owner = GetClipboardOwner();
+    if !owner.is_null() {
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(owner, &mut pid);
+        if pid != 0 {
+            if let (Some(exe), Some(list)) = (winrust_common::proc::exe_name(pid),
+                std::env::var_os("APPDATA").and_then(|d| std::fs::read_to_string(std::path::PathBuf::from(d).join("topbar-clip-exclude.txt")).ok())) {
+                if excluded_app(&list, &exe) {
+                    return None;
+                }
+            }
+        }
+    }
     if !open(null_mut()) {
         return None;
     }

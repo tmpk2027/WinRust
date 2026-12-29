@@ -238,6 +238,18 @@ pub(crate) fn chip_query(cat: u16, current: &str) -> String {
     }
 }
 
+/// GlassDrift-style search prefixes, rewritten to the existing syntax (own code):
+/// `apps: code` searches programs, `files: report` searches files. Anything else is untouched.
+pub(crate) fn normalize_prefix(q: &str) -> String {
+    let t = q.trim_start();
+    for (prefix, syntax) in [("apps:", "ext:exe;lnk "), ("files:", "file: ")] {
+        if t.len() >= prefix.len() && t[..prefix.len()].eq_ignore_ascii_case(prefix) {
+            return format!("{syntax}{}", t[prefix.len()..].trim_start());
+        }
+    }
+    q.to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -297,6 +309,13 @@ mod tests {
     fn a_hidden_or_already_closing_card_is_left_alone() {
         assert!(!close_after_deactivate(false, 1.0, false));
         assert!(!close_after_deactivate(true, 0.0, false));
+    }
+    #[test]
+    fn glassdrift_prefixes_rewrite_to_existing_syntax() {
+        assert_eq!(normalize_prefix("apps: code"), "ext:exe;lnk code");
+        assert_eq!(normalize_prefix("FILES:report"), "file: report");
+        assert_eq!(normalize_prefix("code"), "code");
+        assert_eq!(normalize_prefix("apps"), "apps");
     }
     #[test]
     fn chips_rewrite_without_stacking() {

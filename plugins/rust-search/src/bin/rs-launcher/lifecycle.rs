@@ -204,7 +204,7 @@ pub(crate) static ANSWER: std::sync::Mutex<Option<(u64, Vec<String>)>> = std::sy
 
 pub(crate) unsafe fn refresh(h: HWND) {
     use std::sync::atomic::Ordering::SeqCst;
-    let q = st(|s| String::from_utf16_lossy(&s.text));
+    let q = normalize_prefix(&st(|s| String::from_utf16_lossy(&s.text)));
     let seq = QUERY_SEQ.fetch_add(1, SeqCst) + 1;
     if q.trim().is_empty() {
         return apply_recent(h);

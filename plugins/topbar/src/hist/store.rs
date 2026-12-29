@@ -57,6 +57,13 @@ pub(super) fn allows_history(dword_bytes: Option<&[u8]>) -> bool {
     }
 }
 
+/// GlassDrift-style per-app clipboard exclusion (own code): `%APPDATA%\topbar-clip-exclude.txt`,
+/// one exe name per line (`#` comments); copies from those apps never enter history.
+pub(super) fn excluded_app(list: &str, exe: &str) -> bool {
+    list.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .any(|l| l.eq_ignore_ascii_case(exe))
+}
+
 pub(super) fn trim(v: &mut Vec<Entry>) {
     // Enforce MAX only on ordinary (unkept) entries so pins and protected entries never shrink history.
     let unkept = v.iter().filter(|e| !e.kept()).count();

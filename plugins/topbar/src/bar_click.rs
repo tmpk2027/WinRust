@@ -225,5 +225,7 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
 /// host process needs it to tell hosted apps apart, the same AppUserModelID — the rule the buttons group by
 /// (`grouping::same_app`). Read fresh rather than from the button's cached list, which is what can lag.
 unsafe fn same_app_window(fg: HWND, w: HWND) -> bool {
-    grouping::same_app(&exe_of(fg), &win_meta(fg).0, &exe_of(w), &win_meta(w).0)
+    // never the desktop: it shares rust-explorer's exe with the folder window, so identity alone
+    // read "the app is in front" with the desktop in front and the click minimized the desktop
+    !is_shell_window(fg) && grouping::same_app(&exe_of(fg), &win_meta(fg).0, &exe_of(w), &win_meta(w).0)
 }

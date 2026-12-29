@@ -33,6 +33,19 @@ unsafe fn hide_stub(w: HWND) {
     }
 }
 
+/// The desktop itself minimized (by an older bar, or anything else) is a white "rs-desktop" /
+/// "Program Manager" caption stub at the bottom left that no button owns: put it back under
+/// everything instead of hiding it like an app's stub.
+unsafe fn heal_desktop() {
+    for title in ["rs-desktop", "Program Manager"] {
+        let w = FindWindowW(wide("Progman").as_ptr(), wide(title).as_ptr());
+        if !w.is_null() && IsIconic(w) != 0 {
+            ShowWindowAsync(w, SW_RESTORE);
+            SetWindowPos(w, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+        }
+    }
+}
+
 /// Whether this status tick should broadcast TaskbarCreated so apps re-register their tray icons. A tray that already
 /// has some icons is not complete: at logon the system's own icons arrive at once while the apps started before the bar
 /// kept theirs in Explorer's hidden tray, so the ask must not stop at the first icon (#552).
@@ -47,6 +60,7 @@ pub(crate) fn refresh() {
 
 /// The buttons: on window events (win_event) and every few seconds as a safety net.
 pub(crate) fn refresh_windows() {
+    unsafe { heal_desktop() };
     refresh_buttons();
     BTNS.with_borrow(|b| b.iter().flat_map(|b| &b.wins).for_each(|&w| unsafe { hide_stub(w); fit_normal(w); fit_restored(w); mac::fit_app(w) }));
 }

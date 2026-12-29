@@ -9,7 +9,7 @@ mod focus;
 mod launch;
 mod wheel;
 
-pub(crate) use focus::{force_fg, clear_toggle, toggle_window, minimize, note_minimize, bring, bring_fast, restore_card, bring_group, click_group, key_input, tap_e8, masked_release};
+pub(crate) use focus::{force_fg, clear_toggle, toggle_window, minimize, note_minimize, bring, bring_fast, restore_card, bring_group, click_group, key_input, tap_e8, masked_release, is_shell_window};
 pub(crate) use launch::{close_window, shift_click, launch_instance, open, activate_request, activate_here};
 pub(crate) use wheel::wheel_window;
 #[cfg(test)]
@@ -41,6 +41,18 @@ mod tests {
         // u32 tick wraparound
         let wrap = Some(LastToggle { window: 11, action: Minimize, prev_fg: 11, at: u32::MAX - 20 });
         assert_eq!(choose_toggle(wrap, 11, true, false, 11, 30), Restore);
+    }
+
+    #[test]
+    fn the_desktop_and_the_bars_are_never_minimized() {
+        // rust-explorer's desktop shares its exe with its folder windows: clicking the folder
+        // button with the desktop in front minimized "rs-desktop" into a white caption stub
+        for class in ["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "topbar"] {
+            assert!(focus::shell_class(class), "{class}");
+        }
+        for class in ["RustExplorer", "Chrome_WidgetWin_1", "Notepad", ""] {
+            assert!(!focus::shell_class(class), "{class}");
+        }
     }
 
     #[test]

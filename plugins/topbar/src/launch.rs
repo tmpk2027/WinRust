@@ -23,15 +23,17 @@ pub(super) unsafe fn open_purge() {
 pub(crate) unsafe fn toggle_or_launch(exe: &std::path::Path) -> bool {
     let target = exe.to_string_lossy().to_lowercase();
     let fg = GetForegroundWindow();
-    // the foreground window first (the button list can lag a window swap), then any button's window of the exe
-    let win = if !fg.is_null() && exe_of(fg) == target {
+    // the foreground window first (the button list can lag a window swap), then any button's window of the exe;
+    // a shell window in front (the desktop shares an exe with its app's windows) is not that app in front
+    let fg_is_app = !fg.is_null() && !is_shell_window(fg) && exe_of(fg) == target;
+    let win = if fg_is_app {
         Some(fg)
     } else {
         BTNS.with_borrow(|b| b.iter().flat_map(|b| b.wins.iter().copied()).find(|&w| exe_of(w) == target))
     };
     match win {
         Some(w) => {
-            let active = !fg.is_null() && exe_of(fg) == target;
+            let active = fg_is_app;
             toggle_window(w, fg, active && IsIconic(fg) == 0);
             true
         }

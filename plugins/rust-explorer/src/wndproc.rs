@@ -3,6 +3,8 @@ use super::*;
 
 pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
+        // the desktop never minimizes: minimized, it is a white "rs-desktop" caption stub at the bottom left
+        if desk() && m == WM_SYSCOMMAND && (wp & 0xFFF0) == SC_MINIMIZE as usize { return 0; }
         if !desk() && m != WM_NULL && m == pins::changed_msg() { if wp != h as usize { ui::nav_refresh_pins(); } return 0; }
         if !desk() && m != WM_NULL && m == folders::changed_msg() { if wp != h as usize && !ui::searching() && folders::changed_is(lp, &cur_dir()) { reload_kept(h); } return 0; }
         if !desk() && m == WM_ACTIVATE {
@@ -117,6 +119,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 let list = ST.with_borrow(|st| st.list);
                 let (cw, ch) = ((lp & 0xFFFF) as i32, ((lp >> 16) & 0xFFFF) as i32);
                 if desk() {
+                    if wp == SIZE_MINIMIZED as usize { PostMessageW(h, WM_SYSCOMMAND, SC_RESTORE as usize, 0); } // ShowWindow bypasses the guard above
                     place_desk_list(list);
                     desk::size_workerw(cw, ch);
                     desk::check_live(h, list);
@@ -391,7 +394,10 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 let list = ST.with_borrow(|st| st.list);
                 if set_desktop_spacing(list) { reload(h); }
                 desk::check_work_area(list);
-                desk::check_live(h, list);
+                // the live-wallpaper scan walks every window: every third tick (~6 s) is plenty,
+                // and doing it on the desktop's thread every 2 s made the icons stutter
+                thread_local!(static LIVE_TICK: std::cell::Cell<u32> = const { std::cell::Cell::new(0) });
+                if LIVE_TICK.replace(LIVE_TICK.get() + 1) % 3 == 0 { desk::check_live(h, list); }
                 follow_bin(list);
                 0
             }

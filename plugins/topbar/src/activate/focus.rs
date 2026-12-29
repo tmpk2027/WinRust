@@ -39,8 +39,31 @@ pub(super) fn choose_toggle(last: Option<LastToggle>, window: usize, active_now:
     }
 }
 
+/// Shell windows that must never be minimized or taken for the app in front: the desktop (Explorer's
+/// "Program Manager" or rust-explorer's "rs-desktop", same exe as its folder windows), its WorkerW
+/// layer and the taskbars. Minimizing the desktop leaves its title as a white caption stub at the
+/// bottom left, and no button owns it to restore it.
+pub(crate) fn shell_class(class: &str) -> bool {
+    matches!(class, "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "topbar")
+}
+
+pub(crate) unsafe fn is_shell_window(w: HWND) -> bool {
+    if w.is_null() {
+        return true;
+    }
+    let mut cls = [0u16; 64];
+    let n = GetClassNameW(w, cls.as_mut_ptr(), cls.len() as i32).max(0) as usize;
+    shell_class(&String::from_utf16_lossy(&cls[..n]))
+}
+
 /// Toggles a single-window button: rapid clicks alternate Minimize/Restore immediately instead of being swallowed.
 pub(crate) unsafe fn toggle_window(w: HWND, fg: HWND, active_now: bool) {
+    if is_shell_window(w) {
+        return;
+    }
+    // the desktop in front is not the app in front, even when both are rust-explorer: a click then
+    // restores the folder window instead of minimizing the desktop into its caption stub
+    let active_now = active_now && !is_shell_window(fg);
     let iconic_now = IsIconic(w) != 0;
     let now = GetMessageTime() as u32;
     let action = choose_toggle(LAST_TOGGLE.take(), w as usize, active_now, iconic_now, fg as usize, now);
@@ -68,6 +91,9 @@ pub(crate) unsafe fn note_minimize(w: HWND) {
 /// Minimizes a window as the Windows taskbar does: the app gets the command and can act on it, for example go to the tray
 /// (#2319). A window that may not be sent it (an administrator's program) is minimized directly.
 pub(crate) unsafe fn minimize(w: HWND) {
+    if is_shell_window(w) {
+        return; // every caller (button, wheel, group click): the desktop and the bars stay up
+    }
     note_minimize(w);
     if PostMessageW(w, WM_SYSCOMMAND, SC_MINIMIZE as usize, 0) == 0 {
         ShowWindowAsync(w, SW_MINIMIZE);

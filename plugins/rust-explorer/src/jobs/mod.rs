@@ -255,7 +255,7 @@ use archive::{extract_one, zip_name, zip_now};
 #[cfg(test)]
 use copy::{Copied, changed_since_copy, copy_now, finish_move_with};
 pub use delete::{delete, recycle_delete};
-pub(crate) use delete::{recycle_modal};
+pub(crate) use delete::{recycle_abort, recycle_begin, recycle_modal, recycle_run};
 #[cfg(test)]
 use delete::{recycle_with};
 #[cfg(test)]

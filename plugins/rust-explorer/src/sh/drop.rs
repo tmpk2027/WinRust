@@ -1,6 +1,6 @@
 use std::{ffi::c_void, path::{Path, PathBuf}};
 use windows::{core::*, Win32::{Foundation::*, System::{Com::*, Ole::*, SystemServices::{MK_RBUTTON, MODIFIERKEYS_FLAGS}}, UI::{Shell::*, WindowsAndMessaging::*}}};
-use super::{async_drop, fileop::{has_shell_items, has_virtual_files, paste_data_object}, drop_util::{DropAt, handle_right_drop, hdrop_paths, takes_files, open_with_files, create_shortcut}};
+use super::{async_drop, fileop::{has_shell_items, has_virtual_files}, drop_util::{DropAt, handle_right_drop, hdrop_paths, right_menu, takes_files, open_with_files, create_shortcut}};
 
 #[implement(IDropTarget)]
 struct DropT { main: isize, own: isize, dragged: std::cell::RefCell<Vec<PathBuf>>, pin: std::cell::Cell<bool>, pin_ok: std::cell::Cell<bool>, lit: std::cell::Cell<isize>, right: std::cell::Cell<bool>, helper: Option<IDropTargetHelper>, virtual_files: std::cell::Cell<bool>, last_offer: std::cell::Cell<Option<(i32, i32, u32, u32, u32)>> }
@@ -120,7 +120,7 @@ impl IDropTarget_Impl for DropT_Impl {
         let paths = o.ok().and_then(hdrop_paths).unwrap_or_default();
         self.pin_ok.set(!paths.is_empty() && paths.iter().all(|p| p.is_dir()));
         self.virtual_files.set(paths.is_empty() && o.ok().is_ok_and(|d| has_virtual_files(d) || has_shell_items(d)));
-        if paths.is_empty() { if let Ok(obj) = o.ok() { async_drop::allow(obj); } } // a phone / virtual files: may land asynchronously
+        if let Ok(obj) = o.ok() { async_drop::allow(obj); } // every drop may land asynchronously: a long copy must not freeze this window
         *self.dragged.borrow_mut() = paths;
         self.right.set(k.contains(MK_RBUTTON));
         self.last_offer.set(None);
@@ -182,29 +182,29 @@ impl IDropTarget_Impl for DropT_Impl {
             self.notify_drop(&o, pt, DROPEFFECT_NONE);
             return Ok(());
         };
+        let mut chosen = None;
         if self.right.get() {
-            if let Some(res) = handle_right_drop(self.main, o.ok()?, &self.dragged.borrow(), pt, allowed, &to, |eff| self.notify_drop(&o, pt, eff)) {
+            if matches!(to, DropAt::Folder(_)) && !self.dragged.borrow().is_empty() && !from_bin(&self.dragged.borrow()) {
+                // our own menu, then the transfer on a worker (the shell's menu copied in place)
+                self.notify_drop(&o, pt, DROPEFFECT_COPY);
+                match right_menu(self.main, pt, allowed) {
+                    Some(eff) => chosen = Some(eff),
+                    None => { self.notify_drop(&o, pt, DROPEFFECT_NONE); return Ok(()); }
+                }
+            } else if let Some(res) = handle_right_drop(self.main, o.ok()?, &self.dragged.borrow(), pt, allowed, &to, |eff| self.notify_drop(&o, pt, eff)) {
                 unsafe { *e = res? };
                 return Ok(());
             }
         }
         let paths = o.ok().and_then(hdrop_paths).unwrap_or_default();
         if paths.is_empty() {
-            // no paths: a phone's shell items or virtual files (a mail attachment). Transfer on a
-            // worker when the source allows an async drop, so this window is not frozen meanwhile;
-            // only a source without async support is transferred where it stands.
+            // pathless items, on a worker either way
             if let DropAt::Folder(dir) = &to {
-                if let Some(eff) = async_drop::start(self.main, o.ok()?, dir, allowed) {
-                    unsafe { *e = eff };
-                    self.notify_drop(&o, pt, eff);
-                    return Ok(());
-                }
-                let done = paste_data_object(HWND(self.main as *mut c_void), o.ok()?, dir)?;
-                let eff = if done { DROPEFFECT(DROPEFFECT_COPY.0 & allowed.0) } else { DROPEFFECT_NONE };
+                let eff = async_drop::start(self.main, o.ok()?, dir, allowed)
+                    .or_else(|| async_drop::start_fallback(self.main, o.ok().ok()?, dir, allowed))
+                    .unwrap_or(DROPEFFECT_NONE);
                 unsafe { *e = eff };
                 self.notify_drop(&o, pt, eff);
-                if done { crate::undo::record_unsupported(); }
-                unsafe { let _ = PostMessageW(Some(HWND(self.main as *mut c_void)), crate::WM_APP, WPARAM(0), LPARAM(0)); }
                 return Ok(());
             }
         }
@@ -230,18 +230,22 @@ impl IDropTarget_Impl for DropT_Impl {
                 return Ok(());
             }
             self.notify_drop(&o, pt, DROPEFFECT_MOVE);
-            if crate::undo::delete_to_bin(self.main as *mut c_void, &paths, &to) {
-                unsafe { *e = DROPEFFECT_MOVE }; // the source hears "moved" only when it was
+            // on a worker; without an async source the answer is NONE (deletes nothing)
+            let end = o.ok().ok().and_then(|d| async_drop::begin(d, DROPEFFECT_MOVE));
+            let async_op = end.is_some();
+            if crate::start_drop_bin(self.main as *mut c_void, &paths, &to, end) {
+                if async_op { unsafe { *e = DROPEFFECT_MOVE }; }
             }
-            unsafe { let _ = PostMessageW(Some(HWND(self.main as *mut c_void)), crate::WM_APP, WPARAM(0), LPARAM(0)); }
             return Ok(());
         }
         if from_bin(&paths) {
-            unsafe { *e = DROPEFFECT_NONE }; // done here: the source must not delete anything
+            unsafe { *e = DROPEFFECT_NONE }; // the source must not delete anything
             self.notify_drop(&o, pt, DROPEFFECT_NONE);
-            return restore_dropped(self.main, &paths, &to);
+            let end = o.ok().ok().and_then(|d| async_drop::begin(d, DROPEFFECT_NONE));
+            if !crate::start_drop_restore(self.main as *mut c_void, &paths, &to, end) { return Err(E_FAIL.into()); }
+            return Ok(());
         }
-        if crate::drop_effect::shortcut(k.0, allowed.0) == DROPEFFECT_LINK.0 {
+        if chosen == Some(DROPEFFECT_LINK) || (chosen.is_none() && crate::drop_effect::shortcut(k.0, allowed.0) == DROPEFFECT_LINK.0) {
             if paths.is_empty() {
                 self.notify_drop(&o, pt, DROPEFFECT_NONE);
                 return Ok(());
@@ -262,7 +266,7 @@ impl IDropTarget_Impl for DropT_Impl {
             }
             return Ok(());
         }
-        let eff = transfer(k, allowed, &paths, &to);
+        let eff = chosen.unwrap_or_else(|| transfer(k, allowed, &paths, &to));
         let copy = eff == DROPEFFECT_COPY;
         let paths = to_do(paths, &to, copy);
         if paths.is_empty() || eff == DROPEFFECT_NONE {
@@ -271,10 +275,14 @@ impl IDropTarget_Impl for DropT_Impl {
             return Ok(());
         }
         self.notify_drop(&o, pt, eff);
-        if crate::undo::shell_paste(self.main as *mut c_void, !copy, &paths, &to) {
-            unsafe { *e = eff }; // the source hears what was done only when it was
+        // On a worker however long it takes (window usable; watchdog sees no hung desktop).
+        // Without an async source the answer is COPY/NONE, never MOVE: originals must not
+        // be deleted under a running copy; the worker's move removes them once landed.
+        let end = o.ok().ok().and_then(|d| async_drop::begin(d, eff));
+        let async_op = end.is_some();
+        if crate::start_drop_paste(self.main as *mut c_void, !copy, &paths, &to, 0, end) {
+            unsafe { *e = if async_op || copy { eff } else { DROPEFFECT(allowed.0 & DROPEFFECT_COPY.0) } };
         }
-        unsafe { let _ = PostMessageW(Some(HWND(self.main as *mut c_void)), crate::WM_APP, WPARAM(0), LPARAM(0)); }
         Ok(())
     }
 }
@@ -283,12 +291,6 @@ impl IDropTarget_Impl for DropT_Impl {
 /// The dragged files are items of the Recycle Bin.
 pub(super) fn from_bin(paths: &[PathBuf]) -> bool { paths.iter().all(|p| crate::recycle::bin_item(p).is_some()) }
 
-/// Puts the bin's items `paths` into `to` under their own names: a plain move would bring the raw "$R..." files.
-pub(super) fn restore_dropped(main: isize, paths: &[PathBuf], to: &Path) -> Result<()> {
-    let failed = paths.iter().filter(|p| crate::recycle::restore_into(p, to).is_err()).count();
-    unsafe { let _ = PostMessageW(Some(HWND(main as *mut c_void)), crate::WM_APP, WPARAM(0), LPARAM(0)); }
-    if failed == 0 { Ok(()) } else { Err(E_FAIL.into()) }
-}
 
 pub fn register_drop(list: *mut c_void, main: isize) -> Result<()> {
     let helper = unsafe { CoCreateInstance::<_, IDropTargetHelper>(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER).ok() };

@@ -260,7 +260,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             set_work_area(RECT { left: l, top: t, right: r, bottom: b }); // ours: give the strip back
             second::release();
             release_host(hwnd); touchpad::give_back();
-            show_taskbar(OLD_STATE.get());
+            show_taskbar(OLD_STATE.get(), true);
             forget_taskbar_state();
             rec::finish(); // a recording's file does not play until it is closed
             announce(); // icons go back to explorer's tray

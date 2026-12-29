@@ -41,6 +41,7 @@ pub use bg_menu::show_folder_bg;
 pub use menu::menu_dump;
 
 pub use drop_util::{drag, takes_files, open_with_files, create_shortcut, write_shortcut};
+pub(crate) use async_drop::EndOp;
 pub use drop::register_drop;
 pub use tab_drop::register_tab_drop;
 

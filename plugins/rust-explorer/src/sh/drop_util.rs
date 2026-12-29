@@ -57,6 +57,32 @@ pub(super) fn ask(main: isize, o: &IDataObject, paths: &[PathBuf], pt: &POINTL, 
     Ok(eff)
 }
 
+/// A right-button drop's own menu (copy / move / link here): the shell's drop menu ran the
+/// chosen transfer synchronously on this thread, freezing the window for a long copy.
+/// None = cancelled. Only effects the source allows are offered.
+pub(super) fn right_menu(main: isize, pt: &POINTL, allowed: DROPEFFECT) -> Option<DROPEFFECT> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{AppendMenuW, CreatePopupMenu, DestroyMenu, MF_STRING, SetForegroundWindow as SysSetFg, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu};
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let items = [
+        (DROPEFFECT_COPY, winrust_common::t!("Копировать сюда", "Copy here", ja: "ここにコピー", pt: "Copiar aqui", zh: "复制到此处", es: "Copiar aquí", de: "Hierher kopieren", fr: "Copier ici", tr: "Buraya kopyala", tw: "複製到此處", ko: "여기에 복사", uk: "Копіювати сюди")),
+        (DROPEFFECT_MOVE, winrust_common::t!("Переместить сюда", "Move here", ja: "ここに移動", pt: "Mover aqui", zh: "移动到此处", es: "Mover aquí", de: "Hierher verschieben", fr: "Déplacer ici", tr: "Buraya taşı", tw: "移動到此處", ko: "여기로 이동", uk: "Перемістити сюди")),
+        (DROPEFFECT_LINK, winrust_common::t!("Создать ярлык здесь", "Create shortcut here", ja: "ここにショートカットを作成", pt: "Criar atalho aqui", zh: "在此处创建快捷方式", es: "Crear acceso directo aquí", de: "Verknüpfung hier erstellen", fr: "Créer un raccourci ici", tr: "Burada kısayol oluştur", tw: "在此處建立捷徑", ko: "여기에 바로 가기 만들기", uk: "Створити ярлик тут")),
+    ];
+    unsafe {
+        let menu = CreatePopupMenu();
+        if menu.is_null() { return None; }
+        for (i, (eff, label)) in items.iter().enumerate() {
+            if allowed.0 & eff.0 != 0 { AppendMenuW(menu, MF_STRING, i + 1, wide(label).as_ptr()); }
+        }
+        let cancel = winrust_common::t!("Отмена", "Cancel", ja: "キャンセル", pt: "Cancelar", zh: "取消", es: "Cancelar", de: "Abbrechen", fr: "Annuler", tr: "İptal", tw: "取消", ko: "취소", uk: "Скасувати");
+        AppendMenuW(menu, MF_STRING, 0, wide(cancel).as_ptr());
+        SysSetFg(main as _);
+        let cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, main as _, std::ptr::null());
+        DestroyMenu(menu);
+        usize::try_from(cmd).ok().filter(|&i| i >= 1).and_then(|i| items.get(i - 1)).map(|(eff, _)| *eff)
+    }
+}
+
 /// Handles a right-button drop: folders open the shell menu via `ask`, while Recycle Bin / program targets ask via a
 /// small confirmation menu instead of deleting or launching silently. Returns `None` when the caller should proceed normally.
 pub(super) fn handle_right_drop(main: isize, o: &IDataObject, dragged: &[PathBuf], pt: &POINTL, allowed: DROPEFFECT, to: &DropAt, before_menu: impl FnOnce(DROPEFFECT)) -> Option<Result<DROPEFFECT>> {

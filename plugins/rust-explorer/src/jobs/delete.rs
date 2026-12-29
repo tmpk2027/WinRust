@@ -158,8 +158,27 @@ pub fn recycle_delete(h: isize, from: Vec<PathBuf>, asked: bool) -> bool {
     })
 }
 
+/// Starts the recycle progress dialog on the calling (UI) thread; the queue itself then runs
+/// wherever the caller puts it, so a drop onto the Recycle Bin need not freeze the window.
+pub(crate) fn recycle_begin(h: isize) -> Option<Arc<Progress>> {
+    begin(h, recycle_title())
+}
+
+/// Runs the recycle queue and closes the progress dialog. Worker thread.
+pub(crate) fn recycle_run(h: isize, from: &[PathBuf], asked: bool, p: &Arc<Progress>) -> Recycled {
+    let result = recycle_queue(h, from, asked, p);
+    complete(p, matches!(result.outcome, crate::sh::Outcome::Failed(_)));
+    result
+}
+
+/// The dialog was shown but the queue never started: close it and free the job slot.
+pub(crate) fn recycle_abort(p: &Arc<Progress>) {
+    p.cancel.store(true, Relaxed);
+    complete(p, false);
+}
+
 pub(crate) fn recycle_modal(h: isize, from: &[PathBuf], asked: bool) -> Recycled {
-    let Some(p) = begin(h, recycle_title()) else { return Recycled::empty(crate::sh::Outcome::Cancelled) };
+    let Some(p) = recycle_begin(h) else { return Recycled::empty(crate::sh::Outcome::Cancelled) };
     let result = std::thread::scope(|s| {
         let worker = s.spawn(|| recycle_queue(h, from, asked, &p));
         crate::progress::wait_for_result(|| worker.is_finished());

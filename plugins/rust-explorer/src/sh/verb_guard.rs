@@ -58,6 +58,11 @@ fn print_portable(hwnd: HWND, paths: &[PathBuf], verb: &str) {
 /// owned by the foreground window, not by a thread that is about to exit. One selected file only.
 pub(super) fn intercepted_verb(target: &MenuTarget, verb: Option<&str>) -> Option<u32> {
     if target.paths().len() != 1 { return None; }
+    // A folder's open/explore verbs belong to Explorer's handler: invoking them rebounds to a native
+    // window whenever the folder binding is not ours. Open it ourselves instead; files pass through.
+    if matches!(verb, Some("open" | "explore" | "opennew" | "opennewwindow")) && target.paths()[0].is_dir() {
+        return Some(crate::MENU_OPEN);
+    }
     match verb {
         Some("runas") => Some(crate::MENU_RUNAS),
         Some("edit") => Some(crate::MENU_EDIT),

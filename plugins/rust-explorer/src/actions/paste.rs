@@ -1,41 +1,29 @@
 use crate::*;
 use super::warn;
 
-/// What a shell transfer was, for its finish on the UI thread. The transfer itself runs on a worker:
-/// a phone (MTP) or a slow share used to freeze this window for the whole copy, while a new window
-/// worked — the shell operation was synchronous on the UI thread.
-enum ShellWork {
+/// What a shell transfer was, for its finish on the UI thread; the transfer runs on a worker.
+pub(super) enum ShellWork {
     Move, // a same-drive folder merge: no unambiguous inverse
     Items, // clipboard shell items / virtual files (a phone, RDP): no paths to undo
     Paste(ShellPaste),
+    Bin(std::sync::Arc<std::sync::Mutex<Option<(Option<HistoryEvent>, Option<String>)>>>), // worker leaves undo history + error here
 }
 
-struct ShellMove {
-    worker: std::thread::JoinHandle<Result<bool, String>>,
-    clipboard: u32,
-    dest: PathBuf,
-    close: bool,
-    work: ShellWork,
-}
-
-thread_local! {
-    static MOVING: RefCell<Vec<ShellMove>> = const { RefCell::new(Vec::new()) };
-}
+struct ShellMove { worker: std::thread::JoinHandle<Result<bool, String>>, clipboard: u32, dest: PathBuf, close: bool, work: ShellWork }
+thread_local! { static MOVING: RefCell<Vec<ShellMove>> = const { RefCell::new(Vec::new()) }; }
 
 pub(crate) const MOVE_TIMER: usize = 12;
 pub(crate) const CLOSE_TIMER: usize = 16;
 pub(crate) const RESORT_TIMER: usize = 13; // sharing MOVE_TIMER's id made the re-sort unreachable
 
-fn clipboard_sequence() -> u32 {
-    unsafe { windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber() }
-}
+fn clipboard_sequence() -> u32 { unsafe { windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber() } }
 
 fn folder_merge(paths: &[PathBuf], dir: &Path) -> bool {
     dir.is_absolute() && paths.iter().all(|p| p.is_absolute() && jobs::same_volume(p, dir))
         && paths.iter().any(|p| p.file_name().is_some_and(|name| dir.join(name).is_dir()))
 }
 
-fn outcome_done(outcome: sh::Outcome) -> Result<bool, String> {
+pub(super) fn outcome_done(outcome: sh::Outcome) -> Result<bool, String> {
     match outcome {
         sh::Outcome::Done => Ok(true),
         sh::Outcome::Cancelled => Ok(false),
@@ -43,27 +31,48 @@ fn outcome_done(outcome: sh::Outcome) -> Result<bool, String> {
     }
 }
 
-/// Runs one shell transfer on a worker; `finish_move` (MOVE_TIMER) takes its result on the UI thread.
-/// Several may run at once, as in Explorer; the window stays usable while they do.
-fn start_shell(h: HWND, dest: PathBuf, clipboard: u32, work: ShellWork, job: impl FnOnce(isize) -> Result<bool, String> + Send + 'static) {
-    // Install the completion check before starting. A full message queue cannot lose
-    // the result, and the UI owns the handle until the worker has left its apartment.
+fn start_shell(h: HWND, dest: PathBuf, clipboard: u32, work: ShellWork, job: impl FnOnce(isize) -> Result<bool, String> + Send + 'static) -> bool { start_shell_end(h, dest, clipboard, work, None, job) }
+
+/// `end`: an async drop's EndOperation, called on the worker with the real result.
+/// False = nothing started (the caller ends the operation itself with failure).
+pub(super) fn start_shell_end(h: HWND, dest: PathBuf, clipboard: u32, work: ShellWork, end: Option<sh::EndOp>, job: impl FnOnce(isize) -> Result<bool, String> + Send + 'static) -> bool {
+    // completion check first: a full message queue cannot lose the result
+    let end = std::sync::Arc::new(std::sync::Mutex::new(end)); // shared: a failed start must still end the async op
+    let fail = |end: &std::sync::Arc<std::sync::Mutex<Option<sh::EndOp>>>| if let Some(end) = end.lock().unwrap_or_else(|e| e.into_inner()).take() { end(false) };
     if unsafe { SetTimer(h, MOVE_TIMER, 50, None) } == 0 {
-        return warn(h, &std::io::Error::last_os_error().to_string());
+        warn(h, &std::io::Error::last_os_error().to_string());
+        fail(&end);
+        return false;
     }
     let owner = h as isize;
+    let end2 = end.clone();
     let worker = std::thread::Builder::new().spawn(move || {
         use windows::Win32::System::Ole::{OleInitialize, OleUninitialize};
-        unsafe { OleInitialize(None) }.map_err(|e| e.to_string())?;
-        let result = job(owner);
-        unsafe { OleUninitialize() };
-        result
+        let end = end2.lock().unwrap_or_else(|e| e.into_inner()).take();
+        match unsafe { OleInitialize(None) } {
+            Ok(()) => {
+                let r = job(owner);
+                if let Some(end) = end {
+                    end(matches!(r, Ok(true)));
+                }
+                unsafe { OleUninitialize() };
+                r
+            }
+            Err(e) => {
+                if let Some(end) = end {
+                    end(false);
+                }
+                Err(e.to_string())
+            }
+        }
     });
     match worker {
-        Ok(worker) => MOVING.with_borrow_mut(|m| m.push(ShellMove { worker, clipboard, dest, close: false, work })),
+        Ok(worker) => { MOVING.with_borrow_mut(|m| m.push(ShellMove { worker, clipboard, dest, close: false, work })); true }
         Err(e) => {
             if MOVING.with_borrow(|m| m.is_empty()) { unsafe { KillTimer(h, MOVE_TIMER) }; }
             warn(h, &e.to_string());
+            fail(&end);
+            false
         }
     }
 }
@@ -73,8 +82,7 @@ fn start_move(h: HWND, paths: Vec<PathBuf>, dest: PathBuf, clipboard: u32) {
     start_shell(h, dest, clipboard, ShellWork::Move, move |owner| outcome_done(sh::fileop(owner as _, sh::Op::Move, &paths, &to)));
 }
 
-/// Clipboard shell items / virtual files (a phone's files have no paths): read the clipboard and
-/// transfer on the worker, so the window is not frozen until the last file lands.
+/// Clipboard shell items / virtual files: read and transfer on the worker.
 fn start_items(h: HWND, dest: PathBuf) {
     let to = dest.clone();
     start_shell(h, dest, 0, ShellWork::Items, move |owner| outcome_done(sh::paste_items(owner as _, &to)));
@@ -86,13 +94,9 @@ pub(crate) fn start_erase(h: HWND, paths: Vec<PathBuf>, dir: PathBuf) {
     start_shell(h, dir, 0, ShellWork::Items, move |owner| outcome_done(sh::fileop(owner as _, sh::Op::Erase, &paths, &to)));
 }
 
-/// A paste the shell has to do (a name clash, elevation, a portable destination): judged already,
-/// transferred on the worker, recorded for Undo when it lands.
+/// A paste the shell has to do: transferred on the worker, recorded for Undo when it lands.
 pub(crate) fn start_paste(h: HWND, cut: bool, paths: &[PathBuf], dir: &PathBuf, clipboard: u32) {
-    let Some(paste) = prepare_shell_paste(h, cut, paths, dir) else { return };
-    let (from, to) = (paste.paths.clone(), dir.clone());
-    let op = if cut { sh::Op::Move } else { sh::Op::Copy };
-    start_shell(h, dir.clone(), clipboard, ShellWork::Paste(paste), move |owner| outcome_done(sh::fileop(owner as _, op, &from, &to)));
+    let _ = start_drop_paste(h, cut, paths, dir, clipboard, None);
 }
 
 /// Closing the last window must not tear down a partial transfer or its dialog owner.
@@ -127,6 +131,13 @@ pub(crate) fn finish_move(h: HWND) {
             (ShellWork::Paste(paste), Ok(Ok(done))) => finish_shell_paste(paste, if done { sh::Outcome::Done } else { sh::Outcome::Cancelled }),
             (ShellWork::Paste(paste), Ok(Err(e))) => finish_shell_paste(paste, sh::Outcome::Failed(e)),
             (ShellWork::Paste(paste), Err(_)) => finish_shell_paste(paste, sh::Outcome::Failed(String::new())),
+            (ShellWork::Bin(slot), Ok(Ok(done))) => {
+                if let Some((history, error)) = slot.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                    match history { Some(HistoryEvent::Action(a)) => record(a), Some(HistoryEvent::Unsupported) => record_unsupported(), None => {} }
+                    if let Some(e) = error { warn(h, &e); }
+                }
+                done
+            }
             (_, Ok(Ok(done))) => {
                 // A merged tree / shell items have no unambiguous inverse. Keep the undo stack on the UI thread.
                 if done { record_unsupported(); }

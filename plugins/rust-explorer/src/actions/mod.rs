@@ -144,6 +144,8 @@ use from_zip::taken_by_job;
 #[cfg(test)]
 use from_zip::changed_after;
 mod paste;
+mod drop_paste;
+pub(super) use drop_paste::{start_drop_bin, start_drop_paste, start_drop_restore};
 mod pasted;
 pub(super) use pasted::{arrived, paste_here, show_pasted};
 pub(super) use paste::*;

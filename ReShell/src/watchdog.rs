@@ -110,6 +110,7 @@ impl Guard {
 pub fn run() {
     let mut g = Guard::default();
     let (mut bar_hang, mut desk_hang) = (HangGuard::default(), HangGuard::default());
+    let mut desk_retry = 0u32; // checks until a given-up desktop is tried again (no Explorer rebound meanwhile)
     let mut seen: Option<BarProcess> = None;
     loop {
         thread::sleep(Duration::from_secs(5));
@@ -130,9 +131,20 @@ pub fn run() {
             }
             let desk = unsafe { FindWindowW(wide("Progman").as_ptr(), std::ptr::null()) };
             let ours = !desk.is_null() && window_exe(desk).is_some_and(|e| e.ends_with("rust-explorer.exe"));
-            match desk_hang.step(ours, ours && unsafe { IsHungAppWindow(desk) } != 0) {
+            // A file transfer in progress (its progress dialog is up) is not a hung desktop:
+            // killing it mid-copy and falling back to Explorer is the rebound the user saw.
+            let transferring = !unsafe { FindWindowW(wide("RxProgress").as_ptr(), std::ptr::null()) }.is_null();
+            if desk_retry > 0 && ours { desk_retry = 0; } // rs-shell brought it back first
+            if desk_retry > 0 {
+                desk_retry -= 1;
+                if desk_retry == 0 { log(&format!("desktop retry after pause: {}", start_desktop())); }
+            }
+            match desk_hang.step(ours, ours && !transferring && unsafe { IsHungAppWindow(desk) } != 0) {
                 HangAct::Restart => { kill_window(desk); log(&format!("desktop hung: killed, {}", start_desktop())); }
-                HangAct::GiveUp => { kill_window(desk); log(&format!("desktop keeps hanging: killed, {}", start_explorer())); }
+                // Repeated hangs: pause and retry our desktop instead of rebounding to Explorer, which
+                // rs-shell would kill again anyway (the two guardians fought and the native shell flashed
+                // back every cycle). Explorer is only the fallback when our exe is really gone.
+                HangAct::GiveUp => { kill_window(desk); if desktop_exe().is_file() { desk_retry = 12; log("desktop keeps hanging: killed, retry in ~60 s, no Explorer rebound"); } else { log(&format!("desktop exe missing: {}", start_explorer())); } }
                 HangAct::Nothing => {}
             }
         }
@@ -174,8 +186,12 @@ fn window_exe(w: windows_sys::Win32::Foundation::HWND) -> Option<String> {
     ok.then(|| String::from_utf16_lossy(&buf[..n as usize]).to_lowercase())
 }
 
+fn desktop_exe() -> std::path::PathBuf {
+    std::path::PathBuf::from(winrust_common::launch::program_files_dir()).join(r"rust-explorer\rust-explorer.exe")
+}
+
 fn start_desktop() -> String {
-    let exe = std::path::PathBuf::from(winrust_common::launch::program_files_dir()).join(r"rust-explorer\rust-explorer.exe");
+    let exe = desktop_exe();
     match Command::new(&exe).arg("--desktop").creation_flags(NO_WINDOW).spawn() {
         Ok(_) => "desktop started again".into(),
         Err(e) => format!("desktop start failed ({e}), {}", start_explorer()),
@@ -211,7 +227,10 @@ fn status_bounded(cmd: &mut Command, secs: u64) -> io::Result<ExitStatus> {
 }
 
 fn recover(topbar: &Path, end: End, restart: bool) -> String {
-    let restore = status_bounded(Command::new(topbar).arg("--restore").creation_flags(NO_WINDOW), 15);
+    let mut rc = Command::new(topbar);
+    rc.arg("--restore");
+    if restart { rc.arg("--no-shell"); } // the bar comes right back: never rebound to Explorer in between
+    let restore = status_bounded(rc.creation_flags(NO_WINDOW), 15);
     let how = match end {
         End::Crashed(c) => format!("crashed, exit code {c:#X}"),
         End::Stopped(c) => format!("ended, exit code {c:#X}"),

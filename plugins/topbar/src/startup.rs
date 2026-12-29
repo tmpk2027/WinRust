@@ -52,7 +52,7 @@ pub(super) fn run() {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             touchpad::give_back(); // a killed bar left Windows' touchpad swipes handed to nobody
             barmon::apply();
-            restore_taskbar();
+            restore_taskbar(!winrust_common::launch::args().any(|a| a == "--no-shell"));
             announce(); // a killed bar took its tray icons with it; apps re-register with explorer
             return;
         }

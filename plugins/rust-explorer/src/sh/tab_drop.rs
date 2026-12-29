@@ -1,6 +1,6 @@
 use std::{cell::RefCell, ffi::c_void, path::PathBuf};
 use windows::{core::*, Win32::{Foundation::*, System::{Com::IDataObject, Ole::*, SystemServices::{MK_RBUTTON, MODIFIERKEYS_FLAGS}}, UI::WindowsAndMessaging::*}};
-use super::{async_drop, drop_util::{ask, hdrop_paths, create_shortcut}, drop::{from_bin, restore_dropped, to_do, transfer}};
+use super::{async_drop, drop_util::{hdrop_paths, right_menu, create_shortcut}, drop::{from_bin, to_do, transfer}};
 
 /// Files dropped onto a tab go into that tab's folder; held over another tab for a moment, that tab opens, so they
 /// can be dropped into its list (or a second window's) instead.
@@ -51,7 +51,7 @@ impl TabDrop {
 impl IDropTarget_Impl for TabDrop_Impl {
     fn DragEnter(&self, o: Ref<'_, IDataObject>, k: MODIFIERKEYS_FLAGS, pt: &POINTL, e: *mut DROPEFFECT) -> Result<()> {
         *self.dragged.borrow_mut() = o.ok().and_then(hdrop_paths).unwrap_or_default();
-        if self.dragged.borrow().is_empty() { if let Ok(obj) = o.ok() { async_drop::allow(obj); } }
+        if let Ok(obj) = o.ok() { async_drop::allow(obj); } // every drop may land asynchronously
         self.right.set(k.contains(MK_RBUTTON));
         unsafe { *e = self.over(k, pt, *e) };
         Ok(())
@@ -66,15 +66,22 @@ impl IDropTarget_Impl for TabDrop_Impl {
         let paths = o.ok().and_then(hdrop_paths).unwrap_or_default();
         if paths.is_empty() {
             // a phone's shell items / virtual files onto a tab: on a worker, not freezing the window
-            if let Some(eff) = async_drop::start(self.main, o.ok()?, &to, allowed) { unsafe { *e = eff }; }
+            let eff = async_drop::start(self.main, o.ok()?, &to, allowed)
+                .or_else(|| async_drop::start_fallback(self.main, o.ok().ok()?, &to, allowed))
+                .unwrap_or(DROPEFFECT_NONE);
+            unsafe { *e = eff };
             return Ok(());
         }
-        if from_bin(&paths) { return restore_dropped(self.main, &paths, &to); } // as in the list: `e` says none, the source deletes nothing
+        if from_bin(&paths) { // as in the list: `e` says none, the source deletes nothing, restore on a worker
+            let end = o.ok().ok().and_then(|d| async_drop::begin(d, DROPEFFECT_NONE));
+            if !crate::start_drop_restore(self.main as *mut c_void, &paths, &to, end) { return Err(E_FAIL.into()); }
+            return Ok(());
+        }
+        let mut chosen = None;
         if self.right.get() {
-            unsafe { *e = ask(self.main, o.ok()?, &paths, pt, allowed, &to)? };
-            return Ok(());
+            match right_menu(self.main, pt, allowed) { Some(eff) => chosen = Some(eff), None => return Ok(()) }
         }
-        if crate::drop_effect::shortcut(k.0, allowed.0) == DROPEFFECT_LINK.0 {
+        if chosen == Some(DROPEFFECT_LINK) || (chosen.is_none() && crate::drop_effect::shortcut(k.0, allowed.0) == DROPEFFECT_LINK.0) {
             let mut made = false;
             for p in &paths {
                 match create_shortcut(p, &to) {
@@ -88,15 +95,16 @@ impl IDropTarget_Impl for TabDrop_Impl {
             }
             return Ok(());
         }
-        // a folder never goes into itself
-        let eff = transfer(k, allowed, &paths, &to);
+        // a folder never goes into itself; the transfer runs on a worker (see drop.rs)
+        let eff = chosen.unwrap_or_else(|| transfer(k, allowed, &paths, &to));
         let copy = eff == DROPEFFECT_COPY;
         let paths: Vec<PathBuf> = to_do(paths, &to, copy).into_iter().filter(|p| !to.starts_with(p)).collect();
         if paths.is_empty() || eff == DROPEFFECT_NONE { return Ok(()); }
-        if crate::undo::shell_paste(self.main as *mut c_void, !copy, &paths, &to) {
-            unsafe { *e = eff };
+        let end = o.ok().ok().and_then(|d| async_drop::begin(d, eff));
+        let async_op = end.is_some();
+        if crate::start_drop_paste(self.main as *mut c_void, !copy, &paths, &to, 0, end) {
+            unsafe { *e = if async_op || copy { eff } else { DROPEFFECT(allowed.0 & DROPEFFECT_COPY.0) } };
         }
-        unsafe { let _ = PostMessageW(Some(HWND(self.main as *mut c_void)), WM_APP, WPARAM(0), LPARAM(0)); }
         Ok(())
     }
 }

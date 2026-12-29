@@ -70,31 +70,11 @@ pub(crate) fn finish_shell_paste(paste: ShellPaste, outcome: sh::Outcome) -> boo
     done
 }
 
-pub(crate) fn shell_paste(h: HWND, cut: bool, paths: &[PathBuf], dir: &Path) -> bool {
-    let Some(paste) = prepare_shell_paste(h, cut, paths, dir) else { return false };
-    let outcome = sh::fileop(h, if cut { sh::Op::Move } else { sh::Op::Copy }, &paste.paths, &dir.to_path_buf());
-    finish_shell_paste(paste, outcome)
-}
-
-/// Delete to the Recycle Bin through the shell. The progress sink reports the recycle-bin items created by this
-/// operation, so there is no full "scan every drive before and after" on the UI thread.
-/// true = all of it was deleted; false = the shell failed or the user cancelled. Blocks: only for a drop, which has to
-/// tell its source what happened; everything else uses `delete_in_background`.
-pub(crate) fn delete_to_bin(h: HWND, paths: &[PathBuf], _dir: &Path) -> bool {
-    let Some(asked) = ask_delete::confirm(h, paths) else { return false };
-    let (done, history) = recycle_paths(h, paths, asked);
-    match history {
-        Some(HistoryEvent::Action(action)) => record(action),
-        Some(HistoryEvent::Unsupported) => record_unsupported(),
-        None => {}
-    }
-    done
-}
-
 /// Return the actual result to the drag source while retaining partial successes for Undo.
-fn recycle_paths(h: HWND, paths: &[PathBuf], asked: bool) -> (bool, Option<HistoryEvent>) {
-    let r = jobs::recycle_modal(h as isize, paths, asked);
-    if let sh::Outcome::Failed(e) = &r.outcome { warn(h, e); }
+/// Worker thread: `p`'s progress dialog was started on the UI thread (`jobs::recycle_begin`).
+pub(crate) fn recycle_paths(h: HWND, paths: &[PathBuf], asked: bool, p: &std::sync::Arc<jobs::Progress>) -> (bool, Option<HistoryEvent>, Option<String>) {
+    let r = jobs::recycle_run(h as isize, paths, asked, p);
+    let error = match &r.outcome { sh::Outcome::Failed(e) => Some(e.clone()), _ => None };
     let history = if !r.fresh.is_empty() {
         Some(HistoryEvent::Action(UndoAction::Recycle(r.fresh)))
     } else if !r.deleted.is_empty() || (matches!(r.outcome, sh::Outcome::Done) && paths.iter().any(|p| fs::symlink_metadata(p).is_err())) {
@@ -102,7 +82,7 @@ fn recycle_paths(h: HWND, paths: &[PathBuf], asked: bool) -> (bool, Option<Histo
     } else {
         None
     };
-    (matches!(r.outcome, sh::Outcome::Done), history)
+    (matches!(r.outcome, sh::Outcome::Done), history, error)
 }
 
 /// Delete to the Recycle Bin on a background thread with the progress dialog: pause, resume and cancel reach the

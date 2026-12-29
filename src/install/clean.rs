@@ -86,6 +86,20 @@ pub(crate) fn clean_old(picked: &[usize], wipe_settings: bool) -> Result<(), Str
     need_admin()?;
     init_soft();
     let mut errs: Vec<String> = Vec::new();
+    // guardians down before anything is removed, or they respawn the old copy mid-clean and
+    // it stands beside the new one afterwards (two bars, two islands)
+    for &i in picked {
+        let (_, tasks, _) = orphans(PLUGINS[i].name);
+        for task in tasks {
+            let _ = crate::task::stop(task);
+        }
+        if PLUGINS[i].name == "topbar" {
+            // rs-shell's overlay respawns the bar in ~6 s even with its task gone; the
+            // reinstall's bar_install starts it again over the new copy
+            let _ = crate::task::stop("rs-overlay");
+            let _ = run("taskkill", &["/f", "/im", "rs-shell.exe"]);
+        }
+    }
     // reverse install order, like rollback: rust-explorer before topbar
     for &i in picked.iter().rev() {
         let p = &PLUGINS[i];
@@ -104,6 +118,19 @@ pub(crate) fn clean_old(picked: &[usize], wipe_settings: bool) -> Result<(), Str
         errs.push(tf!("не удалось удалить папку {left}: перезагрузите компьютер и попробуйте снова", "could not delete the folder {left}: restart the PC and try again", ja: "フォルダー {left} を削除できませんでした。PC を再起動して再試行してください", pt: "não foi possível excluir a pasta {left}: reinicie o PC e tente de novo", zh: "没能删掉文件夹 {left}：请重启电脑后再试", es: "no se pudo eliminar la carpeta {left}: reinicia el PC e inténtalo de nuevo", de: "Ordner {left} konnte nicht gelöscht werden: PC neu starten und erneut versuchen", fr: "impossible de supprimer le dossier {left} : redémarrez le PC et réessayez", tr: "{left} klasörü silinemedi: bilgisayarı yeniden başlatıp tekrar deneyin", tw: "沒能刪掉資料夾 {left}：請重新啟動電腦後再試", uk: "не вдалося видалити папку {left}: перезавантажте комп'ютер і спробуйте ще раз"));
     }
     if wipe_settings {
+        // the bar's own settings live in the user's %APPDATA% (topbar-*.txt: island offset,
+        // all-screens mirrors, style…): a clean install that keeps them is not clean, and a
+        // stale island offset/mirror setting is exactly what a second island looks like
+        if let Some(ra) = user_roaming_appdata() {
+            if let Ok(entries) = fs::read_dir(&ra) {
+                for e in entries.flatten() {
+                    let name = e.file_name().to_string_lossy().to_lowercase();
+                    if (name.starts_with("topbar-") || name == "side.txt") && name.ends_with(".txt") && fs::remove_file(e.path()).is_err() && e.path().exists() {
+                        errs.push(tf!("не удалось очистить настройки в {}", "could not clear the settings in {}", zh: "没能清除 {} 里的设置", tw: "沒能清除 {} 裡的設定", ra.display()));
+                    }
+                }
+            }
+        }
         let settings = program_data().join("WinRust");
         if settings.is_dir() && fs::remove_dir_all(&settings).is_err() && settings.is_dir() {
             errs.push(tf!("не удалось очистить настройки в {}", "could not clear the settings in {}", ja: "{} の設定を消去できませんでした", pt: "não foi possível limpar as configurações em {}", zh: "没能清除 {} 里的设置", es: "no se pudo borrar la configuración en {}", de: "Einstellungen in {} konnten nicht gelöscht werden", fr: "impossible d’effacer les réglages dans {}", tr: "{} içindeki ayarlar temizlenemedi", tw: "沒能清除 {} 裡的設定", uk: "не вдалося очистити налаштування у {}", settings.display()));

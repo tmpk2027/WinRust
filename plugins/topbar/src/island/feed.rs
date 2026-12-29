@@ -14,6 +14,7 @@ pub(crate) unsafe fn update() {
         if !on() && !hud_on() && ST.with_borrow(|s| s.hud.is_none() && s.timer_end == 0) {
             return; // nothing to make until it is switched on
         }
+        screens::close_foreign(); // a stale copy from before an uninstall/reinstall must not stand beside ours
         let hi = GetModuleHandleW(null());
         let class = wide(CLASS);
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: hi, hCursor: LoadCursorW(null_mut(), IDC_ARROW), lpszClassName: class.as_ptr(), ..zeroed() });

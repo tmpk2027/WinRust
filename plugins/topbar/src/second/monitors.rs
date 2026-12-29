@@ -78,8 +78,11 @@ pub(super) unsafe fn monitors() -> Vec<Monitor> {
         if GetMonitorInfoW(m, &mut mi as *mut _ as *mut MONITORINFO) != 0 {
             let (r, w) = (mi.monitorInfo.rcMonitor, mi.monitorInfo.rcWork);
             let m = [r.left, r.top, r.right, r.bottom];
-            if m != crate::barmon::rect() {
-                (*(lp as *mut Vec<Monitor>)).push((m, [w.left, w.top, w.right, w.bottom], mi.szDevice));
+            // cloned/virtual displays repeat the host area or each other: one bar per real screen
+            let overlaps = |a: [i32; 4], b: [i32; 4]| a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+            let list = &mut *(lp as *mut Vec<Monitor>);
+            if !overlaps(m, crate::barmon::rect()) && !list.iter().any(|&(o, ..)| overlaps(m, o)) {
+                list.push((m, [w.left, w.top, w.right, w.bottom], mi.szDevice));
             }
         }
         1

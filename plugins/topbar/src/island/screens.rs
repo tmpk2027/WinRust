@@ -20,6 +20,57 @@ pub(super) fn mirror_areas(host: [i32; 4], areas: impl IntoIterator<Item = [i32;
     out
 }
 
+/// Pids of island windows that are not ours: a stale topbar left by an uninstall/reinstall
+/// (its mutex lived in another session or it hung through the kill) draws a second island
+/// next to ours — the stats pill of the old copy beside the expanded island of the new one.
+pub(super) fn foreign_pids(mine: u32, windows: impl IntoIterator<Item = u32>) -> Vec<u32> {
+    let mut out: Vec<u32> = Vec::new();
+    for pid in windows {
+        if pid > 4 && pid != mine && !out.contains(&pid) {
+            out.push(pid);
+        }
+    }
+    out
+}
+
+/// Ends stale topbar copies that still own an island window, so exactly one island stands.
+/// Only a process whose image really is topbar.exe is touched; anything else squatting on
+/// the class name just gets its window closed.
+pub(super) unsafe fn close_foreign() {
+    unsafe extern "system" fn each(h: HWND, lp: LPARAM) -> i32 {
+        let mut cls = [0u16; 32];
+        let n = GetClassNameW(h, cls.as_mut_ptr(), cls.len() as i32).max(0) as usize;
+        if String::from_utf16_lossy(&cls[..n]) == CLASS {
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(h, &mut pid);
+            (*(lp as *mut Vec<(HWND, u32)>)).push((h, pid));
+        }
+        1
+    }
+    let mut found: Vec<(HWND, u32)> = Vec::new();
+    EnumWindows(Some(each), &mut found as *mut _ as LPARAM);
+    let mine = windows_sys::Win32::System::Threading::GetCurrentProcessId();
+    for pid in foreign_pids(mine, found.iter().map(|&(_, p)| p)) {
+        for &(h, p) in &found {
+            if p == pid {
+                PostMessageW(h, WM_CLOSE, 0, 0);
+            }
+        }
+        // PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION
+        let proc = OpenProcess(0x0001 | 0x1000, 0, pid);
+        if !proc.is_null() {
+            let mut buf = [0u16; 512];
+            let mut len = buf.len() as u32;
+            let is_topbar = QueryFullProcessImageNameW(proc, 0, buf.as_mut_ptr(), &mut len) != 0
+                && String::from_utf16_lossy(&buf[..len as usize]).to_lowercase().ends_with("\\topbar.exe");
+            if is_topbar {
+                TerminateProcess(proc, 1);
+            }
+            CloseHandle(proc);
+        }
+    }
+}
+
 pub(super) unsafe fn sync(host: HWND) {
     let mut old = MIRRORS.take();
     let mut next = Vec::new();
@@ -92,6 +143,12 @@ mod tests {
         let areas = [host, [1920, 0, 4480, 1440], [1920, 0, 4480, 1440], [0, 0, 1920, 1040], [-1920, 0, 0, 1080], [0, 0, 0, 0]];
         assert_eq!(mirror_areas(host, areas), [[1920, 0, 4480, 1440], [-1920, 0, 0, 1080]]);
         assert!(mirror_areas(host, [host]).is_empty(), "one monitor: only the host island");
+    }
+
+    #[test]
+    fn foreign_islands_are_the_other_topbar_pids_once() {
+        assert_eq!(foreign_pids(100, [100, 200, 200, 0, 4, 300]), [200, 300]);
+        assert!(foreign_pids(100, [100, 100]).is_empty(), "only our own island: nothing to close");
     }
 
     #[test]

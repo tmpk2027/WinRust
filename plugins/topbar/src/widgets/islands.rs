@@ -95,7 +95,7 @@ pub(super) fn github_text() -> String {
 
 /// Today as a day number (days from civil) and the local offset from UTC in seconds.
 fn local_day() -> (i64, i64) {
-    let epoch = |t: &windows_sys::Win32::System::SystemInformation::SYSTEMTIME| {
+    let epoch = |t: &crate::SYSTEMTIME| {
         crate::lunar::days_from_civil(t.wYear as i32, t.wMonth as u32, t.wDay as u32) as i64 * 86_400
             + t.wHour as i64 * 3600 + t.wMinute as i64 * 60 + t.wSecond as i64
     };

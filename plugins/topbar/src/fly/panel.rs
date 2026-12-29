@@ -82,7 +82,7 @@ pub(super) fn cur_offset() -> (i32, i32) {
     if crate::mac() || !winrust_common::motion::enabled() {
         return (0, 0);
     }
-    let off = crate::curves::panel_offset(opening_opacity(now_ms()), sc(14) as f32) as i32;
+    let off = crate::curves::panel_offset(opening_opacity(unsafe { now_ms() }), sc(14) as f32) as i32;
     let (dx, dy) = FIN_DIR.get();
     (dx * off, dy * off)
 }

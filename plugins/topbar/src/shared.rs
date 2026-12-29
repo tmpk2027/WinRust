@@ -26,7 +26,7 @@ pub(crate) fn spawn_one(busy: &'static std::sync::atomic::AtomicBool, f: impl Fn
 /// is reused by the next icon loaded, which would then draw the old icon's bitmap (the
 /// high-definition icons showing another app's picture). Every batch destroy goes through
 /// here; a lone DestroyIcon of an icon that was drawn needs the same care.
-pub(crate) unsafe fn destroy_icons(icons: impl IntoIterator<Item = windows_sys::Win32::Foundation::HICON>) {
+pub(crate) unsafe fn destroy_icons(icons: impl IntoIterator<Item = windows_sys::Win32::UI::WindowsAndMessaging::HICON>) {
     crate::mac::forget_icons();
     crate::icon_contrast::clear_cache();
     for ic in icons {

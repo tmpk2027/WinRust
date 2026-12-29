@@ -28,7 +28,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
     // No debounce here: a Win press right after the panel closed (or while it is still fading out) must open it. The bar is
     // WS_EX_NOACTIVATE, so the click that closes the panel never comes back as a second toggle of its own.
     // Reopening during the fade-out turns the same animation around: resume at its opacity.
-    RESUME.set(ghost_progress(unsafe { now_ms() }));
+    RESUME.set(ghost_progress(k, unsafe { now_ms() }));
     close();
     crate::liquid::note("open: start");
     unsafe {
@@ -152,8 +152,14 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
                 (bar_top_y - if w7 { 0 } else { sc(8) } - h).max(mt + sc(8))
             };
             let resume = RESUME.replace(0.0);
-            let tuck = if animate { (if crate::pop_down() { -1 } else { 1 }) * ((1.0 - resume) * sc(14) as f32) as i32 } else { 0 };
-            let hw = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | if glass { 0 } else { WS_EX_LAYERED }, class.as_ptr(), null(), WS_POPUP, x, fy + tuck, w, h, null_mut(), null_mut(), GetModuleHandleW(null()), null());
+            // the panel grows out of its bar: tucked toward it at first (down into a bottom bar,
+            // up into a top bar, sideways into a side bar), along the shared offset curve
+            let dir = if vert() {
+                let bx = map_coord(crate::bar_x(), sys_mon[0], sys_mon[2], ml, mr);
+                if x >= bx { (-1, 0) } else { (1, 0) }
+            } else if crate::pop_down() { (0, -1) } else { (0, 1) };
+            let tuck = if animate { crate::curves::panel_offset(resume, sc(14) as f32) as i32 } else { 0 };
+            let hw = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | if glass { 0 } else { WS_EX_LAYERED }, class.as_ptr(), null(), WS_POPUP, x + dir.0 * tuck, fy + dir.1 * tuck, w, h, null_mut(), null_mut(), GetModuleHandleW(null()), null());
             if hw.is_null() { return null_mut(); }
             if quiet {
                 // nothing of it is on screen: the pointer and its wheel go to what is under it
@@ -178,6 +184,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             }
             FIN.set((x, fy));
             FIN_TOP.set(crate::pop_down());
+            FIN_DIR.set(dir);
             T0.set(now_ms().saturating_sub(crate::curves::backdate_ms(resume)));
             ICON_WAIT.set(false);
             if !glass {

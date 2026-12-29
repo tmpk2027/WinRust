@@ -75,7 +75,7 @@ pub(crate) fn enqueue_icon(path: Vec<u16>, px: i32) {
 /// Queues every app icon that is not cached yet (UI thread only: `ICONS` is thread-local). Opening Start warms the
 /// whole list in the background, so scrolling down finds the icons already there instead of iconless rows.
 pub(super) fn enqueue_missing_icons() {
-    let px = icon_px().max(sc(48));
+    let px = icon_px(); // the size rows draw at: pre-warming bigger only held memory
     let apps = lock_apps();
     let pin_paths: Vec<Vec<u16>> = lock_pins().all_paths().into_iter().map(wide).collect();
     ICONS.with_borrow_mut(|m| {
@@ -97,19 +97,11 @@ pub unsafe fn clear_icons() {
     if let Some((lock, _)) = ICON_WORK.get() {
         lock.lock().unwrap().reset();
     }
-    ICONS.with_borrow_mut(|m| {
-        for (_, ic) in m.drain() {
-            if !ic.is_null() {
-                DestroyIcon(ic);
-            }
-        }
-    });
+    let cached: Vec<HICON> = ICONS.with_borrow_mut(|m| m.drain().map(|(_, ic)| ic).collect());
+    crate::shared::destroy_icons(cached);
     ICON_RETRY.with_borrow_mut(|r| r.clear());
-    for (_, ic) in ICON_DONE.lock().unwrap().drain(..) {
-        if ic != 0 {
-            DestroyIcon(ic as HICON);
-        }
-    }
+    let done: Vec<HICON> = ICON_DONE.lock().unwrap().drain(..).map(|(_, ic)| ic as HICON).collect();
+    crate::shared::destroy_icons(done);
 }
 
 pub(crate) unsafe fn drain_ready_icons() -> bool {
@@ -120,13 +112,10 @@ pub(crate) unsafe fn drain_ready_icons() -> bool {
         }
         std::mem::take(&mut *g)
     };
+    let mut dead: Vec<HICON> = Vec::new();
     ICONS.with_borrow_mut(|m| {
         if m.len() + ready.len() > ICON_CACHE_CAP {
-            for (_, ic) in m.drain() {
-                if !ic.is_null() {
-                    DestroyIcon(ic);
-                }
-            }
+            dead.extend(m.drain().map(|(_, ic)| ic));
         }
         for (path, raw) in ready {
             let ic = raw as HICON;
@@ -134,12 +123,15 @@ pub(crate) unsafe fn drain_ready_icons() -> bool {
                 ICON_RETRY.with_borrow_mut(|r| { r.remove(&path); }); // a retry that worked
             }
             if let Some(old) = m.insert(path, ic) {
-                if !old.is_null() && old != ic {
-                    DestroyIcon(old);
+                if old != ic {
+                    dead.push(old);
                 }
             }
         }
     });
+    if !dead.is_empty() {
+        crate::shared::destroy_icons(dead);
+    }
     true
 }
 

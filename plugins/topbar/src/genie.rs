@@ -18,6 +18,28 @@ static BUSY: AtomicBool = AtomicBool::new(false);
 /// unfold from the same button. A window minimized before the bar started (or with Genie off)
 /// has no entry and restores the plain way. Capped; dead windows are dropped on the way in.
 static FOLDED: Mutex<Vec<(isize, RECT, RECT)>> = Mutex::new(Vec::new());
+/// Each window's button rect as of the last button rebuild (the bar thread's layout, readable
+/// from the switch thread a restore runs on: BTNS itself is thread-local to the bar). A restore
+/// unfolds from where the button stands now, not where it stood when the window folded.
+static BUTTONS: Mutex<Vec<(isize, RECT)>> = Mutex::new(Vec::new());
+
+/// The bar thread, after a button rebuild: snapshot where every window's button now stands.
+/// Only while Genie is on; turning it off drops the snapshot.
+pub(crate) unsafe fn note_layout() {
+    let bar = BAR.load(Relaxed) as HWND;
+    let mut snap = BUTTONS.lock().unwrap_or_else(|e| e.into_inner());
+    snap.clear();
+    if !on() || bar.is_null() {
+        return;
+    }
+    BTNS.with_borrow(|b| {
+        for btn in b.iter() {
+            for &w in &btn.wins {
+                snap.push((w as isize, button_rect(w, bar)));
+            }
+        }
+    });
+}
 
 pub(crate) fn on() -> bool {
     opt(Opt::GenieMin) != 0 && winrust_common::motion::enabled()
@@ -72,16 +94,14 @@ pub(crate) unsafe fn on_minimize(w: HWND, bar: HWND) {
         return;
     }
     let dst = button_rect(w, bar);
-    {
-        let mut folded = FOLDED.lock().unwrap_or_else(|e| e.into_inner());
-        folded.retain(|&(x, _, _)| x != w as isize && IsWindow(x as HWND) != 0);
-        folded.push((w as isize, src, dst));
-        if folded.len() > 32 {
-            folded.remove(0);
-        }
-    }
+    // The DWM-transition guard is made here, on the event thread, before the system minimize
+    // gets going, and moves into the worker; if a fold is already in flight the closure (and
+    // the guard) is dropped unused and the window minimizes the plain way. The fold record is
+    // written by run() only once its thumbnails registered: a fold that never played must not
+    // leave a record a later restore would unfold from.
+    let guard = winrust_common::fg::NoTransitions::new(w);
     let (w, src, dst) = (w as isize, src, dst);
-    shared::spawn_one(&BUSY, move || unsafe { run(w as HWND, src, dst, false); });
+    shared::spawn_one(&BUSY, move || unsafe { run(w as HWND, src, dst, false, Some(guard)); });
 }
 
 /// The window is gone for good: its fold record must not unfold a recycled handle later.
@@ -99,22 +119,32 @@ pub(crate) unsafe fn restore_first(w: HWND) -> bool {
     if !on() || w.is_null() || IsIconic(w) == 0 {
         return false;
     }
+    // Busy first: a restore that cannot play must not consume the record (the next restore
+    // of the same window, once the fold in flight ends, still unfolds).
+    if BUSY.swap(true, Relaxed) {
+        return false; // one fold at a time; this restore goes the plain way, no queueing delay
+    }
     let rec = {
         let mut folded = FOLDED.lock().unwrap_or_else(|e| e.into_inner());
         folded.iter().position(|&(x, _, _)| x == w as isize).map(|i| folded.remove(i))
     };
-    let Some((_, src, dst)) = rec else { return false };
-    if BUSY.swap(true, Relaxed) {
-        return false; // one fold at a time; this restore goes the plain way, no queueing delay
-    }
-    let played = run(w, src, dst, true);
+    let Some((_, src, old_dst)) = rec else {
+        BUSY.store(false, Relaxed);
+        return false;
+    };
+    // Only src is kept from the fold: the button may have moved since (buttons rebuilt, bar
+    // dragged to another edge), so dst is where the button stands now; the fold's own dst is
+    // the fallback when the snapshot has no button for this window.
+    let dst = BUTTONS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|&&(x, _)| x == w as isize).map(|&(_, r)| r).unwrap_or(old_dst);
+    let played = run(w, src, dst, true, None);
     BUSY.store(false, Relaxed);
     played
 }
 
-unsafe fn run(w: HWND, src: RECT, dst: RECT, reverse: bool) -> bool {
+unsafe fn run(w: HWND, src: RECT, dst: RECT, reverse: bool, guard: Option<winrust_common::fg::NoTransitions>) -> bool {
     // Skip DWM's own shrink while ours plays; dropping the guard restores it, crash or not.
-    let _no_transitions = winrust_common::fg::NoTransitions::new(w);
+    // A minimize hands in the guard its event thread already made; a restore makes its own.
+    let _no_transitions = guard.unwrap_or_else(|| winrust_common::fg::NoTransitions::new(w));
     let origin = (src.left.min(dst.left), src.top.min(dst.top));
     let (ow, oh) = (src.right.max(dst.right) - origin.0, src.bottom.max(dst.bottom) - origin.1);
     if ow <= 0 || oh <= 0 {
@@ -153,6 +183,15 @@ unsafe fn run(w: HWND, src: RECT, dst: RECT, reverse: bool) -> bool {
         for id in thumbs { DwmUnregisterThumbnail(id); }
         DestroyWindow(overlay);
         return false; // no picture: the system minimize/restore carries on alone
+    }
+    if !reverse {
+        // the fold is really playing now: only now does the window earn its restore record
+        let mut folded = FOLDED.lock().unwrap_or_else(|e| e.into_inner());
+        folded.retain(|&(x, _, _)| x != w as isize && IsWindow(x as HWND) != 0);
+        folded.push((w as isize, src, dst));
+        if folded.len() > 32 {
+            folded.remove(0);
+        }
     }
     ShowWindow(overlay, SW_SHOWNA);
     let start = GetTickCount64();

@@ -97,17 +97,21 @@ pub(crate) fn refresh_status() {
     }
     unsafe {
         // icons of apps that died without NIM_DELETE
-        let gone = TAPPS.with_borrow_mut(|t| {
+        let (gone, dead) = TAPPS.with_borrow_mut(|t| {
             let n = t.len();
+            let mut dead = Vec::new();
             t.retain(|x| {
                 let alive = IsWindow(x.hwnd) != 0;
                 if !alive {
-                    DestroyIcon(x.icon);
+                    dead.push(x.icon);
                 }
                 alive
             });
-            t.len() != n
+            (t.len() != n, dead)
         });
+        if !dead.is_empty() {
+            crate::shared::destroy_icons(dead);
+        }
         if gone {
             fly_refresh(); // the open overflow flyout kept drawing the dead icon until the pointer moved over it (#737)
         }
@@ -186,18 +190,22 @@ pub(crate) fn prune_eject_icons() {
         return;
     }
     unsafe {
-        let removed = TAPPS.with_borrow_mut(|t| {
+        let (removed, dead) = TAPPS.with_borrow_mut(|t| {
             let n = t.len();
+            let mut dead = Vec::new();
             t.retain(|x| {
                 if is_hotplug_window(x.hwnd) {
-                    DestroyIcon(x.icon);
+                    dead.push(x.icon);
                     false
                 } else {
                     true
                 }
             });
-            t.len() != n
+            (t.len() != n, dead)
         });
+        if !dead.is_empty() {
+            crate::shared::destroy_icons(dead);
+        }
         if removed {
             fly_refresh();
             InvalidateRect(BAR.load(Relaxed) as HWND, std::ptr::null(), 0);

@@ -173,15 +173,20 @@ pub(super) unsafe fn set_overlay(w: HWND, icon: HICON) {
     if IsWindow(w) == 0 { return; }
     let copy = if icon.is_null() { null_mut() } else { CopyIcon(icon) };
     if !icon.is_null() && copy.is_null() { return; }
-    OVERLAYS.with_borrow_mut(|icons| {
+    let dead: Vec<HICON> = OVERLAYS.with_borrow_mut(|icons| {
+        let mut dead = Vec::new();
         if let Some(i) = icons.iter().position(|&(h, _)| h == w) {
-            DestroyIcon(icons.remove(i).1);
+            dead.push(icons.remove(i).1);
         }
         if !copy.is_null() {
-            if icons.len() >= 512 { DestroyIcon(icons.remove(0).1); }
+            if icons.len() >= 512 { dead.push(icons.remove(0).1); }
             icons.push((w, copy));
         }
+        dead
     });
+    if !dead.is_empty() {
+        crate::shared::destroy_icons(dead);
+    }
     let bar = BAR.load(Relaxed) as HWND;
     if !bar.is_null() { InvalidateRect(bar, null(), 0); }
     second::invalidate();

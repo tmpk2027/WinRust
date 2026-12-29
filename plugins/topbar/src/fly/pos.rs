@@ -85,7 +85,6 @@ pub(super) fn win7_max_scroll() -> i32 {
     win7::max_scroll(h, total)
 }
 
-
 pub(crate) fn move_to_bar(k: Kind, bar: HWND, top: bool) {
     if is_open(k) {
         unsafe { at_bar(bar, |b| place_at_bar(k, bar, b, top)) };
@@ -204,17 +203,22 @@ unsafe fn place_at_bar(k: Kind, bar_hwnd: HWND, bar: RECT, top: bool) {
     let start_left = crate::mac_dock() || i18n::style::align_left();
     let start_y = if k == Kind::Start && edge.is_vert() { crate::second::start_y(bar_hwnd) } else { None };
     let (x, y) = crate::second::panel_pos(k == Kind::Start, mon, br, w, h, start_left, start_y, sc(8), edge);
-    FIN.set((x, y));
-    FIN_TOP.set(top);
+    FIN.set((x, y)); FIN_TOP.set(top); FIN_DIR.set(dir_of(edge));
     settle(x, y, w, h);
+}
+
+/// The tuck direction of a panel on a bar standing on `edge`: toward that bar, so a side
+/// bar's panel grows sideways out of it. FIN_TOP stays the resize anchor only.
+pub(super) fn dir_of(edge: crate::workarea::Edge) -> (i32, i32) {
+    [(0, -1), (0, 1), (-1, 0), (1, 0)][edge as usize] // Edge::Top, Bottom, Left, Right
 }
 
 /// The open panel's window at its place (x, y) on another monitor, in that monitor's size.
 unsafe fn settle(x: i32, y: i32, w: i32, h: i32) {
     let hw = FH.get();
     let glass = crate::mac(); // no slide-in, and the glass has its own corners
-    let rise = if glass { 0 } else { ((1.0 - opening_opacity(now_ms())) * sc(14) as f32) as i32 }; // where the slide-in is now
-    SetWindowPos(hw, null_mut(), x, y + rise, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+    let (dx, dy) = cur_offset(); // where the slide-in is now, the same offset anim_step uses
+    SetWindowPos(hw, null_mut(), x + dx, y + dy, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
     if !glass {
         SetWindowRgn(hw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(16), rr(16)), 1);
     }
@@ -235,9 +239,9 @@ unsafe fn place_menu(cx: i32, bar: RECT, top: bool) {
     mi.cbSize = size_of::<MONITORINFO>() as u32;
     let mon = (GetMonitorInfoW(MonitorFromRect(&bar, MONITOR_DEFAULTTONEAREST), &mut mi) != 0)
         .then_some([mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right, mi.rcMonitor.bottom]);
-    let (x, y) = crate::second::menu_pos(cx, mon, [bar.left, bar.top, bar.right, bar.bottom], w, h, sc(8), crate::second::current_edge());
-    FIN.set((x, y));
-    FIN_TOP.set(top);
+    let edge = crate::second::current_edge();
+    let (x, y) = crate::second::menu_pos(cx, mon, [bar.left, bar.top, bar.right, bar.bottom], w, h, sc(8), edge);
+    FIN.set((x, y)); FIN_TOP.set(top); FIN_DIR.set(dir_of(edge));
     settle(x, y, w, h);
 }
 
@@ -247,11 +251,11 @@ pub(super) unsafe fn resize_state_panel(hw: HWND, k: Kind) {
     let mut r: RECT = zeroed();
     if GetClientRect(hw, &mut r) == 0 || (r.right, r.bottom) == (w, h) { return; }
     let (x, y) = FIN.get();
-    let y = if FIN_TOP.get() { y } else { y + r.bottom - h };
+    let y = if FIN_TOP.get() { y } else { y + r.bottom - h }; // FIN_TOP anchors the resize only
     FIN.set((x, y));
     // the glass does not rise as it fades in, and cuts its own corners (liquid.rs)
-    let offset = if crate::mac() || !winrust_common::motion::enabled() { 0 } else { ((1.0 - opening_opacity(now_ms())) * sc(14) as f32) as i32 };
-    SetWindowPos(hw, null_mut(), x, y + offset, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+    let (dx, dy) = cur_offset();
+    SetWindowPos(hw, null_mut(), x + dx, y + dy, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
     if !crate::mac() {
         SetWindowRgn(hw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(16), rr(16)), 1);
     }
@@ -270,7 +274,6 @@ pub(super) unsafe fn begin_state_reads(hw: HWND, k: Kind) {
     BT_READ.with_borrow_mut(|slot| slot.set_requested(matches!(k, Kind::Bt | Kind::Quick)));
     deliver_reads(hw, k);
 }
-
 
 /// `flyout_x`'s `start_left` for the panel `k`: Start's button is at the bar's left end, as it always is on the Oxid dock.
 pub(super) fn opens_at_left(k: Kind) -> bool {

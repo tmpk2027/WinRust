@@ -6,14 +6,13 @@ pub(crate) fn refresh_buttons() {
     }
     let mut wins: Vec<HWND> = Vec::new();
     unsafe { EnumWindows(Some(collect), &mut wins as *mut _ as LPARAM) };
-    OVERLAYS.with_borrow_mut(|icons| icons.retain(|&(w, icon)| unsafe {
-        if IsWindow(w) != 0 { return true; }
-        DestroyIcon(icon);
-        false
-    }));
+    let mut dead_overlays: Vec<HICON> = Vec::new();
+    OVERLAYS.with_borrow_mut(|icons| icons.retain(|&(w, icon)| unsafe { IsWindow(w) != 0 || { dead_overlays.push(icon); false } }));
+    if !dead_overlays.is_empty() { unsafe { crate::shared::destroy_icons(dead_overlays) }; }
     progress::forget_closed();
     unsafe { crate::tiler::sync(&wins); }
     BTNS.set(build_buttons(wins));
+    unsafe { crate::genie::note_layout(); } // where the buttons stand now, for a Genie restore
     unsafe { snap_group::refresh(); }
 }
 

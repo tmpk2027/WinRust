@@ -19,7 +19,8 @@ pub fn close() {
         cancel_pin_drag(true);
     }
     draw::release_canvas();
-    match FLY.replace(None) {
+    let kind = FLY.replace(None);
+    match kind {
         Some(Kind::Start) => start_changed(),
         Some(Kind::Menu) => { MPICK.take(); } // release a pin's shell context menu even on dismissal
         _ => {}
@@ -39,7 +40,8 @@ pub fn close() {
         kill_ghost();
         if winrust_common::motion::enabled() {
             GHOST_FROM.set(opening_opacity(now_ms())); // caught mid-opening: fade from there, no flash back to opaque
-            GHOST_TOP.set(FIN_TOP.get());
+            GHOST_DIR.set(FIN_DIR.get());
+            GHOST_KIND.set(kind);
             GHOST.set((h, now_ms(), FIN.get()));
             KillTimer(h, 1);
             KillTimer(h, 2);
@@ -58,6 +60,7 @@ pub fn close_now() {
 }
 
 unsafe fn kill_ghost() {
+    GHOST_KIND.set(None);
     let (g, _, _) = GHOST.replace((null_mut(), 0, (0, 0)));
     if !g.is_null() {
         crate::liquid::forget(g);
@@ -72,10 +75,24 @@ pub(super) fn opening_opacity(now: u64) -> f32 {
     crate::curves::open_progress(now.saturating_sub(T0.get()))
 }
 
+/// Where the open panel sits right now relative to its resting place: tucked toward its bar
+/// (FIN_DIR) by the shared offset of its opening progress. The glass style and Windows'
+/// animation effects off place it at rest at once.
+pub(super) fn cur_offset() -> (i32, i32) {
+    if crate::mac() || !winrust_common::motion::enabled() {
+        return (0, 0);
+    }
+    let off = crate::curves::panel_offset(opening_opacity(now_ms()), sc(14) as f32) as i32;
+    let (dx, dy) = FIN_DIR.get();
+    (dx * off, dy * off)
+}
+
 /// The closing flyout's opacity right now, for a reopen that turns the animation around.
-pub(super) fn ghost_progress(now: u64) -> f32 {
+/// Only the same panel resumes where its fade-out left it: a different panel opening over the
+/// ghost starts from invisible, never inheriting the other panel's progress.
+pub(super) fn ghost_progress(k: Kind, now: u64) -> f32 {
     let (g, gt0, _) = GHOST.get();
-    if g.is_null() || !winrust_common::motion::enabled() {
+    if g.is_null() || GHOST_KIND.get() != Some(k) || !winrust_common::motion::enabled() {
         return 0.0;
     }
     let from = GHOST_FROM.get();
@@ -115,13 +132,13 @@ pub(super) unsafe fn anim_step(hw: HWND) {
     if hw == g {
         let from = GHOST_FROM.get();
         let t = (now.saturating_sub(gt0) as f32 / crate::curves::close_ms(from)).min(1.0);
-        let q = crate::curves::ease_in_cubic(t); // leaving accelerates away, as arriving decelerates in
-        SetLayeredWindowAttributes(hw, 0, (crate::curves::closing_alpha(from, t) * 255.0) as u8, LWA_ALPHA);
-        // sink back into the bar from wherever the opening had reached, toward the bar's own side
-        let start = (1.0 - from) * sc(14) as f32;
-        let off = start + q * (sc(16) as f32 - start);
-        let sign = if GHOST_TOP.get() { -1.0 } else { 1.0 };
-        SetWindowPos(hw, null_mut(), gpos.0, gpos.1 + (sign * off) as i32, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        let p = crate::curves::closing_alpha(from, t); // leaving accelerates away, as arriving decelerates in
+        SetLayeredWindowAttributes(hw, 0, (p * 255.0) as u8, LWA_ALPHA);
+        // sink back into the bar along the same offset curve it rose on: at the progress the
+        // close began, the offset is exactly where the opening had it, so reversing never jumps
+        let off = crate::curves::panel_offset(p, sc(14) as f32) as i32;
+        let (dx, dy) = GHOST_DIR.get();
+        SetWindowPos(hw, null_mut(), gpos.0 + dx * off, gpos.1 + dy * off, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         if t >= 1.0 {
             kill_ghost();
         } else {
@@ -131,12 +148,11 @@ pub(super) unsafe fn anim_step(hw: HWND) {
         let p = opening_opacity(now);
         SetLayeredWindowAttributes(hw, 0, (p * 255.0) as u8, LWA_ALPHA);
         let (x, y) = FIN.get();
-        // the rise overshoots a pixel or two past its place and settles back (spring feel);
+        // grow out of the bar along FIN_DIR (a side bar's panel grows sideways): the shared
+        // offset overshoots a pixel or two past its place and settles back (spring feel);
         // opacity above stays on the plain ease-out, never past opaque
-        let rise = crate::curves::ease_out_back(now.saturating_sub(T0.get()) as f32 / crate::curves::OPEN_MS);
-        // grow out of the bar: start tucked toward the bar's side, spring a touch past, settle
-        let sign = if FIN_TOP.get() { -1.0 } else { 1.0 };
-        SetWindowPos(hw, null_mut(), x, y + (sign * (1.0 - rise) * sc(14) as f32) as i32, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        let (dx, dy) = cur_offset();
+        SetWindowPos(hw, null_mut(), x + dx, y + dy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         if now.saturating_sub(T0.get()) as f32 >= crate::curves::OPEN_MS {
             if is_open(Kind::Cal) { hover_calendar(hw); }
             KillTimer(hw, 3);
@@ -173,8 +189,8 @@ pub(crate) fn move_over_pill(x: i32) {
             let x = x.min(mon[2] - sc(size(Kind::Start).0) - sc(8)).max(mon[0] + sc(8));
             let y = FIN.get().1;
             FIN.set((x, y));
-            let rise = if crate::mac() || !winrust_common::motion::enabled() { 0 } else if FIN_TOP.get() { -sc(14) } else { sc(14) };
-            SetWindowPos(FH.get(), null_mut(), x, y + rise, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            let (dx, dy) = cur_offset(); // where the slide-in is now, not back at its start
+            SetWindowPos(FH.get(), null_mut(), x + dx, y + dy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         });
     }
 }
@@ -230,8 +246,9 @@ pub(crate) fn toggle_month(cx: i32, top: i32) {
             let x = (cx - w / 2).min(mon[2] - w - sc(8)).max(mon[0] + sc(8));
             FIN.set((x, top));
             FIN_TOP.set(true);
-            let rise = if crate::mac() || !winrust_common::motion::enabled() { 0 } else { -sc(14) }; // hangs below the island: tucked up into it
-            SetWindowPos(FH.get(), null_mut(), x, top + rise, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            FIN_DIR.set((0, -1)); // hangs below the island: tucked up into it
+            let (dx, dy) = cur_offset();
+            SetWindowPos(FH.get(), null_mut(), x + dx, top + dy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
             hover_calendar(FH.get());
         });
     }

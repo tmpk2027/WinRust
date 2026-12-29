@@ -21,6 +21,21 @@ pub(crate) fn spawn_one(busy: &'static std::sync::atomic::AtomicBool, f: impl Fn
     }
 }
 
+/// Destroys icons in a batch, dropping the handle-keyed bitmap caches first: the mac dock
+/// bitmaps and the contrast variants are keyed by icon handle, and a destroyed icon's handle
+/// is reused by the next icon loaded, which would then draw the old icon's bitmap (the
+/// high-definition icons showing another app's picture). Every batch destroy goes through
+/// here; a lone DestroyIcon of an icon that was drawn needs the same care.
+pub(crate) unsafe fn destroy_icons(icons: impl IntoIterator<Item = windows_sys::Win32::Foundation::HICON>) {
+    crate::mac::forget_icons();
+    crate::icon_contrast::clear_cache();
+    for ic in icons {
+        if !ic.is_null() {
+            windows_sys::Win32::UI::WindowsAndMessaging::DestroyIcon(ic);
+        }
+    }
+}
+
 #[test]
 fn work_that_must_not_overlap_runs_again_after_it_ended() {
     use std::sync::{atomic::{AtomicBool, Ordering::Relaxed}, mpsc::channel};

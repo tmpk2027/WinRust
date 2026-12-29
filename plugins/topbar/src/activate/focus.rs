@@ -148,6 +148,10 @@ unsafe fn bring_ex(w: HWND, fast: bool, epoch: u64) {
         return;
     }
     if was_max && placed {
+        // a maximized window folded by Genie unfolds first too, then lands maximized below
+        if !fast && crate::genie::restore_first(w) && !latest() {
+            return;
+        }
         let _no_transitions = winrust_common::fg::NoTransitions::new(w);
         if wp.rcNormalPosition.right > wp.rcNormalPosition.left && wp.rcNormalPosition.bottom > wp.rcNormalPosition.top {
             let mut mi: MONITORINFO = zeroed();

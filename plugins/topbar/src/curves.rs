@@ -43,6 +43,14 @@ pub(crate) fn backdate_ms(p: f32) -> u64 {
     ((1.0 - (1.0 - p).cbrt()) * OPEN_MS) as u64
 }
 
+/// How far a panel at progress `p` still sits tucked toward the bar, of `travel` px: the one
+/// offset every phase shares (opening, closing, resuming a fade-out, settling after a move), so
+/// reversing mid-flight never jumps. It is the ease-out-back rise read through the same
+/// backdating the opacity uses, overshooting a touch past the resting place near the end.
+pub(crate) fn panel_offset(p: f32, travel: f32) -> f32 {
+    (1.0 - ease_out_back(backdate_ms(p) as f32 / OPEN_MS)) * travel
+}
+
 /// Opacity while closing from progress `from` (a panel caught mid-opening starts its fade from
 /// where it actually was, never flashing back to opaque first).
 pub(crate) fn closing_alpha(from: f32, t: f32) -> f32 {
@@ -95,5 +103,27 @@ mod tests {
         assert_eq!(closing_alpha(0.4, 1.0), 0.0);
         assert!(close_ms(0.2) < close_ms(1.0));
         assert_eq!(close_ms(1.0), CLOSE_MS);
+    }
+
+    #[test]
+    fn panel_offset_is_continuous_through_a_reversal() {
+        // tucked the whole travel at p=0, home at p=1, a touch past home (spring) just before
+        assert_eq!(panel_offset(0.0, 14.0), 14.0);
+        assert_eq!(panel_offset(1.0, 14.0), 0.0);
+        let past = (0..=100).map(|i| panel_offset(i as f32 / 100.0, 14.0)).fold(0.0f32, f32::min);
+        assert!(past < 0.0 && past > -1.6, "{past}");
+        // no step anywhere: opening, closing and resuming all read this one function of p,
+        // so the offset at a given progress is the same whichever way the panel is moving
+        let mut prev = panel_offset(0.0, 14.0);
+        for i in 1..=1000 {
+            let v = panel_offset(i as f32 / 1000.0, 14.0);
+            assert!((v - prev).abs() < 0.2, "step {i}: {prev} -> {v}");
+            prev = v;
+        }
+        // and it agrees with the rise the opening timer computes from elapsed time
+        for ms in [0u64, 60, 120, 200, 240] {
+            let by_time = (1.0 - ease_out_back(ms as f32 / OPEN_MS)) * 14.0;
+            assert!((panel_offset(open_progress(ms), 14.0) - by_time).abs() < 0.2, "{ms}");
+        }
     }
 }

@@ -71,6 +71,11 @@ pub struct NoTransitions {
     active: bool,
 }
 
+// The guard is a window handle and a flag; DwmSetWindowAttribute is callable from any thread,
+// so the guard may be created on the thread that saw the minimize and dropped on the worker
+// that plays the fold (the system transition must be off before the worker even starts).
+unsafe impl Send for NoTransitions {}
+
 impl NoTransitions {
     pub fn new(h: HWND) -> Self {
         let mut active = false;

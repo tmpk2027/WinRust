@@ -55,12 +55,16 @@ pub(crate) unsafe fn take_exe_icons() {
 }
 
 pub(super) unsafe fn keep_exe_icon(key: ExeIcon, icon: HICON) {
+    let mut dead: Vec<HICON> = Vec::new();
     EXE_CARDS.with_borrow_mut(|m| {
         if m.len() >= EXE_CARD_CAP {
-            for (_, old) in m.drain() { DestroyIcon(old); }
+            dead.extend(m.drain().map(|(_, old)| old));
         }
-        if let Some(old) = m.insert(key, icon) { DestroyIcon(old); }
+        if let Some(old) = m.insert(key, icon) { dead.push(old); }
     });
+    if !dead.is_empty() {
+        crate::shared::destroy_icons(dead);
+    }
 }
 
 /// A card icon the shell renders the same way for every window that names `key`: from `EXE_CARDS` when an earlier
@@ -165,7 +169,7 @@ unsafe fn register_card(host: HWND, w: HWND, r: &RECT) -> Option<Thumbnail> {
 pub(crate) unsafe fn next_card(host: HWND, w: HWND, r: &RECT, current: impl Fn() -> bool) -> Option<Option<Thumbnail>> {
     let icon = load_card_icon(host, w);
     if !current() {
-        if !icon.own.is_null() { DestroyIcon(icon.own); }
+        crate::shared::destroy_icons([icon.own]);
         return None;
     }
     CARD_ICONS.with_borrow_mut(|all| all.entry(host as usize).or_default().push(icon));
@@ -174,7 +178,7 @@ pub(crate) unsafe fn next_card(host: HWND, w: HWND, r: &RECT, current: impl Fn()
 
 pub(crate) unsafe fn unregister(host: HWND, ids: &mut Vec<Option<Thumbnail>>) {
     if let Some(icons) = CARD_ICONS.with_borrow_mut(|all| all.remove(&(host as usize))) {
-        for c in icons { if !c.own.is_null() { DestroyIcon(c.own); } }
+        crate::shared::destroy_icons(icons.into_iter().map(|c| c.own));
     }
     ids.drain(..).flatten().for_each(|thumb| {
         DwmUnregisterThumbnail(thumb.id);

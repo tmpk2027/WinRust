@@ -5,13 +5,7 @@ use super::icons::{CardIcon, Thumbnail, fit_thumbnail, load_card_icon, resolve_i
 use super::preview_state::{PreviewCard, PvState, group_canvas, group_pane_rect, group_title};
 
 pub(super) unsafe fn release_pv(state: &mut PvState) {
-    for group in state.icons.drain(..) {
-        for c in group {
-            if !c.own.is_null() {
-                DestroyIcon(c.own);
-            }
-        }
-    }
+    crate::shared::destroy_icons(state.icons.drain(..).flatten().map(|c| c.own));
     for group in state.thumbs.drain(..) {
         for thumb in group.into_iter().flatten() {
             DwmUnregisterThumbnail(thumb.id);

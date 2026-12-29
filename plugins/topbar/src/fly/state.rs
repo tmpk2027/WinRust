@@ -44,13 +44,15 @@ thread_local! {
     pub(super) static CONFIRM: Cell<i32> = const { Cell::new(-1) }; // 0..5 (the power index) while Start asks "really?", else -1
     pub(super) static POWER_MENU: Cell<bool> = const { Cell::new(false) }; // Win7 Start: the shut-down button's arrow opened the power menu
     pub(super) static FIN: Cell<(i32, i32)> = const { Cell::new((0, 0)) }; // where the open flyout rests
-    pub(super) static FIN_TOP: Cell<bool> = const { Cell::new(false) }; // fixed top rather than fixed bottom on resize
+    pub(super) static FIN_TOP: Cell<bool> = const { Cell::new(false) }; // fixed top rather than fixed bottom on resize (anchor only)
+    pub(super) static FIN_DIR: Cell<(i32, i32)> = const { Cell::new((0, 1)) }; // unit vector toward the bar: the panel tucks this way as it grows out
     pub(super) static ICON_WAIT: Cell<bool> = const { Cell::new(false) }; // ICON_TIMER runs on the open panel
     pub(super) static T0: Cell<u64> = const { Cell::new(0) }; // when it started opening
     pub(super) static JUST: RefCell<(String, u64)> = const { RefCell::new((String::new(), 0)) }; // the app pinned last and when: its row pulses
     pub(super) static GHOST: Cell<(HWND, u64, (i32, i32))> = const { Cell::new((null_mut(), 0, (0, 0))) }; // the closing flyout: window, start, position
     pub(super) static GHOST_FROM: Cell<f32> = const { Cell::new(1.0) }; // its opening progress when the close began (reversing mid-opening)
-    pub(super) static GHOST_TOP: Cell<bool> = const { Cell::new(false) }; // it hung below the bar, so it sinks back up into it
+    pub(super) static GHOST_DIR: Cell<(i32, i32)> = const { Cell::new((0, 1)) }; // the closing panel's tuck direction, as FIN_DIR was
+    pub(super) static GHOST_KIND: Cell<Option<Kind>> = const { Cell::new(None) }; // which panel is fading out: only it may resume
     pub(super) static RESUME: Cell<f32> = const { Cell::new(0.0) }; // reopening during a fade-out resumes at this progress
     pub(super) static READ_GENERATION: Cell<u64> = const { Cell::new(0) };
     pub(super) static SCAN_NETWORKS: Cell<bool> = const { Cell::new(false) };

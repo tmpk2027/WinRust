@@ -88,7 +88,7 @@
 ## Kurulum
 
 1. [En son sürümden](https://github.com/HuhDept/WinRust/releases/latest) `WinRust.exe` dosyasını indirin (Windows 10 veya 11, x64).
-2. Dosyayı yönetici olarak çalıştırın.
+2. Normal çalıştırın — yönetici gerekmez. Kullanıcınız için `%LOCALAPPDATA%\Programs` içine kurulur. (İsteğe bağlı: sistem genelindeki devralmalar ve eski yönetici kurulumunu temizlemek için yönetici olarak çalıştırın.)
 3. Kurulum penceresi küçük bir masaüstüne benzer. Her pencere ve görev çubuğu birer bileşeni temsil eder. İstediklerinizi seçip **Yükle (Install)** düğmesine basın. WinRust kurulu değilse disk analizi, fotoğraf görüntüleyici ve Ayarlar önceden seçilidir. Bunlar Windows’ta hiçbir şeyi değiştirmez veya kaldırmaz. Kurulu bir bileşeni kaldırmak için üzerine tıklayın. Kurulum programı Windows’ta bir öğeyi değiştirmeden veya kaldırmadan önce ne yapacağını açıklayıp onay ister. Bileşenler bağımlılık sırasına göre kurulur. Bir bileşenin atlanması veya kurulamaması diğerlerini etkilemez. İşlem sonunda her pencere kendi sonucunu gösterir.
 
 **Önce denemek için** henüz hiçbir bileşen kurulmamışken **Yüklemeden 15 dakika dene** seçeneğini kullanın. Çubuk, Başlat ve hızlı ayarlar geçici bir klasörden çalışır. Süre dolunca kapanır ve Windows görev çubuğu geri gelir. Hiçbir şey kurulmaz.
@@ -100,15 +100,15 @@ Windows Search isteğe bağlıdır. Bu hizmetin çıkarıldığı sadeleştirilm
 
 Kullanıcı Hesabı Denetimi (UAC) **başka bir yöneticinin** parolasını isterse kullanıcıya özel ayarlar yine oturum açmış kullanıcıya uygulanır. Bunlara başlangıç girdileri, zamanlanmış görevler, PowerShell profili ve arama izinleri dahildir. Kurulum programı oturum açan kullanıcıyı belirleyemezse hiçbir değişiklik yapmadan durur.
 
-**Güncellemeler.** Saatlik `WinRust-update` görevi devre dışıdır: kurulum/güncelleme onu hiç oluşturmaz, mevcut kopyayı durdurup siler. Güncellemeleri ayarlarda veya güncelleyicide elle denetleyin; elle denetim yeni `WinRust.exe` dosyasını indirir, her dosyayı imzalı listeye göre doğrular ve yalnızca zaten kurulu farklı programları değiştirir. Günlük: `%ProgramData%\plugin-launcher\install.log` (`autoupdate:` satırları).
+**Güncellemeler.** Saatlik `WinRust-update` görevi devre dışıdır: kurulum/güncelleme onu hiç oluşturmaz, mevcut kopyayı durdurup siler. Güncellemeleri ayarlarda veya güncelleyicide elle denetleyin; elle denetim yeni `WinRust.exe` dosyasını indirir, her dosyayı imzalı listeye göre doğrular ve yalnızca zaten kurulu farklı programları değiştirir. Günlük: `%LOCALAPPDATA%\WinRust\install.log` (`autoupdate:` satırları).
 
 **Güncel `main` derlemeleri.** Bir sonraki sürümden önce birleştirilmiş düzeltmeleri denemek için her `main` gönderiminde **Actions → `build`** altında yüklenen **`WinRust`** (x64) ve **`WinRust-arm64`** paketlerini indirebilirsiniz.
 
-**Elle güncelleme.** Sürümler sayfasından yeni `WinRust.exe` dosyasını indirin, yönetici olarak çalıştırın ve ilk sayfada **Güncelle… (Update…)** düğmesine basın. Düğme, kurulu bileşenlerden en az biri pakettekinden farklıysa görünür. Farklı bileşenler işaretlidir. Değişmesini istemediklerinizin işaretini kaldırıp **Güncelle** düğmesine basın. Ayarlarınız ve Windows’un kaydedilmiş ilk değerleri korunur.
+**Elle güncelleme.** Sürümler sayfasından yeni `WinRust.exe` dosyasını indirin, normal çalıştırın (yönetici gerekmez) ve ilk sayfada **Güncelle… (Update…)** düğmesine basın. Düğme, kurulu bileşenlerden en az biri pakettekinden farklıysa görünür. Farklı bileşenler işaretlidir. Değişmesini istemediklerinizin işaretini kaldırıp **Güncelle** düğmesine basın. Ayarlarınız ve Windows’un kaydedilmiş ilk değerleri korunur.
 
 **Dil seçimi.** Kurulum programı İngilizce açılır. Pencerenin köşesindeki açılır menüden **Türkçe** seçebilirsiniz. Desteklenen diller İngilizce, Rusça, Japonca, Brezilya Portekizcesi, Basitleştirilmiş Çince, Çekçe, İspanyolca, Almanca, Fransızca, Türkçe, Geleneksel Çince (Tayvan), Korece ve Ukraynacadır. Çevirisi eksik metinler İngilizce görünür. Aynı listeye çubuktaki dişli simgesinden **Bar settings → Language** (Çubuk ayarları → Dil) veya rust-settings uygulamasında **Kişiselleştirme → Arayüz dili** üzerinden ulaşabilirsiniz.
 
-Seçim `%ProgramData%\WinRust\lang.txt` dosyasına kaydedilir (`en`, `ru`, `ja`, `pt`, `zh`, `cs`, `es`, `de`, `fr`, `tr`, `zh-TW`, `ko`, `uk`). Çalışan tüm WinRust programları bir saniye içinde yeni dile geçer. Yeniden başlatmak gerekmez. Pencere açılırken oluşturulan menüler ve sütun başlıkları gibi metinler pencereyi yeniden açtığınızda güncellenir.
+Seçim `%APPDATA%\WinRust\lang.txt` dosyasına kaydedilir (`en`, `ru`, `ja`, `pt`, `zh`, `cs`, `es`, `de`, `fr`, `tr`, `zh-TW`, `ko`, `uk`). Çalışan tüm WinRust programları bir saniye içinde yeni dile geçer. Yeniden başlatmak gerekmez. Pencere açılırken oluşturulan menüler ve sütun başlıkları gibi metinler pencereyi yeniden açtığınızda güncellenir.
 
 </details>
 
@@ -373,7 +373,7 @@ Aynı bilgisayarda sürekli çalışan programlar, v0.5.7’de olay tabanlı iş
 
 [Discord topluluğunda](https://discord.gg/5H4r7kBsxP) diğer kullanıcılarla ve geliştiriciyle İngilizce veya Rusça sohbet edebilir, yardım alabilir, fikirlerinizi ve masaüstü düzeninizi paylaşabilirsiniz.
 
-- **Hata mı buldunuz veya bir özellik mi istiyorsunuz?** [Yeni bir kayıt açın](https://github.com/HuhDept/WinRust/issues/new). Windows sürümünüzü ve kurulu eklentileri belirtin. Sorun kurulumla ilgiliyse `%ProgramData%\plugin-launcher\install.log` dosyasının son kısmını ekleyin. İngilizce veya Rusça yazabilirsiniz.
+- **Hata mı buldunuz veya bir özellik mi istiyorsunuz?** [Yeni bir kayıt açın](https://github.com/HuhDept/WinRust/issues/new). Windows sürümünüzü ve kurulu eklentileri belirtin. Sorun kurulumla ilgiliyse `%LOCALAPPDATA%\WinRust\install.log` dosyasının son kısmını ekleyin. İngilizce veya Rusça yazabilirsiniz.
 - **Çekme isteklerinizi bekliyoruz.** Her çekme isteği (PR) tek bir düzeltme veya özellik içermelidir. Kodu derleyip test edin (`cargo test --workspace`). Çok sayıda farklı değişikliği birleştiren büyük PR’lar incelemesi zor olduğundan kapatılır.
 - **Çeviriler** kaynak kodda, `common/` içindeki `t!` ve `tf!` makrolarında yer alır. Yeni bir dili hem burada hem de her metinde tanımlamanız gerekir.
 
@@ -494,7 +494,7 @@ Tüm eklentileri içeren `target\release\plugin-launcher.exe` oluşturulur. Test
 
 ### Komut satırı
 
-Komutları **yönetici yetkisiyle** açılmış bir terminalde çalıştırın.
+Komutları normal bir terminalde çalıştırın (yönetici gerekmez; yalnızca isteğe bağlı sistem kısımları için yönetici gerekir).
 
 ```text
 plugin-launcher list
@@ -517,7 +517,7 @@ Kurulumdan önce `plugin-launcher install rust-explorer topbar --dry-run --json`
 
 Yeni bir toplu kuruluma `rust-explorer` eklemek için `plugin-launcher install all rust-explorer --yes` çalıştırın. `topbar` zaten kuruluysa `rust-explorer` tek başına kurulabilir.
 
-Aynı komutta verilen eklentiler tablo sırasıyla kurulur (önce topbar, sonra rust-explorer). Birinin başarısız olması diğerlerini durdurmaz. Çıkış kodu `0` başarı, `1` en az bir eklentide hata, `2` geçersiz parametre veya eksik `--yes` anlamına gelir. Parametre verilmezse pencere açılır. Kurulum günlüğü `%ProgramData%\plugin-launcher\install.log` dosyasındadır.
+Aynı komutta verilen eklentiler tablo sırasıyla kurulur (önce topbar, sonra rust-explorer). Birinin başarısız olması diğerlerini durdurmaz. Çıkış kodu `0` başarı, `1` en az bir eklentide hata, `2` geçersiz parametre veya eksik `--yes` anlamına gelir. Parametre verilmezse pencere açılır. Kurulum günlüğü `%LOCALAPPDATA%\WinRust\install.log` dosyasındadır.
 
 ### Windows masaüstüyle uyumluluk
 

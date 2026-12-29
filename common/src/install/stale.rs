@@ -1,5 +1,5 @@
 //! Running component staleness detection and restart helpers.
-use super::{component_label, installed_components};
+use super::{bases, component_label, component_path, installed_components, local_data_dir};
 use crate::tf;
 use std::{fs, path::{Path, PathBuf}};
 
@@ -11,25 +11,26 @@ pub enum CompState {
     RestartNeeded,
 }
 
-/// Returns the executable paths belonging to a component id under `%ProgramFiles%`.
+/// Returns the executable paths belonging to a component id in the per-user
+/// and legacy bases (both, so a migrated update can restart either copy).
 pub fn component_exe_paths(id: &str) -> Vec<PathBuf> {
-    let pf = PathBuf::from(crate::launch::program_files_dir());
-    match id {
-        "topbar" => vec![pf.join(r"topbar\topbar.exe"), pf.join(r"topbar\reshell.exe"), pf.join(r"topbar\oxid-settings.exe"), pf.join(r"topbar\rusty-lyrics.exe")],
-        "rust-explorer" => vec![pf.join(r"rust-explorer\rs-shell.exe"), pf.join(r"rust-explorer\rust-explorer.exe")],
-        "rust-explorer-app" => vec![pf.join(r"winrust-files\rs-files.exe")],
-        "rust-search" => vec![pf.join(r"rs-search\rs-launcher.exe"), pf.join(r"rs-search\rs.exe")],
-        "rtaskmgr-win32" => vec![pf.join(r"rtaskmgr\rtaskmgr-win32.exe")],
-        "rust-settings" => vec![pf.join(r"rust-settings\rust-settings.exe"), pf.join(r"rust-settings\rs-wallpaper.exe")],
-        "rust-shortcuts" => vec![pf.join(r"rust-shortcuts\rust-shortcuts.exe")],
-        "photoview" => vec![pf.join(r"photoview\photoview.exe")],
-        "wiztree" => vec![pf.join(r"winrust-disk\wiztree.exe")],
-        "wintools" => vec![pf.join(r"wintools\wintools.exe")],
-        "debloat" => vec![pf.join(r"debloat\debloat.exe")],
-        "purge" => vec![pf.join(r"purge\purge.exe")],
-        "rust-store" => vec![pf.join(r"rust-store\rust-store.exe")],
-        _ => vec![],
-    }
+    let rels: &[&str] = match id {
+        "topbar" => &[r"topbar\topbar.exe", r"topbar\reshell.exe", r"topbar\oxid-settings.exe", r"topbar\rusty-lyrics.exe"],
+        "rust-explorer" => &[r"rust-explorer\rs-shell.exe", r"rust-explorer\rust-explorer.exe"],
+        "rust-explorer-app" => &[r"winrust-files\rs-files.exe"],
+        "rust-search" => &[r"rs-search\rs-launcher.exe", r"rs-search\rs.exe"],
+        "rtaskmgr-win32" => &[r"rtaskmgr\rtaskmgr-win32.exe"],
+        "rust-settings" => &[r"rust-settings\rust-settings.exe", r"rust-settings\rs-wallpaper.exe"],
+        "rust-shortcuts" => &[r"rust-shortcuts\rust-shortcuts.exe"],
+        "photoview" => &[r"photoview\photoview.exe"],
+        "wiztree" => &[r"winrust-disk\wiztree.exe"],
+        "wintools" => &[r"wintools\wintools.exe"],
+        "debloat" => &[r"debloat\debloat.exe"],
+        "purge" => &[r"purge\purge.exe"],
+        "rust-store" => &[r"rust-store\rust-store.exe"],
+        _ => &[],
+    };
+    bases().iter().flat_map(|b| rels.iter().map(move |r| b.join(r))).collect()
 }
 
 pub fn matches_exe_or_old(proc_path_lower: &str, target_lower: &str) -> bool {
@@ -118,11 +119,13 @@ pub fn component_statuses(latest: Option<&str>) -> Vec<(&'static str, &'static s
         .collect()
 }
 
-/// Reads the most recent `autoupdate:` line from `%ProgramData%\plugin-launcher\install.log`
-/// (legacy releases write there instead of `update-state.txt`).
+/// Reads the most recent `autoupdate:` line from the per-user install log,
+/// falling back to the legacy ProgramData log.
 pub fn read_last_install_log_autoupdate() -> Option<String> {
-    let pd = crate::launch::program_data_dir();
-    let log = fs::read_to_string(PathBuf::from(pd).join(r"plugin-launcher\install.log")).ok()?;
+    let user = local_data_dir().map(|d| d.join("install.log"));
+    let legacy = PathBuf::from(crate::launch::program_data_dir()).join(r"plugin-launcher\install.log");
+    let log = user.and_then(|p| fs::read_to_string(p).ok())
+        .or_else(|| fs::read_to_string(legacy).ok())?;
     let line = log.lines().rev().find(|l| l.contains("autoupdate:"))?;
     let msg = line.split_once("autoupdate:").map(|(_, rest)| rest.trim()).unwrap_or(line.trim());
     (!msg.is_empty()).then(|| msg.to_string())
@@ -188,7 +191,7 @@ pub fn restart_stale_component(
                 "oxid-settings.exe" | "photoview.exe" | "debloat.exe" | "purge.exe" => (None, false),
                 _ => (None, true),
             };
-            if should_relaunch {
+            if should_relaunch && !relaunch.iter().any(|(p, _)| p.file_name() == path.file_name()) {
                 relaunch.push((path.clone(), task));
             }
         }
@@ -200,8 +203,7 @@ pub fn restart_stale_component(
     std::thread::sleep(std::time::Duration::from_millis(250));
 
     if need_overlay && !run_task("rs-overlay") {
-        let pf = PathBuf::from(crate::launch::program_files_dir());
-        let sh = pf.join(r"rust-explorer\rs-shell.exe");
+        let sh = component_path(r"rust-explorer\rs-shell.exe");
         // Prefer starting rs-shell directly with the desktop user's normal token: `explorer.exe <shortcut>`
         // shows error -2147219195 when Explorer is replaced by WinRust.
         // No `explorer.exe <shortcut>` fallback: it popped a native Explorer window up on updates.
@@ -209,8 +211,7 @@ pub fn restart_stale_component(
     }
     if need_rs_search && run_task_prefix("rs-search-") == 0 {
         use std::os::windows::process::CommandExt;
-        let pf = PathBuf::from(crate::launch::program_files_dir());
-        let rs = pf.join(r"rs-search\rs.exe");
+        let rs = component_path(r"rs-search\rs.exe");
         if rs.is_file() {
             // bounded: a hung self-install must not freeze the restart of everything else
             if let Ok(mut child) = std::process::Command::new(rs).arg("--install").creation_flags(0x0800_0000).spawn() {
@@ -235,12 +236,7 @@ pub fn restart_stale_component(
     for (exe, task) in relaunch {
         let started = task.is_some_and(&run_task);
         if !started {
-            if matches!(task, Some("topbar")) {
-                // Keep topbar elevated if task launch is unavailable (e.g. from Settings helper).
-                let _ = std::process::Command::new(&exe).spawn();
-            } else {
-                let _ = crate::launch::program(&exe.to_string_lossy());
-            }
+            let _ = crate::launch::program(&exe.to_string_lossy());
         }
     }
     // Verify no stale process survived (e.g. access denied when terminating an elevated process).
@@ -296,11 +292,10 @@ mod tests {
 
     #[test]
     fn rust_settings_component_tracks_wallpaper_player() {
-        let pf = PathBuf::from(crate::launch::program_files_dir());
-        assert_eq!(
-            component_exe_paths("rust-settings"),
-            vec![pf.join(r"rust-settings\rust-settings.exe"), pf.join(r"rust-settings\rs-wallpaper.exe")]
-        );
+        let paths = component_exe_paths("rust-settings");
+        assert!(paths.iter().any(|p| p.ends_with(r"rust-settings\rust-settings.exe")));
+        assert!(paths.iter().any(|p| p.ends_with(r"rust-settings\rs-wallpaper.exe")));
+        assert!(paths.iter().all(|p| p.to_string_lossy().contains("rust-settings")));
     }
 }
 

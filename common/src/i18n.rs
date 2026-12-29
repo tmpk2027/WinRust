@@ -1,4 +1,4 @@
-use crate::{launch, style};
+use crate::style;
 use std::{
     path::PathBuf,
     sync::atomic::{AtomicU8, AtomicU64, Ordering::Relaxed},
@@ -90,13 +90,13 @@ static LANG: AtomicU8 = AtomicU8::new(u8::MAX); // MAX = not read yet, else a `L
 static LANG_AT: AtomicU64 = AtomicU64::new(0); // when lang.txt was last read, ms since 1970
 
 pub(crate) fn file() -> Option<PathBuf> {
-    // Debug builds and tests can isolate the file under WINRUST_TEST_ROOT; release builds always use Windows' ProgramData.
+    // Debug builds and tests can isolate the file under WINRUST_TEST_ROOT; release builds use the per-user folder.
     if cfg!(debug_assertions) {
         if let Some(root) = std::env::var_os("WINRUST_TEST_ROOT") {
             return Some(PathBuf::from(root).join("WinRust").join("lang.txt"));
         }
     }
-    Some(PathBuf::from(launch::program_data_dir()).join("WinRust").join("lang.txt"))
+    crate::install::migrate_data_file("lang.txt")
 }
 
 /// The current language at run time. In code that has unit tests use `lang!()` instead: it is always Russian under `cargo test`.
@@ -162,7 +162,7 @@ pub fn reload_lang() {
 }
 
 /// Switches this process, writes the choice and tells every WinRust window to repaint in it.
-/// False: the file could not be written (an unelevated installer, a user without rights on %ProgramData%), so the
+/// False: the per-user file could not be written, so the
 /// other programs keep their language; the caller can say so instead of promising a restart that changes nothing.
 pub fn set_lang(l: Lang) -> bool {
     LANG.store(l as u8, Relaxed);

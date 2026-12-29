@@ -188,15 +188,15 @@ pub fn friendly_update_error(raw: &str) -> String {
     if lower.contains("access is denied") || lower.contains("os error 5") {
         return t!(
             "Ошибка обновления: нет прав доступа. Разрешите запрос UAC и попробуйте снова.",
-            "Update failed: Permission denied. Approve the administrator prompt and try again.",
+            "Update failed: permission denied. Close the old components, allow WinRust in your antivirus, and try again.",
             ja: "更新エラー: アクセスが拒否されました。管理者プロンプトを許可して再試行してください。",
             pt: "Falha na atualização: acesso negado. Aprove a permissão de administrador e tente novamente.",
-            zh: "更新失败：权限不足，请允许管理员权限提示后重试。",
+            zh: "更新失败：被拒绝。请关掉旧组件、在杀毒软件里放行 WinRust 后再重试。",
             es: "Error al actualizar: permiso denegado. Acepta la solicitud de administrador e inténtalo de nuevo.",
             de: "Update fehlgeschlagen: Zugriff verweigert. Administratorabfrage bestätigen und erneut versuchen.",
             fr: "Échec de la mise à jour : accès refusé. Approuvez la demande administrateur et réessayez.",
             tr: "Güncelleme başarısız: Erişim reddedildi. Yönetici iznini onaylayıp tekrar deneyin.",
-            tw: "更新失敗：權限不足，請允許系統管理員提示後重試。",
+            tw: "更新失敗：被拒絕。請關掉舊元件、在防毒軟體裡放行 WinRust 後再重試。",
             ko: "업데이트 실패: 권한이 거부되었습니다. 관리자 권한 요청을 승인한 뒤 다시 시도하세요.", uk: "Помилка оновлення: немає прав доступу. Підтвердіть запит UAC і спробуйте ще раз."
         ).into();
     }
@@ -219,8 +219,8 @@ pub fn friendly_update_error(raw: &str) -> String {
 }
 
 /// Checks GitHub's latest release `manifest.txt` without administrator privileges.
-/// Strictly read-only (for showing whether an update is available before prompting UAC).
-/// Full Ed25519 signature + SHA-256 verification still runs in the elevated updater before applying anything.
+/// Strictly read-only.
+/// Full Ed25519 signature + SHA-256 verification still runs before applying anything.
 pub fn check_latest_unelevated(installed_ver: &str) -> Result<Option<String>, String> {
     use std::os::windows::process::CommandExt;
     if !RELEASES_FIT_CPU {

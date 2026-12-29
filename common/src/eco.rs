@@ -21,7 +21,7 @@ const KEEP: &[&str] = &[
 ];
 
 pub(crate) fn profile_file() -> Option<PathBuf> {
-    Some(PathBuf::from(crate::launch::program_data_dir()).join(r"WinRust\profile.txt"))
+    crate::install::migrate_data_file("profile.txt")
 }
 
 /// The "Game" profile is on (rtaskmgr writes `game` as the first line of profile.txt).

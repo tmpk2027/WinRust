@@ -90,7 +90,7 @@
 ## 安裝
 
 1. 從[最新版本](https://github.com/HuhDept/WinRust/releases/latest)下載 `WinRust.exe`（Windows 10/11，x64）。
-2. 以系統管理員身分執行它。
+2. 直接執行即可，不用系統管理員。它會裝到你的使用者目錄 `%LOCALAPPDATA%\Programs`。（可選：只有系統級接管——工作管理員/記事本取代、停用 Windows Search、服務精簡、清理舊管理員版殘留——才需要以系統管理員身分執行。）
 3. 選擇 **推薦**，再按一下 **安裝**：磁碟分析、相片檢視器和設定；不替換也不刪除 Windows 的任何東西。其他元件在 **自己選擇** 裡挑。分為四個區段：**外殼**（工作列和替換檔案總管）、**替換 Windows 程式**（搜尋、工作管理員、記事本、計算機等）、**不更改 Windows 的程式** 和 **Windows 清理**。勾選一開始與系統目前狀態一致：勾上想要的，取消勾選已安裝的元件即可移除。元件會按正確順序安裝；某個失敗或被跳過不會中斷其他元件，最後一頁列出每個元件的結果。
 
 **先試用：** 尚未安裝任何元件時，第一頁有 **免安裝試用 15 分鐘**：工作列、開始功能表和快速設定從臨時資料夾執行，結束後關閉，Windows 工作列會還原。不會安裝任何東西。
@@ -102,13 +102,13 @@ Windows 搜尋是可選項：在精簡過的 Windows 上（例如已移除 Windo
 
 如果 UAC 要求的是**另一個管理員**的密碼，那麼依使用者儲存的設定（啟動項、排程工作、PowerShell 設定檔、搜尋權限）仍然寫到目前登入的使用者名稱下，而不是你輸入密碼的管理員帳戶。安裝程式判斷不出目前使用者時，會在改動任何東西之前停下。
 
-**更新：** 每小時自動更新排程工作 `WinRust-update` 已停用：安裝/更新不再建立它，既有的會被停止並刪除。請在設定或更新器裡手動檢查更新；手動檢查會下載新的 `WinRust.exe`，以簽署清單逐一驗證，只替換已安裝且不同的程式。日誌：`%ProgramData%\plugin-launcher\install.log`（`autoupdate:` 開頭的行）。
+**更新：** 每小時自動更新排程工作 `WinRust-update` 已停用：安裝/更新不再建立它，既有的會被停止並刪除。請在設定或更新器裡手動檢查更新；手動檢查會下載新的 `WinRust.exe`，以簽署清單逐一驗證，只替換已安裝且不同的程式。日誌：`%LOCALAPPDATA%\WinRust\install.log`（`autoupdate:` 開頭的行）。
 
 **最新合併組建：** 每次推送至 `main` 都會在 **Actions → `build`** 上傳 **`WinRust`**（x64）與 **`WinRust-arm64`** 產物，方便在正式版前測試已合併的修正。
 
-**手動更新：** 從 releases 頁面下載新的 `WinRust.exe`，以系統管理員身分執行，選要更新或安裝的元件。更新時已安裝的 `rust-explorer` 預設保持勾選。你的設定和儲存下來的 Windows 原始設定值都會保留。
+**手動更新：** 從 releases 頁面下載新的 `WinRust.exe`，直接執行（不用系統管理員），選要更新或安裝的元件。更新時已安裝的 `rust-explorer` 預設保持勾選。你的設定和儲存下來的 Windows 原始設定值都會保留。
 
-安裝程式開啟時是英文。右上角是語言下拉式選單（English、Русский、日本語、Português (Brasil)、簡體中文、Čeština、Español、Deutsch、Français、Türkçe、繁體中文（台灣）、한국어、Українська（沒有譯文的文字顯示英文）），工作列的齒輪裡也有相同的清單（**工作列設定 → 語言**），rust-settings 的「個人化」頁裡同樣可以切換（**介面語言**）。目前選取的語言會儲存在 `%ProgramData%\WinRust\lang.txt`（`en`、`ru`、`ja`、`pt`、`zh`、`cs`、`es`、`de`、`fr`、`tr`、`zh-TW`、`ko`、`uk`）：所有正在執行的 WinRust 程式都會在一秒內切換，無需重啟（視窗開啟時才產生的部分文字（例如功能表或欄標題），會在下次開啟時換成新語言）。
+安裝程式開啟時是英文。右上角是語言下拉式選單（English、Русский、日本語、Português (Brasil)、簡體中文、Čeština、Español、Deutsch、Français、Türkçe、繁體中文（台灣）、한국어、Українська（沒有譯文的文字顯示英文）），工作列的齒輪裡也有相同的清單（**工作列設定 → 語言**），rust-settings 的「個人化」頁裡同樣可以切換（**介面語言**）。目前選取的語言會儲存在 `%APPDATA%\WinRust\lang.txt`（`en`、`ru`、`ja`、`pt`、`zh`、`cs`、`es`、`de`、`fr`、`tr`、`zh-TW`、`ko`、`uk`）：所有正在執行的 WinRust 程式都會在一秒內切換，無需重啟（視窗開啟時才產生的部分文字（例如功能表或欄標題），會在下次開啟時換成新語言）。
 
 </details>
 
@@ -484,7 +484,7 @@ plugin-launcher autoupdate               (manual update check now; hourly task d
 只預覽安裝內容而不做任何更改：`plugin-launcher install <plugin>...|all --dry-run --json`。
 
 要在全新安裝裡帶上 `rust-explorer`，執行 `plugin-launcher install all rust-explorer --yes`。如果 `topbar` 已經裝好，也可以個別安裝 `rust-explorer`。
-單一命令中的多個外掛按外掛清單的順序安裝（topbar 在 rust-explorer 之前）；某個失敗不會中斷其餘的。結束代碼：0 成功，1 出錯（至少一個外掛失敗），2 引數不對或缺少 `--yes`。未指定引數時開啟視窗。安裝日誌：`%ProgramData%\plugin-launcher\install.log`。
+單一命令中的多個外掛按外掛清單的順序安裝（topbar 在 rust-explorer 之前）；某個失敗不會中斷其餘的。結束代碼：0 成功，1 出錯（至少一個外掛失敗），2 引數不對或缺少 `--yes`。未指定引數時開啟視窗。安裝日誌：`%LOCALAPPDATA%\WinRust\install.log`。
 
 ### 原生桌面相容
 

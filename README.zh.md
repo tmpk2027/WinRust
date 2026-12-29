@@ -90,7 +90,7 @@
 ## 安装
 
 1. 从[最新版本](https://github.com/HuhDept/WinRust/releases/latest)下载 `WinRust.exe`（Windows 10/11，x64）。
-2. 以管理员身份运行它。
+2. 直接运行即可，不用管理员，功能不降。它会装到你的用户目录 `%LOCALAPPDATA%\Programs`：Ctrl+Shift+Esc 打开 WinRust 任务管理器，输入 `notepad`/`calc`/`regedit` 打开 WinRust 工具，搜索用快速并行目录索引。系统级部分（全路径任务管理器/记事本接管、NTFS MFT 实时搜索索引、停用 Windows Search、服务精简、清理旧管理员版残留）装完点「系统级功能（管理员）…」，一次管理员确认补齐，和原版管理员安装一样。
 3. 安装窗口是一个小桌面：上面的每个窗口以及任务栏都是一个组件。点击想要的组件，然后按 **安装**。在没有 WinRust 的系统上，磁盘分析、图片查看器和设置已预先选中：它们不替换也不删除 Windows 的任何东西。点击已安装的组件即可移除它。在替换或删除 Windows 的任何东西之前，安装程序会说明将更改什么并询问。组件会按正确顺序安装；某个失败或被跳过不会中断其它组件，最后每个窗口都会显示自己的结果。
 
 **先试用：** 尚未安装任何组件时，窗口中有 **免安装试用 15 分钟**：任务栏、开始菜单和快速设置从临时文件夹运行，结束后关闭，Windows 任务栏恢复。不会安装任何东西。
@@ -102,13 +102,13 @@ Windows 搜索是可选项：在精简过的 Windows 上（例如去掉 Windows 
 
 如果 UAC 要求的是**另一个管理员**的密码，那么按用户保存的设置（启动项、计划任务、PowerShell 配置文件、搜索权限）仍然写到当前登录的用户名下，而不是你输入的那个管理员。安装程序判断不出当前用户时，会在改动任何东西之前停下。
 
-**更新：** 每小时自动更新任务 `WinRust-update` 已禁用：安装/更新不再创建它，已有的会被停止并删除。请在设置或更新器里手动检查更新；手动检查会下载新的 `WinRust.exe`，用签名清单逐个校验，只替换已安装且不同的程序。日志：`%ProgramData%\plugin-launcher\install.log`（`autoupdate:` 开头的行）。
+**更新：** 每小时自动更新任务 `WinRust-update` 已禁用：安装/更新不再创建它，已有的会被停止并删除。请在设置或更新器里手动检查更新；手动检查会下载新的 `WinRust.exe`，用签名清单逐个校验，只替换已安装且不同的程序。日志：`%LOCALAPPDATA%\WinRust\install.log`（`autoupdate:` 开头的行）。
 
 **最新合并构建：** 每次推送到 `main` 都会在 **Actions → `build`** 上传 **`WinRust`**（x64）和 **`WinRust-arm64`** 产物，方便在正式版前测试已合并修复。
 
-**手动更新：** 从 releases 页面下载新的 `WinRust.exe`，以管理员身份运行，选要更新或安装的组件。更新时已安装的 `rust-explorer` 默认保持勾选。你的设置和保存下来的 Windows 原值都会保留。
+**手动更新：** 从 releases 页面下载新的 `WinRust.exe`，直接运行（不用管理员），选要更新或安装的组件。更新时已安装的 `rust-explorer` 默认保持勾选。你的设置和保存下来的 Windows 原值都会保留。
 
-安装程序打开时是英文。右上角是语言下拉框（English、Русский、日本語、Português (Brasil)、简体中文、Čeština、Español、Deutsch、Français、Türkçe、繁體中文（台灣）、한국어、Українська（没有译文的文本显示英文）），任务栏的齿轮里也有同一份列表（**任务栏设置 → 语言**），rust-settings 的「个性化」页里同样可以切换（**界面语言**）。选择保存在 `%ProgramData%\WinRust\lang.txt`（`en`、`ru`、`ja`、`pt`、`zh`、`cs`、`es`、`de`、`fr`、`tr`、`zh-TW`、`ko`、`uk`）：所有正在运行的 WinRust 程序都会在一秒内切换，无需重启（窗口打开时生成的部分文字，比如菜单或列标题，会在下次打开时换成新语言）。
+安装程序打开时是英文。右上角是语言下拉框（English、Русский、日本語、Português (Brasil)、简体中文、Čeština、Español、Deutsch、Français、Türkçe、繁體中文（台灣）、한국어、Українська（没有译文的文本显示英文）），任务栏的齿轮里也有同一份列表（**任务栏设置 → 语言**），rust-settings 的「个性化」页里同样可以切换（**界面语言**）。选择保存在 `%APPDATA%\WinRust\lang.txt`（`en`、`ru`、`ja`、`pt`、`zh`、`cs`、`es`、`de`、`fr`、`tr`、`zh-TW`、`ko`、`uk`）：所有正在运行的 WinRust 程序都会在一秒内切换，无需重启（窗口打开时生成的部分文字，比如菜单或列标题，会在下次打开时换成新语言）。
 
 </details>
 
@@ -455,7 +455,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build-all.ps1
 
 ### 命令行
 
-在**有管理员权限**的终端里：
+在普通终端里（不用管理员；可选系统级部分才需要管理员）：
 ```
 plugin-launcher list
 plugin-launcher install <plugin>... --yes (一个或多个名字，或者 `all` 表示默认组件；不带 --yes 时只打印警告)
@@ -469,7 +469,7 @@ plugin-launcher autoupdate               (manual update check now; hourly task d
 只预览安装内容而不做任何更改：`plugin-launcher install <plugin>...|all --dry-run --json`。
 
 要在全新批量安装里带上 `rust-explorer`，运行 `plugin-launcher install all rust-explorer --yes`。如果 `topbar` 已经装好，也可以单独安装 `rust-explorer`。
-一条命令里的多个插件按插件表的顺序安装（topbar 在 rust-explorer 之前）；某个失败不会中断其余的。退出码：0 成功，1 出错（至少一个插件失败），2 参数不对或缺少 `--yes`。不带参数时打开窗口。安装日志：`%ProgramData%\plugin-launcher\install.log`。
+一条命令里的多个插件按插件表的顺序安装（topbar 在 rust-explorer 之前）；某个失败不会中断其余的。退出码：0 成功，1 出错（至少一个插件失败），2 参数不对或缺少 `--yes`。不带参数时打开窗口。安装日志：`%LOCALAPPDATA%\WinRust\install.log`。
 
 ### 原生桌面兼容
 

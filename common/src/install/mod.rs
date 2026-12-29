@@ -1,4 +1,6 @@
-//! Shared WinRust installation paths and metadata (`%ProgramFiles%\WinRust`, `version.txt`, and HKLM Uninstall metadata).
+//! Shared WinRust installation paths and metadata. New installs are per user
+//! (`%LOCALAPPDATA%\Programs`, HKCU Uninstall metadata) and need no administrator;
+//! the old `%ProgramFiles%` / HKLM layout is still read so an update can migrate it.
 use crate::t;
 use std::{
     fs,
@@ -6,9 +8,11 @@ use std::{
 };
 
 mod close;
+mod paths;
 mod stale;
 mod updates;
 
+pub use paths::*;
 pub use stale::{
     CompState, component_exe_paths, component_statuses, is_running_stale, matches_exe_or_old,
     read_last_install_log_autoupdate, restart_all_stale_components, restart_stale_component,
@@ -18,41 +22,6 @@ pub use updates::{
     RELEASE_BASE, RELEASES_FIT_CPU, check_latest_unelevated, friendly_update_error,
     is_fullscreen_or_busy, is_up_to_date, no_release_for_cpu, parse_apply_uri, parse_manifest_version, parse_ver, up_to_date,
 };
-
-/// The "Installed apps" entry in HKLM: WinRust can be removed from Windows Settings even when the downloaded exe is gone (#178).
-pub const ARP_KEY: &str = r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\WinRust";
-
-/// `%ProgramFiles%\WinRust`, where the installed `WinRust.exe` and its update markers live.
-pub fn home() -> PathBuf {
-    PathBuf::from(crate::launch::program_files_dir()).join("WinRust")
-}
-
-/// `%ProgramFiles%\WinRust\WinRust.exe`.
-pub fn self_exe() -> PathBuf {
-    home().join("WinRust.exe")
-}
-
-/// `%ProgramFiles%\WinRust\WinRust Updater.exe`: installed only when `rust-settings` is not installed.
-pub fn updater_exe() -> PathBuf {
-    home().join("WinRust Updater.exe")
-}
-
-/// `%ProgramFiles%\rust-settings\rust-settings.exe`.
-pub fn settings_exe() -> PathBuf {
-    PathBuf::from(crate::launch::program_files_dir())
-        .join("rust-settings")
-        .join("rust-settings.exe")
-}
-
-/// True when WinRust Settings is installed (in which case Settings handles updates and standalone Updater is removed).
-pub fn settings_installed() -> bool {
-    settings_exe().is_file()
-}
-
-/// `%ProgramFiles%\WinRust\version.txt`.
-pub fn version_file() -> PathBuf {
-    home().join("version.txt")
-}
 
 fn installed_version_in(home_dir: &Path, arp_display_version: Option<&str>) -> Option<String> {
     // One user-visible version, never a rollback: the newest valid marker wins.
@@ -85,7 +54,17 @@ fn installed_version_in(home_dir: &Path, arp_display_version: Option<&str>) -> O
 /// rolls back to an older marker.
 pub fn installed_version() -> Option<String> {
     let arp = crate::reg::get_text(ARP_KEY, "DisplayVersion");
-    installed_version_in(&home(), arp.as_deref())
+    let legacy_arp = crate::reg::get_text(LEGACY_ARP_KEY, "DisplayVersion");
+    let user = installed_version_in(&home(), arp.as_deref());
+    let legacy = installed_version_in(&legacy_home(), legacy_arp.as_deref());
+    match (user, legacy) {
+        (Some(a), Some(b)) => {
+            let pa = parse_ver(a.trim_start_matches('v'));
+            let pb = parse_ver(b.trim_start_matches('v'));
+            Some(if pb > pa { b } else { a })
+        }
+        (a, b) => a.or(b),
+    }
 }
 
 /// The hourly `WinRust-update` scheduled task is disabled for good: install/update
@@ -99,14 +78,13 @@ pub fn autoupdate_enabled() -> bool {
 /// Whether the background watcher should only notify (ask before installing) instead of silently installing updates.
 /// Defaults to `false` so existing `Auto-update` behavior stays unchanged unless the user explicitly enables notify-only.
 pub fn notify_only_enabled() -> bool {
-    crate::reg::get_dword(ARP_KEY, "AutoUpdateNotifyOnly") == Some(1)
+    crate::reg::get_dword(ARP_KEY, "AutoUpdateNotifyOnly") == Some(1) || crate::reg::get_dword(LEGACY_ARP_KEY, "AutoUpdateNotifyOnly") == Some(1)
 }
 
-/// `%ProgramData%\WinRust\update-state.txt` (world-readable status written by `WinRust.exe autoupdate`).
+/// `%LOCALAPPDATA%\WinRust\update-state.txt`, written by a manual update check.
 pub fn update_state_file() -> PathBuf {
-    PathBuf::from(crate::launch::program_data_dir())
-        .join("WinRust")
-        .join("update-state.txt")
+    local_data_dir().map(|d| d.join("update-state.txt"))
+        .unwrap_or_else(|| legacy_data_dir().join("update-state.txt"))
 }
 
 /// Parses `update-state.txt`, discarding any `latest=` value that is not a valid version token.
@@ -127,14 +105,16 @@ pub fn parse_update_state(text: &str) -> (Option<u64>, Option<String>, String) {
 
 /// Last recorded updater check state: `(last_check_unix_secs, latest_version_or_empty, last_result_note)`.
 pub fn read_update_state() -> (Option<u64>, Option<String>, String) {
-    let Ok(text) = fs::read_to_string(update_state_file()) else {
+    let text = fs::read_to_string(update_state_file())
+        .or_else(|_| fs::read_to_string(legacy_data_dir().join("update-state.txt")));
+    let Ok(text) = text else {
         return (None, None, String::new());
     };
     parse_update_state(&text)
 }
 
-/// Writes the last updater check state under `%ProgramData%\WinRust\update-state.txt`.
-/// Best-effort: standard users may not have write access to a SYSTEM-created folder, in which case callers keep state in memory.
+/// Writes the last updater check state under `%LOCALAPPDATA%\WinRust\update-state.txt`.
+/// Best-effort: callers keep state in memory when the profile is unavailable.
 pub fn write_update_state(checked_secs: u64, latest: Option<&str>, note: &str) -> std::io::Result<()> {
     let path = update_state_file();
     if let Some(parent) = path.parent() {
@@ -166,7 +146,7 @@ pub fn component_label(id: &str) -> &'static str {
     }
 }
 
-/// Returns `(id, localized label)` for every WinRust component currently installed under `pf` (`%ProgramFiles%`).
+/// Returns `(id, localized label)` for every WinRust component installed under one base.
 /// Paths must match `src/install/*.rs` (`bar_dir`, `rx_dir`, `files_dir`/`FILES_EXE`, `prog_dir`, `tm_dir`,
 /// `st_dir`, `ks_dir`, `pv_dir`, `wz_dir`, `wt_dir`, `db_dir`, `pu_dir`).
 pub fn installed_components_in(pf: &Path) -> Vec<(&'static str, &'static str)> {
@@ -192,10 +172,15 @@ pub fn installed_components_in(pf: &Path) -> Vec<(&'static str, &'static str)> {
         .collect()
 }
 
-/// Returns `(id, label)` for every WinRust component currently installed under `%ProgramFiles%`.
+/// Returns `(id, label)` for every component in the per-user or legacy base.
 pub fn installed_components() -> Vec<(&'static str, &'static str)> {
-    let pf = PathBuf::from(crate::launch::program_files_dir());
-    installed_components_in(&pf)
+    let mut out = installed_components_in(&user_base());
+    for item in installed_components_in(&legacy_base()) {
+        if !out.iter().any(|(id, _)| *id == item.0) {
+            out.push(item);
+        }
+    }
+    out
 }
 
 #[cfg(test)]

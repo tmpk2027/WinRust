@@ -2,8 +2,8 @@
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security><requestedPrivileges>
-      <!-- installing services and disabling WSearch needs admin -->
-      <requestedExecutionLevel level="requireAdministrator" uiAccess="false"/>
+      <!-- per-user install/update/uninstall: no administrator by default; system takeovers are optional -->
+      <requestedExecutionLevel level="asInvoker" uiAccess="false"/>
     </requestedPrivileges></security>
   </trustInfo>
   <application xmlns="urn:schemas-microsoft-com:asm.v3">

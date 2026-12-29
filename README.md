@@ -94,7 +94,7 @@
 ## Install
 
 1. Download `WinRust.exe` from the [latest release](https://github.com/HuhDept/WinRust/releases/latest) (Windows 10/11, x64).
-2. Run it as administrator.
+2. Run it normally — no administrator needed, and no feature is reduced. It installs for your user in `%LOCALAPPDATA%\Programs`: Ctrl+Shift+Esc opens WinRust Task Manager, bare `notepad`/`calc`/`regedit` open the WinRust tools, and search works from a fast parallel folder index. For the system-wide parts (full-path Task Manager/Notepad takeover, the live NTFS MFT search index, disabling Windows Search, service trim, cleaning an old administrator install), press **System-wide (admin)…** after installing: one administrator prompt finishes them, exactly as the old administrator install did.
 3. The window is a small desktop: every window on it, and the taskbar, is a component. Click the ones you want and press **Install**. On a system without WinRust, disk analysis, the photo viewer and Settings are already picked: they replace and remove nothing in Windows. Click an installed component to remove it. Before anything in Windows is replaced or removed, the installer says what will change and asks. Components are installed in the right order; one that fails or is skipped does not stop the others, and each window shows its own result at the end.
 
 **Try first:** with nothing installed, the window has **Try for 15 minutes without installing**: the bar, Start and quick settings run from a temporary folder, then close and the Windows taskbar comes back. Nothing is installed.
@@ -106,13 +106,13 @@ Windows Search is optional: on a stripped Windows (for example a debloated LTSC 
 
 If UAC asks for **another administrator's** password, the per-user settings (startup entries, scheduled tasks, PowerShell profile, search permissions) still go to the user who is signed in, not to the administrator you typed. If the installer cannot tell who that is, it stops before changing anything.
 
-**Updates:** the hourly `WinRust-update` scheduled task is disabled: install/update never creates it and stops/deletes any existing copy. Check for updates manually in Settings or the updater; a manual check downloads the new `WinRust.exe`, verifies each file against the signed manifest, and replaces only already-installed programs that differ. Log: `%ProgramData%\plugin-launcher\install.log` (`autoupdate:` lines).
+**Updates:** the hourly `WinRust-update` scheduled task is disabled: install/update never creates it and stops/deletes any existing copy. Check for updates manually in Settings or the updater; a manual check downloads the new `WinRust.exe`, verifies each file against the signed manifest, and replaces only already-installed programs that differ. Log: `%LOCALAPPDATA%\WinRust\install.log` (`autoupdate:` lines).
 
 **Latest merged builds:** every push to `main` uploads **`WinRust`** (x64) and **`WinRust-arm64`** artifacts under **Actions → `build`** if you want fixes before the next release.
 
-**Manual update:** download the new `WinRust.exe` from the releases page, run it as administrator and press **Update…** on the first page (shown when at least one installed component differs from the installer): components that differ are ticked, untick what should stay as it is and press **Update**. Your settings and the saved original Windows values stay.
+**Manual update:** download the new `WinRust.exe` from the releases page, run it normally (no administrator needed) and press **Update…** on the first page (shown when at least one installed component differs from the installer): components that differ are ticked, untick what should stay as it is and press **Update**. Your settings and the saved original Windows values stay.
 
-The installer is in English. Its corner holds a language drop-down — English, Русский, 日本語, Português (Brasil), 简体中文, Čeština, Español, Deutsch, Français, Türkçe, 繁體中文（台灣）, 한국어, Українська (a text without a translation shows in English); the same list sits behind the gear on the bar (**Bar settings → Language**), and rust-settings has it on its Personalization page (**Interface language**). The choice is stored in `%ProgramData%\WinRust\lang.txt` (`en`, `ru`, `ja`, `pt`, `zh`, `cs`, `es`, `de`, `fr`, `tr`, `zh-TW`, `ko`, `uk`); every running WinRust program switches within a second, no restart needed (a window that builds some texts when it opens, such as menus or column headers, shows those in the new language the next time it opens).
+The installer is in English. Its corner holds a language drop-down — English, Русский, 日本語, Português (Brasil), 简体中文, Čeština, Español, Deutsch, Français, Türkçe, 繁體中文（台灣）, 한국어, Українська (a text without a translation shows in English); the same list sits behind the gear on the bar (**Bar settings → Language**), and rust-settings has it on its Personalization page (**Interface language**). The choice is stored in `%APPDATA%\WinRust\lang.txt` (`en`, `ru`, `ja`, `pt`, `zh`, `cs`, `es`, `de`, `fr`, `tr`, `zh-TW`, `ko`, `uk`); every running WinRust program switches within a second, no restart needed (a window that builds some texts when it opens, such as menus or column headers, shows those in the new language the next time it opens).
 
 </details>
 
@@ -359,7 +359,7 @@ What changed: the bar follows window events instead of listing every window twic
 </p>
 <p align="center">Questions, help, ideas and your setups: chat with other users and the developer, in English and Russian.</p>
 
-- **Found a bug or want a feature?** [Open an issue](https://github.com/HuhDept/WinRust/issues/new). Say your Windows version and which plugins are installed; if the installer is involved, attach the end of `%ProgramData%\plugin-launcher\install.log`. English or Russian are both fine.
+- **Found a bug or want a feature?** [Open an issue](https://github.com/HuhDept/WinRust/issues/new). Say your Windows version and which plugins are installed; if the installer is involved, attach the end of `%LOCALAPPDATA%\WinRust\install.log`. English or Russian are both fine.
 - **Pull requests are welcome.** One fix or one feature per PR, built and tested (`cargo test --workspace`). Big PRs that mix many changes are hard to review and get closed.
 - **Translations** live in the code: the `t!` / `tf!` macros in `common/`. A new language means adding it there and to every text.
 
@@ -476,7 +476,7 @@ Result: `target\release\plugin-launcher.exe`, with every plugin inside. Close a 
 
 ### Command line
 
-From a terminal **with administrator rights**:
+From a normal terminal (no administrator needed; add administrator only for the optional system-wide parts):
 ```
 plugin-launcher list
 plugin-launcher install <plugin>... --yes (one or more names, or `all` for the default components; without --yes it only prints warnings)
@@ -491,7 +491,7 @@ plugin-launcher autoupdate               (manual update check now; hourly task d
 Before installing, run `plugin-launcher install rust-explorer topbar --dry-run --json`. It prints one JSON object to stdout with a `components` array. Each entry has a one-based `order`, a `name` and a `warning`. For example, `topbar` is listed before `rust-explorer` even if you name it second. This is the order in which `install` considers the selected components. An actual install skips components that are already installed. The preview leaves settings and files alone, including the installer language. Use both flags without `--yes` or `--lang`.
 
 To include `rust-explorer` in a fresh bulk install, run `plugin-launcher install all rust-explorer --yes`. If `topbar` is already installed, you can install `rust-explorer` on its own.
-Several plugins in one command are installed in the table's order (topbar before rust-explorer); one that fails does not stop the rest. Exit codes: 0 success, 1 error (at least one plugin failed), 2 bad arguments or no `--yes`. With no arguments the window opens. Install log: `%ProgramData%\plugin-launcher\install.log`.
+Several plugins in one command are installed in the table's order (topbar before rust-explorer); one that fails does not stop the rest. Exit codes: 0 success, 1 error (at least one plugin failed), 2 bad arguments or no `--yes`. With no arguments the window opens. Install log: `%LOCALAPPDATA%\WinRust\install.log`.
 
 ### Native desktop compatibility
 

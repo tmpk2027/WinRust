@@ -90,7 +90,7 @@
 ## Instalação
 
 1. Baixe o `WinRust.exe` da [última versão](https://github.com/HuhDept/WinRust/releases/latest) (Windows 10/11, x64).
-2. Execute-o como administrador.
+2. Execute normalmente — sem administrador. Instala para o seu usuário em `%LOCALAPPDATA%\Programs`. (Opcional: como administrador só para substituições do sistema ou limpar uma instalação antiga de administrador.)
 3. A janela é uma pequena área de trabalho: cada janela nela, e a barra de tarefas, é um componente. Clique nos que quiser e em **Instalar**. Em um sistema sem o WinRust, a análise de disco, o visualizador de fotos e as Configurações já vêm escolhidos: não substituem nem removem nada no Windows. Clique em um componente instalado para removê-lo. Antes de substituir ou remover algo no Windows, o instalador diz o que vai mudar e pergunta. Eles são instalados na ordem certa; um que falhe ou seja ignorado não impede os outros, e no fim cada janela mostra o seu resultado.
 
 **Teste antes:** sem nada instalado, a janela tem **Testar por 15 minutos sem instalar**: a barra, o Iniciar e as configurações rápidas rodam de uma pasta temporária, depois fecham e a barra de tarefas do Windows volta. Nada é instalado.
@@ -102,13 +102,13 @@ A Pesquisa do Windows é opcional: em um Windows enxugado (por exemplo, uma imag
 
 Se o UAC pedir a senha de **outro administrador**, as configurações por usuário (itens de inicialização, tarefas agendadas, perfil do PowerShell, permissões de pesquisa) ainda vão para o usuário que está conectado, não para o administrador que você digitou. Se o instalador não conseguir identificar quem é, ele para antes de alterar qualquer coisa.
 
-**Atualizações:** a tarefa horária `WinRust-update` está desativada: instalar/atualizar nunca a cria e para/exclui qualquer cópia existente. Verifique atualizações manualmente nas configurações ou no atualizador; a verificação manual baixa o novo `WinRust.exe`, confere cada arquivo com o manifesto assinado e substitui só programas já instalados que diferem. Log: `%ProgramData%\plugin-launcher\install.log` (linhas `autoupdate:`).
+**Atualizações:** a tarefa horária `WinRust-update` está desativada: instalar/atualizar nunca a cria e para/exclui qualquer cópia existente. Verifique atualizações manualmente nas configurações ou no atualizador; a verificação manual baixa o novo `WinRust.exe`, confere cada arquivo com o manifesto assinado e substitui só programas já instalados que diferem. Log: `%LOCALAPPDATA%\WinRust\install.log` (linhas `autoupdate:`).
 
 **Compilações recentes da `main`:** cada push na `main` publica os artefatos **`WinRust`** (x64) e **`WinRust-arm64`** em **Actions → `build`** para testar correções antes do próximo lançamento.
 
-**Atualização manual:** baixe o novo `WinRust.exe` na página de versões, execute-o como administrador e selecione os componentes que quer atualizar ou instalar. Um `rust-explorer` existente continua selecionado por padrão nas atualizações. Suas configurações e os valores originais do Windows salvos permanecem.
+**Atualização manual:** baixe o novo `WinRust.exe` na página de versões, execute-o normalmente (sem administrador) e selecione os componentes que quer atualizar ou instalar. Um `rust-explorer` existente continua selecionado por padrão nas atualizações. Suas configurações e os valores originais do Windows salvos permanecem.
 
-O instalador abre em inglês. A lista de idiomas fica no canto dele — English, Русский, 日本語, Português (Brasil), 简体中文, Čeština, Español, Deutsch, Français, Türkçe, 繁體中文（台灣）, 한국어, Українська (textos sem tradução aparecem em inglês) —, na engrenagem da barra (**Configurações da barra → Idioma**) e na página Personalização do rust-settings (**Idioma da interface**). A escolha fica em `%ProgramData%\WinRust\lang.txt` (`en`, `ru`, `ja`, `pt`, `zh`, `cs`, `es`, `de`, `fr`, `tr`, `zh-TW`, `ko`, `uk`); todos os programas da WinRust em execução trocam em até um segundo, sem reiniciar (uma janela que monta alguns textos ao abrir, como menus ou cabeçalhos de coluna, os mostra no novo idioma na próxima vez que abrir).
+O instalador abre em inglês. A lista de idiomas fica no canto dele — English, Русский, 日本語, Português (Brasil), 简体中文, Čeština, Español, Deutsch, Français, Türkçe, 繁體中文（台灣）, 한국어, Українська (textos sem tradução aparecem em inglês) —, na engrenagem da barra (**Configurações da barra → Idioma**) e na página Personalização do rust-settings (**Idioma da interface**). A escolha fica em `%APPDATA%\WinRust\lang.txt` (`en`, `ru`, `ja`, `pt`, `zh`, `cs`, `es`, `de`, `fr`, `tr`, `zh-TW`, `ko`, `uk`); todos os programas da WinRust em execução trocam em até um segundo, sem reiniciar (uma janela que monta alguns textos ao abrir, como menus ou cabeçalhos de coluna, os mostra no novo idioma na próxima vez que abrir).
 
 </details>
 
@@ -468,7 +468,7 @@ Resultado: `target\release\plugin-launcher.exe`, com todos os plugins dentro. Fe
 
 ### Linha de comando
 
-De um terminal **com direitos de administrador**:
+De um terminal normal (sem administrador; administrador só para as partes opcionais do sistema):
 ```
 plugin-launcher list
 plugin-launcher install <plugin>... --yes (um ou mais nomes, ou `all` para os componentes padrão; sem --yes só mostra avisos)
@@ -482,7 +482,7 @@ plugin-launcher autoupdate               (manual update check now; hourly task d
 Para ver o que a instalação faria sem mudar nada: `plugin-launcher install <plugin>...|all --dry-run --json`.
 
 Para incluir o `rust-explorer` em uma instalação em massa nova, execute `plugin-launcher install all rust-explorer --yes`. Se a `topbar` já estiver instalada, você pode instalar o `rust-explorer` sozinho.
-Vários plugins em um comando são instalados na ordem da tabela (topbar antes do rust-explorer); um que falhe não impede os demais. Códigos de saída: 0 sucesso, 1 erro (pelo menos um plugin falhou), 2 argumentos inválidos ou falta de `--yes`. Sem argumentos, a janela abre. Log de instalação: `%ProgramData%\plugin-launcher\install.log`.
+Vários plugins em um comando são instalados na ordem da tabela (topbar antes do rust-explorer); um que falhe não impede os demais. Códigos de saída: 0 sucesso, 1 erro (pelo menos um plugin falhou), 2 argumentos inválidos ou falta de `--yes`. Sem argumentos, a janela abre. Log de instalação: `%LOCALAPPDATA%\WinRust\install.log`.
 
 ### Compatibilidade com a área de trabalho nativa
 

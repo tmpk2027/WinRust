@@ -90,7 +90,7 @@
 ## Installation
 
 1. Téléchargez `WinRust.exe` depuis la [dernière version](https://github.com/HuhDept/WinRust/releases/latest) (Windows 10/11, x64).
-2. Exécutez-le en tant qu’administrateur.
+2. Exécutez-le normalement — sans administrateur. Il s’installe pour votre utilisateur dans `%LOCALAPPDATA%\Programs`. (Facultatif : en tant qu’administrateur seulement pour les remplacements système ou le nettoyage d’une ancienne installation administrateur.)
 3. La fenêtre est un petit bureau : chaque fenêtre qui s’y trouve, ainsi que la barre des tâches, est un composant. Cliquez sur ceux que vous voulez, puis sur **Installer**. Sur un système sans WinRust, l’analyse de disque, la visionneuse de photos et Paramètres sont déjà choisis : ils ne remplacent et ne suppriment rien dans Windows. Cliquez sur un composant installé pour le supprimer. Avant de remplacer ou de supprimer quoi que ce soit dans Windows, l’installeur indique ce qui va changer et demande confirmation. L’installation respecte l’ordre requis ; l’échec ou l’omission d’un composant n’empêche pas les autres, et chaque fenêtre affiche son résultat à la fin.
 
 **Essayer d’abord :** si rien n’est installé, la fenêtre propose **Essayer pendant 15 minutes sans installer** : la barre, Démarrer et les paramètres rapides s’exécutent depuis un dossier temporaire, puis se ferment et la barre Windows revient. Rien n’est installé.
@@ -102,13 +102,13 @@ Windows Search est facultatif : sur une version allégée de Windows (par exempl
 
 Si l’UAC demande le mot de passe **d’un autre administrateur**, les paramètres propres à l’utilisateur (éléments de démarrage, tâches planifiées, profil PowerShell, autorisations de recherche) restent associés à l’utilisateur connecté, et non à l’administrateur dont les identifiants sont saisis. Si l’installateur ne parvient pas à identifier cet utilisateur, il s’arrête avant toute modification.
 
-**Mises à jour :** la tâche horaire `WinRust-update` est désactivée : l’installation/la mise à jour ne la crée jamais et arrête/supprime toute copie existante. Vérifiez les mises à jour manuellement dans les paramètres ou le programme de mise à jour ; une vérification manuelle télécharge le nouveau `WinRust.exe`, vérifie chaque fichier avec le manifeste signé et ne remplace que les programmes déjà installés qui diffèrent. Journal : `%ProgramData%\plugin-launcher\install.log` (lignes `autoupdate:`).
+**Mises à jour :** la tâche horaire `WinRust-update` est désactivée : l’installation/la mise à jour ne la crée jamais et arrête/supprime toute copie existante. Vérifiez les mises à jour manuellement dans les paramètres ou le programme de mise à jour ; une vérification manuelle télécharge le nouveau `WinRust.exe`, vérifie chaque fichier avec le manifeste signé et ne remplace que les programmes déjà installés qui diffèrent. Journal : `%LOCALAPPDATA%\WinRust\install.log` (lignes `autoupdate:`).
 
 **Builds récents de `main` :** chaque push sur `main` publie les artefacts **`WinRust`** (x64) et **`WinRust-arm64`** dans **Actions → `build`** pour tester les correctifs avant la prochaine version.
 
-**Mise à jour manuelle :** téléchargez le nouveau `WinRust.exe` depuis la page des versions, exécutez-le en tant qu’administrateur et cliquez sur **Update…** sur la première page : tous les composants installés sont cochés, décochez ceux qui doivent rester tels quels puis cliquez sur **Update**. Vos paramètres et les valeurs Windows d’origine sauvegardées sont conservés.
+**Mise à jour manuelle :** téléchargez le nouveau `WinRust.exe` depuis la page des versions, exécutez-le normalement (sans administrateur) et cliquez sur **Update…** sur la première page : tous les composants installés sont cochés, décochez ceux qui doivent rester tels quels puis cliquez sur **Update**. Vos paramètres et les valeurs Windows d’origine sauvegardées sont conservés.
 
-L’installateur est en anglais. Le menu déroulant de langue se trouve dans son coin : English, Русский, 日本語, Português (Brasil), 简体中文, Čeština, Español, Deutsch, Français, Türkçe, 繁體中文（台灣）, 한국어, Українська (un texte non traduit s’affiche en anglais). La même liste se trouve derrière l’engrenage de la barre (**Bar settings → Language**) et sur la page Personnalisation de rust-settings (**Interface language**). Le choix est enregistré dans `%ProgramData%\WinRust\lang.txt` (`en`, `ru`, `ja`, `pt`, `zh`, `cs`, `es`, `de`, `fr`, `tr`, `zh-TW`, `ko`, `uk`) ; tous les programmes WinRust en cours adoptent la langue en moins d’une seconde, sans redémarrage. Les fenêtres qui construisent certains textes à leur ouverture (menus ou en-têtes de colonnes, par exemple) les affichent dans la nouvelle langue la prochaine fois qu’elles sont ouvertes.
+L’installateur est en anglais. Le menu déroulant de langue se trouve dans son coin : English, Русский, 日本語, Português (Brasil), 简体中文, Čeština, Español, Deutsch, Français, Türkçe, 繁體中文（台灣）, 한국어, Українська (un texte non traduit s’affiche en anglais). La même liste se trouve derrière l’engrenage de la barre (**Bar settings → Language**) et sur la page Personnalisation de rust-settings (**Interface language**). Le choix est enregistré dans `%APPDATA%\WinRust\lang.txt` (`en`, `ru`, `ja`, `pt`, `zh`, `cs`, `es`, `de`, `fr`, `tr`, `zh-TW`, `ko`, `uk`) ; tous les programmes WinRust en cours adoptent la langue en moins d’une seconde, sans redémarrage. Les fenêtres qui construisent certains textes à leur ouverture (menus ou en-têtes de colonnes, par exemple) les affichent dans la nouvelle langue la prochaine fois qu’elles sont ouvertes.
 
 </details>
 
@@ -355,7 +355,7 @@ Changements : la barre suit les événements de fenêtres au lieu de les énumé
 </p>
 <p align="center">Questions, aide, idées et configurations : échangez avec les autres utilisateurs et le développeur, en anglais et en russe.</p>
 
-- **Un bug ou une idée de fonctionnalité ?** [Ouvrez une issue](https://github.com/HuhDept/WinRust/issues/new). Indiquez votre version de Windows et les modules installés ; si l’installateur est concerné, joignez la fin de `%ProgramData%\plugin-launcher\install.log`. Anglais ou russe, les deux conviennent.
+- **Un bug ou une idée de fonctionnalité ?** [Ouvrez une issue](https://github.com/HuhDept/WinRust/issues/new). Indiquez votre version de Windows et les modules installés ; si l’installateur est concerné, joignez la fin de `%LOCALAPPDATA%\WinRust\install.log`. Anglais ou russe, les deux conviennent.
 - **Les pull requests sont les bienvenues.** Une correction ou une fonctionnalité par PR, compilée et testée (`cargo test --workspace`). Les grandes PR mêlant de nombreux changements sont difficiles à relire et seront fermées.
 - **Les traductions** sont dans le code : macros `t!` / `tf!` dans `common/`. Pour une nouvelle langue, ajoutez-la là et traduisez chaque texte.
 
@@ -487,7 +487,7 @@ plugin-launcher autoupdate               (manual update check now; hourly task d
 Avant l’installation, exécutez `plugin-launcher install rust-explorer topbar --dry-run --json`. La commande écrit un objet JSON sur stdout avec un tableau `components`. Chaque entrée comporte un `order` (commençant à 1), un `name` et un `warning`. Par exemple, `topbar` est listé avant `rust-explorer` même si vous le nommez en second. C’est l’ordre dans lequel `install` traite les composants sélectionnés. Une installation réelle ignore ceux déjà installés. L’aperçu ne modifie ni paramètres ni fichiers, y compris la langue de l’installateur. Utilisez les deux options sans `--yes` ni `--lang`.
 
 Pour inclure `rust-explorer` dans une installation groupée neuve, exécutez `plugin-launcher install all rust-explorer --yes`. Si `topbar` est déjà installé, `rust-explorer` peut être installé seul.
-Plusieurs modules d’une commande sont installés dans l’ordre du tableau (topbar avant rust-explorer) ; l’échec d’un module n’interrompt pas les autres. Codes de sortie : 0 succès, 1 erreur (au moins un module en échec), 2 arguments incorrects ou option `--yes` absente. Sans argument, la fenêtre s’ouvre. Journal d’installation : `%ProgramData%\plugin-launcher\install.log`.
+Plusieurs modules d’une commande sont installés dans l’ordre du tableau (topbar avant rust-explorer) ; l’échec d’un module n’interrompt pas les autres. Codes de sortie : 0 succès, 1 erreur (au moins un module en échec), 2 arguments incorrects ou option `--yes` absente. Sans argument, la fenêtre s’ouvre. Journal d’installation : `%LOCALAPPDATA%\WinRust\install.log`.
 
 ### Compatibilité avec les bureaux natifs
 

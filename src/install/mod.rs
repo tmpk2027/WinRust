@@ -1,6 +1,7 @@
 //! Install logic, shared by the window and the command line so both do exactly the same thing:
 //! process/registry helpers, the embedded payload, and one file per plugin with its install/uninstall pair.
 use crate::*;
+mod clean;
 mod explorer;
 mod journal;
 mod lyrics;
@@ -14,7 +15,7 @@ mod tools;
 mod topbar;
 mod trial;
 mod wintools_links;
-pub(crate) use {explorer::*, journal::*, put::*, rollback::*, search::*, session::*, sid::*, taskmgr::*, tools::*, topbar::*, trial::*};
+pub(crate) use {clean::*, explorer::*, journal::*, put::*, rollback::*, search::*, session::*, sid::*, taskmgr::*, tools::*, topbar::*, trial::*};
 
 pub(crate) fn out(prog: &str, args: &[&str]) -> Result<String, String> {
     // reg.exe: HKCU means the signed-in user's, not the elevated account's (see session.rs)
@@ -256,6 +257,13 @@ pub(crate) fn uninstall_plugin(i: usize) -> Result<String, String> {
     WARN.lock().unwrap().clear();
     init_soft();
     uninst().inspect_err(|e| log(&tf!("{}: ОШИБКА удаления {e}", "{}: uninstall ERROR {e}", ja: "{}: アンインストール エラー {e}", pt: "{}: ERRO ao desinstalar {e}", zh: "{}：卸载错误 {e}", es: "{}: ERROR al desinstalar {e}", de: "{}: FEHLER bei der Deinstallation {e}", fr: "{} : ERREUR de désinstallation {e}", tr: "{}: kaldırma HATASI {e}", tw: "{}：解除安裝錯誤 {e}", uk: "{}: ПОМИЛКА видалення {e}", p.name)))?;
+    // the component's own uninstall can leave its guardian task, Run entry or shortcut behind;
+    // sweep those too and say so plainly instead of reporting a clean removal
+    let leftovers = sweep_orphans(&[p.name]);
+    if !leftovers.is_empty() {
+        log(&format!("{}: leftovers after uninstall: {}", p.name, leftovers.join("; ")));
+        WARN.lock().unwrap().extend(leftovers);
+    }
     updater_sync();
     let w = WARN.lock().unwrap().clone();
     log(&format!("{}: {} {}", p.name, t!("удалён", "removed", ja: "削除済み", pt: "removido", zh: "已移除", es: "quitado", de: "entfernt", fr: "supprimé", tr: "kaldırıldı", tw: "已移除", uk: "видалено"), w.join(" | ")));

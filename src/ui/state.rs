@@ -13,7 +13,8 @@ pub(crate) const ID_BACK: usize = 10;
 pub(crate) const ID_TRY: usize = 13; // "try without installing" on the first page, nothing installed yet
 pub(crate) const ID_UPD_PAGE: usize = 15; // "Update" picks among the installed components (#539)
 pub(crate) const ID_SHORTCUTS: usize = 16; // opens rust-shortcuts.exe when installed
-pub(crate) const ID_DEFAULT_APPS: usize = 17; // done page: opens Default apps for WinRust Notepad
+pub(crate) const ID_DEFAULT_APPS: usize = 17;
+pub(crate) const ID_WIPE: usize = 18; // update dialog: also clear settings (clean install) // done page: opens Default apps for WinRust Notepad
 pub(crate) const ID_GEAR: usize = 50; // + plugin index: its settings panel
 pub(crate) const ID_CHECK: usize = 100; // + plugin index: the whole window toggles it
 pub(crate) const STARTING: usize = usize::MAX - 1; // JOB before apply() picks its first step
@@ -25,7 +26,8 @@ thread_local! {
     pub(crate) static PAGE: Cell<u8> = const { Cell::new(0) }; // 0 choosing, 2 working, 3 done
     pub(crate) static DRAGGED: Cell<Dragged> = const { Cell::new(None) }; // see selection::drag
     pub(crate) static REMOVING_ALL: Cell<bool> = const { Cell::new(false) }; // the job is "remove WinRust"
-    pub(crate) static UPD_ONLY: Cell<bool> = const { Cell::new(false) }; // the desktop picks components to update, nothing is added or removed (#539)
+    pub(crate) static UPD_ONLY: Cell<bool> = const { Cell::new(false) };
+    pub(crate) static WIPE_SETTINGS: Cell<bool> = const { Cell::new(false) }; // clean install tick: settings cleared too (default: kept) // the desktop picks components to update, nothing is added or removed (#539)
 }
 /// Ticks of the "update selected" mode, apart from SELECTED: leaving the mode keeps the install / remove choice as it was.
 pub(crate) static PICK: [std::sync::atomic::AtomicBool; PLUGINS.len()] = [const { std::sync::atomic::AtomicBool::new(false) }; PLUGINS.len()];

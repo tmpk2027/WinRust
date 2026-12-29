@@ -86,6 +86,7 @@ pub(crate) fn cli(args: &[String]) -> i32 {
         let _ = writeln!(out, "{s}");
     };
     let yes = args.iter().any(|a| a == "--yes");
+    let wipe = args.iter().any(|a| a == "--wipe-settings"); // clean update: settings cleared too (default: kept, old components removed whole)
     // `--lang zh` (or `--lang=zh`) also switches the interface language, so one elevated command installs and enables
     // it: the components restarted below read lang.txt and start in it.
     let lang_arg = args.iter().enumerate().find_map(|(i, a)| match a.strip_prefix("--lang=") {
@@ -98,7 +99,7 @@ pub(crate) fn cli(args: &[String]) -> i32 {
     for a in args {
         if skip {
             skip = false;
-        } else if a == "--yes" || a.starts_with("--lang=") {
+        } else if a == "--yes" || a == "--wipe-settings" || a.starts_with("--lang=") {
             continue;
         } else if a == "--lang" {
             skip = true;
@@ -152,8 +153,13 @@ pub(crate) fn cli(args: &[String]) -> i32 {
         }
         // every installed bulk plugin in table order (one UAC prompt for all); extras like purge/debloat are skipped
         ["update", "all"] => {
+            let idx = updatable_all((0..PLUGINS.len()).map(|i| (i, PLUGINS[i].actions.is_some(), PLUGINS[i].bulk, (PLUGINS[i].installed)())));
+            if let Err(e) = clean_old(&idx, wipe) {
+                say(&tf!("ошибка: {e}", "error: {e}", ja: "エラー: {e}", pt: "erro: {e}", zh: "错误：{e}", es: "error: {e}", de: "Fehler: {e}", fr: "erreur : {e}", tr: "hata: {e}", tw: "錯誤：{e}", uk: "помилка: {e}"));
+                return 1;
+            }
             let mut failed = false;
-            for i in updatable_all((0..PLUGINS.len()).map(|i| (i, PLUGINS[i].actions.is_some(), PLUGINS[i].bulk, (PLUGINS[i].installed)()))) {
+            for i in idx {
                 match install_plugin(i) {
                     Ok(m) => say(&m),
                     Err(e) => {
@@ -174,7 +180,7 @@ pub(crate) fn cli(args: &[String]) -> i32 {
                 }
                 UpdateAction::RefreshPurge => tool_install("purge.exe", &pu_dir(), None).map(|_| n.to_string()),
                 UpdateAction::RefreshDebloat => tool_install("debloat.exe", &db_dir(), None).map(|_| n.to_string()),
-                UpdateAction::Install => install_plugin(i),
+                UpdateAction::Install => clean_old(&[i], wipe).and_then(|()| install_plugin(i)),
             },
         },
         ["uninstall", n] => match plugin_index(n) {

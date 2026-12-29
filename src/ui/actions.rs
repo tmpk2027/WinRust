@@ -134,8 +134,10 @@ pub(crate) unsafe fn close_dialog(hwnd: HWND, run: bool) {
             start(hwnd, STARTING, move || apply(h))
         }
         Act::UpdatePicked => {
-            let (h, steps) = (hwnd as isize, picked().into_iter().map(|i| (i, true)).collect());
-            start(hwnd, STARTING, move || apply_steps(h, steps, true))
+            let (h, picked, wipe) = (hwnd as isize, picked(), WIPE_SETTINGS.get());
+            let steps: Vec<(usize, bool)> = picked.iter().map(|&i| (i, true)).collect();
+            // the old installation goes first, whole; if it cannot, nothing new is installed
+            start(hwnd, STARTING, move || clean_old(&picked, wipe).and_then(|()| apply_steps(h, steps, true)))
         }
     }
 }

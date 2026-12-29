@@ -39,8 +39,8 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     desk::paint(&ui, hover);
 
     // confirmation dialog over the dimmed window
-    let dialog = DIALOG.with_borrow(|d| d.as_ref().map(|d| (d.title.clone(), d.text.clone(), d.ok.clone(), d.danger)));
-    if let Some((title, text, ok_label, danger)) = dialog {
+    let dialog = DIALOG.with_borrow(|d| d.as_ref().map(|d| (d.title.clone(), d.text.clone(), d.ok.clone(), d.danger, matches!(d.act, Act::UpdatePicked))));
+    if let Some((title, text, ok_label, danger, wipe_row)) = dialog {
         ui.shape([0.0, 0.0, w, WIN_H + 1.0], 0.0, argb(0, 160));
         let (d, cancel, okb) = dialog_boxes(w);
         ui.round(d, 4.0, PANEL, BORDER);
@@ -51,7 +51,16 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             ui.text_in("\u{E7BA}", [d[0] + 24.0, d[1] + 22.0, tl, d[1] + 50.0], 20.0, 400, rgb(255, 204, 0), DT_LEFT | DT_VCENTER | DT_SINGLELINE, winrust_common::style::icon_face());
         }
         ui.text(&title, [tl, d[1] + 22.0, d[2] - 24.0, d[1] + 50.0], 16.0, 600, TEXT, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-        ui.text(&text, [d[0] + 24.0, d[1] + 60.0, d[2] - 24.0, cancel[1] - 14.0], 12.5, 400, DIM, DT_LEFT | DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS);
+        ui.text(&text, [d[0] + 24.0, d[1] + 60.0, d[2] - 24.0, cancel[1] - if wipe_row { 50.0 } else { 14.0 }], 12.5, 400, DIM, DT_LEFT | DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS);
+        if wipe_row {
+            let b = wipe_box(w);
+            let on = WIPE_SETTINGS.get();
+            ui.round([b[0], b[1] + 4.0, b[0] + 20.0, b[1] + 24.0], 3.0, if on { ACCENT } else { PANEL }, BORDER);
+            if on {
+                ui.text_in("\u{E73E}", [b[0], b[1] + 4.0, b[0] + 20.0, b[1] + 24.0], 12.0, 400, ON_ACCENT, DT_CENTER | DT_VCENTER | DT_SINGLELINE, winrust_common::style::icon_face());
+            }
+            ui.text(t!("Чистая установка: также очистить настройки (без галочки настройки сохраняются, старые компоненты убираются полностью в любом случае)", "Clean install: also clear the settings (unticked, settings are kept; the old components are removed completely either way)", ja: "クリーン インストール: 設定も消去する (未チェックなら設定は保持、旧コンポーネントはどちらでも完全に削除)", pt: "Instalação limpa: também limpar as configurações (sem marcar, as configurações ficam; os componentes antigos são removidos por completo de qualquer forma)", zh: "清洁安装：同时清除设置数据（不勾选则保留设置；旧组件都会先全面移除）", es: "Instalación limpia: también borrar la configuración (sin marcar, la configuración se conserva; los componentes antiguos se quitan por completo en cualquier caso)", de: "Saubere Installation: Einstellungen auch löschen (ohne Häkchen bleiben sie; die alten Komponenten werden in jedem Fall vollständig entfernt)", fr: "Installation propre : effacer aussi les réglages (décoché, les réglages sont gardés ; les anciens composants sont entièrement supprimés dans tous les cas)", tr: "Temiz kurulum: ayarları da temizle (işaretsizse ayarlar kalır; eski bileşenler her durumda tamamen kaldırılır)", tw: "清潔安裝：同時清除設定資料（不勾選則保留設定；舊元件都會先全面移除）", uk: "Чисте встановлення: також очистити налаштування (без галочки налаштування зберігаються, старі компоненти прибираються повністю в будь-якому разі)"), [b[0] + 30.0, b[1], b[2], b[3]], 12.5, 400, TEXT, DT_LEFT | DT_WORDBREAK | DT_VCENTER);
+        }
         button(&ui, cancel, t!("Отмена", "Cancel", ja: "キャンセル", pt: "Cancelar", zh: "取消", es: "Cancelar", de: "Abbrechen", fr: "Annuler", tr: "İptal", tw: "取消", uk: "Скасувати"), 1, hot(ID_CANCEL));
         button(&ui, okb, &ok_label, if danger { 2 } else { 0 }, hot(ID_OK));
     }

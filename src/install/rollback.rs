@@ -35,14 +35,35 @@ fn component_dirs() -> Vec<PathBuf> {
     vec![prog_dir(), tm_dir(), bar_dir(), rx_dir(), wz_dir(), pv_dir(), st_dir(), ks_dir(), files_dir(), wt_dir(), db_dir(), pu_dir(), store_dir()]
 }
 
+/// The folder a component installs into, by plugin name (the clean update sweeps only the picked ones).
+pub(crate) fn component_dir(name: &str) -> Option<PathBuf> {
+    Some(match name {
+        "rust-search" => prog_dir(),
+        "rtaskmgr-win32" => tm_dir(),
+        "topbar" => bar_dir(),
+        "rust-explorer" => rx_dir(),
+        "wiztree" => wz_dir(),
+        "photoview" => pv_dir(),
+        "rust-settings" => st_dir(),
+        "rust-shortcuts" => ks_dir(),
+        "rust-explorer-app" => files_dir(),
+        "wintools" => wt_dir(),
+        "debloat" => db_dir(),
+        "purge" => pu_dir(),
+        "rust-store" => store_dir(),
+        _ => return None,
+    })
+}
+
 /// Deletes the known component folders that an uninstall left behind (a running exe, rs-du.exe next
 /// to the task manager, a file an antivirus held). Running copies are ended by path first and a
 /// still-locked exe is renamed aside (Windows allows renaming a running exe) and deleted again.
 /// Returns the paths that are still there. The disk cleaner's quarantine is kept: it holds the
 /// user's deleted files for recovery, and its warning already said so.
-fn sweep() -> Vec<String> {
+pub(crate) fn sweep_dirs(dirs: &[PathBuf]) -> Vec<String> {
     let mut left = vec![];
-    for dir in component_dirs() {
+    for dir in dirs {
+        let dir = dir.clone();
         if !dir.is_dir() {
             continue;
         }
@@ -95,7 +116,8 @@ pub(crate) fn rollback() -> Result<String, String> {
     // reverse install order: rust-explorer (which switched Explorer off) goes before topbar, else the session is left with no panel and no shell
     let mut errs: Vec<String> = PLUGINS.iter().rev().filter(|p| (p.installed)() || leftovers(p.name)).filter_map(|p| p.actions.and_then(|a| a.1().err().map(|e| format!("{}: {e}", p.name)))).collect();
     updater_sync(); // nothing left: the update task, the ARP entry and the installer copy go too
-    let left = sweep();
+    errs.extend(sweep_orphans(&PLUGINS.iter().map(|p| p.name).collect::<Vec<_>>()));
+    let left = sweep_dirs(&component_dirs());
     if !left.is_empty() {
         let paths = left.join(", ");
         errs.push(tf!("не удалось удалить папки: {paths}. Перезагрузите компьютер и запустите удаление ещё раз; если папка останется, удалите её вручную от имени администратора",

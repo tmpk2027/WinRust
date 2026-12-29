@@ -15,7 +15,8 @@ pub(crate) unsafe fn hit(hwnd: HWND, lp: isize) -> Option<usize> {
     }
     if DIALOG.with_borrow(|d| d.is_some()) {
         let (_, cancel, ok) = dialog_boxes(w);
-        return if inside(ok) { Some(ID_OK) } else if inside(cancel) { Some(ID_CANCEL) } else { None };
+        let wipe = DIALOG.with_borrow(|d| d.as_ref().is_some_and(|d| matches!(d.act, Act::UpdatePicked)));
+        return if wipe && inside(wipe_box(w)) { Some(ID_WIPE) } else if inside(ok) { Some(ID_OK) } else if inside(cancel) { Some(ID_CANCEL) } else { None };
     }
     if BUSY.load(Relaxed) {
         return None;
@@ -80,6 +81,12 @@ pub(crate) unsafe fn click(hwnd: HWND, id: usize) {
         } else if id == ID_CANCEL {
             SETTINGS.set(None);
         }
+        HOVER.set(None);
+        InvalidateRect(hwnd, null(), 0);
+        return;
+    }
+    if id == ID_WIPE {
+        WIPE_SETTINGS.set(!WIPE_SETTINGS.get());
         HOVER.set(None);
         InvalidateRect(hwnd, null(), 0);
         return;

@@ -22,19 +22,23 @@ pub fn night_text() -> String {
 }
 
 /// Switches the filter: the helper starts (and starts with Windows) while it is on, and puts the colours back when it is off.
-pub fn set_night(k: u32) {
-    sys::set_hkcu_dword(NIGHT, "Kelvin", k);
+pub fn set_night(k: u32) -> bool {
+    let mut ok = sys::set_hkcu_dword(NIGHT, "Kelvin", k);
     if k > 0 {
         // the strength chosen last: the bar's Night light tile turns the filter back on at it, not at a fixed 4800 K
-        sys::set_hkcu_dword(NIGHT, "LastKelvin", k);
-        if let Ok(exe) = std::env::current_exe() {
-            sys::set_hkcu_string(RUN, "WinRustNightLight", &format!("\"{}\" --nightlight", exe.display()));
-            use std::os::windows::process::CommandExt;
-            let _ = std::process::Command::new(exe).arg("--nightlight").creation_flags(0x0800_0000).spawn();
+        ok &= sys::set_hkcu_dword(NIGHT, "LastKelvin", k);
+        match std::env::current_exe() {
+            Ok(exe) => {
+                ok &= sys::set_hkcu_string(RUN, "WinRustNightLight", &format!("\"{}\" --nightlight", exe.display()));
+                use std::os::windows::process::CommandExt;
+                ok &= std::process::Command::new(exe).arg("--nightlight").creation_flags(0x0800_0000).spawn().is_ok();
+            }
+            Err(_) => ok = false,
         }
     } else {
-        sys::set_hkcu_string(RUN, "WinRustNightLight", "");
+        ok &= sys::set_hkcu_string(RUN, "WinRustNightLight", "");
     }
+    ok
 }
 
 /// Red, green and blue gains (0..=1) of a colour temperature (Tanner Helland's approximation, relative to a 6500 K screen).

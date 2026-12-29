@@ -17,7 +17,6 @@ thread_local! {
     static WPE_HOST: Cell<isize> = const { Cell::new(0) };
     static WPE_WALL: Cell<isize> = const { Cell::new(0) };
     pub(super) static WPE_ADOPTED: Cell<isize> = const { Cell::new(0) }; // the wallpaper host reparented under rs-desktop
-    static WPE_CLEAR_TICK: Cell<u32> = const { Cell::new(0) };
 }
 
 const WS_EX_NOACTIVATE_U: u32 = 0x0800_0000;
@@ -116,11 +115,11 @@ pub(super) unsafe fn ensure_wpe_pair() {
             if GetWindow(host, GW_HWNDNEXT) != wall {
                 place_wpe_pair_bottom(host, wall);
             }
-            // Re-assert clear ULW alpha-0 surfaces at most once every 2 s while waiting for adoption, in case WE's attach
-            // code touched layered attributes on the WorkerW pair.
-            let now = windows_sys::Win32::System::SystemInformation::GetTickCount();
-            if now.wrapping_sub(WPE_CLEAR_TICK.get()) > 2000 {
-                WPE_CLEAR_TICK.set(now);
+            // Re-assert clear ULW alpha-0 surfaces only if something stripped the layered style: repainting
+            // both full-screen anchors every 2 s taxed every desktop without Wallpaper Engine, and
+            // place_wpe_pair_bottom already paints whenever the pair is (re)placed.
+            let layered = |w: HWND| GetWindowLongW(w, GWL_EXSTYLE) as u32 & WS_EX_LAYERED != 0;
+            if !layered(host) || !layered(wall) {
                 paint_wpe_transparent(host);
                 paint_wpe_transparent(wall);
             }

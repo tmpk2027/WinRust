@@ -108,10 +108,12 @@ pub fn themes() -> Vec<Theme> {
     read_file("themes.txt").unwrap_or_default().trim_start_matches('\u{FEFF}').lines().filter_map(Theme::parse).collect()
 }
 
-pub fn save_themes(t: &[Theme]) {
-    if write_file("themes.txt", &t.iter().map(|t| t.line() + "\n").collect::<String>()).is_ok() && windows_looks::reload() {
+pub fn save_themes(t: &[Theme]) -> bool {
+    let ok = write_file("themes.txt", &t.iter().map(|t| t.line() + "\n").collect::<String>()).is_ok();
+    if ok && windows_looks::reload() {
         broadcast();
     }
+    ok
 }
 
 /// The saved looks as text: one look per line, the same lines `themes.txt` carries — what an export writes and

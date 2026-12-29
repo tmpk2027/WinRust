@@ -133,10 +133,10 @@ fn task_view_defers_to_explorer_only_on_the_default() {
     assert!(!matches_task_view(&table, sc::MOD_WIN, TAB, false));
 }
 
-/// Win+A / Win+N / Win+P panels (quick settings, notifications, project): Explorer's while it runs and the binding
+/// Win+A / Win+N / Win+P / Win+B panels (quick settings, notifications, project, tray): Explorer's while it runs and the binding
 /// is the default, ours without it or on a remap. Returns the panel's own key for the WIN_PANEL message.
 pub(super) fn match_panel(table: &sc::Table, mods: u32, vk: u32, explorer_up: bool) -> Option<u32> {
-    [(Action::BarQuickSettings, 0x41), (Action::BarNotifications, 0x4E), (Action::BarProject, 0x50)]
+    [(Action::BarQuickSettings, 0x41), (Action::BarNotifications, 0x4E), (Action::BarProject, 0x50), (Action::BarTrayFocus, 0x42)]
         .into_iter()
         .find_map(|(act, panel)| {
             let configured = table[act as usize];
@@ -147,7 +147,7 @@ pub(super) fn match_panel(table: &sc::Table, mods: u32, vk: u32, explorer_up: bo
 #[test]
 fn panels_defer_to_explorer_only_on_the_default() {
     let mut table = sc::ALL.map(|a| a.default());
-    for key in [0x41, 0x4E, 0x50] {
+    for key in [0x41, 0x4E, 0x50, 0x42] {
         assert_eq!(match_panel(&table, sc::MOD_WIN, key, false), Some(key));
         assert_eq!(match_panel(&table, sc::MOD_WIN, key, true), None, "Explorer's panel");
         assert_eq!(match_panel(&table, sc::MOD_WIN | sc::MOD_SHIFT, key, false), None);

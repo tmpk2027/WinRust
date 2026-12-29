@@ -124,7 +124,8 @@ fn main() {
     // the bar's quick settings tile switches the same filter as the Display page
     if let [_, cmd, k] = &args[..] {
         if cmd == "--nightset" {
-            return ext::set_night(k.parse().unwrap_or(0));
+            ext::set_night(k.parse().unwrap_or(0));
+            return;
         }
     }
     let arg1 = args.get(1).map(String::as_str);

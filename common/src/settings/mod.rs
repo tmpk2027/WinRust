@@ -136,10 +136,10 @@ pub fn native() -> bool {
     native_marker().is_some_and(|f| f.exists())
 }
 
-pub fn set_native(on: bool) {
-    if let Some(f) = native_marker() {
-        let _ = if on { std::fs::write(f, "1") } else { std::fs::remove_file(f) };
-    }
+pub fn set_native(on: bool) -> bool {
+    native_marker().is_some_and(|f| {
+        if on { std::fs::write(&f, "1").is_ok() } else { std::fs::remove_file(&f).is_ok() || !f.exists() }
+    })
 }
 
 /// The `ms-settings:` address of a rust-settings page: what "Open in Windows Settings" opens for it.

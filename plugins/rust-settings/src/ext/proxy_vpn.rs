@@ -31,9 +31,9 @@ pub fn valid_pac(s: &str) -> bool {
 
 /// Saves the proxy address (or the script address) and tells running programs to read the settings again.
 pub fn set_proxy(pac: bool, v: &str) -> bool {
-    let ok = sys::set_hkcu_string(INET, if pac { "AutoConfigURL" } else { "ProxyServer" }, v);
+    let mut ok = sys::set_hkcu_string(INET, if pac { "AutoConfigURL" } else { "ProxyServer" }, v);
     if ok && !pac && !v.is_empty() {
-        sys::set_hkcu_dword(INET, "ProxyEnable", 1);
+        ok = sys::set_hkcu_dword(INET, "ProxyEnable", 1);
     }
     proxy_changed();
     ok

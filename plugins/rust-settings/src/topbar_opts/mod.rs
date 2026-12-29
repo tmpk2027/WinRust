@@ -176,9 +176,8 @@ pub(super) fn clock_format() -> ClockFormat {
 }
 
 pub(super) fn set_clock_format(f: ClockFormat) {
-    if let Some(d) = appdata_dir() {
-        let _ = std::fs::write(d.join("bar-clock.txt"), f.encode());
-    }
+    let ok = appdata_dir().is_some_and(|d| std::fs::write(d.join("bar-clock.txt"), f.encode()).is_ok());
+    if !ok { crate::note(t!("Не удалось сохранить формат часов", "Could not save the clock format", zh: "时钟格式保存失败", tw: "時鐘格式儲存失敗").into()); }
     reload_topbar(0);
 }
 

@@ -80,7 +80,7 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
         crate::widgets::SCREENTIME if left => crate::widgets::open_island_file(2),
         crate::widgets::WALLPAPER if left => crate::widgets::cycle_wallpaper(),
         CLOCK | BELL if left => fly::toggle_click(fly::Kind::Cal), // the notifications are under the calendar
-        CLOCK => clock_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), CLOCK)), // right click: date and time and notifications (#126)
+        CLOCK | BELL => clock_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), CLOCK)), // right click: date and time and notifications (#126)
         SHOWDESK if left => winrust_common::desktop::toggle(),
         POW_R | POW_S | POW_H if left => power_click(h),
         POW_R => restart_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), POW_R)),
@@ -95,7 +95,7 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
         }
         // WinRust Settings, as asked (#852); the bar's own settings are on right-click. Without it: the bar's.
         TOOLS if left => fly::toggle_click(fly::Kind::Tools),
-        TOOLS => {}
+        TOOLS => fly::toggle_click(fly::Kind::Tools), // right click too: no dead button
         // left click toggles like an app button: in front -> minimize, minimized/behind -> raise, none -> open
         GEAR if left => match winrust_settings().map(|exe| toggle_or_launch(&exe)) {
             Some(true) => {}

@@ -26,12 +26,18 @@ pub(super) fn with_kv_line(text: &str, key: &str, val: &str) -> String {
     res
 }
 
-fn open_notepad(name: &str, template: &str) {
-    let Some(dir) = appdata_dir() else { return };
+fn open_notepad(name: &str, template: &str) -> Option<String> {
+    let fail = || Some(t!("Не удалось открыть файл в Блокноте", "Could not open the file in Notepad", zh: "无法用记事本打开该文件", tw: "無法用記事本開啟該檔案").into());
+    let Some(dir) = appdata_dir() else { return fail() };
     let path = dir.join(name);
-    if !path.is_file() { let _ = std::fs::write(&path, template); }
+    if !path.is_file() && std::fs::write(&path, template).is_err() { return fail(); }
     let notepad = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_default()).join(r"System32\notepad.exe");
-    let _ = winrust_common::launch::executable_args(&notepad, &[&path.to_string_lossy()]);
+    if winrust_common::launch::executable_args(&notepad, &[&path.to_string_lossy()]) { None } else { fail() }
+}
+
+/// Removing a settings file counts as done when it is already gone.
+fn remove_ok(f: &std::path::Path) -> bool {
+    std::fs::remove_file(f).is_ok() || !f.exists()
 }
 
 pub(crate) fn extra_flag_state(id: u8) -> Option<bool> {
@@ -57,8 +63,8 @@ pub(crate) fn extra_toggle_flag(id: u8) {
         62 => st::set_tray_all(!st::tray_all()),
         63 => st::set_alttab_per_monitor(!st::alttab_per_monitor()),
         64 => st::set_floating(!st::floating()),
-        65 => winrust_common::settings::set_native(!winrust_common::settings::native()),
-        66 => winrust_common::desktop::set_primary_only(!winrust_common::desktop::primary_only()),
+        65 => if !winrust_common::settings::set_native(!winrust_common::settings::native()) { crate::note(t!("Не удалось сохранить настройку", "Could not save the setting", zh: "设置保存失败", tw: "設定儲存失敗").into()); },
+        66 => if !winrust_common::desktop::set_primary_only(!winrust_common::desktop::primary_only()) { crate::note(t!("Не удалось сохранить настройку", "Could not save the setting", zh: "设置保存失败", tw: "設定儲存失敗").into()); },
         67 => write_opt("topbar-no-power.txt", (read_opt("topbar-no-power.txt") == 0) as u32, 0),
         68 => write_opt("topbar-primary-only.txt", (read_opt("topbar-primary-only.txt") == 0) as u32, 0),
         69 => write_opt("topbar-stick.txt", (read_opt("topbar-stick.txt") == 0) as u32, 0),
@@ -97,18 +103,23 @@ pub(super) fn extra_choose(id: u8, i: usize) -> bool {
 pub(crate) fn run_action(hwnd: HWND, id: u8) -> Option<String> {
     match id {
         0 => {
-            if let Some(d) = appdata_dir() { let _ = std::fs::remove_file(d.join("topbar-barmenu.txt")); }
+            if !appdata_dir().is_some_and(|d| remove_ok(&d.join("topbar-barmenu.txt"))) {
+                return Some(t!("Не удалось сбросить меню панели", "Could not reset the bar menu", zh: "任务栏菜单重置失败", tw: "工作列選單重設失敗").into());
+            }
             Some(t!("Меню панели сброшено к порядку Windows 10", "Bar menu reset to Windows 10 order", zh: "任务栏菜单已恢复 Windows 10 顺序", tw: "工作列選單已恢復 Windows 10 順序", es: "Menú de la barra restablecido al orden de Windows 10", ja: "バーメニューを Windows 10 の順序に戻しました", pt: "Menu da barra restaurado para a ordem do Windows 10", uk: "Меню панелі скинуто до порядку Windows 10", fr: "Menu de la barre remis dans l’ordre de Windows 10", de: "Leistenmenü auf Windows-10-Reihenfolge zurückgesetzt", tr: "Çubuk menüsü Windows 10 sırasına döndürüldü").into())
         }
-        2 => { open_notepad("topbar-shot.txt", SHOT_TEMPLATE); None }
-        3 => { open_notepad("topbar-hide-tray-icons.txt", HIDE_TRAY_TEMPLATE); None }
+        2 => open_notepad("topbar-shot.txt", SHOT_TEMPLATE),
+        3 => open_notepad("topbar-hide-tray-icons.txt", HIDE_TRAY_TEMPLATE),
         30..=45 => { super::barmenu_ui::restore((id - 30) as usize); None }
         4 => {
             if let Some(folder) = sys::pick_folder(hwnd) {
-                if let Some(d) = appdata_dir() {
+                let ok = appdata_dir().is_some_and(|d| {
                     let f = d.join("topbar-shot.txt");
                     let cur = std::fs::read_to_string(&f).unwrap_or_else(|_| SHOT_TEMPLATE.into());
-                    let _ = std::fs::write(&f, with_kv_line(&cur, "folder", &folder));
+                    std::fs::write(&f, with_kv_line(&cur, "folder", &folder)).is_ok()
+                });
+                if !ok {
+                    return Some(t!("Не удалось сохранить папку снимков", "Could not save the screenshot folder", zh: "截图文件夹保存失败", tw: "截圖資料夾儲存失敗").into());
                 }
                 return Some(tf!("Папка снимков: {}", "Screenshot folder: {}", zh: "截图文件夹：{}", tw: "截圖資料夾：{}", es: "Carpeta de capturas: {}", ja: "保存先: {}", pt: "Pasta de capturas: {}", uk: "Тека знімків: {}", fr: "Dossier des captures d’écran : {}", de: "Ordner für Bildschirmfotos: {}", tr: "Ekran görüntüsü klasörü: {}", folder));
             }
@@ -119,12 +130,15 @@ pub(crate) fn run_action(hwnd: HWND, id: u8) -> Option<String> {
             if list.len() >= 16 { return Some(t!("Сохранено уже 16 видов — удалите один", "16 looks already saved — remove one first", zh: "已保存 16 个外观，请先删除一个", tw: "已儲存 16 個外觀，請先刪除一個").into()); }
             let n = (1..).find(|&k| !list.iter().any(|t| t.name == format!("Look {k}"))).unwrap_or(1);
             list.push(st::Theme::current(&format!("Look {n}")));
-            st::save_themes(&list);
+            if !st::save_themes(&list) {
+                return Some(t!("Не удалось сохранить вид", "Could not save the look", zh: "外观保存失败", tw: "外觀儲存失敗").into());
+            }
             Some(tf!("Вид сохранён: Look {}", "Saved look: Look {}", zh: "已保存外观：Look {}", tw: "已儲存外觀：Look {}", es: "Aspecto guardado: Look {}", ja: "外観を保存しました: Look {}", pt: "Aparência salva: Look {}", uk: "Вигляд збережено: Look {}", fr: "Apparence enregistrée : Apparence {}", de: "Design gespeichert: Design {}", tr: "Görünüm kaydedildi: Görünüm {}", n))
         }
         6 => {
+            let mut failed = appdata_dir().is_none();
             if let Some(d) = appdata_dir() {
-                for &(_, f, _) in FLAGS { let _ = std::fs::remove_file(d.join(f)); }
+                for &(_, f, _) in FLAGS { failed |= !remove_ok(&d.join(f)); }
                 for f in [
                     "topbar-island.txt", "topbar-island-quiet.txt", "topbar-island-notch.txt", "topbar-island-rest.txt",
                     "topbar-island-slim.txt", "topbar-island-keep-open.txt", "topbar-island-alert-size.txt", "topbar-island-speed.txt",
@@ -141,7 +155,7 @@ pub(crate) fn run_action(hwnd: HWND, id: u8) -> Option<String> {
                     "topbar-hot-corner-tl.txt", "topbar-hot-corner-tr.txt", "topbar-hot-corner-bl.txt",
                     "topbar-hot-corner-br.txt", "topbar-hot-corner-delay.txt", "topbar-break-remind.txt", "topbar-wallpaper-rotate.txt", "topbar-genie-minimize.txt", "topbar-no-run-grow.txt", "topbar-no-movable-bar.txt", "topbar-minimized-thumbs.txt", "topbar-search-chips.txt", "topbar-show-tray-dupes.txt", "topbar-system-icons.txt", "topbar-text-expand.txt", "topbar-flat.txt", "topbar-key-remap.txt", "topbar-island-home-off.txt", "topbar-island-code-off.txt", "topbar-widget-weather.txt", "topbar-widget-todo.txt", "topbar-widget-day.txt", "topbar-widget-countdown.txt", "topbar-widget-ai.txt", "topbar-widget-github.txt", "topbar-widget-screentime.txt", "topbar-widget-wallpaper.txt", "topbar-widget-disk.txt", "topbar-second-no-widgets.txt", "topbar-alttab-pointer.txt", "topbar-record-mic.txt",
                 ] {
-                    let _ = std::fs::remove_file(d.join(f));
+                    failed |= !remove_ok(&d.join(f));
                 }
             }
             st::reset_all();
@@ -150,6 +164,9 @@ pub(crate) fn run_action(hwnd: HWND, id: u8) -> Option<String> {
                 return Some(t!("Не удалось сбросить часть модификаций", "Some enhancements could not be reset", tw: "部分增強功能無法重設", fr: "Certaines améliorations n’ont pas pu être réinitialisées", de: "Einige Erweiterungen konnten nicht zurückgesetzt werden", tr: "Bazı iyileştirmeler sıfırlanamadı").into());
             }
             reload_topbar(0);
+            if failed {
+                return Some(t!("Часть настроек не удалось сбросить", "Some settings could not be reset", zh: "部分设置重置失败", tw: "部分設定重設失敗").into());
+            }
             Some(t!("Настройки панели сброшены", "Topbar settings reset to defaults", zh: "任务栏设置已恢复默认", tw: "工作列設定已恢復預設", es: "Configuración restablecida", ja: "設定を既定値に戻しました", pt: "Configurações restauradas", uk: "Налаштування панелі скинуто", fr: "Réglages de Topbar réinitialisés", de: "Topbar-Einstellungen zurückgesetzt", tr: "Topbar ayarları varsayılana döndürüldü").into())
         }
         10..=25 => {

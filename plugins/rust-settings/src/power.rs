@@ -108,10 +108,8 @@ pub fn plans() -> (Vec<String>, Option<usize>) {
     (all.iter().map(name_of).collect(), cur)
 }
 
-pub fn set_plan(i: usize) {
-    if let Some(g) = schemes().get(i) {
-        unsafe { PowerSetActiveScheme(null_mut(), g) };
-    }
+pub fn set_plan(i: usize) -> bool {
+    schemes().get(i).is_some_and(|g| unsafe { PowerSetActiveScheme(null_mut(), g) == ERROR_SUCCESS })
 }
 
 /// The kind of plan the active one is or was made from: 0 power saver, 1 high performance, 2 balanced.
@@ -193,10 +191,8 @@ pub fn timeouts(t: Timeout) -> (Vec<String>, Option<usize>) {
 }
 
 /// Sets the timeout to entry `i` of `timeouts()`, for the current power source.
-pub fn set_timeout(t: Timeout, i: usize) {
-    if let Some(&v) = STEPS.get(i) {
-        write_value(ids(t), on_battery(), v);
-    }
+pub fn set_timeout(t: Timeout, i: usize) -> bool {
+    STEPS.get(i).is_some_and(|&v| write_value(ids(t), on_battery(), v))
 }
 
 fn write_value((sub, set): (&GUID, &GUID), battery: bool, value: u32) -> bool {

@@ -5,7 +5,7 @@
 
 use crate::sys::{self, wide};
 use std::{cell::RefCell, collections::HashMap, ptr::null_mut};
-use windows_sys::Win32::{Foundation::ERROR_SUCCESS, System::Registry::*};
+use windows_sys::Win32::{Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS}, System::Registry::*};
 
 const BLOCKED: &str = r"Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Blocked";
 const ROOTS: [&str; 6] = ["*", "AllFilesystemObjects", "Directory", r"Directory\Background", "Folder", "Drive"];
@@ -127,14 +127,14 @@ pub fn entries() -> Vec<Entry> {
     out
 }
 
-pub fn set(clsid: &str, on: bool) {
+pub fn set(clsid: &str, on: bool) -> bool {
     unsafe {
         if on {
-            RegDeleteKeyValueW(HKEY_CURRENT_USER, wide(BLOCKED).as_ptr(), wide(clsid).as_ptr());
+            let rc = RegDeleteKeyValueW(HKEY_CURRENT_USER, wide(BLOCKED).as_ptr(), wide(clsid).as_ptr());
+            rc == ERROR_SUCCESS || rc == ERROR_FILE_NOT_FOUND
         } else {
             let data = wide("WinRust");
-            let rc = RegSetKeyValueW(HKEY_CURRENT_USER, wide(BLOCKED).as_ptr(), wide(clsid).as_ptr(), REG_SZ, data.as_ptr() as _, (data.len() * 2) as u32);
-            debug_assert_eq!(rc, ERROR_SUCCESS);
+            RegSetKeyValueW(HKEY_CURRENT_USER, wide(BLOCKED).as_ptr(), wide(clsid).as_ptr(), REG_SZ, data.as_ptr() as _, (data.len() * 2) as u32) == ERROR_SUCCESS
         }
     }
 }

@@ -141,20 +141,24 @@ pub(crate) unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
         }
         (Op::OutDev | Op::InDev, _) => {
             if let Some(d) = audio::devices(matches!(op, Op::InDev)).get(i) {
-                audio::set_default(&d.id);
+                if !audio::set_default(&d.id) {
+                    note(t!("Не удалось сменить звуковое устройство", "Could not change the audio device", zh: "无法更改音频设备", tw: "無法變更音訊裝置").into());
+                }
             }
         }
         (Op::AppOut(pid), _) if !audio::app_out::choose(pid, i) => note(t!("Не удалось сменить устройство вывода программы.", "Could not change the app's output device.", ja: "アプリの出力デバイスを変更できませんでした。", pt: "Não foi possível mudar o dispositivo de saída do app.", zh: "无法更改该应用的输出设备。", es: "No se pudo cambiar el dispositivo de salida de la aplicación.", de: "Das Ausgabegerät der App konnte nicht geändert werden.", fr: "Impossible de changer le périphérique de sortie de l’application.", tr: "Uygulamanın çıkış aygıtı değiştirilemedi.", tw: "無法變更該應用程式的輸出裝置。", ko: "앱의 출력 장치를 변경할 수 없습니다.", uk: "Не вдалося змінити пристрій виводу програми.").to_string()),
-        (Op::Night, _) => ext::set_night(ext::NIGHT_STEPS.get(i).copied().unwrap_or(0)),
+        (Op::Night, _) if !ext::set_night(ext::NIGHT_STEPS.get(i).copied().unwrap_or(0)) => note(t!("Не удалось изменить ночной свет", "Could not change Night light", zh: "无法更改夜间模式", tw: "無法變更夜間模式").into()),
         (Op::Plan, _) => {
-            power::set_plan(i);
+            if !power::set_plan(i) {
+                note(t!("Не удалось сменить план питания", "Could not change the power plan", zh: "无法更改电源计划", tw: "無法變更電源計畫").into());
+            }
             unsafe { refresh_page(hwnd) }; // the plan decides whether a power mode can be chosen
         }
         (Op::PowerMode, _) if !power_mode::choose(i) => note(t!("Не удалось изменить режим питания.", "Could not change the power mode.", ja: "電源モードを変更できませんでした。", pt: "Não foi possível alterar o modo de energia.", zh: "无法更改电源模式。", cs: "Režim napájení se nepodařilo změnit.", es: "No se pudo cambiar el modo de energía.", de: "Der Energiemodus konnte nicht geändert werden.", fr: "Impossible de changer le mode d’alimentation.", tr: "Güç modu değiştirilemedi.", tw: "無法變更電源模式。", ko: "전원 모드를 변경할 수 없습니다.", uk: "Не вдалося змінити режим живлення.").into()),
         (Op::Lid { battery, actions }, _) if !actions.apply(battery, i) => note(t!("Не удалось изменить действие при закрытии крышки.", "Could not apply the lid close action.", ja: "カバーを閉じたときの動作を適用できませんでした。", pt: "Não foi possível aplicar a ação ao fechar a tampa.", cs: "Akci při zavření víka se nepodařilo použít.", es: "No se pudo aplicar la acción al cerrar la tapa.", de: "Die Aktion beim Zuklappen konnte nicht angewendet werden.", tr: "Kapak kapatma eylemi uygulanamadı.", tw: "無法套用闔上蓋子時的動作。", ko: "덮개를 닫을 때의 동작을 적용할 수 없습니다.", zh: "无法应用合上盖子时的操作。", fr: "Impossible d’appliquer l’action à la fermeture du capot.", uk: "Не вдалося змінити дію під час закриття кришки.").into()),
         (Op::SaverAt, _) if !power::set_saver_at(i) => note(t!("Не удалось изменить порог экономии энергии.", "Could not change the energy saver level.", ja: "省エネをオンにするバッテリー残量を変更できませんでした。", pt: "Não foi possível alterar o nível da economia de energia.", cs: "Úroveň pro spořič energie se nepodařilo změnit.", es: "No se pudo cambiar el nivel del modo ahorro.", de: "Der Akkustand für den Energiesparmodus konnte nicht geändert werden.", tr: "Enerji tasarrufu düzeyi değiştirilemedi.", tw: "無法變更省電模式的電量門檻。", ko: "에너지 절약 모드의 배터리 수준을 변경할 수 없습니다.", zh: "无法更改节能模式的电量阈值。", fr: "Impossible de modifier le seuil de l’économiseur d’énergie.", uk: "Не вдалося змінити рівень для енергозбереження.").into()),
-        (Op::Screen, _) => power::set_timeout(power::Timeout::Screen, i),
-        (Op::Sleep, _) => power::set_timeout(power::Timeout::Sleep, i),
+        (Op::Screen, _) if !power::set_timeout(power::Timeout::Screen, i) => note(t!("Не удалось изменить время отключения экрана", "Could not change the screen-off time", zh: "无法更改息屏时间", tw: "無法變更螢幕關閉時間").into()),
+        (Op::Sleep, _) if !power::set_timeout(power::Timeout::Sleep, i) => note(t!("Не удалось изменить время сна", "Could not change the sleep time", zh: "无法更改睡眠时间", tw: "無法變更睡眠時間").into()),
         _ => {}
     }
 }

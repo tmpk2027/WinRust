@@ -122,15 +122,13 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
         WM_ERASEBKGND => theme::erase(hwnd, wp as HDC),
         WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX | WM_CTLCOLORSTATIC => theme::ctl_color(wp as HDC, msg),
         WM_COMMAND => {
-            let id = wp & 0xffff;
+            let id = if wp & 0xffff == 3 && (wp >> 16) & 0xffff == 2 { ID_INSTALL } else { wp & 0xffff }; // double-click a result = Install
             match id {
                 ID_SEARCH => {
                     let mut buf = [0u16; 256];
                     let n = GetWindowTextW(SEARCH_BOX, buf.as_mut_ptr(), 256);
                     let query = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
-                    if query.trim().is_empty() {
-                        return 0;
-                    }
+                    if query.trim().is_empty() { set_status("Type an app name first, then press Search"); return 0; }
                     set_status("Searching…");
                     let target = hwnd as isize;
                     std::thread::spawn(move || {

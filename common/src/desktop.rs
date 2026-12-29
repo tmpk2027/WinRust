@@ -237,18 +237,16 @@ pub fn primary_only() -> bool {
     primary_marker().is_some_and(|f| marked(&f))
 }
 
-pub fn set_primary_only(on: bool) {
-    if let Some(f) = primary_marker() {
-        mark(&f, on);
-    }
+pub fn set_primary_only(on: bool) -> bool {
+    primary_marker().is_some_and(|f| mark(&f, on))
 }
 
 fn marked(f: &Path) -> bool {
     f.exists()
 }
 
-fn mark(f: &Path, on: bool) {
-    let _ = if on { std::fs::write(f, "1") } else { std::fs::remove_file(f) };
+fn mark(f: &Path, on: bool) -> bool {
+    if on { std::fs::write(f, "1").is_ok() } else { std::fs::remove_file(f).is_ok() || !f.exists() }
 }
 
 /// What the Show desktop shortcut runs: every monitor, or the primary one only.

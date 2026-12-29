@@ -186,7 +186,9 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
                 }
             }
             Some(Act::Menu(clsid, on)) => {
-                menu::set(&clsid, on);
+                if !menu::set(&clsid, on) {
+                    note(t!("Не удалось изменить расширение меню", "Could not change the menu extension", zh: "右键菜单扩展修改失败", tw: "右鍵選單擴充修改失敗").into());
+                }
                 refresh_page(hwnd);
             }
             Some(Act::Wifi(n)) => wifi_click(hwnd, n),

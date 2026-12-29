@@ -1,3 +1,4 @@
+mod hang;
 mod saver;
 mod watchdog;
 
@@ -10,8 +11,8 @@ fn main() {
             unsafe {
                 use windows_sys::Win32::{Foundation::{ERROR_ALREADY_EXISTS, GetLastError}, System::Threading::CreateMutexW};
                 let name: Vec<u16> = "Local\\reshell-hotkeys\0".encode_utf16().collect();
-                CreateMutexW(std::ptr::null(), 0, name.as_ptr());
-                if GetLastError() == ERROR_ALREADY_EXISTS { std::process::exit(0); }
+                let mutex = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
+                if mutex.is_null() || GetLastError() == ERROR_ALREADY_EXISTS { std::process::exit(0); }
             }
             detach_console(); // console exe, but the watchdog needs no window
             watchdog::run(); // brings the taskbar back if topbar dies (global Win+ hotkeys live in topbar's elevated hook)

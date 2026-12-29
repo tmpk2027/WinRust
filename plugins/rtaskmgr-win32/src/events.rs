@@ -3,13 +3,17 @@ use native_windows_gui as nwg;
 use std::rc::Rc;
 use winapi::um::winuser::*;
 
-fn sync_hotkey(hwnd: winapi::shared::windef::HWND) {
+/// True when the hotkey is registered (or disabled on purpose). On failure a retry timer keeps
+/// trying every 30 s, so freeing the key elsewhere revives it without a restart.
+fn sync_hotkey(hwnd: winapi::shared::windef::HWND) -> bool {
     use winrust_common::shortcuts::{get, Action};
     unsafe { UnregisterHotKey(hwnd, 1) };
     let s = get(Action::TaskmgrToggle);
-    if !s.is_none() {
-        unsafe { RegisterHotKey(hwnd, 1, s.mods | 0x4000 /* MOD_NOREPEAT */, s.vk) };
+    let ok = s.is_none() || unsafe { RegisterHotKey(hwnd, 1, s.mods | 0x4000 /* MOD_NOREPEAT */, s.vk) != 0 };
+    unsafe {
+        if ok { KillTimer(hwnd, 78); } else { SetTimer(hwnd, 78, 30_000, None); }
     }
+    ok
 }
 
 fn xy(l: isize) -> (i32, i32) {
@@ -20,7 +24,9 @@ fn xy(l: isize) -> (i32, i32) {
 pub(crate) fn run_loop(app: Rc<App>, show: bool) {
     // global hotkey (default Ctrl+Alt+T), changeable in rust-shortcuts
     let hwnd = app.win.handle.hwnd().unwrap();
-    sync_hotkey(hwnd);
+    if !sync_hotkey(hwnd) {
+        app.toast(winrust_common::t!("Горячая клавиша диспетчера задач занята другой программой; повторю через 30 секунд", "The Task Manager hotkey is taken by another program; retrying every 30 seconds", zh: "任务管理器快捷键被其他程序占用，每 30 秒重试一次", tw: "工作管理員快速鍵被其他程式占用，每 30 秒重試一次"));
+    }
     winrust_common::shortcuts::allow_broadcast(hwnd as _); // this window may be elevated
 
     // второй запуск присылает это сообщение: показать окно вместо второго диспетчера задач
@@ -163,6 +169,10 @@ pub(crate) fn run_loop(app: Rc<App>, show: bool) {
                 a.on_tip_timer(hwnd);
                 Some(0)
             }
+            WM_TIMER if w == 78 => {
+                sync_hotkey(hwnd); // the hotkey was taken; keep retrying until it frees up
+                Some(0)
+            }
             WM_CTLCOLOREDIT => unsafe {
                 // поле поиска: цвета как у плашки в шапке
                 let th = a.ui.borrow().th;
@@ -172,7 +182,9 @@ pub(crate) fn run_loop(app: Rc<App>, show: bool) {
             },
             m if m == winrust_common::shortcuts::msg() => {
                 winrust_common::shortcuts::reload();
-                sync_hotkey(hwnd);
+                if !sync_hotkey(hwnd) {
+                    a.toast(winrust_common::t!("Горячая клавиша диспетчера задач занята другой программой; повторю через 30 секунд", "The Task Manager hotkey is taken by another program; retrying every 30 seconds", zh: "任务管理器快捷键被其他程序占用，每 30 秒重试一次", tw: "工作管理員快速鍵被其他程式占用，每 30 秒重試一次"));
+                }
                 a.invalidate();
                 Some(0)
             }

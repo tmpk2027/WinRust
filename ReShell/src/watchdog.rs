@@ -5,7 +5,8 @@
 //! dying is given up after `MAX_RESTARTS` tries in a row, so a bar that crashes on start cannot loop forever; the taskbar
 //! then stays. What each try did goes to `%LOCALAPPDATA%\reshell\log.txt`.
 use std::{io::{self, Write}, os::windows::process::CommandExt, path::Path, process::{Command, ExitStatus}, thread, time::Duration};
-use windows_sys::Win32::{Foundation::{CloseHandle, HANDLE, STILL_ACTIVE}, System::{SystemInformation::GetLocalTime, Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION}}, UI::WindowsAndMessaging::{FindWindowW, GetWindowThreadProcessId, IsWindowVisible}};
+use windows_sys::Win32::{Foundation::{CloseHandle, HANDLE, STILL_ACTIVE}, System::{SystemInformation::GetLocalTime, Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess}}, UI::WindowsAndMessaging::{FindWindowW, GetWindowThreadProcessId, IsHungAppWindow, IsWindowVisible}};
+use crate::hang::{HangAct, HangGuard};
 
 const MAX_RESTARTS: u32 = 3;
 const STABLE_CHECKS: u32 = 12; // ~60 s of a running bar: it was a one-off crash, the tries start over
@@ -108,6 +109,7 @@ impl Guard {
 
 pub fn run() {
     let mut g = Guard::default();
+    let (mut bar_hang, mut desk_hang) = (HangGuard::default(), HangGuard::default());
     let mut seen: Option<BarProcess> = None;
     loop {
         thread::sleep(Duration::from_secs(5));
@@ -117,6 +119,21 @@ pub fn run() {
             unsafe { GetWindowThreadProcessId(bar, &mut pid) };
             if seen.as_ref().map(|p| p.pid) != Some(pid) {
                 seen = BarProcess::open(pid);
+            }
+        }
+        // a hung bar or desktop never dies on its own: kill and restart it, or fall back
+        if let Ok(exe) = std::env::current_exe() {
+            match bar_hang.step(!bar.is_null(), !bar.is_null() && unsafe { IsHungAppWindow(bar) } != 0) {
+                HangAct::Restart => { kill_window(bar); seen = None; log(&format!("topbar hung: killed, {}", recover(&exe.with_file_name("topbar.exe"), End::Unknown, true))); }
+                HangAct::GiveUp => { kill_window(bar); seen = None; log(&format!("topbar keeps hanging: killed, {}", recover(&exe.with_file_name("topbar.exe"), End::Unknown, false))); }
+                HangAct::Nothing => {}
+            }
+            let desk = unsafe { FindWindowW(wide("Progman").as_ptr(), std::ptr::null()) };
+            let ours = !desk.is_null() && window_exe(desk).is_some_and(|e| e.ends_with("rust-explorer.exe"));
+            match desk_hang.step(ours, ours && unsafe { IsHungAppWindow(desk) } != 0) {
+                HangAct::Restart => { kill_window(desk); log(&format!("desktop hung: killed, {}", start_desktop())); }
+                HangAct::GiveUp => { kill_window(desk); log(&format!("desktop keeps hanging: killed, {}", start_explorer())); }
+                HangAct::Nothing => {}
             }
         }
         let broke = broken(!bar.is_null(), !tray.is_null(), !tray.is_null() && unsafe { IsWindowVisible(tray) } != 0);
@@ -133,11 +150,68 @@ pub fn run() {
     }
 }
 
+fn kill_window(w: windows_sys::Win32::Foundation::HWND) {
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(w, &mut pid) };
+    if pid == 0 { return; }
+    let h = unsafe { OpenProcess(PROCESS_TERMINATE, 0, pid) };
+    if !h.is_null() {
+        unsafe { TerminateProcess(h, 1); CloseHandle(h) };
+    }
+}
+
+/// The exe owning a window, lowercased; None when it cannot be read.
+fn window_exe(w: windows_sys::Win32::Foundation::HWND) -> Option<String> {
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(w, &mut pid) };
+    if pid == 0 { return None; }
+    let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if h.is_null() { return None; }
+    let mut buf = [0u16; 520];
+    let mut n = buf.len() as u32;
+    let ok = unsafe { QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut n) } != 0;
+    unsafe { CloseHandle(h) };
+    ok.then(|| String::from_utf16_lossy(&buf[..n as usize]).to_lowercase())
+}
+
+fn start_desktop() -> String {
+    let exe = std::path::PathBuf::from(winrust_common::launch::program_files_dir()).join(r"rust-explorer\rust-explorer.exe");
+    match Command::new(&exe).arg("--desktop").creation_flags(NO_WINDOW).spawn() {
+        Ok(_) => "desktop started again".into(),
+        Err(e) => format!("desktop start failed ({e}), {}", start_explorer()),
+    }
+}
+
+/// The fallback when WinRust's desktop will not stay up: Explorer's own desktop.
+fn start_explorer() -> String {
+    match Command::new(winrust_common::launch::system_program("explorer.exe")).creation_flags(NO_WINDOW).spawn() {
+        Ok(_) => "Explorer started as the fallback desktop".into(),
+        Err(e) => format!("Explorer start failed: {e}"),
+    }
+}
+
 /// One try: the taskbar back, then, with `restart`, the bar. The bar's own logon task (`topbar`, made by the installer) starts
 /// it elevated, as at sign-in, and the user may run their own task without elevation. Without that task (a Run-key install,
 /// user mode) the exe itself, with this process's normal rights. Returns what happened, for the log.
+/// Runs a command with a hard deadline: a hung child must not stall the watchdog loop forever.
+fn status_bounded(cmd: &mut Command, secs: u64) -> io::Result<ExitStatus> {
+    let mut child = cmd.spawn()?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(secs);
+    loop {
+        if let Some(s) = child.try_wait()? {
+            return Ok(s);
+        }
+        if std::time::Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "timed out"));
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
 fn recover(topbar: &Path, end: End, restart: bool) -> String {
-    let restore = Command::new(topbar).arg("--restore").creation_flags(NO_WINDOW).status();
+    let restore = status_bounded(Command::new(topbar).arg("--restore").creation_flags(NO_WINDOW), 15);
     let how = match end {
         End::Crashed(c) => format!("crashed, exit code {c:#X}"),
         End::Stopped(c) => format!("ended, exit code {c:#X}"),
@@ -147,7 +221,7 @@ fn recover(topbar: &Path, end: End, restart: bool) -> String {
     if !restart {
         return format!("{done}, bar left closed");
     }
-    let start = match Command::new(winrust_common::launch::system_program("schtasks")).args(["/run", "/tn", "topbar"]).creation_flags(NO_WINDOW).status() {
+    let start = match status_bounded(Command::new(winrust_common::launch::system_program("schtasks")).args(["/run", "/tn", "topbar"]).creation_flags(NO_WINDOW), 15) {
         Ok(s) if s.success() => "bar started by its task".to_string(),
         task => {
             let exe = Command::new(topbar).creation_flags(NO_WINDOW).spawn(); // detached: the bar outlives this call

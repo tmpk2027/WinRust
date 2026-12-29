@@ -179,11 +179,13 @@ pub(crate) fn set_opt(o: Opt, v: u32) {
     if !bar.is_null() && matches!(o, Opt::DimIdle | Opt::DimStrength | Opt::DimDelay) { unsafe { PostMessageW(bar, DIM_CHANGED, 0, 0); } }
     let dir = std::env::var_os("APPDATA").filter(|d| !d.is_empty()).map(PathBuf::from); // no %APPDATA%: in-memory only, never a bare file name in the working directory
     let f = dir.as_ref().map(|d| d.join(OPTS[o as usize].1));
-    if smooth_default_opt(o) { // keep an explicit 0: deleting it reads as untouched, Smooth re-enables it
-        let _ = opt_touched(o);
-        if let Some(t) = OPT_TOUCHED.get() { t[o as usize].store(true, Relaxed); }
-        if let Some(f) = &f { let _ = winrust_common::style::write_atomic_bytes(f, v.to_string().as_bytes()); }
-    } else if let Some(f) = &f { let _ = if v == 0 { std::fs::remove_file(f) } else { winrust_common::style::write_atomic_bytes(f, v.to_string().as_bytes()) }; }
+    let saved = if smooth_default_opt(o) { // keep an explicit 0: deleting it reads as untouched, Smooth re-enables it
+        let _ = opt_touched(o); if let Some(t) = OPT_TOUCHED.get() { t[o as usize].store(true, Relaxed); }
+        f.as_ref().is_none_or(|f| winrust_common::style::write_atomic_bytes(f, v.to_string().as_bytes()).is_ok())
+    } else if let Some(f) = &f {
+        if v == 0 { std::fs::remove_file(f).is_ok() || !f.exists() } else { winrust_common::style::write_atomic_bytes(f, v.to_string().as_bytes()).is_ok() }
+    } else { true }; // no %APPDATA%: in-memory only, by design
+    if !saved { crate::island::toast(t!("Не удалось сохранить настройку: после перезапуска она вернётся", "Could not save the setting: it will revert after a restart", zh: "设置保存失败，重启后会恢复原样", tw: "設定儲存失敗，重新啟動後會恢復原樣")); }
     if matches!(o, Opt::StartProgram) { start_program::forget(); }
     // The global reset uses the same setting path as the explicit Off choice.
     if matches!(o, Opt::StartRecent) && StartRecentLayout::from_opt(v) == StartRecentLayout::Off {

@@ -27,6 +27,8 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
     }
     // No debounce here: a Win press right after the panel closed (or while it is still fading out) must open it. The bar is
     // WS_EX_NOACTIVATE, so the click that closes the panel never comes back as a second toggle of its own.
+    // Reopening during the fade-out turns the same animation around: resume at its opacity.
+    RESUME.set(ghost_progress(unsafe { now_ms() }));
     close();
     crate::liquid::note("open: start");
     unsafe {
@@ -149,7 +151,9 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             } else {
                 (bar_top_y - if w7 { 0 } else { sc(8) } - h).max(mt + sc(8))
             };
-            let hw = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | if glass { 0 } else { WS_EX_LAYERED }, class.as_ptr(), null(), WS_POPUP, x, if animate { fy + sc(14) } else { fy }, w, h, null_mut(), null_mut(), GetModuleHandleW(null()), null());
+            let resume = RESUME.replace(0.0);
+            let tuck = if animate { (if crate::pop_down() { -1 } else { 1 }) * ((1.0 - resume) * sc(14) as f32) as i32 } else { 0 };
+            let hw = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | if glass { 0 } else { WS_EX_LAYERED }, class.as_ptr(), null(), WS_POPUP, x, fy + tuck, w, h, null_mut(), null_mut(), GetModuleHandleW(null()), null());
             if hw.is_null() { return null_mut(); }
             if quiet {
                 // nothing of it is on screen: the pointer and its wheel go to what is under it
@@ -158,7 +162,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             if glass {
                 crate::mac_glass(hw); // also tells Windows not to round the window: the glass has its own corners
             } else {
-                SetLayeredWindowAttributes(hw, 0, if animate { 0 } else { 255 }, LWA_ALPHA); // starts invisible, anim_step fades it in
+                SetLayeredWindowAttributes(hw, 0, if animate { (resume * 255.0) as u8 } else { 255 }, LWA_ALPHA); // invisible, or where the fade-out left it
             }
             if k == Kind::Start {
                 // accept file drops (an app dragged onto the panel is added to Start); the bar may be elevated, so lift UIPI for them
@@ -174,7 +178,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             }
             FIN.set((x, fy));
             FIN_TOP.set(crate::pop_down());
-            T0.set(now_ms());
+            T0.set(now_ms().saturating_sub(crate::curves::backdate_ms(resume)));
             ICON_WAIT.set(false);
             if !glass {
                 let rgn = if w7 { start_region(w, h) } else { CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(16), rr(16)) };

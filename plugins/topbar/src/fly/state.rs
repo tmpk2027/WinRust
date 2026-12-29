@@ -49,6 +49,9 @@ thread_local! {
     pub(super) static T0: Cell<u64> = const { Cell::new(0) }; // when it started opening
     pub(super) static JUST: RefCell<(String, u64)> = const { RefCell::new((String::new(), 0)) }; // the app pinned last and when: its row pulses
     pub(super) static GHOST: Cell<(HWND, u64, (i32, i32))> = const { Cell::new((null_mut(), 0, (0, 0))) }; // the closing flyout: window, start, position
+    pub(super) static GHOST_FROM: Cell<f32> = const { Cell::new(1.0) }; // its opening progress when the close began (reversing mid-opening)
+    pub(super) static GHOST_TOP: Cell<bool> = const { Cell::new(false) }; // it hung below the bar, so it sinks back up into it
+    pub(super) static RESUME: Cell<f32> = const { Cell::new(0.0) }; // reopening during a fade-out resumes at this progress
     pub(super) static READ_GENERATION: Cell<u64> = const { Cell::new(0) };
     pub(super) static SCAN_NETWORKS: Cell<bool> = const { Cell::new(false) };
     pub(super) static SCAN_SPIN: Cell<u64> = const { Cell::new(0) }; // when the refresh button was pressed

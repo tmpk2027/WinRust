@@ -38,6 +38,8 @@ pub fn close() {
         repaint_bar(); // the search pill drops the typed text
         kill_ghost();
         if winrust_common::motion::enabled() {
+            GHOST_FROM.set(opening_opacity(now_ms())); // caught mid-opening: fade from there, no flash back to opaque
+            GHOST_TOP.set(FIN_TOP.get());
             GHOST.set((h, now_ms(), FIN.get()));
             KillTimer(h, 1);
             KillTimer(h, 2);
@@ -67,7 +69,17 @@ pub(super) fn opening_opacity(now: u64) -> f32 {
     if !winrust_common::motion::enabled() {
         return 1.0; // there at once with Windows' animation effects off
     }
-    crate::curves::ease_out_cubic(now.saturating_sub(T0.get()) as f32 / 220.0)
+    crate::curves::open_progress(now.saturating_sub(T0.get()))
+}
+
+/// The closing flyout's opacity right now, for a reopen that turns the animation around.
+pub(super) fn ghost_progress(now: u64) -> f32 {
+    let (g, gt0, _) = GHOST.get();
+    if g.is_null() || !winrust_common::motion::enabled() {
+        return 0.0;
+    }
+    let from = GHOST_FROM.get();
+    crate::curves::closing_alpha(from, now.saturating_sub(gt0) as f32 / crate::curves::close_ms(from))
 }
 
 /// One frame of a flyout fade: opening rises up from the bar while fading in, closing fades out while sinking back down.
@@ -101,10 +113,15 @@ pub(super) unsafe fn anim_step(hw: HWND) {
         return;
     }
     if hw == g {
-        let t = (now.saturating_sub(gt0) as f32 / 150.0).min(1.0);
+        let from = GHOST_FROM.get();
+        let t = (now.saturating_sub(gt0) as f32 / crate::curves::close_ms(from)).min(1.0);
         let q = crate::curves::ease_in_cubic(t); // leaving accelerates away, as arriving decelerates in
-        SetLayeredWindowAttributes(hw, 0, ((1.0 - q) * 255.0) as u8, LWA_ALPHA);
-        SetWindowPos(hw, null_mut(), gpos.0, gpos.1 + (q * sc(10) as f32) as i32, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        SetLayeredWindowAttributes(hw, 0, (crate::curves::closing_alpha(from, t) * 255.0) as u8, LWA_ALPHA);
+        // sink back into the bar from wherever the opening had reached, toward the bar's own side
+        let start = (1.0 - from) * sc(14) as f32;
+        let off = start + q * (sc(16) as f32 - start);
+        let sign = if GHOST_TOP.get() { -1.0 } else { 1.0 };
+        SetWindowPos(hw, null_mut(), gpos.0, gpos.1 + (sign * off) as i32, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         if t >= 1.0 {
             kill_ghost();
         } else {
@@ -116,9 +133,11 @@ pub(super) unsafe fn anim_step(hw: HWND) {
         let (x, y) = FIN.get();
         // the rise overshoots a pixel or two past its place and settles back (spring feel);
         // opacity above stays on the plain ease-out, never past opaque
-        let rise = crate::curves::ease_out_back(now.saturating_sub(T0.get()) as f32 / 220.0);
-        SetWindowPos(hw, null_mut(), x, y + ((1.0 - rise) * sc(14) as f32) as i32, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-        if now.saturating_sub(T0.get()) >= 220 {
+        let rise = crate::curves::ease_out_back(now.saturating_sub(T0.get()) as f32 / crate::curves::OPEN_MS);
+        // grow out of the bar: start tucked toward the bar's side, spring a touch past, settle
+        let sign = if FIN_TOP.get() { -1.0 } else { 1.0 };
+        SetWindowPos(hw, null_mut(), x, y + (sign * (1.0 - rise) * sc(14) as f32) as i32, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        if now.saturating_sub(T0.get()) as f32 >= crate::curves::OPEN_MS {
             if is_open(Kind::Cal) { hover_calendar(hw); }
             KillTimer(hw, 3);
         } else {
@@ -154,7 +173,7 @@ pub(crate) fn move_over_pill(x: i32) {
             let x = x.min(mon[2] - sc(size(Kind::Start).0) - sc(8)).max(mon[0] + sc(8));
             let y = FIN.get().1;
             FIN.set((x, y));
-            let rise = if crate::mac() || !winrust_common::motion::enabled() { 0 } else { sc(14) };
+            let rise = if crate::mac() || !winrust_common::motion::enabled() { 0 } else if FIN_TOP.get() { -sc(14) } else { sc(14) };
             SetWindowPos(FH.get(), null_mut(), x, y + rise, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         });
     }
@@ -211,7 +230,7 @@ pub(crate) fn toggle_month(cx: i32, top: i32) {
             let x = (cx - w / 2).min(mon[2] - w - sc(8)).max(mon[0] + sc(8));
             FIN.set((x, top));
             FIN_TOP.set(true);
-            let rise = if crate::mac() || !winrust_common::motion::enabled() { 0 } else { sc(14) };
+            let rise = if crate::mac() || !winrust_common::motion::enabled() { 0 } else { -sc(14) }; // hangs below the island: tucked up into it
             SetWindowPos(FH.get(), null_mut(), x, top + rise, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
             hover_calendar(FH.get());
         });

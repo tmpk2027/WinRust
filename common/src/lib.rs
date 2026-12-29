@@ -59,6 +59,7 @@ pub mod store;
 pub mod style;
 pub mod tables;
 pub mod touch;
+pub mod ui_kit;
 pub mod tweaks;
 pub mod usage;
 pub mod utf16;

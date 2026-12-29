@@ -26,9 +26,7 @@ pub(super) struct Fx {
 
 thread_local! { pub(super) static FX: RefCell<Fx> = RefCell::new(Fx::default()) }
 
-pub(super) fn ease_out(t: f32) -> f32 {
-    1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
-}
+pub(super) fn ease_out(t: f32) -> f32 { winrust_common::ui_kit::ease_out_cubic(t) }
 
 /// `v` closer to `target`, by the same amount per second at any frame rate; snaps when close.
 pub(super) fn approach(v: f32, target: f32, dt: f32, speed: f32) -> f32 {

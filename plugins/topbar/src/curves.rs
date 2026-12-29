@@ -11,23 +11,13 @@
 pub(crate) const OPEN_MS: f32 = 240.0;
 pub(crate) const CLOSE_MS: f32 = 170.0;
 
-pub(crate) fn ease_out_cubic(t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    1.0 - (1.0 - t).powi(3)
-}
+pub(crate) fn ease_out_cubic(t: f32) -> f32 { winrust_common::ui_kit::ease_out_cubic(t) }
 
-pub(crate) fn ease_in_cubic(t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    t * t * t
-}
+pub(crate) fn ease_in_cubic(t: f32) -> f32 { winrust_common::ui_kit::ease_in_cubic(t) }
 
 /// Ease-out with a small overshoot past 1 near the end, settling exactly on 1: a panel's rise
 /// goes a pixel or two past its place and back, as a spring would. For positions, not opacity.
-pub(crate) fn ease_out_back(t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    let u = t - 1.0;
-    1.0 + 2.7 * u * u * u + 1.7 * u * u
-}
+pub(crate) fn ease_out_back(t: f32) -> f32 { winrust_common::ui_kit::ease_out_back(t, 1.7) }
 
 
 /// Opening progress (opacity) after `elapsed_ms`: the one place the open timing lives.

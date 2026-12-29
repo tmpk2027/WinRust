@@ -24,8 +24,7 @@ pub fn flow_colour(t: f32) -> u32 {
     let t = t.rem_euclid(1.0) * GLOW_STOPS.len() as f32;
     let (i, f) = ((t as usize) % GLOW_STOPS.len(), t.fract());
     let (a, b) = (GLOW_STOPS[i], GLOW_STOPS[(i + 1) % GLOW_STOPS.len()]);
-    let ch = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * f).round() as u8;
-    rgb(ch(a.0, b.0), ch(a.1, b.1), ch(a.2, b.2))
+    crate::ui_kit::blend_rgb(rgb(a.0, a.1, a.2), rgb(b.0, b.1, b.2), f)
 }
 
 /// The shared flow phase right now: clock-based, still when Windows animations are off.

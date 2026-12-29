@@ -2,22 +2,18 @@
 //! Each is off by default, reads only its own small file (GitHub also asks the public API on a worker,
 //! at most four times an hour, for the user name in that file); a failure keeps the last text or a dash,
 //! never the bar. Screen time stays on this machine; nothing here sends local data anywhere.
-
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-
 fn ai_file() -> PathBuf { crate::appdata_file("topbar-ai-quota.txt") }
 fn github_file() -> PathBuf { crate::appdata_file("topbar-github.txt") }
 fn screen_file() -> PathBuf { crate::appdata_file("topbar-screentime.txt") }
 fn wallpaper_file() -> PathBuf { crate::appdata_file("topbar-wallpaper.txt") }
-
 fn first_line(path: &PathBuf) -> String {
     std::fs::read_to_string(path).unwrap_or_default().lines().map(str::trim)
         .find(|l| !l.is_empty() && !l.starts_with('#')).unwrap_or("").to_string()
 }
-
 /// The AI quota pill: the fullest line of `topbar-ai-quota.txt` — `name used/total` or `name 62%`,
 /// written by the user or a script of theirs (no service is asked and no key is read here).
 pub(super) fn ai_text() -> String {
@@ -34,7 +30,6 @@ pub(super) fn ai_text() -> String {
     *last = Some((Instant::now(), s.clone()));
     s
 }
-
 /// The tightest quota in the file (its name and used percent), so the pill says whose it is.
 fn ai_worst(s: &str) -> Option<(String, u32)> {
     s.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).filter_map(|l| {
@@ -52,7 +47,6 @@ fn ai_worst(s: &str) -> Option<(String, u32)> {
     }).fold(None, |worst: Option<(String, f64)>, cur| Some(worst.map_or(cur.clone(), |w| if cur.1 > w.1 { cur } else { w })))
         .map(|(name, pct)| (name, pct.round().clamp(0.0, 999.0) as u32))
 }
-
 /// The GitHub pill: today's public events of the user in `topbar-github.txt`, from the public API on a
 /// worker, kept 15 minutes. No name or no network: a dash (or the last count), never a made-up number.
 pub(super) fn github_text() -> String {
@@ -92,7 +86,6 @@ pub(super) fn github_text() -> String {
     });
     LAST.lock().unwrap().as_ref().filter(|(_, u, _, _)| *u == user).map_or_else(|| "🐙 –".into(), |(_, _, s, _)| s.clone())
 }
-
 /// Today as a day number (days from civil) and the local offset from UTC in seconds.
 fn local_day() -> (i64, i64) {
     let epoch = |t: &crate::SYSTEMTIME| {
@@ -104,7 +97,6 @@ fn local_day() -> (i64, i64) {
     unsafe { windows_sys::Win32::System::SystemInformation::GetSystemTime(&mut utc) };
     (crate::lunar::days_from_civil(local.wYear as i32, local.wMonth as u32, local.wDay as u32) as i64, epoch(&local) - epoch(&utc))
 }
-
 /// Public events created on the local day `today` (day number), from the API's UTC stamps.
 fn github_today(json: &str, today: i64, offset_secs: i64) -> usize {
     let mut n = 0;
@@ -125,17 +117,21 @@ fn github_today(json: &str, today: i64, offset_secs: i64) -> usize {
     }
     n
 }
-
 type ScreenState = (String, BTreeMap<String, u64>, Instant, Instant); // date, apps, saved at, last counted at
 static SCREEN: Mutex<Option<ScreenState>> = Mutex::new(None);
-
-fn screen_save(date: &str, apps: &BTreeMap<String, u64>) { // keep history: replace only today, cap file
+static SCREEN_WEEK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0); // past 6 days, cached at day load
+fn screen_save(date: &str, apps: &BTreeMap<String, u64>) { // keep history: replace only today, cap file; off the UI thread
+    let (date, apps) = (date.to_string(), apps.clone());
+    std::thread::spawn(move || {
+    static SAVE_LOCK: Mutex<()> = Mutex::new(());
+    let _g = SAVE_LOCK.lock().unwrap();
     let old = std::fs::read_to_string(screen_file()).unwrap_or_default();
     let mut lines: Vec<&str> = old.lines().filter(|l| !l.starts_with(&format!("{date}\t"))).collect();
     if lines.len() > 20000 { lines.drain(..lines.len() - 20000); }
     let mut body: String = lines.iter().map(|l| format!("{l}\n")).collect();
     body.extend(apps.iter().map(|(app, secs)| format!("{date}\t{app}\t{secs}\n")));
     let _ = std::fs::write(screen_file(), body);
+    });
 }
 fn screen_total(s: &str, today: &str, days: i64) -> u64 { // seconds in last `days` days incl. today
     let parse = |d: &str| { let mut it = d.split('-'); Some(crate::lunar::days_from_civil(it.next()?.parse().ok()?, it.next()?.parse().ok()?, it.next()?.parse().ok()?) as i64) };
@@ -148,7 +144,6 @@ pub(super) fn screen_flush() {
         *saved = Instant::now(); screen_save(&date.clone(), &apps.clone());
     }
 }
-
 /// Screen time: while the pill is on, the real seconds since the last count go to the foreground
 /// app (never counted by calls, so an extra poll cannot inflate it, and a minute idle counts for
 /// nobody); today is kept in `topbar-screentime.txt` (`date<TAB>app<TAB>seconds`, saved every
@@ -161,7 +156,10 @@ pub(super) fn screen_text() -> String {
         if let Some((date, apps, ..)) = state.take() {
             screen_save(&date, &apps); // yesterday's tail, before the new day replaces it
         }
-        let apps = parse_screen(&std::fs::read_to_string(screen_file()).unwrap_or_default(), &today);
+        let raw = std::fs::read_to_string(screen_file()).unwrap_or_default();
+        let apps = parse_screen(&raw, &today);
+        // past 6 days from history; today's live seconds are added at label time (no file read per poll)
+        SCREEN_WEEK.store(screen_total(&raw, &today, 7).saturating_sub(apps.values().sum()), std::sync::atomic::Ordering::Relaxed);
         *state = Some((today.clone(), apps, Instant::now(), Instant::now()));
     }
     let (date, apps, saved, counted) = state.as_mut().unwrap();
@@ -176,9 +174,9 @@ pub(super) fn screen_text() -> String {
         *saved = Instant::now();
         screen_save(&date.clone(), &apps.clone());
     }
-    format!("⏱ {}", screen_label(apps.values().sum()))
+    let today_secs: u64 = apps.values().sum();
+    format!("⏱ {} · 7d {}", screen_label(today_secs), screen_label(today_secs + SCREEN_WEEK.load(std::sync::atomic::Ordering::Relaxed)))
 }
-
 fn parse_screen(s: &str, today: &str) -> BTreeMap<String, u64> {
     s.lines().filter_map(|l| {
         let mut it = l.split('\t');

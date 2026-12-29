@@ -46,7 +46,7 @@ pub(super) fn mix(a: u32, b: u32, t: f32) -> u32 {
 }
 
 pub(super) fn ease(t: f32) -> f32 {
-    t * t * (3.0 - 2.0 * t)
+    winrust_common::ui_kit::ease_in_out(t)
 }
 
 static CLOCK_EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
@@ -161,7 +161,7 @@ pub(super) unsafe fn press_t(key: i32) -> f32 {
         return 0.0;
     }
     BUSY.set(true);
-    (1.0 - t) * (1.0 - t)
+    winrust_common::ui_kit::ease_out_cubic(1.0 - t)
 }
 
 /// How far the bar sits below its place: it rises in at start and drops out of the way (and back) when a fullscreen
@@ -172,7 +172,7 @@ pub(super) fn bar_off() -> i32 {
         return 0; // it lies down where it stands
     }
     let p = BAR_P.get();
-    let e = if mac_dock() { 1.0 - (1.0 - p) * (1.0 - p) * (1.0 - p) } else { ease(p) };
+    let e = if mac_dock() { winrust_common::ui_kit::ease_out_cubic(p) } else { ease(p) };
     ((1.0 - e) * (bar_h() + dock_gap()) as f32) as i32
 }
 
@@ -189,8 +189,7 @@ pub(crate) fn lie(p: f32) -> f32 {
 
 /// 0 below `a`, 1 above `b`, smooth between.
 pub(crate) fn smooth(a: f32, b: f32, x: f32) -> f32 {
-    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
+    winrust_common::ui_kit::ease_in_out((x - a) / (b - a))
 }
 
 thread_local! {

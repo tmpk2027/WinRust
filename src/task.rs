@@ -2,7 +2,7 @@
 //! which antivirus heuristics read as malware persistence (#519, #546, #603).
 use std::{path::Path, sync::atomic::{AtomicBool, Ordering::Relaxed}, time::Duration};
 use winrust_common::tf;
-use windows::Win32::Foundation::{VARIANT_FALSE, VARIANT_TRUE};
+use windows::Win32::Foundation::VARIANT_TRUE;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
 use windows::Win32::System::TaskScheduler::{ITaskFolder, ITaskService, TASK_CREATE_OR_UPDATE, TASK_LOGON_INTERACTIVE_TOKEN, TASK_LOGON_SERVICE_ACCOUNT, TaskScheduler};
 use windows::Win32::System::Variant::VARIANT;
@@ -15,9 +15,6 @@ pub enum When {
     Logon,
     /// Only when something runs it (rtaskmgr re-launching itself elevated): parallel instances allowed.
     OnDemand,
-    /// Every hour at this minute (0-59) when a network is up; one missed while the PC was off runs after the start (the SYSTEM updater).
-    /// Not a boot trigger: that one does not fire after a Fast Startup shutdown.
-    Hourly(u64),
 }
 
 /// Who it runs as: a user's SID with their interactive token, or None for SYSTEM.
@@ -42,7 +39,6 @@ impl Task<'_> {
             (When::Logon, Some(u)) => format!("<LogonTrigger><UserId>{u}</UserId></LogonTrigger>"),
             (When::Logon, None) => "<LogonTrigger/>".into(),
             (When::OnDemand, _) => String::new(),
-            (When::Hourly(minute), _) => format!("<TimeTrigger><Repetition><Interval>PT1H</Interval></Repetition><StartBoundary>2000-01-01T00:{minute:02}:00</StartBoundary></TimeTrigger>"),
         };
         let principal = match &user {
             Some(u) => format!("<UserId>{u}</UserId><LogonType>InteractiveToken</LogonType>"),
@@ -53,7 +49,6 @@ impl Task<'_> {
         let (instances, limit, extra) = match self.when {
             When::OnDemand => ("Parallel", "PT0S", ""),
             When::Logon => ("IgnoreNew", "PT0S", ""),
-            When::Hourly(_) => ("IgnoreNew", "PT2H", "<StartWhenAvailable>true</StartWhenAvailable><RunOnlyIfNetworkAvailable>true</RunOnlyIfNetworkAvailable>"),
         };
         let args = if self.args.is_empty() { String::new() } else { format!("<Arguments>{}</Arguments>", esc(self.args)) };
         format!(
@@ -195,24 +190,6 @@ fn stop_delete_prefix_inner(prefix: &str) -> usize {
     removed
 }
 
-fn already_disabled(on: bool, code: u32) -> bool {
-    !on && matches!(code, 0x80070002 | 0x80070003) // HRESULT_FROM_WIN32: file/path not found
-}
-
-/// Enables or disables a task without changing its definition.
-pub fn set_enabled(name: &str, on: bool) -> Result<(), String> {
-    let owned = name.to_string();
-    bounded(move || {
-        match unsafe { root()?.GetTask(&BSTR::from(owned.as_str())) } {
-            Ok(t) => unsafe { t.SetEnabled(if on { VARIANT_TRUE } else { VARIANT_FALSE }) },
-            Err(e) if already_disabled(on, e.code().0 as u32) => Ok(()),
-            Err(e) => Err(e),
-        }
-        .map_err(|e| format!("task {owned}: {e}"))
-    })
-    .unwrap_or_else(|| Err(stuck(name)))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -245,10 +222,11 @@ mod tests {
     }
 
     /// TASK_VALIDATE_ONLY: Task Scheduler reads the definition and registers nothing.
+    /// (There is deliberately no hourly variant: the hourly automatic-update task is disabled.)
     #[test]
-    fn task_scheduler_accepts_the_hourly_definition() {
+    fn task_scheduler_accepts_the_logon_definition() {
         use windows::Win32::System::TaskScheduler::TASK_VALIDATE_ONLY;
-        let x = Task { name: "x", exe: Path::new(r"C:\x.exe"), args: "", user: None, highest: true, when: When::Hourly(59) }.xml();
+        let x = Task { name: "x", exe: Path::new(r"C:\x.exe"), args: "", user: None, highest: true, when: When::Logon }.xml();
         let v = VARIANT::default();
         // on success there is no task object to return, which the binding reports as an error with an S_OK code
         let check = |x: &str| match unsafe { root().unwrap().RegisterTask(&BSTR::from("WinRust-test-validate"), &BSTR::from(x), TASK_VALIDATE_ONLY.0, &v, &v, TASK_LOGON_SERVICE_ACCOUNT, &v) } {
@@ -256,7 +234,7 @@ mod tests {
             _ => Ok(()),
         };
         assert_eq!(check(&x), Ok(()));
-        assert!(check(&x.replace("PT1H", "hourly")).is_err(), "a broken definition is refused");
+        assert!(check(&x.replace("<LogonTrigger/>", "<LogonTrigger>")).is_err(), "a broken definition is refused");
     }
 
     #[test]
@@ -267,21 +245,11 @@ mod tests {
         assert!(x.contains("<LogonTrigger><UserId>S-1-5-21-1</UserId></LogonTrigger>"));
         assert!(x.contains("<LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel>"));
         assert!(x.contains("<Priority>4</Priority>"));
-        let u = Task { name: "u", exe: Path::new(r"C:\u.exe"), args: "", user: None, highest: true, when: When::Hourly(7) }.xml();
+        let u = Task { name: "u", exe: Path::new(r"C:\u.exe"), args: "", user: None, highest: true, when: When::OnDemand }.xml();
         assert!(u.contains("<UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel>"));
-        assert!(u.contains("<RunOnlyIfNetworkAvailable>true</RunOnlyIfNetworkAvailable>") && !u.contains("<Arguments>"));
-        assert!(u.contains("<Interval>PT1H</Interval>") && u.contains("T00:07:00<") && u.contains("<ExecutionTimeLimit>PT2H</ExecutionTimeLimit>"));
+        assert!(!u.contains("<Arguments>") && !u.contains("PT1H"), "no hourly repetition anywhere");
         let d = Task { name: "d", exe: Path::new(r"C:\d.exe"), args: "", user: Some("S-1-5-21-1"), highest: true, when: When::OnDemand }.xml();
         assert!(d.contains("<Triggers></Triggers>") && d.contains("<MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy>"));
     }
 }
 
-#[test]
-fn missing_task_only_satisfies_disable() {
-    for code in [0x80070002, 0x80070003] {
-        assert!(already_disabled(false, code));
-        assert!(!already_disabled(true, code));
-    }
-    assert!(!already_disabled(false, 0x80070005));
-    assert!(!already_disabled(false, 0x800706ba));
-}

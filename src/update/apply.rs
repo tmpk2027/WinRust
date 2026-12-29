@@ -92,8 +92,10 @@ pub(crate) fn autoupdate_apply() -> Result<String, String> {
     let r = from_self(&work);
     let _ = fs::remove_dir_all(&work);
     sync_updater_presence(&self_exe());
-    if autoupdate_enabled() && PLUGINS.iter().any(|p| (p.installed)()) {
-        let _ = register_watch_task();
+    // Hourly automatic updates are disabled: never (re)create the task here,
+    // and clear any copy an older release left behind.
+    if let Err(e) = remove_hourly_task() {
+        log(&format!("autoupdate: remove hourly task: {e}"));
     }
     r
 }

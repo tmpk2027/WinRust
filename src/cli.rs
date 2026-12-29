@@ -54,7 +54,7 @@ fn install_preview(args: Result<Vec<&str>, ()>) -> i32 {
 //   plugin-launcher uninstall <plugin>
 //   plugin-launcher rollback --yes
 //   plugin-launcher try [minutes]           (the bar for a while from a temporary folder, then everything as it was)
-//   plugin-launcher autoupdate               (what the WinRust-update task runs as SYSTEM: src/update)
+//   plugin-launcher autoupdate               (manual/approved update check; the hourly WinRust-update task is disabled)
 // Exit code 0 = done, 1 = failed, 2 = bad arguments or --yes missing. Run it from an elevated terminal: the manifest
 // demands admin, and from a normal one Windows opens a separate elevated console whose output is lost.
 

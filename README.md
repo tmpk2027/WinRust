@@ -106,7 +106,7 @@ Windows Search is optional: on a stripped Windows (for example a debloated LTSC 
 
 If UAC asks for **another administrator's** password, the per-user settings (startup entries, scheduled tasks, PowerShell profile, search permissions) still go to the user who is signed in, not to the administrator you typed. If the installer cannot tell who that is, it stops before changing anything.
 
-**Automatic updates:** after the first install, a `WinRust-update` scheduled task (runs as SYSTEM, no UAC prompt) checks the latest release at boot and hourly when online (and triggers `rs-du`’s 30-day quarantine purge in the background). It downloads the new `WinRust.exe` (and any program a release ships on its own), checks each file against a manifest signed with the project's key (a tampered or unsigned release is refused); the new `WinRust.exe` then replaces the installed programs that differ from the ones it carries. Only files that are already installed are replaced. A running program switches to the new version the next time it starts (sign-in or reboot). Log: `%ProgramData%\plugin-launcher\install.log` (`autoupdate:` lines). To turn it off, disable the `WinRust-update` task in Task Scheduler; **Remove WinRust** deletes it.
+**Updates:** the hourly `WinRust-update` scheduled task is disabled: install/update never creates it and stops/deletes any existing copy. Check for updates manually in Settings or the updater; a manual check downloads the new `WinRust.exe`, verifies each file against the signed manifest, and replaces only already-installed programs that differ. Log: `%ProgramData%\plugin-launcher\install.log` (`autoupdate:` lines).
 
 **Latest merged builds:** every push to `main` uploads **`WinRust`** (x64) and **`WinRust-arm64`** artifacts under **Actions → `build`** if you want fixes before the next release.
 
@@ -485,7 +485,7 @@ plugin-launcher update <plugin>|all        (reinstall from payload\ in a cargo t
 plugin-launcher uninstall <plugin>
 plugin-launcher rollback --yes           (remove everything)
 plugin-launcher try [minutes]            (the bar for 15 min from a temporary folder, then everything as it was)
-plugin-launcher autoupdate               (one update check now: what the WinRust-update task runs)
+plugin-launcher autoupdate               (manual update check now; hourly task disabled)
 ```
 
 Before installing, run `plugin-launcher install rust-explorer topbar --dry-run --json`. It prints one JSON object to stdout with a `components` array. Each entry has a one-based `order`, a `name` and a `warning`. For example, `topbar` is listed before `rust-explorer` even if you name it second. This is the order in which `install` considers the selected components. An actual install skips components that are already installed. The preview leaves settings and files alone, including the installer language. Use both flags without `--yes` or `--lang`.

@@ -19,7 +19,7 @@ WinRust has no telemetry, analytics or accounts. It connects to the network only
 | When | Where | What for |
 |---|---|---|
 | The installer window opens, or you check for updates | GitHub (this repository's releases) | to see whether a newer version exists |
-| At boot and daily, once a component is installed | GitHub (this repository's releases) | automatic updates. Turn off with `WinRust.exe autoupdate off` |
+| Only when the user checks manually (the hourly task is disabled) | GitHub (this repository's releases) | manual update check |
 | Windows reports that there is no internet, while the WinRust bar runs | TCP connection to `1.1.1.1` or `8.8.8.8`, port 443, no data sent | to check the network icon against reality |
 | You open the mod store or install a mod | GitHub (`raw.githubusercontent.com`) | the mod list and mod files |
 | You use the app store | GitHub for the app list and block list; the download address given in the app's manifest | to show and install community apps |

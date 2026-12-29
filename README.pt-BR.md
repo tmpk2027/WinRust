@@ -102,7 +102,7 @@ A Pesquisa do Windows é opcional: em um Windows enxugado (por exemplo, uma imag
 
 Se o UAC pedir a senha de **outro administrador**, as configurações por usuário (itens de inicialização, tarefas agendadas, perfil do PowerShell, permissões de pesquisa) ainda vão para o usuário que está conectado, não para o administrador que você digitou. Se o instalador não conseguir identificar quem é, ele para antes de alterar qualquer coisa.
 
-**Atualizações automáticas:** após a primeira instalação, uma tarefa agendada `WinRust-update` (executa como SYSTEM, sem pedido do UAC) verifica a última versão na inicialização e a cada hora quando online (e dispara em segundo plano a limpeza de 30 dias da quarentena do `rs-du`). Ela baixa o novo `WinRust.exe` (e qualquer programa que a versão traga separado) e confere cada arquivo com um manifesto assinado com a chave do projeto (uma versão adulterada ou sem assinatura é recusada); depois o novo `WinRust.exe` substitui os programas instalados que diferem dos que ele traz embutidos. Só arquivos que já estão instalados são substituídos. Um programa em execução passa para a nova versão na próxima vez que iniciar (logon ou reinicialização). Log: `%ProgramData%\plugin-launcher\install.log` (linhas `autoupdate:`). Para desativar, desative a tarefa `WinRust-update` no Agendador de Tarefas; **Remover tudo** a exclui.
+**Atualizações:** a tarefa horária `WinRust-update` está desativada: instalar/atualizar nunca a cria e para/exclui qualquer cópia existente. Verifique atualizações manualmente nas configurações ou no atualizador; a verificação manual baixa o novo `WinRust.exe`, confere cada arquivo com o manifesto assinado e substitui só programas já instalados que diferem. Log: `%ProgramData%\plugin-launcher\install.log` (linhas `autoupdate:`).
 
 **Compilações recentes da `main`:** cada push na `main` publica os artefatos **`WinRust`** (x64) e **`WinRust-arm64`** em **Actions → `build`** para testar correções antes do próximo lançamento.
 
@@ -476,7 +476,7 @@ plugin-launcher update <plugin>|all        (reinstala a partir de payload\ em um
 plugin-launcher uninstall <plugin>
 plugin-launcher rollback --yes           (remove tudo)
 plugin-launcher try [minutos]            (a barra por 15 min a partir de uma pasta temporária, depois tudo como antes)
-plugin-launcher autoupdate               (uma verificação de atualização agora: o que a tarefa WinRust-update executa)
+plugin-launcher autoupdate               (manual update check now; hourly task disabled)
 ```
 
 Para ver o que a instalação faria sem mudar nada: `plugin-launcher install <plugin>...|all --dry-run --json`.

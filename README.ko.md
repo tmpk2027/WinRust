@@ -102,7 +102,7 @@ Windows Search는 선택 사항입니다. Windows Search 서비스가 없는 경
 
 UAC에서 **다른 관리자 계정**의 암호를 입력하더라도 시작 프로그램, 예약 작업, PowerShell 프로필, 검색 권한 등 사용자별 설정은 로그인한 사용자에게 적용됩니다. 설치 프로그램이 로그인 사용자를 확인하지 못하면 변경을 시작하기 전에 중단합니다.
 
-**자동 업데이트:** 최초 설치 후 `WinRust-update` 예약 작업이 SYSTEM 권한으로 UAC 확인 없이 부팅 시 및 온라인 상태에서 매시간 최신 릴리스를 확인합니다(`rs-du`의 30일 격리 정리도 백그라운드에서 실행합니다). 새 `WinRust.exe`(릴리스에서 별도로 제공하는 프로그램이 있으면 해당 프로그램도)를 다운로드하고 프로젝트 키로 서명된 매니페스트와 대조합니다. 변조되었거나 서명되지 않은 릴리스는 거부됩니다. 새 `WinRust.exe`는 내장된 버전과 다른 설치 프로그램만 교체합니다. 이미 설치된 파일만 교체하며, 실행 중인 프로그램은 다음 실행(로그인 또는 재부팅) 때 새 버전으로 전환됩니다. 로그: `%ProgramData%\plugin-launcher\install.log` (`autoupdate:`로 시작하는 줄). 자동 업데이트를 끄려면 작업 스케줄러에서 `WinRust-update` 작업을 비활성화하세요. **Remove WinRust**를 실행하면 이 작업도 삭제됩니다.
+**업데이트:** 매시간 실행되는 `WinRust-update` 작업은 비활성화되어 있습니다. 설치/업데이트 시 새로 만들지 않으며 기존 작업은 중지하고 삭제합니다. 설정이나 업데이터에서 수동으로 업데이트를 확인하세요. 수동 확인은 새 `WinRust.exe`를 다운로드하고 서명된 매니페스트로 각 파일을 검증한 뒤 이미 설치된 다른 프로그램만 교체합니다. 로그: `%ProgramData%\plugin-launcher\install.log`(`autoupdate:` 줄).
 
 **최신 병합 빌드:** 다음 릴리스 전 수정 사항을 먼저 쓰려면 `main` 푸시마다 **Actions → `build`**에 업로드되는 **`WinRust`**(x64) 및 **`WinRust-arm64`** 아티팩트를 받으면 됩니다.
 
@@ -482,7 +482,7 @@ plugin-launcher update <plugin>|all        (cargo target\release 빌드에서 pa
 plugin-launcher uninstall <plugin>
 plugin-launcher rollback --yes           (모두 제거)
 plugin-launcher try [minutes]            (임시 폴더에서 15분간 작업 표시줄 체험 후 원래 상태로 복귀)
-plugin-launcher autoupdate               (WinRust-update 작업이 실행하는 업데이트 확인을 즉시 수행)
+plugin-launcher autoupdate               (manual update check now; hourly task disabled)
 ```
 
 새로 전체 설치할 때 `rust-explorer`를 포함하려면 `plugin-launcher install all rust-explorer --yes`를 실행합니다. `topbar`가 이미 설치되어 있다면 `rust-explorer`만 따로 설치할 수 있습니다.

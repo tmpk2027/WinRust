@@ -102,7 +102,7 @@ Windows 搜索是可选项：在精简过的 Windows 上（例如去掉 Windows 
 
 如果 UAC 要求的是**另一个管理员**的密码，那么按用户保存的设置（启动项、计划任务、PowerShell 配置文件、搜索权限）仍然写到当前登录的用户名下，而不是你输入的那个管理员。安装程序判断不出当前用户时，会在改动任何东西之前停下。
 
-**自动更新：** 首次安装后，计划任务 `WinRust-update`（以 SYSTEM 运行，不弹 UAC）会在开机时及联网后每小时检查最新版本（并在后台触发 `rs-du` 的 30 天隔离区清理）。它下载新的 `WinRust.exe`（以及版本单独附带的程序），用项目密钥签名的清单逐个校验文件（被篡改或未签名的版本会被拒绝）；然后新的 `WinRust.exe` 会替换与其内置版本不同的已安装程序。只替换已经安装过的文件。正在运行的程序会在下次启动（登录或重启）时换到新版本。日志：`%ProgramData%\plugin-launcher\install.log`（`autoupdate:` 开头的行）。想关掉它，就在「任务计划程序」里禁用 `WinRust-update` 任务；**全部移除**会删除这个任务。
+**更新：** 每小时自动更新任务 `WinRust-update` 已禁用：安装/更新不再创建它，已有的会被停止并删除。请在设置或更新器里手动检查更新；手动检查会下载新的 `WinRust.exe`，用签名清单逐个校验，只替换已安装且不同的程序。日志：`%ProgramData%\plugin-launcher\install.log`（`autoupdate:` 开头的行）。
 
 **最新合并构建：** 每次推送到 `main` 都会在 **Actions → `build`** 上传 **`WinRust`**（x64）和 **`WinRust-arm64`** 产物，方便在正式版前测试已合并修复。
 
@@ -463,7 +463,7 @@ plugin-launcher update <plugin>|all        (在 cargo target\release 构建中�
 plugin-launcher uninstall <plugin>
 plugin-launcher rollback --yes           (全部移除)
 plugin-launcher try [分钟]               (从临时文件夹试用任务栏 15 分钟，之后一切恢复原样)
-plugin-launcher autoupdate               (立刻检查一次更新：WinRust-update 任务跑的就是它)
+plugin-launcher autoupdate               (manual update check now; hourly task disabled)
 ```
 
 只预览安装内容而不做任何更改：`plugin-launcher install <plugin>...|all --dry-run --json`。

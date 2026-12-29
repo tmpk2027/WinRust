@@ -88,9 +88,12 @@ pub fn installed_version() -> Option<String> {
     installed_version_in(&home(), arp.as_deref())
 }
 
-/// Whether automatic updates are enabled (`HKLM\...\Uninstall\WinRust\AutoUpdate != 0`). Defaults to `true` when missing.
+/// The hourly `WinRust-update` scheduled task is disabled for good: install/update
+/// never creates it and removes any existing copy, so background automatic checks
+/// never run. Manual checks and user-approved updates are unaffected. The old
+/// `AutoUpdate` registry value is ignored (install rewrites it to 0).
 pub fn autoupdate_enabled() -> bool {
-    crate::reg::get_dword(ARP_KEY, "AutoUpdate") != Some(0)
+    false
 }
 
 /// Whether the background watcher should only notify (ask before installing) instead of silently installing updates.

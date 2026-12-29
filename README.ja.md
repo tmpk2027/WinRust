@@ -102,7 +102,7 @@ Windows 検索は任意です。Windows 検索サービスのない軽量化さ�
 
 UAC が**別の管理者**のパスワードを求めた場合でも、ユーザーごとの設定 (スタートアップ項目、スケジュールされたタスク、PowerShell プロファイル、検索の権限) は、入力した管理者ではなく、サインイン中のユーザーに適用されます。インストーラーがそれを特定できない場合は、何も変更せずに停止します。
 
-**自動更新:** 初回インストール後、`WinRust-update` というスケジュールされたタスク (SYSTEM で実行、UAC の確認なし) が、起動時とオンライン時の 1 時間ごとに最新リリースを確認します (`rs-du` の 30 日隔離の削除もバックグラウンドで起動します)。新しい `WinRust.exe` (リリースが個別に添付するプログラムがあればそれも) をダウンロードし、各ファイルをプロジェクトの鍵で署名されたマニフェストと照合します (改ざんされた、または署名のないリリースは拒否)。その後、新しい `WinRust.exe` が、内蔵しているものと異なるインストール済みプログラムを置き換えます。置き換えるのはすでにインストールされているファイルだけです。実行中のプログラムは、次回の起動時 (サインインまたは再起動) に新しいバージョンに切り替わります。ログ: `%ProgramData%\plugin-launcher\install.log` (`autoupdate:` の行)。無効にするには、タスク スケジューラで `WinRust-update` タスクを無効にします。**すべて削除**でもこのタスクは削除されます。
+**更新:** 1時間ごとの `WinRust-update` タスクは無効です。インストール/更新で作成されることはなく、既存のものは停止して削除されます。更新は設定またはアップデーターで手動確認してください。手動確認では新しい `WinRust.exe` をダウンロードし、署名付きマニフェストで各ファイルを検証して、既にインストール済みで異なるプログラムだけを置き換えます。ログ: `%ProgramData%\plugin-launcher\install.log` (`autoupdate:` の行)。
 
 **`main` の最新ビルド:** 次のリリース前の修正を試したい場合は、**Actions → `build`** に push ごとにアップロードされる **`WinRust`** (x64) / **`WinRust-arm64`** を取得できます。
 
@@ -478,7 +478,7 @@ plugin-launcher update <plugin>|all        (cargo の target\release ビルド�
 plugin-launcher uninstall <plugin>
 plugin-launcher rollback --yes           (すべて削除)
 plugin-launcher try [分]                 (一時フォルダーからバーを 15 分間試用し、その後すべて元どおり)
-plugin-launcher autoupdate               (今すぐ 1 回の更新確認: WinRust-update タスクが実行するもの)
+plugin-launcher autoupdate               (manual update check now; hourly task disabled)
 ```
 
 何も変更せずにインストール内容を確認: `plugin-launcher install <plugin>...|all --dry-run --json`。

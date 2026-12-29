@@ -100,7 +100,7 @@ Windows Search isteğe bağlıdır. Bu hizmetin çıkarıldığı sadeleştirilm
 
 Kullanıcı Hesabı Denetimi (UAC) **başka bir yöneticinin** parolasını isterse kullanıcıya özel ayarlar yine oturum açmış kullanıcıya uygulanır. Bunlara başlangıç girdileri, zamanlanmış görevler, PowerShell profili ve arama izinleri dahildir. Kurulum programı oturum açan kullanıcıyı belirleyemezse hiçbir değişiklik yapmadan durur.
 
-**Otomatik güncellemeler.** İlk kurulumdan sonra `WinRust-update` adlı zamanlanmış görev, SYSTEM hesabıyla UAC istemi göstermeden sistem açılışında ve çevrimiçiyken her saat başı son sürümü denetler (`rs-du`’nun 30 günlük karantina temizliğini de arka planda başlatır). Yeni `WinRust.exe` dosyasını ve sürümle ayrıca dağıtılan programları indirir. Her dosyayı proje anahtarıyla imzalanmış dosya listesine göre doğrular. Değiştirilmiş veya imzasız sürümleri reddeder. Yeni `WinRust.exe` yalnızca önceden kurulmuş ve pakettekinden farklı olan dosyaları değiştirir. Açık programlar bir sonraki çalıştırmada, örneğin oturum açıldığında veya bilgisayar yeniden başlatıldığında yeni sürüme geçer. Günlük için `%ProgramData%\plugin-launcher\install.log` dosyasındaki `autoupdate:` satırlarına bakın. Otomatik güncellemeleri kapatmak için Görev Zamanlayıcı’da `WinRust-update` görevini devre dışı bırakın. **WinRust’ı kaldır** seçeneği bu görevi siler.
+**Güncellemeler.** Saatlik `WinRust-update` görevi devre dışıdır: kurulum/güncelleme onu hiç oluşturmaz, mevcut kopyayı durdurup siler. Güncellemeleri ayarlarda veya güncelleyicide elle denetleyin; elle denetim yeni `WinRust.exe` dosyasını indirir, her dosyayı imzalı listeye göre doğrular ve yalnızca zaten kurulu farklı programları değiştirir. Günlük: `%ProgramData%\plugin-launcher\install.log` (`autoupdate:` satırları).
 
 **Güncel `main` derlemeleri.** Bir sonraki sürümden önce birleştirilmiş düzeltmeleri denemek için her `main` gönderiminde **Actions → `build`** altında yüklenen **`WinRust`** (x64) ve **`WinRust-arm64`** paketlerini indirebilirsiniz.
 
@@ -511,7 +511,7 @@ plugin-launcher autoupdate
 - `update`, Cargo ile oluşturulan `target\release` derlemesinde `payload\` dizininden yeniden kurulum yapar.
 - `rollback --yes` bütün bileşenleri kaldırır.
 - `try` çubuğu geçici klasörden varsayılan olarak 15 dakika çalıştırıp eski düzene döner.
-- `autoupdate`, `WinRust-update` görevinin yaptığı güncelleme denetimini hemen bir kez çalıştırır.
+- `autoupdate`, elle bir güncelleme denetimini hemen bir kez çalıştırır (saatlik görev devre dışı).
 
 Kurulumdan önce `plugin-launcher install rust-explorer topbar --dry-run --json` komutunu çalıştırın. Standart çıktıya `components` dizisi içeren tek bir JSON nesnesi yazılır. Her girdide 1’den başlayan sıra numarası (`order`), ad (`name`) ve uyarı (`warning`) bulunur. Örneğin `topbar` komutta ikinci sırada olsa bile listede `rust-explorer` bileşeninden önce görünür. `install` seçilen bileşenleri bu sırayla işler. Gerçek kurulumda zaten kurulu olanlar atlanır. Önizleme, kurulum programının dili dâhil hiçbir ayarı veya dosyayı değiştirmez. `--dry-run` ve `--json` seçeneklerini birlikte kullanın. Bu komuta `--yes` veya `--lang` eklemeyin.
 

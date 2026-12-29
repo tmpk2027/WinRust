@@ -1,4 +1,6 @@
-//! Automatic updates without a UAC prompt: a scheduled task runs `WinRust.exe autoupdate watch` as SYSTEM every hour.
+//! Manual updates without a UAC prompt. The hourly `WinRust-update` scheduled task is disabled:
+//! install/update never creates it and stops/deletes any existing copy; only a check the user
+//! starts (or explicitly approves) downloads anything.
 //! It reads the latest release's signed manifest (manifest.rs), downloads only the exes whose hash differs from the
 //! installed copy, checks each against the manifest and swaps it in. Nothing new is installed and no setting is changed:
 //! only files that are already in Program Files get replaced.

@@ -64,7 +64,7 @@ pub(super) fn check(work: &Path, approved: Option<&str>) -> Result<String, Strin
 /// antivirus can take the search's exe; its uninstall still needs the journal in home() to give Windows Search back.
 pub(crate) fn updater_sync() {
     if PLUGINS.iter().any(|p| (p.installed)()) || leftovers("rust-search") {
-        soft(t!("автообновление не включено", "automatic updates were not enabled", ja: "自動更新は有効になりませんでした", pt: "as atualizações automáticas não foram ativadas", zh: "未启用自动更新", es: "no se activaron las actualizaciones automáticas", de: "automatische Updates wurden nicht aktiviert", fr: "les mises à jour automatiques n’étaient pas activées", tr: "otomatik güncellemeler etkinleştirilmedi", tw: "未啟用自動更新", uk: "автооновлення не ввімкнено"), enable());
+        soft(t!("не удалось удалить почасовую задачу автообновления", "the hourly automatic-update task could not be removed", zh: "每小时自动更新任务未能删除", tw: "每小時自動更新排程工作未能刪除", uk: "не вдалося видалити погодинне завдання автооновлення", es: "no se pudo eliminar la tarea horaria de actualización automática"), enable());
     } else {
         let _ = crate::task::stop(TASK); // fails when the watcher is not running; what matters is that home() goes below
         let _ = crate::task::delete(TASK);
@@ -103,23 +103,28 @@ pub(crate) fn set_notify_only(on: bool) -> Result<String, String> {
     Ok(msg)
 }
 
-/// Turns automatic updates on or off: persists `AutoUpdate` in HKLM and enables or disables the scheduled task.
-pub(crate) fn set_autoupdate(on: bool) -> Result<String, String> {
-    run("reg", &["add", ARP, "/v", "AutoUpdate", "/t", "REG_DWORD", "/d", if on { "1" } else { "0" }, "/f"])?;
-    if on {
-        enable()?;
-        let msg = t!("автообновление включено", "automatic updates enabled", ja: "自動更新を有効にしました", pt: "atualizações automáticas ativadas", zh: "已启用自动更新", es: "actualizaciones automáticas activadas", tw: "已啟用自動更新", uk: "автооновлення ввімкнено").to_string();
-        log(&format!("autoupdate: {msg}"));
-        Ok(msg)
-    } else {
-        if let Err(e) = crate::task::set_enabled(TASK, false) {
-            log(&format!("autoupdate: disable task: {e}"));
-            return Err(tf!("Проверка отключена, но задача не отключена: {e}", "Checks disabled, but could not disable the task: {e}", tw: "已關閉自動更新，但無法停用排程工作：{e}", uk: "Перевірку вимкнено, але завдання не вимкнено: {e}", es: "Comprobaciones desactivadas, pero no se pudo desactivar la tarea: {e}"));
-        }
-        let msg = t!("автообновление отключено", "automatic updates disabled", ja: "自動更新を無効にしました", pt: "atualizações automáticas desativadas", zh: "已禁用自动更新", es: "actualizaciones automáticas desactivadas", tw: "已停用自動更新", uk: "автооновлення вимкнено").to_string();
-        log(&format!("autoupdate: {msg}"));
-        Ok(msg)
+/// The hourly automatic-update task is disabled for good: whatever the caller asks,
+/// persist `AutoUpdate=0`, stop and delete any existing `WinRust-update` task, and
+/// say so plainly. Manual checks / user-approved updates still work.
+pub(crate) fn set_autoupdate(_on: bool) -> Result<String, String> {
+    run("reg", &["add", ARP, "/v", "AutoUpdate", "/t", "REG_DWORD", "/d", "0", "/f"])?;
+    remove_hourly_task().map_err(|e| {
+        log(&format!("autoupdate: remove hourly task: {e}"));
+        tf!("每小时自动更新任务已禁用，但旧任务未能删除: {e}", "Hourly automatic updates are disabled, but the old task could not be removed: {e}", tw: "每小時自動更新排程工作已停用，但舊工作未能刪除：{e}", uk: "Погодинне автооновлення вимкнено, але старе завдання не видалено: {e}", es: "La actualización automática horaria está desactivada, pero no se pudo eliminar la tarea anterior: {e}")
+    })?;
+    let msg = t!("每小时自动更新任务已禁用，请手动检查更新", "hourly automatic-update task disabled; check for updates manually", ja: "1時間ごとの自動更新タスクは無効です。手動で確認してください", pt: "tarefa horária de atualização automática desativada; verifique manualmente", zh: "每小时自动更新任务已禁用，请手动检查更新", es: "tarea horaria de actualización automática desactivada; comprueba manualmente", de: "stündliche Auto-Update-Aufgabe deaktiviert; bitte manuell prüfen", fr: "tâche horaire de mise à jour automatique désactivée ; vérifiez manuellement", tr: "saatlik otomatik güncelleme görevi devre dışı; elle denetleyin", tw: "每小時自動更新排程工作已停用，請手動檢查更新", ko: "매시간 자동 업데이트 작업이 비활성화되었습니다. 수동으로 확인하세요", uk: "погодинне завдання автооновлення вимкнено; перевіряйте вручну").to_string();
+    log(&format!("autoupdate: {msg}"));
+    Ok(msg)
+}
+
+/// Stops and deletes the legacy hourly `WinRust-update` task if present.
+/// A missing task is success; a present one that cannot be deleted is an error.
+pub(super) fn remove_hourly_task() -> Result<(), String> {
+    if !crate::task::exists(TASK) {
+        return Ok(());
     }
+    let _ = crate::task::stop(TASK); // a running copy must not survive deletion
+    crate::task::delete(TASK)
 }
 
 /// Keeps `WinRust Updater.exe` and its Start Menu shortcut mutually exclusive with `rust-settings`:
@@ -157,21 +162,6 @@ pub(crate) fn sync_updater_presence(source_exe: &Path) {
     notify_ui::refresh_toast_if_registered();
 }
 
-pub(super) fn register_watch_task() -> Result<(), String> {
-    let upd_exe = i18n::install::updater_exe();
-    // On v0.8.8+ `WinRust.exe` itself carries `autoupdate watch`, so removing `WinRust Updater.exe` when
-    // `rust-settings` is installed never breaks the scheduled task. Fall back to `WinRust Updater.exe` only
-    // when `WinRust.exe` is missing or an older pre-updater release.
-    let self_outdated = fs::read_to_string(version_file()).ok().is_some_and(|s| marker_outdated(&s, current()));
-    let watch_exe = if !i18n::install::settings_installed() && upd_exe.is_file() && (!self_exe().is_file() || self_outdated) {
-        upd_exe
-    } else {
-        self_exe()
-    };
-    // SYSTEM: writes Program Files without asking. The minute differs from PC to PC, so they do not all ask GitHub at once.
-    crate::task::Task { name: TASK, exe: &watch_exe, args: "autoupdate watch", user: None, highest: true, when: crate::task::When::Hourly(now_secs() / 60 % 60) }.register()
-}
-
 /// The one user-visible version: this build, or the newer already-installed
 /// one when an old downloaded installer runs over it. Every surface writes
 /// this same value (version.txt + ARP DisplayVersion; the installer window
@@ -202,16 +192,17 @@ pub(super) fn enable() -> Result<(), String> {
     let exe = self_exe().display().to_string();
     let uninstall = format!("\"{exe}\" rollback --yes");
     let display = unified.trim_start_matches('v').to_string();
-    let vals = [("DisplayName", "REG_SZ", "WinRust"), ("DisplayVersion", "REG_SZ", &display), ("Publisher", "REG_SZ", "Lemxy"), ("DisplayIcon", "REG_SZ", &exe), ("UninstallString", "REG_SZ", &uninstall), ("NoModify", "REG_DWORD", "1"), ("NoRepair", "REG_DWORD", "1")];
+    let vals = [("DisplayName", "REG_SZ", "WinRust"), ("DisplayVersion", "REG_SZ", &display), ("Publisher", "REG_SZ", "Lemxy"), ("DisplayIcon", "REG_SZ", &exe), ("UninstallString", "REG_SZ", &uninstall), ("NoModify", "REG_DWORD", "1"), ("NoRepair", "REG_DWORD", "1"), ("AutoUpdate", "REG_DWORD", "0")];
     for (name, kind, data) in vals {
         soft(t!("нет записи в «Установленных приложениях»", "no entry in Installed apps", ja: "インストール済みアプリに登録されませんでした", pt: "sem entrada em Aplicativos instalados", zh: "未添加到“已安装的应用”", es: "no hay entrada en Aplicaciones instaladas", de: "kein Eintrag unter „Installierte Apps“", fr: "aucune entrée dans les applications installées", tr: "Yüklü uygulamalar listesinde kayıt yok", tw: "「已安裝的應用程式」中沒有項目", uk: "немає запису в «Установлених програмах»"), run("reg", &["add", ARP, "/v", name, "/t", kind, "/d", data, "/f"]));
     }
     let installed_self = self_exe();
     sync_updater_presence(swap::updater_source(newer.is_some(), &installed_self, &me));
-    if !autoupdate_enabled() {
-        return crate::task::set_enabled(TASK, false);
-    }
-    register_watch_task()
+    // The hourly task used to purge rs-du's 30-day quarantine; do it on
+    // install/update instead (detached, never blocks), then make sure the
+    // hourly automatic-update task itself is gone and never recreated.
+    crate::install::purge_old_quarantine();
+    remove_hourly_task()
 }
 
 /// After a manual install/uninstall: write the one unified version to

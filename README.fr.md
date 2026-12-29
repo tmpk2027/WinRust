@@ -102,7 +102,7 @@ Windows Search est facultatif : sur une version allégée de Windows (par exempl
 
 Si l’UAC demande le mot de passe **d’un autre administrateur**, les paramètres propres à l’utilisateur (éléments de démarrage, tâches planifiées, profil PowerShell, autorisations de recherche) restent associés à l’utilisateur connecté, et non à l’administrateur dont les identifiants sont saisis. Si l’installateur ne parvient pas à identifier cet utilisateur, il s’arrête avant toute modification.
 
-**Mises à jour automatiques :** après la première installation, une tâche planifiée `WinRust-update` (exécutée en tant que SYSTEM, sans demande UAC) vérifie la dernière version au démarrage puis toutes les heures lorsque vous êtes en ligne (et lance en arrière-plan la purge de la quarantaine de 30 jours de `rs-du`). Elle télécharge le nouveau `WinRust.exe` (et tout programme publié séparément avec une version), puis vérifie chaque fichier à l’aide du manifeste signé avec la clé du projet ; une version altérée ou non signée est refusée. Le nouveau `WinRust.exe` remplace ensuite les programmes installés qui diffèrent de ceux qu’il contient. Seuls les fichiers déjà installés sont remplacés. Un programme en cours d’exécution adopte la nouvelle version à son prochain démarrage (ouverture de session ou redémarrage). Journal : `%ProgramData%\plugin-launcher\install.log` (lignes `autoupdate:`). Pour désactiver cette fonction, désactivez la tâche `WinRust-update` dans le Planificateur de tâches ; **Remove WinRust** la supprime.
+**Mises à jour :** la tâche horaire `WinRust-update` est désactivée : l’installation/la mise à jour ne la crée jamais et arrête/supprime toute copie existante. Vérifiez les mises à jour manuellement dans les paramètres ou le programme de mise à jour ; une vérification manuelle télécharge le nouveau `WinRust.exe`, vérifie chaque fichier avec le manifeste signé et ne remplace que les programmes déjà installés qui diffèrent. Journal : `%ProgramData%\plugin-launcher\install.log` (lignes `autoupdate:`).
 
 **Builds récents de `main` :** chaque push sur `main` publie les artefacts **`WinRust`** (x64) et **`WinRust-arm64`** dans **Actions → `build`** pour tester les correctifs avant la prochaine version.
 
@@ -481,7 +481,7 @@ plugin-launcher update <plugin>|all        (réinstalle depuis payload\ dans une
 plugin-launcher uninstall <plugin>
 plugin-launcher rollback --yes           (tout supprimer)
 plugin-launcher try [minutes]            (barre pendant 15 min depuis un dossier temporaire, puis retour à l’état initial)
-plugin-launcher autoupdate               (vérification immédiate : commande exécutée par la tâche WinRust-update)
+plugin-launcher autoupdate               (manual update check now; hourly task disabled)
 ```
 
 Avant l’installation, exécutez `plugin-launcher install rust-explorer topbar --dry-run --json`. La commande écrit un objet JSON sur stdout avec un tableau `components`. Chaque entrée comporte un `order` (commençant à 1), un `name` et un `warning`. Par exemple, `topbar` est listé avant `rust-explorer` même si vous le nommez en second. C’est l’ordre dans lequel `install` traite les composants sélectionnés. Une installation réelle ignore ceux déjà installés. L’aperçu ne modifie ni paramètres ni fichiers, y compris la langue de l’installateur. Utilisez les deux options sans `--yes` ni `--lang`.

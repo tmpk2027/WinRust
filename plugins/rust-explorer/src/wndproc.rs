@@ -397,7 +397,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 // the live-wallpaper scan walks every window: every third tick (~6 s) is plenty,
                 // and doing it on the desktop's thread every 2 s made the icons stutter
                 thread_local!(static LIVE_TICK: std::cell::Cell<u32> = const { std::cell::Cell::new(0) });
-                if LIVE_TICK.replace(LIVE_TICK.get() + 1) % 3 == 0 { desk::check_live(h, list); }
+                if LIVE_TICK.replace(LIVE_TICK.get() + 1).is_multiple_of(3) { desk::check_live(h, list); }
                 follow_bin(list);
                 0
             }

@@ -178,7 +178,15 @@ pub(crate) fn pages_for(build: impl Fn(usize) -> bool) -> Vec<Page> {
 
 /// The topbar is installed: only it reads the list of displays without a taskbar and exposes its page.
 pub(crate) fn topbar_installed() -> bool {
-    std::path::PathBuf::from(std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into())).join(r"topbar\topbar.exe").is_file()
+    // asked on navigation/paint: cached 5 s, an install/uninstall shows up within those 5 s
+    static CACHE: std::sync::Mutex<Option<(std::time::Instant, bool)>> = std::sync::Mutex::new(None);
+    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((at, on)) = *cache {
+        if at.elapsed() < std::time::Duration::from_secs(5) { return on; }
+    }
+    let on = winrust_common::install::component_path(r"topbar\topbar.exe").is_file();
+    *cache = Some((std::time::Instant::now(), on));
+    on
 }
 
 pub(crate) fn page_visible_with(page: usize, has_topbar: bool) -> bool {

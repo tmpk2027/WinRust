@@ -263,7 +263,7 @@ pub(crate) fn pill_at(x: i32) -> Option<i32> {
 pub(crate) fn tip(h: i32) -> String {
     if h == CPU_METER {
         cpu_tip()
-    } else if h == DISK && std::env::var_os("ProgramFiles").is_some_and(|pf| PathBuf::from(pf).join(r"winrust-disk\wiztree.exe").is_file()) {
+    } else if h == DISK && crate::component_installed(r"winrust-disk\wiztree.exe") {
         t!("Анализ диска", "Disk analysis", ja: "ディスク分析", pt: "Análise de disco", zh: "磁盘分析", es: "Análisis de disco", de: "Datenträgeranalyse", fr: "Analyse de disque", tr: "Disk analizi", tw: "磁碟分析", ko: "디스크 분석", uk: "Аналіз диска").into()
     } else if h == DISK {
         t!("Этот компьютер", "This PC", ja: "PC", pt: "Este Computador", zh: "此电脑", es: "Este equipo", de: "Dieser PC", fr: "Ce PC", tr: "Bu Bilgisayar", tw: "本機", ko: "내 PC", uk: "Цей комп’ютер").into()

@@ -69,9 +69,11 @@ pub(super) unsafe fn reset_section(h: HWND, s: usize) {
         }
         7 => {
             // the default is Windows' own display language: the choice file goes away, the reload follows Windows
-            if let Some(f) = std::env::var_os("ProgramData").map(|p| std::path::PathBuf::from(p).join("WinRust").join("lang.txt")) {
+            // per-user choice file, plus the legacy copy so it is not migrated straight back
+            if let Some(f) = winrust_common::install::data_dir().map(|d| d.join("lang.txt")) {
                 _ = std::fs::remove_file(f);
             }
+            _ = std::fs::remove_file(winrust_common::install::legacy_data_dir().join("lang.txt"));
             i18n::reload_lang();
             InvalidateRect(BAR.load(Relaxed) as HWND, null(), 0);
         }

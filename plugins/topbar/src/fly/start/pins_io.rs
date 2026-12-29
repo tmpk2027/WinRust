@@ -158,7 +158,6 @@ fn loose_worker() -> &'static (Mutex<Option<(u64, String, isize)>>, Condvar) {
     LOOSE_WORK.get_or_init(|| {
         let pair = (Mutex::new(None), Condvar::new());
         crate::shared::spawn(|| {
-            let rs = PathBuf::from(std::env::var_os("ProgramFiles").unwrap_or_default()).join(r"rs-search\rs.exe");
             let (lock, cvar) = LOOSE_WORK.get().unwrap();
             let mut last_done = 0u64;
             loop {
@@ -182,6 +181,7 @@ fn loose_worker() -> &'static (Mutex<Option<(u64, String, isize)>>, Condvar) {
                 }
                 drop(g);
                 last_done = gen_;
+                let rs = winrust_common::install::component_path(r"rs-search\rs.exe"); // worker thread, debounced: fresh so a new install works at once
                 if q.chars().count() < 2 || !rs.is_file() {
                     continue;
                 }

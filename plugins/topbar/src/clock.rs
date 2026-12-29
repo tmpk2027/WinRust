@@ -110,11 +110,16 @@ fn seconds_change_time_without_changing_date() {
     assert_eq!(short.1, long.1);
 }
 
-/// %ProgramData%\WinRust\clock-offset.txt: hours from UTC to show instead of the system time zone ("8" = Beijing
+/// %APPDATA%\WinRust\clock-offset.txt: hours from UTC to show instead of the system time zone ("8" = Beijing
 /// time); absent or not a whole number from -12 to 14 = the system's local time. clock-24h.txt: "1" = 24-hour HH:mm,
 /// "0" = the locale's format; absent = 24-hour when a fixed offset is set, the locale's format otherwise.
+/// A legacy %ProgramData% copy is migrated in once.
 pub(super) fn clock_cfg_file(name: &str) -> Option<PathBuf> {
-    std::env::var_os("ProgramData").map(|p| PathBuf::from(p).join("WinRust").join(name))
+    // migration + path resolution once per process, never on the paint path; contents are re-read live
+    static FILES: std::sync::OnceLock<[Option<PathBuf>; 2]> = std::sync::OnceLock::new();
+    let files = FILES.get_or_init(|| [winrust_common::install::migrate_data_file("clock-offset.txt"),
+                                      winrust_common::install::migrate_data_file("clock-24h.txt")]);
+    files[usize::from(name == "clock-24h.txt")].clone()
 }
 
 pub(super) fn clock_offset_of(s: &str) -> Option<i32> {

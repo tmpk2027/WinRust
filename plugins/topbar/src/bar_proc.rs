@@ -124,7 +124,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             toggle_task_grid();
             dim::wake(hwnd);
         }
-        WIN_NUM => win_num(wp),
+        WIN_NUM => win_num(wp), TASKMGR_KEY => open_task_manager(),
         WIN_ARROW => win_arrow(wp, lp == 1),
         WIN_MIN => min_windows(wp),
         WIN_X => start_menu(tip_cx(&bar_layout(hwnd), 0)),

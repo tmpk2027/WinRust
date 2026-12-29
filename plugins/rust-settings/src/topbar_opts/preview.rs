@@ -97,13 +97,21 @@ unsafe extern "system" {
 }
 
 fn sys_24h() -> bool {
-    let Some(pd) = std::env::var_os("ProgramData") else { return false };
-    let rd = |n| std::fs::read_to_string(std::path::Path::new(&pd).join("WinRust").join(n)).unwrap_or_default();
-    match rd("clock-24h.txt").trim().to_ascii_lowercase().as_str() {
+    // asked while painting: cached 1 s, so no file reads per frame; a change shows within a second
+    static CACHE: std::sync::Mutex<Option<(std::time::Instant, bool)>> = std::sync::Mutex::new(None);
+    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((at, on)) = *cache {
+        if at.elapsed() < std::time::Duration::from_secs(1) { return on; }
+    }
+    // shared clock settings in %APPDATA%\WinRust; a legacy %ProgramData% copy is migrated in once
+    let rd = |n| winrust_common::install::migrate_data_file(n).and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+    let on = match rd("clock-24h.txt").trim().to_ascii_lowercase().as_str() {
         "0" | "false" | "no" | "off" => false,
         "" => rd("clock-offset.txt").trim().trim_start_matches("UTC").trim_start_matches("GMT").trim().parse::<i32>().is_ok_and(|n| (-12..=14).contains(&n)),
         _ => true,
-    }
+    };
+    *cache = Some((std::time::Instant::now(), on));
+    on
 }
 
 fn local_clock(secs: bool) -> (windows_sys::Win32::Foundation::SYSTEMTIME, String, String) {

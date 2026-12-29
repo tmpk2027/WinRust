@@ -26,7 +26,13 @@ mod translate;
 const TOOLS: [&str; 8] = ["notepad", "calc", "regedit", "events", "devices", "disks", "player", "notify"];
 
 fn main() {
-    let mut args = std::env::args_os().skip(1);
+    let mut args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    // per-user App Paths alias (notepad.exe hardlink to this exe): the alias name is the program to stand in for
+    if let Some(stem) = std::env::current_exe().ok().and_then(|e| e.file_stem().map(|s| s.to_string_lossy().to_lowercase()))
+        && winrust_common::assoc::WT_REPLACES.iter().any(|r| r.strip_suffix(".exe") == Some(stem.as_str())) {
+        args.insert(0, format!("{stem}.exe").into());
+    }
+    let mut args = args.into_iter();
     let tool = args.next().and_then(|a| a.into_string().ok()).unwrap_or_default();
     let rest: Vec<std::ffi::OsString> = args.collect();
     let mut file = rest.first().map(std::path::PathBuf::from);

@@ -4,13 +4,49 @@
 use super::*;
 
 /// The junk remover (purge, installed on request): lists what it would delete and asks for YES in its own elevated console.
+/// Cached (30 s) so the keyboard hook never probes the file system on a chord; install/uninstall shows up within half a minute.
+pub(crate) fn rtaskmgr_installed() -> bool {
+    static CACHE: std::sync::Mutex<Option<(std::time::Instant, bool)>> = std::sync::Mutex::new(None);
+    let mut c = CACHE.lock().unwrap();
+    if let Some((at, v)) = *c { if at.elapsed() < std::time::Duration::from_secs(30) { return v; } }
+    let v = winrust_common::install::component_path(r"rtaskmgr\rtaskmgr-win32.exe").is_file();
+    *c = Some((std::time::Instant::now(), v));
+    v
+}
+
+/// Installed-or-not for paint/hover/menu paths: resolved at most once per 5 s per component, so drawing
+/// never stats the disk; an install/uninstall shows up within those 5 s, and click actions re-resolve fresh.
+pub(crate) fn component_installed(rel: &'static str) -> bool {
+    static CACHE: std::sync::Mutex<Vec<(&'static str, std::time::Instant, bool)>> = std::sync::Mutex::new(Vec::new());
+    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(hit) = cache.iter().find(|(r, at, _)| *r == rel && at.elapsed() < std::time::Duration::from_secs(5)) {
+        return hit.2;
+    }
+    let on = winrust_common::install::component_path(rel).is_file();
+    cache.retain(|(r, ..)| *r != rel);
+    cache.push((rel, std::time::Instant::now(), on));
+    on
+}
+
+/// WinRust Settings' exe for hover/menu paths, cached like `component_installed`.
+pub(crate) fn settings_exe_cached() -> Option<PathBuf> {
+    static CACHE: std::sync::Mutex<Option<(std::time::Instant, Option<PathBuf>)>> = std::sync::Mutex::new(None);
+    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((at, exe)) = &*cache {
+        if at.elapsed() < std::time::Duration::from_secs(5) { return exe.clone(); }
+    }
+    let exe = Some(winrust_common::install::settings_exe()).filter(|p| p.is_file());
+    *cache = Some((std::time::Instant::now(), exe.clone()));
+    exe
+}
+
 pub(crate) fn purge_installed() -> bool {
-    std::env::var_os("ProgramFiles").is_some_and(|pf| PathBuf::from(pf).join(r"purge\purge.exe").is_file())
+    component_installed(r"purge\purge.exe")
 }
 
 pub(super) unsafe fn open_purge() {
-    if let Some(pf) = std::env::var_os("ProgramFiles") {
-        let exe = PathBuf::from(pf).join(r"purge\purge.exe");
+    let exe = winrust_common::install::component_path(r"purge\purge.exe");
+    if exe.is_file() {
         ShellExecuteW(null_mut(), wide("runas").as_ptr(), wide(&exe.to_string_lossy()).as_ptr(), wide("--ask").as_ptr(), null(), SW_SHOWNORMAL);
     }
 }
@@ -44,7 +80,7 @@ pub(crate) unsafe fn toggle_or_launch(exe: &std::path::Path) -> bool {
 /// The task manager: WinRust's own rtaskmgr when it is installed, else the stock one (a full path,
 /// because Explorer does not search PATH for it). A widget pill's click lands here.
 pub(super) unsafe fn open_task_manager() {
-    let own = std::env::var_os("ProgramFiles").map(|pf| PathBuf::from(pf).join(r"rtaskmgr\rtaskmgr-win32.exe")).filter(|p| p.is_file());
+    let own = Some(winrust_common::install::component_path(r"rtaskmgr\rtaskmgr-win32.exe")).filter(|p| p.is_file());
     match own {
         Some(exe) => { toggle_or_launch(&exe); }
         None => { toggle_or_launch(&PathBuf::from(format!(r"{}\System32\taskmgr.exe", std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into())))); }
@@ -54,7 +90,7 @@ pub(super) unsafe fn open_task_manager() {
 /// The app store: WinRust's own rust-store when it is installed, else Microsoft Store (the fallback
 /// chosen over a note: the banner always opens a store). Not the mod store (`Act::Store` in fly).
 pub(crate) unsafe fn open_app_store() {
-    let own = std::env::var_os("ProgramFiles").map(|pf| PathBuf::from(pf).join(r"rust-store\rust-store.exe")).filter(|p| p.is_file());
+    let own = Some(winrust_common::install::component_path(r"rust-store\rust-store.exe")).filter(|p| p.is_file());
     match own {
         Some(exe) => open(&wide(&exe.to_string_lossy())),
         None => open(&wide("ms-windows-store:")),
@@ -63,7 +99,7 @@ pub(crate) unsafe fn open_app_store() {
 
 /// WinRust Disk (wiztree) when it is installed, else This PC. The disk widget pill's click lands here.
 pub(crate) unsafe fn open_disk_tool() {
-    let own = std::env::var_os("ProgramFiles").map(|pf| PathBuf::from(pf).join(r"winrust-disk\wiztree.exe")).filter(|p| p.is_file());
+    let own = Some(winrust_common::install::component_path(r"winrust-disk\wiztree.exe")).filter(|p| p.is_file());
     match own {
         // a pill like the task-manager one: click again while in front minimizes instead of relaunching
         Some(exe) => { toggle_or_launch(&exe); }
@@ -72,8 +108,7 @@ pub(crate) unsafe fn open_disk_tool() {
 }
 
 pub(super) unsafe fn open_cleaner() {
-    let Some(pf) = std::env::var_os("ProgramFiles") else { return };
-    let exe = PathBuf::from(pf).join(r"rtaskmgr\rs-du.exe");
+    let exe = winrust_common::install::component_path(r"rtaskmgr\rs-du.exe");
     if exe.is_file() {
         ShellExecuteW(null_mut(), wide("runas").as_ptr(), wide(&exe.to_string_lossy()).as_ptr(), wide("C: --clean --ask").as_ptr(), null(), SW_SHOWNORMAL);
     }

@@ -1,5 +1,5 @@
-//! topbar: the look files in %ProgramData%\WinRust. The bar runs elevated, so the ones it creates are read-only to the
-//! user's other programs; Settings (rust-settings) changes the look too, so users may write them (write only: not delete).
+//! topbar: the look files in %APPDATA%\WinRust (a legacy %ProgramData% copy is migrated in once).
+//! An elevated bar can still create them owned by the administrator account, so users may write them (write only: not delete).
 
 /// A worker nobody waits for. False when Windows refuses the thread (memory runs short): `thread::spawn` panics then,
 /// and a panic ends the bar.

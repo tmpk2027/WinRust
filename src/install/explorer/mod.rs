@@ -12,9 +12,7 @@ mod service_state;
 use dword_snapshot::{Dword, backup_and_set, restore, restore_once};
 use service_control::{change_start, current_state, ensure_state, is_stopped};
 
-pub(crate) fn rx_dir() -> PathBuf {
-    program_files().join("rust-explorer")
-}
+pub(crate) fn rx_dir() -> PathBuf { install_base().join("rust-explorer") }
 
 // ---------- rust-explorer: file manager + Explorer replacement ----------
 //
@@ -22,7 +20,8 @@ pub(crate) fn rx_dir() -> PathBuf {
 // installing user), rs-shell --overlay starts at sign-in and, with the ReplaceExplorer switch, ends the shell Explorer once topbar
 // and the rust-explorer desktop are on screen. AutoRestartShell is set to 0 so Windows does not bring Explorer back.
 // Uninstall puts everything back and starts Explorer again. rs-shell itself hands the session back to Explorer if topbar dies.
-pub(crate) const RX_STATE: &str = r"HKLM\SOFTWARE\plugin-launcher\rust-explorer";
+pub(crate) const RX_STATE: &str = r"HKCU\Software\plugin-launcher\rust-explorer";
+pub(crate) const RX_STATE_LEGACY: &str = r"HKLM\SOFTWARE\plugin-launcher\rust-explorer";
 const RX_USER_SID: &str = "UserSid";
 pub(crate) const WINLOGON_KEY: &str = r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon";
 const RX_SETUP_PENDING: Dword<'static> = (RX_STATE, "SetupPending");
@@ -47,19 +46,13 @@ mod service_trim;
 
 pub(crate) use folder_bindings::rx_folders_bak;
 use folder_bindings::{clear_remaining_our_bindings, clear_user_switches, ensure_user_hive_loaded, export_folder_binding, export_sids, folder_verb_exists, our_folder_binding, restore_folder_bindings};
-use service_trim::{
-    apply_service_trim, give_back_services, remove_dword, restore_service_trim, trim_read,
-    trim_registry_error, trim_write,
-};
+use service_trim::{apply_service_trim, give_back_services, load_snapshot, remove_dword, restore_service_trim, trim_read, trim_registry_error, trim_write};
 
-pub(crate) fn rx_lnk() -> PathBuf {
-    program_data().join(r"plugin-launcher\rs-overlay.lnk")
-}
+pub(crate) fn rx_lnk() -> PathBuf { winrust_common::install::local_data_dir().unwrap_or_else(|| program_data().join("WinRust")).join("rs-overlay.lnk") }
 
 pub(crate) fn rx_installed() -> bool {
-    // An interrupted or damaged installation can still have registry changes to undo.
-    rx_dir().join("rust-explorer.exe").is_file()
-        || !matches!(AUTO_RESTART_SHELL.load(trim_read), Ok(None))
+    any_component_file(r"rust-explorer\rust-explorer.exe")
+        || !matches!(load_snapshot(), Ok(None))
 }
 
 /// Installed programs that stop working once Explorer is replaced, as a note for the question before the install.
@@ -89,11 +82,11 @@ pub(crate) fn rx_install() -> Result<(), String> {
         return Err(t!("сначала установите topbar: без него после отключения Explorer не будет панели", "install topbar first: without it there will be no bar after Explorer is disabled", ja: "先に topbar をインストールしてください。ないとエクスプローラーを無効にした後にバーがなくなります", pt: "instale a topbar primeiro: sem ela não haverá barra depois que o Explorer for desativado", zh: "请先安装 topbar：否则禁用 Explorer 后将没有任务栏", es: "instala primero la topbar: sin ella no habrá barra cuando se desactive el Explorador", de: "Installieren Sie zuerst topbar: Ohne topbar gibt es nach dem Deaktivieren des Explorers keine Leiste", fr: "installez d’abord topbar : sans lui, aucune barre ne sera disponible après la désactivation de l’Explorateur", tr: "önce üst çubuğu yükleyin: Bu yükleme olmazsa, Explorer devre dışı bırakıldıktan sonra çubuğa veda etmeniz gerekecek", tw: "請先安裝 topbar：否則停用檔案總管後將沒有工作列", uk: "спочатку встановіть topbar: без неї після вимкнення Провідника не буде панелі").into());
     }
     // An older installation may already have applied the tweaks without saving the originals.
-    let has_snapshot = AUTO_RESTART_SHELL.load(trim_read)?.is_some();
+    let has_snapshot = load_snapshot()?.is_some();
     let setup_pending = trim_read(RX_SETUP_PENDING)? == Some(1);
     let first_setup = setup_pending || (!rx_dir().join("rust-explorer.exe").is_file() && !has_snapshot);
     let session_sid = init()?.sid.as_str();
-    let saved_sid = winrust_common::reg::get_text(RX_STATE, RX_USER_SID);
+    let saved_sid = reg_str(RX_STATE, RX_USER_SID).or_else(|| winrust_common::reg::get_text(RX_STATE_LEGACY, RX_USER_SID));
     let sid = folder_backup::resolve_target_sid(saved_sid.as_deref(), &export_sids(), Some(session_sid))
         .ok_or_else(mismatched_exports_msg)?;
     let sid = sid.as_str();
@@ -133,10 +126,10 @@ pub(crate) fn rx_install() -> Result<(), String> {
             }
         }
         // Save the baseline after staging the files, immediately before the first shell change.
-        if first_setup && !has_snapshot {
+        if first_setup && !has_snapshot && elevated() {
             AUTO_RESTART_SHELL.capture(trim_read, trim_write)?;
         }
-        if !winrust_common::reg::set_text(RX_STATE, RX_USER_SID, sid) {
+        if run("reg", &["add", RX_STATE, "/v", RX_USER_SID, "/t", "REG_SZ", "/d", sid, "/f"]).is_err() {
             return Err(tf!(r"{RX_STATE}\{RX_USER_SID}: не удалось сохранить SID пользователя", r"{RX_STATE}\{RX_USER_SID}: could not save the user SID", ja: r"{RX_STATE}\{RX_USER_SID}: ユーザー SID を保存できませんでした", pt: r"{RX_STATE}\{RX_USER_SID}: não foi possível salvar o SID do usuário", zh: r"{RX_STATE}\{RX_USER_SID}：无法保存用户 SID", es: r"{RX_STATE}\{RX_USER_SID}: no se pudo guardar el SID del usuario", de: r"{RX_STATE}\{RX_USER_SID}: Benutzer-SID konnte nicht gespeichert werden", fr: "{RX_STATE}\\{RX_USER_SID}\u{00a0}: impossible d’enregistrer le SID utilisateur", tr: r"{RX_STATE}\{RX_USER_SID}: kullanıcı SID değeri kaydedilemedi", tw: r"{RX_STATE}\{RX_USER_SID}：無法儲存使用者 SID", uk: r"{RX_STATE}\{RX_USER_SID}: не вдалося зберегти SID користувача", cs: r"{RX_STATE}\{RX_USER_SID}: nepodařilo se uložit SID uživatele", ko: r"{RX_STATE}\{RX_USER_SID}: 사용자 SID를 저장하지 못했습니다"));
         }
         for k in RX_FOLDERS {
@@ -163,13 +156,16 @@ pub(crate) fn rx_install() -> Result<(), String> {
         // Replacement on: Windows must not bring Explorer back while an update has our desktop
         // stopped (that popped the native Explorer up on every update). Capture the original
         // first if an older install never did, then set 0 on updates too, not only first setup.
-        if winrust_common::reg::get_dword(&switch_key, "ReplaceExplorer") != Some(0) {
+        if winrust_common::reg::get_dword(&switch_key, "ReplaceExplorer") != Some(0) && elevated() {
             if !has_snapshot && !first_setup {
                 AUTO_RESTART_SHELL.capture(trim_read, trim_write)?;
             }
             // a PC that still refuses after the privilege fallback: Explorer may restart
             // itself, which rs-shell handles; warn instead of failing the whole install
             soft("AutoRestartShell", trim_write(AUTO_RESTART_SHELL.target, 0));
+        }
+        if !elevated() {
+            let _ = optional_admin("AutoRestartShell / service trim");
         }
         give_back_services();
         if first_setup {
@@ -201,7 +197,7 @@ pub(crate) fn rx_install() -> Result<(), String> {
 }
 
 pub(crate) fn rx_uninstall() -> Result<(), String> {
-    let has_snapshot = AUTO_RESTART_SHELL.load(trim_read)?.is_some();
+    let has_snapshot = load_snapshot()?.is_some();
     if !has_snapshot && trim_read(RX_SETUP_PENDING)? == Some(1) {
         // The installer writes the shell associations only after it captures the baseline.
         let dir = rx_dir();
@@ -220,7 +216,10 @@ pub(crate) fn rx_uninstall() -> Result<(), String> {
     // A PC that refuses an elevated admin on Winlogon must not strand the rest of the removal:
     // warn, keep the snapshot for a later retry, and hand the shell back anyway.
     let (mut keep_snapshot, mut deferred) = (false, None::<String>);
-    match AUTO_RESTART_SHELL.restore(trim_read, trim_write, remove_dword) {
+    match if elevated() { AUTO_RESTART_SHELL.restore(trim_read, trim_write, remove_dword) } else {
+        if has_snapshot { let _ = optional_admin("AutoRestartShell restore"); keep_snapshot = true; }
+        Ok(has_snapshot)
+    } {
         Ok(false) if rx_dir().join("rust-explorer.exe").is_file() => {
             WARN.lock().unwrap().push(MISSING_AUTO_RESTART_BACKUP.get().into());
         }
@@ -236,7 +235,7 @@ pub(crate) fn rx_uninstall() -> Result<(), String> {
         }
         Err(e) => return Err(e),
     }
-    let saved_sid = winrust_common::reg::get_text(RX_STATE, RX_USER_SID);
+    let saved_sid = reg_str(RX_STATE, RX_USER_SID).or_else(|| winrust_common::reg::get_text(RX_STATE_LEGACY, RX_USER_SID));
     let exports = export_sids();
     let mut has_backup = false;
     for i in 0..RX_FOLDERS.len() {
@@ -289,9 +288,10 @@ pub(crate) fn rx_uninstall() -> Result<(), String> {
         }
     }
     let _ = fs::remove_file(start_lnk("Rust Explorer"));
-    let remove_snapshot = run("reg", &["delete", RX_STATE, "/f"]);
+    let _ = fs::remove_file(legacy_start_lnk("Rust Explorer"));
     if !keep_snapshot && (has_snapshot || saved_sid.is_some()) {
-        remove_snapshot?;
+        run("reg", &["delete", RX_STATE, "/f"])?;
+        if elevated() { let _ = run("reg", &["delete", RX_STATE_LEGACY, "/f"]); }
     }
     let _ = fs::remove_dir_all(rx_dir());
     deferred.map_or(Ok(()), Err)

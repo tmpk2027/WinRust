@@ -55,8 +55,8 @@ fn install_preview(args: Result<Vec<&str>, ()>) -> i32 {
 //   plugin-launcher rollback --yes
 //   plugin-launcher try [minutes]           (the bar for a while from a temporary folder, then everything as it was)
 //   plugin-launcher autoupdate               (manual/approved update check; the hourly WinRust-update task is disabled)
-// Exit code 0 = done, 1 = failed, 2 = bad arguments or --yes missing. Run it from an elevated terminal: the manifest
-// demands admin, and from a normal one Windows opens a separate elevated console whose output is lost.
+// Exit code 0 = done, 1 = failed, 2 = bad arguments or --yes missing. Per-user: runs from a normal terminal without
+// administrator; an optional administrator run also does the system-wide takeovers.
 
 pub(crate) fn cli(args: &[String]) -> i32 {
     // A windows-subsystem exe has no console of its own: use stdout if the caller redirected it (pipe, file),
@@ -87,7 +87,7 @@ pub(crate) fn cli(args: &[String]) -> i32 {
     };
     let yes = args.iter().any(|a| a == "--yes");
     let wipe = args.iter().any(|a| a == "--wipe-settings"); // clean update: settings cleared too (default: kept, old components removed whole)
-    // `--lang zh` (or `--lang=zh`) also switches the interface language, so one elevated command installs and enables
+    // `--lang zh` (or `--lang=zh`) also switches the interface language, so one command installs and enables
     // it: the components restarted below read lang.txt and start in it.
     let lang_arg = args.iter().enumerate().find_map(|(i, a)| match a.strip_prefix("--lang=") {
         Some(v) => Some(v.to_string()),

@@ -33,10 +33,21 @@ fn trim_read_err((key, name): Dword<'_>) -> Result<Option<u32>, ServiceError> {
 }
 
 pub(super) fn trim_read(dword: Dword<'_>) -> Result<Option<u32>, String> {
+    if dword.0.to_ascii_uppercase().starts_with(r"HKCU\") {
+        let path = i18n::reg::user_path(dword.0);
+        return Ok(i18n::reg::get_dword(&path, dword.1));
+    }
     trim_read_err(dword).map_err(|e| e.message)
 }
 
 pub(super) fn trim_write((key, name): Dword<'_>, value: u32) -> Result<(), String> {
+    if key.to_ascii_uppercase().starts_with(r"HKCU\") {
+        run("reg", &["add", key, "/v", name, "/t", "REG_DWORD", "/d", &value.to_string(), "/f"])?;
+        if trim_read((key, name))? != Some(value) {
+            return Err(format!(r"{key}\{name}: write not verified"));
+        }
+        return Ok(());
+    }
     let subkey = trim_subkey(key);
     let value_name = wide(name);
     let mut handle = null_mut();
@@ -74,6 +85,13 @@ pub(super) fn trim_write((key, name): Dword<'_>, value: u32) -> Result<(), Strin
 }
 
 pub(super) fn remove_dword((key, name): Dword<'_>) -> Result<(), String> {
+    if key.to_ascii_uppercase().starts_with(r"HKCU\") {
+        let _ = run("reg", &["delete", key, "/v", name, "/f"]);
+        if trim_read((key, name))?.is_some() {
+            return Err(format!(r"{key}\{name}: delete not verified"));
+        }
+        return Ok(());
+    }
     let subkey = trim_subkey(key);
     let value_name = wide(name);
     let mut handle = null_mut();
@@ -122,7 +140,10 @@ impl ServiceOps for WinServiceOps {
     }
 
     fn read_backup(&self, name: &str) -> Result<Option<u32>, ServiceError> {
-        trim_read_err((RX_STATE, name))
+        match trim_read((RX_STATE, name)) {
+            Ok(Some(v)) => Ok(Some(v)),
+            _ => trim_read_err((RX_STATE_LEGACY, name)),
+        }
     }
 
     fn write_backup(&self, name: &str, value: u32) -> Result<(), ServiceError> {
@@ -130,7 +151,11 @@ impl ServiceOps for WinServiceOps {
     }
 
     fn remove_backup(&self, name: &str) -> Result<(), ServiceError> {
-        remove_dword((RX_STATE, name)).map_err(ServiceError::other)
+        remove_dword((RX_STATE, name)).map_err(ServiceError::other)?;
+        if elevated() {
+            remove_dword((RX_STATE_LEGACY, name)).map_err(ServiceError::other)?;
+        }
+        Ok(())
     }
 
     fn current_state(&self, name: &str) -> Result<ServiceState, ServiceError> {
@@ -161,6 +186,7 @@ impl ServiceOps for WinServiceOps {
 
 /// An update gives back what an older version turned off, once: a service the user turns off later stays off.
 pub(super) fn give_back_services() {
+    if !elevated() { return; }
     let ops = WinServiceOps;
     for name in NO_LONGER_TRIMMED {
         let state = format!("{name}State");
@@ -178,12 +204,17 @@ pub(super) fn give_back_services() {
 }
 
 pub(super) fn apply_service_trim() {
+    if !optional_admin("service trim") { return; }
     apply_service_trim_services(&WinServiceOps, |name, msg| soft(name, Err(msg)));
     soft(SPLIT_VALUE, backup_and_set((SPLIT_KEY, SPLIT_VALUE), (RX_STATE, SPLIT_VALUE),
         0x4000000, trim_read, trim_write, remove_dword).map(|_| ()));
 }
 
 pub(super) fn restore_service_trim() -> Result<(), String> {
+    if !elevated() {
+        let _ = optional_admin("service settings restore");
+        return Ok(());
+    }
     let mut restored = false;
     let mut errors = Vec::new();
     match restore_service_trim_services(&WinServiceOps, |name, msg| soft(name, Err(msg))) {
@@ -204,4 +235,16 @@ pub(super) fn restore_service_trim() -> Result<(), String> {
         ).into());
     }
     Ok(())
+}
+
+/// AutoRestartShell snapshot from the per-user state, else the legacy HKLM one.
+pub(super) fn load_snapshot() -> Result<Option<super::dword_snapshot::OriginalDword>, String> {
+    if let Some(v) = AUTO_RESTART_SHELL.load(trim_read)? {
+        return Ok(Some(v));
+    }
+    super::dword_snapshot::OptionalDwordBackup {
+        target: AUTO_RESTART_SHELL.target,
+        saved: (RX_STATE_LEGACY, "AutoRestartShell"),
+        absent: (RX_STATE_LEGACY, "AutoRestartShellAbsent"),
+    }.load(trim_read)
 }

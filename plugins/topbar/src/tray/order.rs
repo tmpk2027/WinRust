@@ -1,31 +1,27 @@
 //! topbar: tray icon clicks, bar vs overflow ordering, and persisted overflow order.
-
 use super::*;
-
 thread_local! {
     pub(super) static OVER_ORDER: RefCell<OverflowOrder> = RefCell::new(OverflowOrder::read(appdata_file("topbar-overflow-order.txt")));
     static LAST_CLICK: Cell<(usize, u32, u32)> = const { Cell::new((0, 0, 0)) }; // (icon window, icon id, tick) of the last left click
 }
 
-
 pub(super) fn packed_position(pt: POINT) -> usize {
     ((pt.x as u32 & 0xffff) | (pt.y as u32) << 16) as usize
 }
 
-pub(super) unsafe fn post_icon(hwnd: HWND, uid: u32, cb: u32, ver: u32, ev: u32) {
+pub(super) unsafe fn post_icon(hwnd: HWND, uid: u32, cb: u32, ver: u32, ev: u32) -> bool {
     let mut pt = POINT::default();
     if ver >= 4 { GetCursorPos(&mut pt); }
-    post_icon_at(hwnd, uid, cb, ver, ev, pt);
+    post_icon_at(hwnd, uid, cb, ver, ev, pt)
 }
 
-pub(super) unsafe fn post_icon_at(hwnd: HWND, uid: u32, cb: u32, ver: u32, ev: u32, pt: POINT) {
+pub(super) unsafe fn post_icon_at(hwnd: HWND, uid: u32, cb: u32, ver: u32, ev: u32, pt: POINT) -> bool {
     if ver >= 4 {
-        PostMessageW(hwnd, cb, packed_position(pt), (ev | (uid & 0xffff) << 16) as isize);
+        PostMessageW(hwnd, cb, packed_position(pt), (ev | (uid & 0xffff) << 16) as isize) != 0
     } else {
-        PostMessageW(hwnd, cb, uid as usize, ev as isize);
+        PostMessageW(hwnd, cb, uid as usize, ev as isize) != 0
     }
 }
-
 /// Posts the same messages explorer would for a click on the icon; the app shows its own window or menu.
 pub(crate) unsafe fn tray_click(t: (HWND, u32, u32, u32), left: bool) {
     let (hwnd, uid, cb, ver) = t;
@@ -35,7 +31,8 @@ pub(crate) unsafe fn tray_click(t: (HWND, u32, u32, u32), left: bool) {
     let mut pid = 0u32;
     GetWindowThreadProcessId(hwnd, &mut pid);
     AllowSetForegroundWindow(pid); // so the app can bring its popup menu to the front
-    let post = |ev| post_icon(hwnd, uid, cb, ver, ev);
+    let posted = std::cell::Cell::new(false);
+    let post = |ev| { if post_icon(hwnd, uid, cb, ver, ev) { posted.set(true); } };
     // what Explorer sends: the raw button messages always, plus NIN_SELECT / WM_CONTEXTMENU from version 3 on
     // (Explorer sends these for version 3 icons too, and icons that only show their menu on WM_CONTEXTMENU missed
     // the right click when it was sent only for version 4). Many apps open only on the button-up or the double click
@@ -57,14 +54,20 @@ pub(crate) unsafe fn tray_click(t: (HWND, u32, u32, u32), left: bool) {
             if v3 { post(WM_CONTEXTMENU); }
         }
     }
+    // an elevated app's tray window refuses a standard user's messages (UIPI): one UAC prompt and an
+    // elevated copy of the bar forwards the same click, so the icon works exactly as in the admin version
+    if !posted.get() && !winrust_common::proc::elevated() {
+        if let Ok(exe) = std::env::current_exe() {
+            let a = ["--tray-click".into(), format!("{}", hwnd as usize), uid.to_string(), cb.to_string(), ver.to_string(), if left { "1".into() } else { "0".into() }];
+            winrust_common::launch::elevated_args(&exe, &a.iter().map(String::as_str).collect::<Vec<_>>());
+        }
+    }
 }
-
 fn with_tray<R>(f: impl FnOnce(&[TIcon], &[String], bool, &TrayDupes) -> R) -> R {
     let all = show_all_icons();
     let dupes = tray_dupes();
     SHOWN.with_borrow(|shown| TAPPS.with_borrow(|icons| f(icons, shown.as_deref().unwrap_or_default(), all, &dupes)))
 }
-
 /// Apps that already have a taskbar button (a running window), by exe name and by process: their tray
 /// icon would be the same app twice on one bar, so it rests in the overflow instead. Every app, not a
 /// list: the pid match also catches a tray icon owned by a helper window of the same process.
@@ -72,13 +75,11 @@ pub(crate) struct TrayDupes {
     pub(super) names: Vec<String>,
     pub(super) pids: Vec<u32>,
 }
-
 impl TrayDupes {
     pub(crate) fn contains(&self, icon: &TIcon) -> bool {
         self.names.contains(&icon.key) || (icon.pid != 0 && self.pids.contains(&icon.pid))
     }
 }
-
 /// An app minimised to the tray alone has no button and keeps its icon. Opt::ShowTrayDupes turns this off;
 /// with every icon on the bar (the default) dupes show anyway, so this only bites when folding is back on.
 pub(crate) fn tray_dupes() -> TrayDupes {
@@ -104,7 +105,6 @@ pub(crate) fn tray_dupes() -> TrayDupes {
 pub(super) fn kept(icon: &TIcon, shown: &[String], all: bool, dupes: &TrayDupes) -> bool {
     all || (shown.contains(&icon.key) && !dupes.contains(icon)) // "every icon": none folds away, button twin or not
 }
-
 /// Indices into TAPPS of the icons kept on the bar; the rest live in the chevron flyout ("every icon" keeps none there).
 pub(crate) fn bar_idx() -> Vec<usize> {
     if second::hides().tray {
@@ -117,7 +117,6 @@ pub(crate) fn bar_idx() -> Vec<usize> {
         v
     })
 }
-
 /// Puts `key` where `target` is: before it when moving left, after it when moving right.
 pub(super) fn move_key(list: &mut Vec<String>, key: &str, target: &str) {
     let find = |l: &[String], k: &str| l.iter().position(|x| x == k);
@@ -125,14 +124,12 @@ pub(super) fn move_key(list: &mut Vec<String>, key: &str, target: &str) {
     let k = list.remove(from);
     list.insert(to, k);
 }
-
 fn move_registered(cur: &mut Vec<String>, keys: impl IntoIterator<Item = String>, key: &str, target: &str) {
     for k in keys {
         if !cur.contains(&k) { cur.push(k); }
     }
     move_key(cur, key, target);
 }
-
 /// A tray icon dragged onto another one on the bar.
 pub(crate) fn drag_shown(key: &str, target: &str) {
     let mut cur = SHOWN.with_borrow(|s| s.clone()).unwrap_or_default();
@@ -142,7 +139,6 @@ pub(crate) fn drag_shown(key: &str, target: &str) {
     let _ = std::fs::write(appdata_file("topbar-tray.txt"), cur.join("\n"));
     SHOWN.set(Some(cur));
 }
-
 /// Windows 11 keeps a "show on the taskbar" choice per icon (Settings, Personalization, Taskbar, other system tray icons):
 /// the bar starts from it until the user makes choices of their own here. Exe names, lowercase, as `TIcon::key`.
 /// Windows 10 has only the global "Always show all icons", which `style::tray_all` follows.
@@ -165,7 +161,6 @@ pub(crate) fn windows_promoted() -> Option<Vec<String>> {
 pub(crate) fn chevron_shown() -> bool {
     !second::hides().tray && with_tray(|icons, shown, all, dupes| icons.iter().any(|x| !x.hidden && !kept(x, shown, all, dupes)))
 }
-
 /// Bar slots of the tray: the icons kept on the bar, plus the chevron when it is shown.
 pub(crate) fn tray_count() -> usize {
     if second::hides().tray { return 0; } // as `bar_idx`: the slots of icons this dock does not draw would stay as a clickable gap
@@ -179,18 +174,15 @@ pub(crate) fn tray_count() -> usize {
         count + usize::from(overflow)
     })
 }
-
 /// Bar slot of tray icon `k` (0-based among the icons kept on the bar): the chevron takes slot 0 when it is shown.
 pub(crate) fn tray_slot(k: usize, chevron: bool) -> usize {
     k + usize::from(chevron)
 }
-
 // Overflow fixtures need an overflow even on machines configured to show every icon.
 #[cfg(test)]
 thread_local! {
     pub(crate) static TEST_SHOW_ALL: Cell<Option<bool>> = const { Cell::new(None) };
 }
-
 fn show_all_icons() -> bool {
     #[cfg(test)]
     if let Some(all) = TEST_SHOW_ALL.get() { return all; }
@@ -198,14 +190,12 @@ fn show_all_icons() -> bool {
 }
 
 pub(super) struct OverflowOrder { pub(super) file: PathBuf, pub(super) keys: Vec<String> }
-
 impl OverflowOrder {
     pub(super) fn read(file: PathBuf) -> Self {
         let keys = std::fs::read_to_string(&file).unwrap_or_default().lines().map(str::to_owned).collect();
         Self { file, keys }
     }
 }
-
 /// No restart-stable identity exists for identical non-GUID instances. Keep those distinct only for this run.
 pub(super) fn overflow_key(icons: &mut [TIcon], exe: &str, uid: u32, guid: [u8; 16], hwnd: HWND) -> String {
     if guid != [0; 16] { return format!("{:032x}", u128::from_be_bytes(guid)); }
@@ -260,7 +250,6 @@ pub(crate) fn drag_overflow(keys: impl IntoIterator<Item = String>, key: &str, t
         let _ = std::fs::write(&order.file, saved.join("\n"));
     });
 }
-
 /// Indices into TAPPS of the icons only the flyout shows (everything not kept on the bar).
 pub(crate) fn over_idx() -> Vec<usize> {
     with_tray(|t, shown, all, dupes| {
@@ -273,7 +262,6 @@ pub(crate) fn over_idx() -> Vec<usize> {
         cells
     })
 }
-
 /// Adds `key` to the shown list, or removes it when it is already there.
 pub(super) fn flip_shown(cur: &mut Vec<String>, key: &str) {
     match cur.iter().position(|k| k == key) {
@@ -281,7 +269,6 @@ pub(super) fn flip_shown(cur: &mut Vec<String>, key: &str) {
         None => cur.push(key.to_string()),
     }
 }
-
 /// Back to the icons a fresh install keeps on the bar.
 pub(crate) fn reset_shown() {
     let _ = std::fs::remove_file(appdata_file("topbar-tray.txt"));
@@ -295,4 +282,3 @@ pub(crate) fn toggle_shown(key: &str) {
     let _ = std::fs::write(appdata_file("topbar-tray.txt"), cur.join("\n"));
     SHOWN.set(Some(cur));
 }
-

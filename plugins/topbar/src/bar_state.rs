@@ -25,7 +25,7 @@ pub(crate) const SHOWDESK: i32 = -13; // the thin strip right of the clock: show
 pub(crate) const GEAR: i32 = -12; // the gear at the left end: the bar's settings window
 pub(crate) const TOOLS: i32 = -41; // Win7: the dropdown that holds Search, Task View, Recycle Bin and the gear
 pub(crate) fn winrust_settings() -> Option<PathBuf> {
-    std::env::var_os("ProgramFiles").map(|p| PathBuf::from(p).join(r"rust-settings\rust-settings.exe")).filter(|p| p.is_file())
+    crate::settings_exe_cached()
 }
 /// Redirects "Bar settings" to WinRust Settings' Topbar page when installed; falls back to the built-in window.
 pub(crate) unsafe fn open_bar_settings() {
@@ -68,7 +68,7 @@ pub(crate) const START_CHANGED: u32 = WM_APP + 22;
 pub(crate) const WIN_START: u32 = WM_APP + 10; // posted by the keyboard hook: Win key pressed alone
 pub(crate) const ALT_TAB: u32 = WM_APP + 11; // posted by the keyboard hook: Alt+Tab (wp 1 = Shift held: backwards)
 pub(crate) const WIN_TAB: u32 = WM_APP + 90; // posted by the keyboard hook: Win+Tab without Explorer (#1424)
-pub(crate) const ALT_UP: u32 = WM_APP + 12; pub(crate) const ALT_KEY: u32 = WM_APP + 91; // hook: Alt released while switching (wp 1 = Esc); typed key / digit jump (wp = vk)
+pub(crate) const ALT_UP: u32 = WM_APP + 12; pub(crate) const TASKMGR_KEY: u32 = WM_APP + 96; pub(crate) const ALT_KEY: u32 = WM_APP + 91; // TASKMGR_KEY: hook Ctrl+Shift+Esc opens our task manager (no admin IFEO needed); // hook: Alt released while switching (wp 1 = Esc); typed key / digit jump (wp = vk)
 pub(crate) static SWITCHING: AtomicBool = AtomicBool::new(false); // Alt+Tab switcher open (the hook thread reads it)
 pub(crate) static SW_STICKY: AtomicBool = AtomicBool::new(false); // typed in the switcher: Alt release no longer confirms (hook thread reads it)
 pub(crate) static SW_QLEN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0); // query length as the hook counts it (jump-vs-type)

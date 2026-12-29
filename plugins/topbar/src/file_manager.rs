@@ -24,8 +24,13 @@ fn default_rust_link(exe: &str, installed: &std::path::Path) -> bool {
     if key(&installed.to_string_lossy()) == exe {
         return true;
     }
-    [("LOCALAPPDATA", r"plugin-launcher\bin\rust-explorer.exe"), ("ProgramFiles", r"topbar\rust-explorer.exe")]
-        .iter().any(|(base, path)| std::env::var_os(base).is_some_and(|base| key(&PathBuf::from(base).join(path).to_string_lossy()) == exe))
+    // the default link may name any install layout: per-user, legacy Program Files, or the old plugin bin
+    static BASES: std::sync::OnceLock<Vec<PathBuf>> = std::sync::OnceLock::new();
+    let in_bases = BASES.get_or_init(winrust_common::install::bases).iter()
+        .flat_map(|b| [b.join(r"rust-explorer\rust-explorer.exe"), b.join(r"topbar\rust-explorer.exe")])
+        .any(|p| key(&p.to_string_lossy()) == exe);
+    in_bases || std::env::var_os("LOCALAPPDATA")
+        .is_some_and(|base| key(&PathBuf::from(base).join(r"plugin-launcher\bin\rust-explorer.exe").to_string_lossy()) == exe)
 }
 
 /// The pin's icon can point at Explorer even for an unrelated namespace target. Read the actual

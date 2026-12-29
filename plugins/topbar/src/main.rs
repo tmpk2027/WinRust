@@ -220,6 +220,15 @@ const WINX_KEYS: [&str; 21] = ["b", "f", "o", "v", "y", "m", "w", "k", "g", "i",
 
 fn main() {
     winrust_common::crash::log_panics("topbar");
+    // elevated helper for one tray click on an elevated app (see tray::tray_click): post and exit
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "--tray-click") {
+        let n = |i: usize| args.get(i).and_then(|v| v.parse::<usize>().ok()).unwrap_or(0);
+        if n(1) != 0 && n(3) != 0 {
+            unsafe { tray::tray_click((n(1) as HWND, n(2) as u32, n(3) as u32, n(4) as u32), n(5) != 0) };
+        }
+        return;
+    }
     if std::env::args().len() == 1 && winrust_common::launch::leave_job() {
         return; // the bar of an account without admin rights, from its logon task
     }

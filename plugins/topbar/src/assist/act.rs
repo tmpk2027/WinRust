@@ -24,16 +24,10 @@ pub(crate) unsafe fn on_action(bar: HWND, wp: usize) {
     }
 }
 
-/// wintools beside the other WinRust programs; the per-user plugin bin and a sibling of this exe
-/// cover portable installs. Same `ProgramFiles\wintools\wintools.exe` the Start loader checks.
+/// wintools beside the other WinRust programs (per-user install, legacy Program Files, the old
+/// plugin bin); a sibling of this exe covers portable installs. Same lookup the Start loader checks.
 fn wintools_exe() -> Option<PathBuf> {
-    let mut candidates = Vec::new();
-    if let Some(pf) = std::env::var_os("ProgramFiles") {
-        candidates.push(PathBuf::from(pf).join(r"wintools\wintools.exe"));
-    }
-    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-        candidates.push(PathBuf::from(local).join(r"plugin-launcher\bin\wintools.exe"));
-    }
+    let mut candidates = vec![winrust_common::install::component_path(r"wintools\wintools.exe")];
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
             candidates.push(dir.join("wintools.exe"));
@@ -46,7 +40,7 @@ fn wintools_exe() -> Option<PathBuf> {
 unsafe fn launch_wintools(bar: HWND, sub: &str) {
     let started = wintools_exe().is_some_and(|exe| Command::new(exe).arg(sub).spawn().is_ok());
     if !started {
-        say(bar, t!("wintools не найден (Program Files\\wintools\\wintools.exe); сначала установите или обновите инструменты WinRust", "wintools was not found (Program Files\\wintools\\wintools.exe); install or update the WinRust tools first", zh: "未找到 wintools（Program Files\\wintools\\wintools.exe），请先安装或更新 WinRust 工具", ja: "wintools が見つかりません (Program Files\\wintools\\wintools.exe)。WinRust ツールをインストールまたは更新してください", pt: "wintools não encontrado (Program Files\\wintools\\wintools.exe); instale ou atualize as ferramentas WinRust", tw: "找不到 wintools（Program Files\\wintools\\wintools.exe），請先安裝或更新 WinRust 工具", uk: "wintools не знайдено (Program Files\\wintools\\wintools.exe); спочатку встановіть або оновіть інструменти WinRust", es: "No se encontró wintools (Program Files\\wintools\\wintools.exe); instala o actualiza primero las herramientas de WinRust", fr: "wintools introuvable (Program Files\\wintools\\wintools.exe) ; installez ou mettez à jour les outils WinRust", de: "wintools nicht gefunden (Program Files\\wintools\\wintools.exe); bitte zuerst die WinRust-Werkzeuge installieren oder aktualisieren", tr: "wintools bulunamadı (Program Files\\wintools\\wintools.exe); önce WinRust araçlarını kurun veya güncelleyin").to_string());
+        say(bar, t!("wintools не найден (%LOCALAPPDATA%\\Programs\\wintools\\wintools.exe); сначала установите или обновите инструменты WinRust", "wintools was not found (%LOCALAPPDATA%\\Programs\\wintools\\wintools.exe); install or update the WinRust tools first", zh: "未找到 wintools（%LOCALAPPDATA%\\Programs\\wintools\\wintools.exe），请先安装或更新 WinRust 工具", ja: "wintools が見つかりません (%LOCALAPPDATA%\\Programs\\wintools\\wintools.exe)。WinRust ツールをインストールまたは更新してください", pt: "wintools não encontrado (%LOCALAPPDATA%\\Programs\\wintools\\wintools.exe); instale ou atualize as ferramentas WinRust", tw: "找不到 wintools（%LOCALAPPDATA%\\Programs\\wintools\\wintools.exe），請先安裝或更新 WinRust 工具", uk: "wintools не знайдено (%LOCALAPPDATA%\\Programs\\wintools\\wintools.exe); спочатку встановіть або оновіть інструменти WinRust", es: "No se encontró wintools (%LOCALAPPDATA%\\Programs\\wintools\\wintools.exe); instala o actualiza primero las herramientas de WinRust", fr: "wintools introuvable (%LOCALAPPDATA%\\Programs\\wintools\\wintools.exe) ; installez ou mettez à jour les outils WinRust", de: "wintools nicht gefunden (%LOCALAPPDATA%\\Programs\\wintools\\wintools.exe); bitte zuerst die WinRust-Werkzeuge installieren oder aktualisieren", tr: "wintools bulunamadı (%LOCALAPPDATA%\\Programs\\wintools\\wintools.exe); önce WinRust araçlarını kurun veya güncelleyin").to_string());
     }
 }
 

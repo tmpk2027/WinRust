@@ -1,4 +1,5 @@
-//! Cores, fonte e cantos da barra do WinRust, lidos de %ProgramData%\WinRust (os mesmos arquivos que ela usa).
+//! Cores, fonte e cantos da barra do WinRust, lidos de %APPDATA%\WinRust (os mesmos arquivos que ela usa;
+//! uma cópia antiga em %ProgramData% é migrada uma vez).
 use crate::bars;
 use windows::{Win32::System::Registry::*, core::*};
 
@@ -35,8 +36,26 @@ fn palette(name: &str) -> Option<[Rgb; 6]> { PALETTES.iter().find(|p| p.0 == nam
 fn rgb(v: u32) -> Rgb { Rgb((v >> 16) as u8, (v >> 8) as u8, v as u8) }
 
 fn read(file: &str) -> String {
-    let dir = std::env::var("ProgramData").unwrap_or_else(|_| "C:\\ProgramData".into());
-    std::fs::read(format!("{dir}\\WinRust\\{file}")).map(|b| String::from_utf8_lossy(&b).trim_start_matches('\u{feff}').trim().to_string()).unwrap_or_default()
+    // path + legacy migration once per file per process; the contents are re-read to spot theme changes
+    static PATHS: std::sync::OnceLock<std::sync::Mutex<Vec<(&'static str, Option<std::path::PathBuf>)>>> = std::sync::OnceLock::new();
+    let paths = PATHS.get_or_init(|| std::sync::Mutex::new(Vec::new()));
+    let path = {
+        let mut paths = paths.lock().unwrap_or_else(|e| e.into_inner());
+        match paths.iter().find(|(f, _)| *f == file) {
+            Some((_, p)) => p.clone(),
+            None => {
+                // file names here are string literals of this module
+                let key: &'static str = match file { "style.txt" => "style.txt", "colors.txt" => "colors.txt",
+                    "themes.txt" => "themes.txt", "windows-looks.txt" => "windows-looks.txt",
+                    "glass.txt" => "glass.txt", "corners.txt" => "corners.txt", _ => "ui-font.txt" };
+                let p = winrust_common::install::migrate_data_file(key);
+                paths.push((key, p.clone()));
+                p
+            }
+        }
+    };
+    let Some(path) = path else { return String::new() };
+    std::fs::read(path).map(|b| String::from_utf8_lossy(&b).trim_start_matches('\u{feff}').trim().to_string()).unwrap_or_default()
 }
 
 fn mix(a: Rgb, b: Rgb, t: f64) -> Rgb {

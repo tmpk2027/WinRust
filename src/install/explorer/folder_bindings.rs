@@ -1,8 +1,14 @@
 use super::*;
 
-/// In our Program Files folder (admin-only): a .reg a user could plant would be imported by the elevated uninstall.
+/// In the per-user rust-explorer folder. Import is strictly validated to the
+/// one folder verb and target SID (folder_backup::retarget) before replay, so
+/// a planted .reg cannot write outside that verb. Legacy administrator
+/// backups are read when no per-user copy exists.
 pub(crate) fn rx_folders_bak(i: usize) -> PathBuf {
-    rx_dir().join(format!("folders-{i}.reg"))
+    let user = rx_dir().join(format!("folders-{i}.reg"));
+    if user.is_file() { return user; }
+    let legacy = legacy_base().join("rust-explorer").join(format!("folders-{i}.reg"));
+    if legacy.is_file() { legacy } else { user }
 }
 
 fn folder_subkey(sid: &str, verb: &str) -> String {
@@ -55,8 +61,8 @@ pub(super) fn our_folder_binding(sid: &str, verb: &str) -> Result<bool, String> 
     use folder_backup::RegistryString;
     let subkey = format!(r"{}\command", folder_subkey(sid, verb));
     let RegistryString::Text(command) = folder_string(&subkey, "")? else { return Ok(false) };
-    let executable = rx_dir().join("rust-explorer.exe");
-    if !folder_backup::uses_executable(&command, &executable.to_string_lossy()) {
+    let ours = [rx_dir().join("rust-explorer.exe"), legacy_base().join(r"rust-explorer\rust-explorer.exe")];
+    if !ours.iter().any(|e| folder_backup::uses_executable(&command, &e.to_string_lossy())) {
         return Ok(false);
     }
     Ok(folder_string(&subkey, "DelegateExecute")?.allows_direct_command())

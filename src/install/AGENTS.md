@@ -24,8 +24,12 @@ What each plugin changes in Windows and how that is undone. Used by the window a
 - Save the old value in the journal **before** you write a new one (`Journal::set_reg` and friends). A change with no journal entry cannot be undone.
 - An install that fails on a first install is rolled back by `install_plugin`; on an update it must leave the working copy alone.
 - Non-fatal problems go to `soft(what, result)`: they become a warning count and a line in `install.log`.
-- The installer is elevated. Anything a user could write (temp folders, a user-owned journal) must not decide what runs as SYSTEM:
-  the payload is unpacked under Program Files and the journal lives there too.
+- The installer is per-user by default (`asInvoker`, `%LOCALAPPDATA%\Programs`): no UAC for install/update/uninstall.
+  System-wide takeovers (HKLM IFEO, services, AutoRestartShell, service trim, debloat/purge system parts, legacy
+  Program Files cleanup) run only in an optional administrator run and are otherwise skipped with a plain warning.
+  Anything a user could write must not decide what runs as SYSTEM or elevated: no SYSTEM/Highest tasks point at
+  per-user exes, and the journal is split — HKCU entries in the user journal, HKLM/service entries only in the
+  legacy administrator journal under Program Files, never replayed from the user file.
 - Reverse install order matters in `rollback`: rust-explorer (which switched Explorer off) goes before topbar.
 - Pure logic that can be tested goes in its own file with a `[[test]]` entry in the root `Cargo.toml` (only `std` and `t!`/`tf!` inside).
 - A new plugin: file here, `mod`/`pub(crate) use` lines in `mod.rs`, entry in `PLUGINS` (`src/main.rs`), `targets()` and (if `bulk: true`) `plugin_files()` in `src/update/release_targets.rs`.

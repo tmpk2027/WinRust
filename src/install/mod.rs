@@ -5,6 +5,7 @@ mod bounded;
 mod clean;
 mod explorer;
 mod journal;
+mod peruser;
 mod lyrics;
 mod put;
 mod regfix;
@@ -17,6 +18,7 @@ mod tools;
 mod topbar;
 mod trial;
 mod wintools_links;
+pub(crate) use peruser::*;
 pub(crate) use {bounded::*, clean::*, explorer::*, journal::*, put::*, regfix::*, rollback::*, search::*, session::*, sid::*, taskmgr::*, tools::*, topbar::*, trial::*};
 
 pub(crate) fn out(prog: &str, args: &[&str]) -> Result<String, String> {
@@ -51,40 +53,25 @@ pub(crate) fn soft(what: &str, r: Result<(), String>) {
     }
 }
 
-pub(crate) fn program_data() -> PathBuf {
-    PathBuf::from(winrust_common::launch::program_data_dir())
-}
-
-/// Start Menu shortcut: search and the bar's Start panel list Start Menu shortcuts only.
-pub(crate) fn start_lnk(name: &str) -> PathBuf {
-    program_data().join(format!(r"Microsoft\Windows\Start Menu\Programs\{name}.lnk"))
-}
-
 pub(crate) fn shortcut(lnk: &Path, target: &Path, args: &str) -> Result<(), String> {
-    run("powershell", &["-NoProfile", "-Command", &format!("$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{}'); $s.TargetPath='{}'; $s.Arguments='{args}'; $s.Save()", lnk.display(), target.display())])
+    if let Some(parent) = lnk.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+    }
+    let q = |p: &Path| p.display().to_string().replace('\'', "''");
+    run("powershell", &["-NoProfile", "-Command", &format!("$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{}'); $s.TargetPath='{}'; $s.Arguments='{}'; $s.Save()", q(lnk), q(target), args.replace('\'', "''"))])
 }
 
 pub(crate) fn log(s: &str) {
-    let d = program_data().join("plugin-launcher");
-    // SYSTEM and admins append here: a folder another user made first must not stay theirs (a link in place of the log
-    // would send the lines anywhere). A junction is removed, not followed: its target is somebody else's folder.
-    if fs::symlink_metadata(&d).is_ok_and(|m| m.file_type().is_symlink()) {
-        let _ = fs::remove_dir(&d);
-    }
+    let d = winrust_common::install::local_data_dir().unwrap_or_else(|| program_data().join("WinRust"));
+    if fs::symlink_metadata(&d).is_ok_and(|m| m.file_type().is_symlink()) { let _ = fs::remove_dir(&d); }
     let _ = fs::create_dir_all(&d);
     static LOCK: std::sync::Once = std::sync::Once::new();
-    LOCK.call_once(|| {
-        let dir = d.display().to_string();
-        let _ = run("icacls", &[&dir, "/setowner", "*S-1-5-32-544", "/Q"]);
-        let _ = run("icacls", &[&dir, "/inheritance:r", "/grant:r", "*S-1-5-32-544:(OI)(CI)F", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-545:(OI)(CI)RX", "/Q"]);
-    });
+    LOCK.call_once(|| ensure_user_access(&d));
     let file = d.join("install.log");
-    if fs::symlink_metadata(&file).is_ok_and(|m| m.file_type().is_symlink()) {
-        let _ = fs::remove_file(&file);
-    }
+    if fs::symlink_metadata(&file).is_ok_and(|m| m.file_type().is_symlink()) { let _ = fs::remove_file(&file); }
     if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(file) {
         let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        let _ = writeln!(f, "[{t}] {s}"); // shortcut: unix seconds, no date formatting; upgrade if the log gets read by humans a lot
+        let _ = writeln!(f, "[{t}] {s}");
     }
 }
 
@@ -118,7 +105,7 @@ pub(crate) fn disk_payload() -> Option<PathBuf> {
 fn payload_dir() -> Result<PathBuf, String> {
     use std::sync::atomic::AtomicU32;
     static NEXT: AtomicU32 = AtomicU32::new(0);
-    let bases = [program_files().join("WinRust"), program_files()];
+    let bases = [winrust_common::install::home(), install_base()];
     let mut last = String::new();
     for try_no in 0..8 {
         let base = &bases[try_no % bases.len()];
@@ -134,15 +121,15 @@ fn payload_dir() -> Result<PathBuf, String> {
         }
     }
     Err(tf!("не удалось создать временную папку в Program Files ({last}): запустите установщик от имени администратора и проверьте, не блокирует ли его антивирус",
-        "could not create a temporary folder in Program Files ({last}): run the installer as administrator and check that an antivirus is not blocking it",
+        "could not create a temporary folder in your user folder ({last}): check that an antivirus is not blocking it",
         ja: "Program Files に一時フォルダーを作成できませんでした ({last}): 管理者として実行し、ウイルス対策ソフトがブロックしていないか確認してください",
         pt: "não foi possível criar uma pasta temporária em Program Files ({last}): execute o instalador como administrador e verifique se um antivírus não está bloqueando",
-        zh: "无法在 Program Files 里创建临时文件夹（{last}）：请以管理员身份运行安装程序，并检查杀毒软件是否拦截",
+        zh: "无法在你的用户文件夹里创建临时文件夹（{last}）：请检查杀毒软件是否拦截",
         es: "no se pudo crear una carpeta temporal en Program Files ({last}): ejecuta el instalador como administrador y comprueba que un antivirus no lo bloquee",
         de: "temporärer Ordner in Program Files konnte nicht erstellt werden ({last}): Installer als Administrator ausführen und prüfen, ob ein Antivirenprogramm blockiert",
         fr: "impossible de créer un dossier temporaire dans Program Files ({last}) : lancez l’installeur en tant qu’administrateur et vérifiez qu’un antivirus ne le bloque pas",
         tr: "Program Files içinde geçici klasör oluşturulamadı ({last}): kurucuyu yönetici olarak çalıştırın ve antivirüsün engellemediğini kontrol edin",
-        tw: "無法在 Program Files 中建立暫存資料夾（{last}）：請以系統管理員身分執行安裝程式，並檢查防毒軟體是否攔截",
+        tw: "無法在你的使用者資料夾中建立暫存資料夾（{last}）：請檢查防毒軟體是否攔截",
         uk: "не вдалося створити тимчасову папку в Program Files ({last}): запустіть інсталятор від імені адміністратора і перевірте, чи не блокує його антивірус"))
 }
 
@@ -178,15 +165,15 @@ pub(crate) fn with_payload<T>(need: &[&str], f: impl FnOnce(&Path) -> Result<T, 
     }
     let Some(d) = staged else {
         return Err(tf!("{last}. Не удалось распаковать в Program Files: запустите установщик от имени администратора и проверьте антивирус",
-        "{last}. Could not unpack into Program Files: run the installer as administrator and check your antivirus",
+        "{last}. Could not unpack into your user folder: check your antivirus",
         ja: "{last}。Program Files に展開できませんでした: 管理者として実行し、ウイルス対策ソフトを確認してください",
         pt: "{last}. Não foi possível descompactar em Program Files: execute como administrador e verifique o antivírus",
-        zh: "{last}。无法解压到 Program Files：请以管理员身份运行，并检查杀毒软件是否拦截",
+        zh: "{last}。无法解压到你的用户文件夹：请检查杀毒软件是否拦截",
         es: "{last}. No se pudo descomprimir en Program Files: ejecuta como administrador y revisa el antivirus",
         de: "{last}. Entpacken nach Program Files fehlgeschlagen: als Administrator ausführen und Antivirenprogramm prüfen",
         fr: "{last}. Décompression dans Program Files impossible : lancez en tant qu’administrateur et vérifiez l’antivirus",
         tr: "{last}. Program Files içine çıkarılamadı: yönetici olarak çalıştırın ve antivirüsü kontrol edin",
-        tw: "{last}。無法解壓縮到 Program Files：請以系統管理員身分執行，並檢查防毒軟體是否攔截",
+        tw: "{last}。無法解壓縮到你的使用者資料夾：請檢查防毒軟體是否攔截",
         uk: "{last}. Не вдалося розпакувати в Program Files: запустіть від імені адміністратора і перевірте антивірус"));
     };
     let r = f(&d);
@@ -198,12 +185,15 @@ pub(crate) fn with_payload<T>(need: &[&str], f: impl FnOnce(&Path) -> Result<T, 
     r
 }
 
-pub(crate) fn program_files() -> PathBuf {
-    PathBuf::from(winrust_common::launch::program_files_dir())
-}
+/// Legacy Program Files base. New installs never go here.
+pub(crate) fn program_files() -> PathBuf { legacy_base() }
 
 // shortcut: Windows makes at most one restore point per 24 h and it needs System Protection on; failures are ignored.
 pub(crate) fn checkpoint() -> Result<(), String> {
+    if !elevated() {
+        log("restore point skipped: per-user install without administrator rights");
+        return Ok(());
+    }
     // A restore point can take minutes on a busy PC and a stuck System Restore must
     // not hold the whole install (#331, and a 20-minute "installing" report): wait a
     // short while, then let PowerShell finish in the background and install on.
@@ -221,26 +211,7 @@ pub(crate) fn checkpoint() -> Result<(), String> {
     }
 }
 
-// Shared by the window and the command line, so both do exactly the same thing.
-/// Installing writes Program Files, services and HKLM: without admin every step would fail halfway
-/// ("access denied" on the unpack folder first), so say so before anything is touched.
-pub(crate) fn need_admin() -> Result<(), String> {
-    if winrust_common::proc::elevated() { return Ok(()); }
-    Err(t!("нет прав администратора: запустите установщик от имени администратора (правой кнопкой — «Запуск от имени администратора»)",
-        "not an administrator: run the installer as administrator (right-click, \u{201C}Run as administrator\u{201D})",
-        ja: "管理者権限がありません: 管理者として実行してください",
-        pt: "sem direitos de administrador: execute o instalador como administrador",
-        zh: "没有管理员权限：请右键以管理员身份运行安装程序",
-        es: "sin derechos de administrador: ejecuta el instalador como administrador",
-        de: "keine Administratorrechte: Installer als Administrator ausführen",
-        fr: "pas de droits d’administrateur : lancez l’installeur en tant qu’administrateur",
-        tr: "yönetici hakkı yok: kurucuyu yönetici olarak çalıştırın",
-        tw: "沒有系統管理員權限：請以系統管理員身分執行安裝程式",
-        uk: "немає прав адміністратора: запустіть інсталятор від імені адміністратора").into())
-}
-
 pub(crate) fn install_plugin(i: usize) -> Result<String, String> {
-    need_admin()?;
     let p = &PLUGINS[i];
     let (inst, uninst) = p.actions.ok_or(t!("установка недоступна", "installation is not available", ja: "インストールは利用できません", pt: "a instalação não está disponível", zh: "安装不可用", es: "la instalación no está disponible", de: "Installation nicht verfügbar", fr: "l’installation n’est pas disponible", tr: "yükleme maalesef mevcut değil", tw: "安裝功能無法使用", uk: "установлення недоступне"))?;
     preflight()?;
@@ -266,15 +237,16 @@ pub(crate) fn install_plugin(i: usize) -> Result<String, String> {
         return Err(format!("{e} ({rollback})"));
     }
     updater_sync(); // install/update: hourly WinRust-update task is removed, never created (a failure is a warning)
-    sync_version_markers(); // all payload files current -> About/taskbar show this build, not the old one
+    sync_version_markers();
+    ensure_user_access(&install_base());
+    if let Some(d) = winrust_common::install::data_dir() { ensure_user_access(&d); } // all payload files current -> About/taskbar show this build, not the old one
     let w = WARN.lock().unwrap().clone();
     log(&format!("{}: {} {}", p.name, if was { t!("обновлён", "updated", ja: "更新済み", pt: "atualizado", zh: "已更新", es: "actualizado", de: "aktualisiert", fr: "mis à jour", tr: "güncellendi", tw: "已更新", uk: "оновлено") } else { t!("установлен", "installed", ja: "インストール済み", pt: "instalado", zh: "已安装", es: "instalado", de: "installiert", fr: "installé", tr: "yüklendi", tw: "已安裝", uk: "установлено") }, w.join(" | ")));
-    let note = if w.is_empty() { String::new() } else { tf!(" Предупреждений: {} (см. %ProgramData%\\plugin-launcher\\install.log).", " Warnings: {} (see %ProgramData%\\plugin-launcher\\install.log).", ja: " 警告: {} 件 (%ProgramData%\\plugin-launcher\\install.log を参照)。", pt: " Avisos: {} (veja %ProgramData%\\plugin-launcher\\install.log).", zh: " 警告：{}（见 %ProgramData%\\plugin-launcher\\install.log）。", es: " Advertencias: {} (consulta %ProgramData%\\plugin-launcher\\install.log).", de: " Warnungen: {} (siehe %ProgramData%\\plugin-launcher\\install.log).", fr: " Avertissements : {} (voir %ProgramData%\\plugin-launcher\\install.log).", tr: " Uyarılar: {} (bkz. %ProgramData%\\plugin-launcher\\install.log).", tw: " 警告：{}（請參閱 %ProgramData%\\plugin-launcher\\install.log）。", uk: " Попереджень: {} (див. %ProgramData%\\plugin-launcher\\install.log).", w.len()) };
+    let note = if w.is_empty() { String::new() } else { tf!(" Предупреждений: {} (см. %LOCALAPPDATA%\\WinRust\\install.log).", " Warnings: {} (see %LOCALAPPDATA%\\WinRust\\install.log).", ja: " 警告: {} 件 (%LOCALAPPDATA%\\WinRust\\install.log を参照)。", pt: " Avisos: {} (veja %LOCALAPPDATA%\\WinRust\\install.log).", zh: " 警告：{}（见 %LOCALAPPDATA%\\WinRust\\install.log）。", es: " Advertencias: {} (consulta %LOCALAPPDATA%\\WinRust\\install.log).", de: " Warnungen: {} (siehe %LOCALAPPDATA%\\WinRust\\install.log).", fr: " Avertissements : {} (voir %LOCALAPPDATA%\\WinRust\\install.log).", tr: " Uyarılar: {} (bkz. %LOCALAPPDATA%\\WinRust\\install.log).", tw: " 警告：{}（請參閱 %LOCALAPPDATA%\\WinRust\\install.log）。", uk: " Попереджень: {} (див. %LOCALAPPDATA%\\WinRust\\install.log).", w.len()) };
     Ok(format!("{} {}.{note}", p.name, if was { t!("обновлён", "updated", ja: "更新済み", pt: "atualizado", zh: "已更新", es: "actualizado", de: "aktualisiert", fr: "mis à jour", tr: "güncellendi", tw: "已更新", uk: "оновлено") } else { t!("установлен", "installed", ja: "インストール済み", pt: "instalado", zh: "已安装", es: "instalado", de: "installiert", fr: "installé", tr: "yüklendi", tw: "已安裝", uk: "установлено") }))
 }
 
 pub(crate) fn uninstall_plugin(i: usize) -> Result<String, String> {
-    need_admin()?;
     let p = &PLUGINS[i];
     let (_, uninst) = p.actions.ok_or(t!("удаление недоступно", "uninstall is not available", ja: "アンインストールは利用できません", pt: "a desinstalação não está disponível", zh: "卸载不可用", es: "la desinstalación no está disponible", de: "Deinstallation nicht verfügbar", fr: "la désinstallation n’est pas disponible", tr: "gerikaldırma'n mümkün değil", tw: "解除安裝功能無法使用", uk: "видалення недоступне"))?;
     WARN.lock().unwrap().clear();
@@ -291,6 +263,6 @@ pub(crate) fn uninstall_plugin(i: usize) -> Result<String, String> {
     sync_version_markers(); // removing the last stale component lets the version advance too
     let w = WARN.lock().unwrap().clone();
     log(&format!("{}: {} {}", p.name, t!("удалён", "removed", ja: "削除済み", pt: "removido", zh: "已移除", es: "quitado", de: "entfernt", fr: "supprimé", tr: "kaldırıldı", tw: "已移除", uk: "видалено"), w.join(" | ")));
-    let note = if w.is_empty() { String::new() } else { tf!(" Предупреждений: {} (см. %ProgramData%\\plugin-launcher\\install.log).", " Warnings: {} (see %ProgramData%\\plugin-launcher\\install.log).", ja: " 警告: {} 件 (%ProgramData%\\plugin-launcher\\install.log を参照)。", pt: " Avisos: {} (veja %ProgramData%\\plugin-launcher\\install.log).", zh: " 警告：{}（见 %ProgramData%\\plugin-launcher\\install.log）。", es: " Advertencias: {} (consulta %ProgramData%\\plugin-launcher\\install.log).", de: " Warnungen: {} (siehe %ProgramData%\\plugin-launcher\\install.log).", fr: " Avertissements : {} (voir %ProgramData%\\plugin-launcher\\install.log).", tr: " Uyarılar: {} (bkz. %ProgramData%\\plugin-launcher\\install.log).", tw: " 警告：{}（請參閱 %ProgramData%\\plugin-launcher\\install.log）。", uk: " Попереджень: {} (див. %ProgramData%\\plugin-launcher\\install.log).", w.len()) };
+    let note = if w.is_empty() { String::new() } else { tf!(" Предупреждений: {} (см. %LOCALAPPDATA%\\WinRust\\install.log).", " Warnings: {} (see %LOCALAPPDATA%\\WinRust\\install.log).", ja: " 警告: {} 件 (%LOCALAPPDATA%\\WinRust\\install.log を参照)。", pt: " Avisos: {} (veja %LOCALAPPDATA%\\WinRust\\install.log).", zh: " 警告：{}（见 %LOCALAPPDATA%\\WinRust\\install.log）。", es: " Advertencias: {} (consulta %LOCALAPPDATA%\\WinRust\\install.log).", de: " Warnungen: {} (siehe %LOCALAPPDATA%\\WinRust\\install.log).", fr: " Avertissements : {} (voir %LOCALAPPDATA%\\WinRust\\install.log).", tr: " Uyarılar: {} (bkz. %LOCALAPPDATA%\\WinRust\\install.log).", tw: " 警告：{}（請參閱 %LOCALAPPDATA%\\WinRust\\install.log）。", uk: " Попереджень: {} (див. %LOCALAPPDATA%\\WinRust\\install.log).", w.len()) };
     Ok(tf!("{} удалён.{note}", "{} removed.{note}", ja: "{} を削除しました。{note}", pt: "{} removido.{note}", zh: "{} 已移除。{note}", es: "{} quitado.{note}", de: "{} entfernt.{note}", fr: "{} supprimé.{note}", tr: "{} kaldırıldı.{note}", tw: "{} 已移除。{note}", uk: "{} видалено.{note}", p.name))
 }

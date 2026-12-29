@@ -77,6 +77,7 @@ pub(crate) fn restore_with(
 }
 
 /// Puts everything back, newest first. Nothing is taken out of the journal here, so a retry can finish.
+#[cfg(test)]
 pub(crate) fn play_back_with(path: &Path, mut restore_entry: impl FnMut(&Entry) -> Result<(), String>) -> Result<(), String> {
     let errs: Vec<String> = entries_at(path)?.iter().rev().filter_map(|e| restore_entry(e).err()).collect();
     if !errs.is_empty() {

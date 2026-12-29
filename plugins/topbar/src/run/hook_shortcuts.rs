@@ -1,15 +1,19 @@
 //! Shortcut dispatch for the low-level keyboard hook (tiling, snipping, desktops, shell, and window management).
-
 use super::*;
 use super::desktops::switch_desktop;
 use super::hook::held_mods;
 use super::hook_match::{ShellHook, ctrl_esc_start, first_press, match_panel, match_shell_hook, match_window_mgmt_hook, matches_emoji_hook, matches_task_view, matches_win_q_fallback, owns_shell_hook};
 use super::synth::{queue_mask, suppress_start};
-
 pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool {
     // Win+Shift+S is our own region clipper (also under Explorer); without explorer nobody opens the screen
     // capture either: PrtSc (when Windows is set to snip with it; otherwise it copies the screen by itself) does it here
     let held = |vk: u16| GetAsyncKeyState(vk as i32) < 0;
+    // Ctrl+Shift+Esc opens our task manager without the admin IFEO takeover (only while rtaskmgr is installed)
+    if k.vkCode == VK_ESCAPE as u32 && held(VK_CONTROL) && held(VK_SHIFT) && !held(VK_MENU) && !held(VK_LWIN) && !held(VK_RWIN) && rtaskmgr_installed() {
+        static ESC_DOWN: AtomicBool = AtomicBool::new(false);
+        if down0 && !ESC_DOWN.swap(true, Relaxed) { PostMessageW(BAR.load(Relaxed) as HWND, TASKMGR_KEY, 0, 0); }
+        if !down0 { ESC_DOWN.store(false, Relaxed); } return true;
+    }
     // Win counts as held also when it was swallowed (SendInput blocked): Windows then never saw it go down
     let held_win = || held(VK_LWIN) || held(VK_RWIN) || WIN_DOWN.load(Relaxed) != 0;
     // Win+L while Win was swallowed: Windows never sees the chord, so lock here
@@ -294,4 +298,3 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
     }
     false
 }
-

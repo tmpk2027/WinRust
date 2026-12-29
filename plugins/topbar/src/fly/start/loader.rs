@@ -149,7 +149,7 @@ pub fn load_apps() {
         v.push(AppEntry::new(name.to_string(), wide(&format!(r"{sys}\System32\{file}")), false));
     }
     // with wintools installed, list its programs instead of the ones it replaces
-    if std::env::var_os("ProgramFiles").is_some_and(|p| PathBuf::from(p).join(r"wintools\wintools.exe").is_file()) {
+    if crate::component_installed(r"wintools\wintools.exe") {
         v.retain(|a| !replaced_by_wintools(&a.path_str));
     }
     // what Windows' own Start lists: no manuals, web links, installers or uninstallers; its own tools in one Windows Tools folder

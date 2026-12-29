@@ -1,6 +1,5 @@
-//! Personalization: the WinRust look (a gallery of styles, own colours, the bar) over the files in %ProgramData%\WinRust
-//! that every WinRust program reads. The bar creates most of them elevated; it lets users write them (topbar/src/shared.rs),
-//! an older bar does not, and then a change is refused with a note.
+//! Personalization: the WinRust look (a gallery of styles, own colours, the bar) over the files in %APPDATA%\WinRust
+//! that every WinRust program reads (a legacy %ProgramData% copy is migrated in once by common::install).
 use super::*;
 use winrust_common::style::{self as st, ALL, AUTOHIDES, CORNERS, ICON_SIZES, OPACITIES, PALS, SIDES};
 
@@ -40,7 +39,7 @@ pub(super) fn topbar_hwnd() -> HWND {
     unsafe { FindWindowW(wide("topbar").as_ptr(), wide("topbar").as_ptr()) }
 }
 
-/// The 7 core shared taskbar rows from %ProgramData%\WinRust (`Op::Look(0..=6)`).
+/// The 7 core shared taskbar rows from %APPDATA%\WinRust (`Op::Look(0..=6)`).
 pub(super) fn topbar_core_rows() -> Vec<Row> {
     fn row(label: &str, value: fn() -> String, id: u8) -> Row {
         Row::Cycle(label.into(), value, Op::Look(id))

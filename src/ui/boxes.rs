@@ -82,7 +82,14 @@ pub(crate) const LANG_LIST: &str = "WinRustLangList";
 pub(crate) fn dialog_boxes(w: f32) -> (Box4, Box4, Box4) {
     // shortcut: lines are estimated from the length (wide scripts count double); measure the text if it still gets cut
     let lines: usize = DIALOG.with_borrow(|d| d.as_ref().map_or(0, |d| d.text.lines().map(|l| l.chars().map(|c| if c >= '\u{2E80}' { 2 } else { 1 }).sum::<usize>().div_ceil(82).max(1)).sum()));
-    panel_boxes(w, (lines as f32 * 17.5 + 150.0).clamp(240.0, WIN_H - 16.0))
+    let wipe = DIALOG.with_borrow(|d| d.as_ref().is_some_and(|d| matches!(d.act, Act::UpdatePicked))) as usize as f32 * 36.0;
+    panel_boxes(w, (lines as f32 * 17.5 + 150.0 + wipe).clamp(240.0, WIN_H - 16.0))
+}
+
+/// The clean-install tick row inside the update dialog, above its buttons.
+pub(crate) fn wipe_box(w: f32) -> Box4 {
+    let (d, cancel, _) = dialog_boxes(w);
+    [d[0] + 24.0, cancel[1] - 42.0, d[2] - 24.0, cancel[1] - 14.0]
 }
 
 /// The settings panel (one switch) and its (unused, done) buttons: a dialog's, shorter.

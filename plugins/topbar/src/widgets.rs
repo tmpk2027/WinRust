@@ -196,7 +196,7 @@ fn own() -> (Vec<String>, Vec<i32>, bool) {
     let mut cpu: Option<String> = None;
     if crate::opt_smooth(Opt::CpuWidget) {
         let now = cpu_times();
-        let was = std::mem::replace(&mut *TIMES.lock().unwrap(), Some((std::time::Instant::now(), now)));
+        let was = TIMES.lock().unwrap().replace((std::time::Instant::now(), now));
         // first look / first after being off: no honest interval, a dash instead of a since-boot average
         let pct = was.filter(|(at, _)| at.elapsed() < std::time::Duration::from_secs(5)).map(|(_, was)| busy(was, now) as u8);
         if crate::opt(Opt::CpuWidget) == 2 {

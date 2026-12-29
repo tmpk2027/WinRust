@@ -196,7 +196,7 @@ pub(super) unsafe fn crisp_icon(b: &Btn, fallback: HICON) -> HICON {
 /// Drops the icons of the other scales (the size or the theme changed).
 pub(crate) unsafe fn clear_icons() {
     clock_width::forget();
-    crate::shared::destroy_icons(ICONS.take().into_iter().flat_map(|(_, m)| m.into_iter().map(|(_, ic)| ic)));
+    crate::shared::destroy_icons(ICONS.take().into_values().flat_map(|m| m.into_values()));
 }
 
 /// The screen edge the bars currently stand on.

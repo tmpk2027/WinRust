@@ -131,7 +131,7 @@ fn rate(bytes: u64) -> String {
 
 fn net_text() -> String {
     static LAST: Mutex<Rates> = Mutex::new(None);
-    match rates // no two readings yet: dashes, not a made-up 0B(&mut LAST.lock().unwrap(), net_octets()) {
+    match rates(&mut LAST.lock().unwrap(), net_octets()) { // no two readings yet: dashes, not a made-up 0B
         Some((down, up)) => format!("↓{} ↑{}", rate(down), rate(up)),
         None => "↓– ↑–".into(),
     }

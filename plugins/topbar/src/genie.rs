@@ -81,7 +81,7 @@ pub(crate) unsafe fn on_minimize(w: HWND, bar: HWND) {
         }
     }
     let (w, src, dst) = (w as isize, src, dst);
-    shared::spawn_one(&BUSY, move || unsafe { run(w as HWND, src, dst, false) });
+    shared::spawn_one(&BUSY, move || unsafe { run(w as HWND, src, dst, false); });
 }
 
 /// The window is gone for good: its fold record must not unfold a recycled handle later.

@@ -37,7 +37,7 @@ use watch::*;
 pub(crate) use apply::{autoupdate, autoupdate_apply};
 pub(crate) use settings::{
     manual_check, probe_latest, set_autoupdate, set_notify_only, sync_updater_presence,
-    tracked_version, updater_sync,
+    sync_version_markers, tracked_version, updater_sync,
 };
 pub(crate) use release_targets::StaleCheck;
 pub(crate) use watch::{

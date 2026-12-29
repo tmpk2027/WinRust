@@ -181,7 +181,11 @@ pub(super) fn enable() -> Result<(), String> {
     let newer = fs::read_to_string(version_file()).ok().filter(|s| self_exe().is_file() && marker_outdated(current(), s));
     if !same && newer.is_none() {
         place_own(&me, &self_exe(), &put)?;
-        // installed by hand over an older release (or fresh install with no marker yet): keep version.txt current (#836)
+    }
+    if newer.is_none() {
+        // Installed by hand over an older release, fresh install with no marker yet, or this
+        // very copy is the newly swapped WinRust.exe: version.txt must name this build, or
+        // About/taskbar keep showing the old number after a successful install (#836).
         let marker = version_file();
         let existing = fs::read_to_string(&marker).ok();
         if existing.as_deref().is_none_or(|s| s.trim().is_empty() || marker_outdated(s, current())) {
@@ -203,4 +207,31 @@ pub(super) fn enable() -> Result<(), String> {
         return crate::task::set_enabled(TASK, false);
     }
     register_watch_task()
+}
+
+/// After a manual install/uninstall: advance the version markers to this build once every
+/// installed payload file really is this build's copy. `installed_version()` reports the
+/// older of version.txt/plugins.txt (an interrupted update must still offer to finish), and
+/// a manual update used to advance only version.txt, so About/taskbar kept showing the old
+/// number (e.g. 119) after a successful install. A partial update leaves a stale payload
+/// file behind, so plugins.txt stays old and the pending update is still offered.
+pub(crate) fn sync_version_markers() {
+    if !PLUGINS.iter().any(|p| (p.installed)()) {
+        return; // nothing installed: updater_sync removes home(), markers must not resurrect it
+    }
+    let marker = fs::read_to_string(version_file()).ok();
+    if marker.as_deref().is_some_and(|s| marker_outdated(current(), s)) {
+        return; // an older installer over a newer release never drags the markers back
+    }
+    if marker.as_deref().is_none_or(|s| s.trim().is_empty() || marker_outdated(s, current())) {
+        soft("version.txt", fs::write(version_file(), current()).map_err(|e| e.to_string()));
+    }
+    let pending = PAYLOAD.iter().any(|(name, bytes)| {
+        let sha = sha256_hex(bytes);
+        targets(name).iter().any(|t| !matches!(needs_update(name, t, &sha), Ok(false)))
+    });
+    if !pending {
+        soft("plugins.txt", fs::write(home().join("plugins.txt"), current()).map_err(|e| e.to_string()));
+        sync_arp_version(current());
+    }
 }

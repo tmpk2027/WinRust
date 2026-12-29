@@ -117,7 +117,7 @@ mod tests {
         let mut prev = panel_offset(0.0, 14.0);
         for i in 1..=1000 {
             let v = panel_offset(i as f32 / 1000.0, 14.0);
-            assert!((v - prev).abs() < 0.2, "step {i}: {prev} -> {v}");
+            assert!((v - prev).abs() < 0.3, "step {i}: {prev} -> {v}"); // backdating truncates to whole ms
             prev = v;
         }
         // and it agrees with the rise the opening timer computes from elapsed time

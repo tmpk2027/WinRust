@@ -30,9 +30,6 @@ pub fn try_set_variant(v: u8) -> std::io::Result<()> {
     crate::style::write_file("icons.txt", ["a", "b", "c"][v.min(2) as usize])
 }
 
-pub fn set_variant(v: u8) {
-    let _ = try_set_variant(v);
-}
 
 // the order of LOOKS in scripts/make-icons.mjs
 fn look(s: Style, light: bool) -> u16 {

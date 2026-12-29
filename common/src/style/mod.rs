@@ -17,6 +17,7 @@ mod own;
 mod palette;
 mod storage;
 mod themes;
+mod tokens;
 mod windows_looks;
 mod classic;
 pub use classic::finish;
@@ -48,6 +49,7 @@ pub use palette::{
     reset_custom, rgb, set_custom_color, try_reset_custom, try_set_custom_color,
 };
 pub use storage::{SHARED_FILES, data_dir, data_file, is_writable, write_atomic_bytes};
+pub use tokens::{FLOW_MS, GLOW_STOPS, MOTION_CLOSE_MS, MOTION_HOVER_MS, MOTION_OPEN_MS, MOTION_PANEL_MS, RADIUS_LG, RADIUS_MD, RADIUS_SM, RADIUS_XL, flow_colour, flow_phase};
 pub use themes::{Theme, reset_all, save_themes, themes, themes_from_text, themes_text};
 pub use windows_looks::{
     WindowsLooks, following_windows, refresh_windows_look, set_windows_looks, windows_looks,

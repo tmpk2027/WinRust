@@ -7,9 +7,7 @@ use winapi::um::libloaderapi::{FreeLibrary, GetProcAddress, LoadLibraryW};
 mod npu;
 pub use npu::npus;
 
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(Some(0)).collect()
-}
+use winrust_common::utf16::wide;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Adapter {

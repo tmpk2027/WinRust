@@ -91,7 +91,6 @@ pub unsafe fn backdrop(dc: windows_sys::Win32::Graphics::Gdi::HDC, r: windows_sy
 /// animations are off). Painted over the coloured glows `tinted` laid down; text stays on near-black.
 unsafe fn colour_flow(g: *mut windows_sys::Win32::Graphics::GdiPlus::GpGraphics, r: windows_sys::Win32::Foundation::RECT, argb: impl Fn(u32, f32) -> u32) {
     use windows_sys::Win32::Graphics::GdiPlus::*;
-    use windows_sys::Win32::System::SystemInformation::GetTickCount64;
     let (x, y, w, h) = (r.left, r.top, (r.right - r.left).max(1), (r.bottom - r.top).max(1));
     unsafe {
         GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
@@ -104,16 +103,8 @@ unsafe fn colour_flow(g: *mut windows_sys::Win32::Graphics::GdiPlus::GpGraphics,
         }
         // the flowing colour band: a wide, faint diagonal streak whose centre travels left to right,
         // its hue cycling cyan -> violet -> magenta -> orange as it goes
-        let phase = if crate::motion::enabled() { (GetTickCount64() % 9000) as f32 / 9000.0 } else { 0.35 };
-        const STOPS: [(u8, u8, u8); 4] = [(45, 212, 255), (139, 92, 246), (236, 72, 200), (251, 146, 60)];
-        let hue = |t: f32| {
-            let t = t.rem_euclid(1.0) * STOPS.len() as f32;
-            let (i, f) = ((t as usize) % STOPS.len(), t.fract());
-            let (a, b) = (STOPS[i], STOPS[(i + 1) % STOPS.len()]);
-            let ch = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * f).round() as u8;
-            rgb(ch(a.0, b.0), ch(a.1, b.1), ch(a.2, b.2))
-        };
-        let band_colour = hue(phase);
+        let phase = super::flow_phase();
+        let band_colour = super::flow_colour(phase);
         let cx = x as f32 + (phase * 1.6 - 0.3) * w as f32;
         let bw = (w as f32 * 0.42).max(24.0);
         let slant = h as f32 * 0.55;
@@ -141,7 +132,7 @@ unsafe fn colour_flow(g: *mut windows_sys::Win32::Graphics::GdiPlus::GpGraphics,
         GdipDeletePath(path);
         // an iridescent hairline along the top edge, hue travelling with the band
         let mut pen: *mut GpPen = std::ptr::null_mut();
-        GdipCreatePen1(argb(hue(phase + 0.25), 0.45), 1.0, UnitPixel, &mut pen);
+        GdipCreatePen1(argb(super::flow_colour(phase + 0.25), 0.45), 1.0, UnitPixel, &mut pen);
         if !pen.is_null() {
             GdipDrawLine(g, pen, x as f32, y as f32 + 0.5, (x + w) as f32, y as f32 + 0.5);
             GdipDeletePen(pen);

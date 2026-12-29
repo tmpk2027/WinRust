@@ -98,9 +98,7 @@ fn utf16(s: &[u16]) -> String {
     String::from_utf16_lossy(&s[..s.iter().position(|&c| c == 0).unwrap_or(s.len())])
 }
 
-pub(super) fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain([0]).collect()
-}
+pub(super) use winrust_common::utf16::wide;
 
 /// One entry per SSID: Windows lists a saved network twice (with and without its profile), so the entries are merged
 /// (strongest signal, the profile, the connected flag); the connected one first, then by signal.

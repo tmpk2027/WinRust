@@ -7,7 +7,7 @@ parts of Windows. Each program is its own exe; none of them links to another. Th
 
 | Piece | Where | Role |
 |---|---|---|
-| Installer | `src/` | Window (`ui.rs`, `ui/`), command line (`cli.rs`), self update (`update/`), the `PLUGINS` table (`main.rs`). Needs admin. |
+| Installer | `src/` | Window (`ui/`), command line (`cli.rs`, `cli/`), self update (`update/`), the `PLUGINS` table (`main.rs`). Needs admin. |
 | Install code | `src/install/` | Per plugin: what it changes in Windows and how that is undone. See `src/install/AGENTS.md`. |
 | Shared crate | `common/` | `winrust-common`: translations, style, registry, services, MFT, change journal format. See `common/AGENTS.md`. |
 | Programs | `plugins/*`, `ReShell/` | The exes that run on the user's machine. |
@@ -27,8 +27,10 @@ parts of Windows. Each program is its own exe; none of them links to another. Th
 | `wiztree` | `wiztree.exe` | Disk usage treemap from the NTFS MFT, or a directory walk on ReFS and other file systems (`common::mft`). |
 | `photoview` | `photoview.exe` | Image viewer (WIC). |
 | `rust-settings` | `rust-settings.exe`, `rs-wallpaper.exe` | Settings app. `plugins/rust-settings/AGENTS.md`. `rs-wallpaper.exe` plays video wallpapers behind the desktop icons; the two talk through `%APPDATA%\WinRust\wallpaper.txt` (`common/src/live_wallpaper.rs`). |
-| `rust-shortcuts` | `rust-shortcuts.exe` | Keyboard shortcut settings UI backed by `%APPDATA%\WinRust\shortcuts.txt` (`common/src/shortcuts.rs`). See `docs/agents/shortcuts.md`. |
+| `rust-shortcuts` | `rust-shortcuts.exe` | Keyboard shortcut settings UI backed by `%APPDATA%\WinRust\shortcuts.txt` (`common/src/shortcuts/ (`mod.rs` registry, `catalog.rs` actions, `store.rs` persistence)`). See `docs/agents/shortcuts.md`. |
 | `wintools` | `wintools.exe` | Notepad, calculator, registry editor, event viewer and other small tools. `plugins/wintools/AGENTS.md`. |
+| `rust-store` | `rust-store.exe` | App store (winget backend): search, install, update, installed list. |
+| (no entry) | `view-bar-spotify.exe` | Spotify bar widget, installed with topbar. |
 | `debloat`, `purge` | `debloat.exe`, `purge.exe` | Turn off / remove Windows junk. `purge` has no undo. |
 | (no entry) | `oxid-settings.exe` | Settings dock for the glass style, installed with topbar. |
 | (no entry) | `rusty-lyrics.exe` | Synced Spotify lyrics over the bar, installed with topbar, off until the user switches it on. `plugins/rusty-lyrics/README.md`. |

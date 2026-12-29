@@ -114,7 +114,4 @@ impl Nvml {
     }
 }
 
-#[allow(dead_code)]
-fn _size_check() -> usize {
-    std::mem::size_of::<NvmlMemory>()
-}
+const _: () = assert!(std::mem::size_of::<NvmlMemory>() > 0);

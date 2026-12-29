@@ -242,9 +242,7 @@ pub(super) fn layout_log_path() -> Option<&'static std::ffi::OsString> {
     P.get_or_init(|| std::env::var_os("RTASKMGR_LAYOUT_LOG").filter(|_| !sys::is_admin())).as_ref()
 }
 
-pub(super) fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(Some(0)).collect()
-}
+pub(super) use winrust_common::utf16::wide;
 
 /// Ширина колонки: заданная перетаскиванием границы или по умолчанию (0 — «всё оставшееся место»).
 pub fn col_width(cfg: &store::Settings, page: Page, i: usize, default: f64) -> f64 {

@@ -32,9 +32,7 @@ const MARK: &str = "RTaskMgr-Main-Window";
 /// Дескриптор мьютекса живёт до конца процесса — систему сама закроет его при выходе.
 static HELD: AtomicIsize = AtomicIsize::new(0);
 
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(Some(0)).collect()
-}
+use winrust_common::utf16::wide;
 
 fn claim_named(name: &str) -> bool {
     unsafe {

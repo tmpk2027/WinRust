@@ -3,9 +3,7 @@
 use std::{collections::HashMap, ptr::null_mut};
 use windows_sys::Win32::System::Performance::*;
 
-pub(super) fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(Some(0)).collect()
-}
+pub(super) use winrust_common::utf16::wide;
 
 /// Хэндл счётчика как usize: `Perf` создаётся в фоновом потоке и живёт в UI-потоке (#1790), а сырой указатель
 /// не дал бы отправить его между потоками. Тип тот же, что у PDH_HCOUNTER.

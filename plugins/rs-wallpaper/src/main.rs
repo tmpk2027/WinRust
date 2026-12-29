@@ -19,9 +19,7 @@ use winrust_common::live_wallpaper::{self, Display, Live, displays, fill_crop};
 /// The video's size is known: the crop can be set.
 const WM_LOADED: u32 = WM_APP + 1;
 
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain([0]).collect()
-}
+use winrust_common::utf16::wide;
 
 #[implement(IMFMediaEngineNotify)]
 struct Notify(u32);

@@ -26,10 +26,9 @@ TABLES = {
 GRANDFATHERED = {
     'plugins/view-bar-spotify/src/app.rs': 302,
     'plugins/view-bar-spotify/src/customize.rs': 455,
-    'plugins/view-bar-spotify/src/mirror.rs': 814,
+    'plugins/view-bar-spotify/src/mirror.rs': 407,
     'plugins/view-bar-spotify/src/scene.rs': 708,
     'plugins/view-bar-spotify/src/widget.rs': 733,
-    'plugins/photoview/src/wndproc.rs': 301,
     'plugins/rust-explorer/src/main.rs': 317,
     'plugins/rust-explorer/src/sh/clip.rs': 311,
     'plugins/rust-explorer/src/navigate/tabs.rs': 322,

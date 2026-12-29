@@ -189,11 +189,6 @@ pub fn installed_components() -> Vec<(&'static str, &'static str)> {
     installed_components_in(&pf)
 }
 
-/// `Some(enabled)` when `WinRust.exe` is installed under `%ProgramFiles%\WinRust`, or `None` when not installed.
-pub fn autoupdate_state() -> Option<bool> {
-    self_exe().is_file().then(autoupdate_enabled)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

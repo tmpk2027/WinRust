@@ -14,9 +14,7 @@ pub use gpu::{GpuReg, Nvml, gpu_registry};
 pub use mem::{Dimm, parse_smbios};
 pub use mem::{MemHw, memory_hw};
 
-pub(super) fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(Some(0)).collect()
-}
+pub(super) use winrust_common::utf16::wide;
 
 #[cfg(test)]
 mod tests {

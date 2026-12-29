@@ -2,10 +2,12 @@
 //! removed whole — each component's own uninstall (its task, IFEO takeover and journal
 //! replay), then a sweep of its folder, Start Menu shortcuts, guardian tasks and any IFEO
 //! Debugger still pointing at us. Settings (%ProgramData%\WinRust) stay unless the user
-//! ticked "also clear settings". The old installation is removed completely or the update does
-//! not start: keys a PC refuses an elevated admin on (Winlogon/IFEO) are taken over first
-//! (regfix.rs), writability is probed before anything is touched, and a removal that still
-//! fails stops whole with the reason in plain words, never half-removed. Full removal
+//! ticked "also clear settings". Keys a PC refuses an elevated admin on (Winlogon/IFEO) are
+//! taken over first (regfix.rs) and writability is probed before anything is touched; a
+//! system value that still refuses restoring is a plain warning, not a stop, because the
+//! reinstall rewrites it (aborting on it was the regression that made later versions fail
+//! to install on such PCs). Other removal failures stop whole before folders are deleted.
+//! Full removal
 //! (`rollback`) shares the same sweep for whatever its uninstalls left behind.
 use crate::*;
 
@@ -93,10 +95,12 @@ pub(crate) fn sweep_orphans(names: &[&str]) -> Vec<String> {
 pub(crate) fn clean_old(picked: &[usize], wipe_settings: bool) -> Result<(), String> {
     need_admin()?;
     init_soft();
-    // Complete removal or nothing: probe every registry key the removal must write before
-    // touching anything. The probe itself takes ownership of a hardened key (regfix.rs),
-    // so a PC that refused an elevated admin is fixed here; one that still refuses stops
-    // the update whole, with the old installation intact, instead of half-removed.
+    // Probe first: the probe itself takes ownership of a hardened key (regfix.rs), so a PC
+    // that refused an elevated admin is fixed here. A key that still refuses is a warning,
+    // not a stop: the early versions installed fine on such PCs because restoring a system
+    // value (AutoRestartShell, an IFEO Debugger) was soft, and the reinstall rewrites those
+    // very values anyway. Aborting here was the regression that left later versions
+    // uninstallable on those PCs while the old version stayed put.
     for &i in picked {
         let keys: Vec<String> = match PLUGINS[i].name {
             "rust-explorer" => vec![WINLOGON_KEY.into(), RX_STATE.into()],
@@ -109,10 +113,10 @@ pub(crate) fn clean_old(picked: &[usize], wipe_settings: bool) -> Result<(), Str
         };
         for key in keys {
             if let Err(e) = probe_hklm(&key) {
-                return Err(tf!("не удалось получить доступ к реестру ({e}): старая установка не тронута, обновление не начато. Запустите установщик от имени администратора, разрешите WinRust в антивирусе, перезагрузите компьютер и попробуйте снова",
-                    "could not get write access to the registry ({e}): the old installation was left untouched and the update did not start. Run the installer as administrator, allow WinRust in your antivirus, restart the PC and try again",
-                    zh: "没能拿到注册表写入权限（{e}）：旧安装没动、更新没开始。请右键以管理员身份运行、在杀毒软件里放行 WinRust、重启电脑后再更新",
-                    tw: "沒能拿到登錄檔寫入權限（{e}）：舊安裝沒動、更新沒開始。請右鍵以系統管理員身分執行、在防毒軟體裡放行 WinRust、重新啟動電腦後再更新"));
+                WARN.lock().unwrap().push(tf!("реестр {key} отказал в записи ({e}): обновление продолжено, значение перепишет новая установка",
+                    "the registry key {key} refused writing ({e}): the update continued, the new installation rewrites the value",
+                    zh: "注册表 {key} 拒绝写入（{e}）：更新继续，新版会重写该值",
+                    tw: "登錄檔 {key} 拒絕寫入（{e}）：更新繼續，新版會重寫該值"));
             }
         }
     }
@@ -137,13 +141,26 @@ pub(crate) fn clean_old(picked: &[usize], wipe_settings: bool) -> Result<(), Str
         if (p.installed)() || leftovers(p.name) {
             if let Some((_, uninst)) = p.actions {
                 if let Err(e) = uninst() {
-                    errs.push(format!("{}: {e}", p.name));
+                    // Access denied while restoring a system value must not strand the
+                    // update: the old files/tasks still go, and the reinstall rewrites
+                    // that value. Anything else still stops whole before folders go.
+                    if access_denied(&e) {
+                        WARN.lock().unwrap().push(format!("{}: {e}", p.name));
+                    } else {
+                        errs.push(format!("{}: {e}", p.name));
+                    }
                 }
             }
         }
     }
     let names: Vec<&str> = picked.iter().map(|&i| PLUGINS[i].name).collect();
-    errs.extend(sweep_orphans(&names));
+    for e in sweep_orphans(&names) {
+        if access_denied(&e) {
+            WARN.lock().unwrap().push(e);
+        } else {
+            errs.push(e);
+        }
+    }
     if !errs.is_empty() {
         // Stop before deleting folders/settings: a takeover that could not be removed must
         // never point at a deleted exe, and the old copy stays retryable as a whole.

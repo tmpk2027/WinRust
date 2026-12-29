@@ -24,7 +24,13 @@ pub(super) fn sweep() {
 }
 
 pub(super) fn sync_arp_version(version: &str) {
-    let v = version.trim().trim_start_matches('v');
+    // Never roll the displayed version back: if any marker already names a
+    // newer build, ARP follows that unified version instead.
+    let unified = match i18n::install::installed_version() {
+        Some(v) if marker_outdated(version, &v) => v,
+        _ => version.trim().to_string(),
+    };
+    let v = unified.trim().trim_start_matches(['v', 'V']);
     if !v.is_empty() {
         let _ = run("reg", &["add", ARP, "/v", "DisplayVersion", "/t", "REG_SZ", "/d", v, "/f"]);
     }

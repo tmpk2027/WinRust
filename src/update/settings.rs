@@ -172,34 +172,39 @@ pub(super) fn register_watch_task() -> Result<(), String> {
     crate::task::Task { name: TASK, exe: &watch_exe, args: "autoupdate watch", user: None, highest: true, when: crate::task::When::Hourly(now_secs() / 60 % 60) }.register()
 }
 
+/// The one user-visible version: this build, or the newer already-installed
+/// one when an old downloaded installer runs over it. Every surface writes
+/// this same value (version.txt + ARP DisplayVersion; the installer window
+/// and file properties already carry it from build.rs), so the number can
+/// advance but never roll back (129 must not become 119 again).
+pub(super) fn unified_version() -> String {
+    match i18n::install::installed_version() {
+        Some(v) if marker_outdated(current(), &v) => v,
+        _ => current().to_string(),
+    }
+}
+
 pub(super) fn enable() -> Result<(), String> {
     let me = env::current_exe().map_err(|e| e.to_string())?;
     fs::create_dir_all(home()).map_err(|e| e.to_string())?;
     let _ = fs::remove_file(home().join(".uninstall-pending")); // a reinstall cancels the pending self-delete
     let same = me.canonicalize().ok().zip(self_exe().canonicalize().ok()).is_some_and(|(a, b)| a == b);
-    // a long-ago downloaded installer must not replace a newer updater: version.txt would go on calling it current
-    let newer = fs::read_to_string(version_file()).ok().filter(|s| self_exe().is_file() && marker_outdated(current(), s));
+    // a long-ago downloaded installer must not replace a newer updater: version.txt would go on calling it current.
+    // Judge "newer" by the unified version (any marker), not version.txt alone.
+    let unified = unified_version();
+    let newer = (self_exe().is_file() && marker_outdated(current(), &unified)).then(|| unified.clone());
     if !same && newer.is_none() {
         place_own(&me, &self_exe(), &put)?;
     }
-    if newer.is_none() {
-        // Installed by hand over an older release, fresh install with no marker yet, or this
-        // very copy is the newly swapped WinRust.exe: version.txt must name this build, or
-        // About/taskbar keep showing the old number after a successful install (#836).
-        let marker = version_file();
-        let existing = fs::read_to_string(&marker).ok();
-        if existing.as_deref().is_none_or(|s| s.trim().is_empty() || marker_outdated(s, current())) {
-            soft("version.txt", fs::write(&marker, current()).map_err(|e| e.to_string()));
-        }
-    }
+    // version.txt is the single source of truth and always names the unified
+    // version, or About/taskbar keep showing the old number (#836, 129 -> 119).
+    soft("version.txt", fs::write(version_file(), &unified).map_err(|e| e.to_string()));
     let exe = self_exe().display().to_string();
     let uninstall = format!("\"{exe}\" rollback --yes");
-    let vals = [("DisplayName", "REG_SZ", "WinRust"), ("DisplayVersion", "REG_SZ", env!("WINRUST_VERSION")), ("Publisher", "REG_SZ", "Lemxy"), ("DisplayIcon", "REG_SZ", &exe), ("UninstallString", "REG_SZ", &uninstall), ("NoModify", "REG_DWORD", "1"), ("NoRepair", "REG_DWORD", "1")];
+    let display = unified.trim_start_matches('v').to_string();
+    let vals = [("DisplayName", "REG_SZ", "WinRust"), ("DisplayVersion", "REG_SZ", &display), ("Publisher", "REG_SZ", "Lemxy"), ("DisplayIcon", "REG_SZ", &exe), ("UninstallString", "REG_SZ", &uninstall), ("NoModify", "REG_DWORD", "1"), ("NoRepair", "REG_DWORD", "1")];
     for (name, kind, data) in vals {
         soft(t!("нет записи в «Установленных приложениях»", "no entry in Installed apps", ja: "インストール済みアプリに登録されませんでした", pt: "sem entrada em Aplicativos instalados", zh: "未添加到“已安装的应用”", es: "no hay entrada en Aplicaciones instaladas", de: "kein Eintrag unter „Installierte Apps“", fr: "aucune entrée dans les applications installées", tr: "Yüklü uygulamalar listesinde kayıt yok", tw: "「已安裝的應用程式」中沒有項目", uk: "немає запису в «Установлених програмах»"), run("reg", &["add", ARP, "/v", name, "/t", kind, "/d", data, "/f"]));
-    }
-    if let Some(v) = &newer {
-        sync_arp_version(v); // the loop above wrote this older copy's version
     }
     let installed_self = self_exe();
     sync_updater_presence(swap::updater_source(newer.is_some(), &installed_self, &me));
@@ -209,22 +214,23 @@ pub(super) fn enable() -> Result<(), String> {
     register_watch_task()
 }
 
-/// After a manual install/uninstall: advance the version markers to this build once every
-/// installed payload file really is this build's copy. `installed_version()` reports the
-/// older of version.txt/plugins.txt (an interrupted update must still offer to finish), and
-/// a manual update used to advance only version.txt, so About/taskbar kept showing the old
-/// number (e.g. 119) after a successful install. A partial update leaves a stale payload
-/// file behind, so plugins.txt stays old and the pending update is still offered.
+/// After a manual install/uninstall: write the one unified version to
+/// version.txt and ARP DisplayVersion together, always. `plugins.txt` is not
+/// a displayed version at all -- it is the internal "embedded payload fully
+/// applied" stamp, so it advances only once every installed payload file
+/// really is this build's copy; a partial update leaves it behind and the
+/// updater still finishes the apply from the embedded payload. Because
+/// `installed_version()` takes the newest marker, a lagging plugins.txt can
+/// no longer drag About/taskbar/Settings back (129 shown as 119).
 pub(crate) fn sync_version_markers() {
     if !PLUGINS.iter().any(|p| (p.installed)()) {
         return; // nothing installed: updater_sync removes home(), markers must not resurrect it
     }
-    let marker = fs::read_to_string(version_file()).ok();
-    if marker.as_deref().is_some_and(|s| marker_outdated(current(), s)) {
-        return; // an older installer over a newer release never drags the markers back
-    }
-    if marker.as_deref().is_none_or(|s| s.trim().is_empty() || marker_outdated(s, current())) {
-        soft("version.txt", fs::write(version_file(), current()).map_err(|e| e.to_string()));
+    let unified = unified_version();
+    soft("version.txt", fs::write(version_file(), &unified).map_err(|e| e.to_string()));
+    sync_arp_version(&unified);
+    if marker_outdated(current(), &unified) {
+        return; // older installer over a newer release: never touch its payload stamp
     }
     let pending = PAYLOAD.iter().any(|(name, bytes)| {
         let sha = sha256_hex(bytes);
@@ -232,6 +238,5 @@ pub(crate) fn sync_version_markers() {
     });
     if !pending {
         soft("plugins.txt", fs::write(home().join("plugins.txt"), current()).map_err(|e| e.to_string()));
-        sync_arp_version(current());
     }
 }

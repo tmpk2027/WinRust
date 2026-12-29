@@ -55,28 +55,34 @@ pub fn version_file() -> PathBuf {
 }
 
 fn installed_version_in(home_dir: &Path, arp_display_version: Option<&str>) -> Option<String> {
-    let ver_txt = fs::read_to_string(home_dir.join("version.txt")).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-    let plug_txt = fs::read_to_string(home_dir.join("plugins.txt")).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-    // If WinRust.exe updated but an interrupted run left plugins on an older version, report the older plugin version
-    // so the updater still offers to finish applying the release.
-    if let (Some(v), Some(p)) = (&ver_txt, &plug_txt) {
-        if let (Some(vv), Some(pv)) = (parse_ver(v), parse_ver(p)) {
-            if pv < vv {
-                return Some(p.clone());
-            }
+    // One user-visible version, never a rollback: the newest valid marker wins.
+    // `version.txt` is the single source of truth; `plugins.txt` is only the
+    // internal "embedded payload applied" stamp (an interrupted install can
+    // leave it at e.g. 119 while 129 is installed), and the ARP DisplayVersion
+    // can lag or lead either file. Reporting the oldest marker made About /
+    // taskbar / Settings show 119 after installing 129. Pending payload work
+    // is still detected from plugins.txt != version.txt by the updater itself,
+    // so taking the maximum here does not hide an unfinished apply.
+    let mut best: Option<(Vec<u64>, String)> = None;
+    let mut consider = |raw: Option<String>| {
+        let Some(raw) = raw else { return };
+        let v = raw.trim();
+        let Some(parsed) = parse_ver(v) else { return };
+        let shown = if v.starts_with(['v', 'V']) { format!("v{}", &v[1..]) } else { format!("v{v}") };
+        if best.as_ref().is_none_or(|(b, _)| parsed > *b) {
+            best = Some((parsed, shown));
         }
-    }
-    if let Some(v) = ver_txt {
-        return Some(v);
-    }
-    let v = arp_display_version?.trim();
-    if v.is_empty() {
-        return None;
-    }
-    Some(if v.starts_with('v') { v.to_string() } else { format!("v{v}") })
+    };
+    consider(fs::read_to_string(home_dir.join("version.txt")).ok());
+    consider(fs::read_to_string(home_dir.join("plugins.txt")).ok());
+    consider(arp_display_version.map(str::to_string));
+    best.map(|(_, v)| v)
 }
 
-/// The installed WinRust version: `version.txt` first, falling back to the HKLM Uninstall `DisplayVersion` value.
+/// The installed WinRust version: the newest of `version.txt` (single source of
+/// truth), the internal `plugins.txt` stamp and HKLM `DisplayVersion`, so every
+/// surface (About, taskbar, Settings, updater) shows one number that never
+/// rolls back to an older marker.
 pub fn installed_version() -> Option<String> {
     let arp = crate::reg::get_text(ARP_KEY, "DisplayVersion");
     installed_version_in(&home(), arp.as_deref())
@@ -207,14 +213,21 @@ mod tests {
         fs::write(dir.join("version.txt"), " v0.8.8\r\n").unwrap();
         assert_eq!(installed_version_in(&dir, Some("0.8.7")).as_deref(), Some("v0.8.8"));
 
-        // Interrupted update where WinRust.exe reached v0.8.8 while plugins.txt stayed on v0.8.7
-        fs::write(dir.join("plugins.txt"), "v0.8.7\r\n").unwrap();
-        assert_eq!(installed_version_in(&dir, Some("0.8.8")).as_deref(), Some("v0.8.7"));
-        fs::write(dir.join("plugins.txt"), "v0.8.8\r\n").unwrap();
-        assert_eq!(installed_version_in(&dir, Some("0.8.8")).as_deref(), Some("v0.8.8"));
+        // Interrupted update: version.txt reached 129 while the internal
+        // plugins.txt stamp stayed on 119 -- the shown version must not roll back.
+        fs::write(dir.join("version.txt"), "v0.8.9.129\r\n").unwrap();
+        fs::write(dir.join("plugins.txt"), "v0.8.9.119\r\n").unwrap();
+        assert_eq!(installed_version_in(&dir, Some("0.8.9.119")).as_deref(), Some("v0.8.9.129"));
+        // Whichever marker is newest wins, including ARP alone.
+        assert_eq!(installed_version_in(&dir, Some("0.8.9.133")).as_deref(), Some("v0.8.9.133"));
+        fs::write(dir.join("plugins.txt"), "v0.8.9.140\r\n").unwrap();
+        assert_eq!(installed_version_in(&dir, Some("0.8.9.133")).as_deref(), Some("v0.8.9.140"));
         let _ = fs::remove_file(dir.join("plugins.txt"));
 
         fs::write(dir.join("version.txt"), "   \n").unwrap();
+        assert_eq!(installed_version_in(&dir, Some("0.8.7")).as_deref(), Some("v0.8.7"));
+        // Garbage markers never win over a valid one.
+        fs::write(dir.join("version.txt"), "not-a-version\n").unwrap();
         assert_eq!(installed_version_in(&dir, Some("0.8.7")).as_deref(), Some("v0.8.7"));
 
         let _ = fs::remove_dir_all(&dir);

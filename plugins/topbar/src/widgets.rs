@@ -12,7 +12,7 @@ use std::sync::Mutex;
 mod disk; mod islands; mod muelle; // AI quota / GitHub / screen time / wallpaper
 mod life; // weather / to-dos / day progress
 mod draw; mod net; mod parts;
-pub(crate) use {draw::{own_width, pill_span, tip}, islands::{cycle_wallpaper, open_island_file}, life::{fetch as fetch_text, json_num as json_number, open_countdown_file, open_life_file}, net::island_stats};
+pub(crate) use {draw::{own_width, pill_at, pill_span, tip}, islands::{cycle_wallpaper, open_island_file}, life::{fetch as fetch_text, json_num as json_number, open_countdown_file, open_life_file}, net::island_stats};
 use net::{Rates, net_octets, rates};
 use parts::sample;
 
@@ -30,7 +30,7 @@ pub(crate) const WEATHER: i32 = -34; pub(crate) const TODO: i32 = -35; pub(crate
 pub(crate) const AIQUOTA: i32 = -43; pub(crate) const GITHUB: i32 = -44; pub(crate) const SCREENTIME: i32 = -45; pub(crate) const WALLPAPER: i32 = -46; // -38..-42 are TRASH/TOOLS/TF_KEY
 static OWN: Mutex<Vec<String>> = Mutex::new(Vec::new()); // the built-in ones, left of the mods'
 static OWN_KINDS: Mutex<Vec<i32>> = Mutex::new(Vec::new()); // their hit ids, parallel to OWN
-static TIMES: Mutex<(u64, u64)> = Mutex::new((0, 0)); // (idle, total) processor time at the last look
+static TIMES: Mutex<Option<(std::time::Instant, (u64, u64))>> = Mutex::new(None); // when, and (idle, total) processor time at the last look
 
 /// Percent busy between two (idle, total) readings.
 fn busy(was: (u64, u64), now: (u64, u64)) -> u64 {
@@ -39,35 +39,31 @@ fn busy(was: (u64, u64), now: (u64, u64)) -> u64 {
 }
 
 /// Busy percent of the graphics card as Task Manager counts it: the processes of one engine add up, the busiest engine wins.
-fn gpu_sample() -> u32 {
+fn gpu_sample() -> Option<u32> {
     use windows_sys::Win32::System::Performance::*;
     static QUERY: std::sync::OnceLock<Option<(usize, usize)>> = std::sync::OnceLock::new();
     let &Some((query, counter)) = QUERY.get_or_init(|| unsafe {
         let (mut q, mut c) = (std::ptr::null_mut(), std::ptr::null_mut());
         let path = wide(r"\GPU Engine(*)\Utilization Percentage");
         (PdhOpenQueryW(null(), 0, &mut q) == 0 && PdhAddEnglishCounterW(q, path.as_ptr(), 0, &mut c) == 0).then_some((q as usize, c as usize))
-    }) else { return 0 };
+    }) else { return None };
     unsafe {
-        if PdhCollectQueryData(query as _) != 0 {
-            return 0;
-        }
+        if PdhCollectQueryData(query as _) != 0 { return None; }
         let (mut size, mut count) = (0u32, 0u32);
         if PdhGetFormattedCounterArrayW(counter as _, PDH_FMT_DOUBLE, &mut size, &mut count, std::ptr::null_mut()) != PDH_MORE_DATA || size == 0 {
-            return 0;
+            return None;
         }
         let mut buf = vec![0u64; size as usize / 8 + 8]; // u64: the alignment the items need
         let items = buf.as_mut_ptr() as *mut PDH_FMT_COUNTERVALUE_ITEM_W;
-        if PdhGetFormattedCounterArrayW(counter as _, PDH_FMT_DOUBLE, &mut size, &mut count, items) != 0 {
-            return 0;
-        }
-        busiest_engine((0..count as usize).filter_map(|i| {
+        if PdhGetFormattedCounterArrayW(counter as _, PDH_FMT_DOUBLE, &mut size, &mut count, items) != 0 { return None; }
+        Some(busiest_engine((0..count as usize).filter_map(|i| {
             let it = &*items.add(i);
             if it.szName.is_null() || it.FmtValue.CStatus != 0 {
                 return None;
             }
             let n = (0..).take_while(|&n| *it.szName.add(n) != 0).count();
             Some((String::from_utf16_lossy(std::slice::from_raw_parts(it.szName, n)), it.FmtValue.Anonymous.doubleValue))
-        }))
+        })))
     }
 }
 
@@ -82,10 +78,9 @@ fn gpu_load() -> Option<u32> {
 
 /// Hand back `last`'s cached value while a worker runs `sample` to refresh it; `busy` keeps the refreshes from
 /// overlapping. The same shape as the network widget's `net_octets`: a slow system read stays off the caller's thread.
-fn cached_sample(last: &'static Mutex<Option<u32>>, busy: &'static std::sync::atomic::AtomicBool, sample: impl Fn() -> u32 + Send + 'static) -> Option<u32> {
+fn cached_sample(last: &'static Mutex<Option<u32>>, busy: &'static std::sync::atomic::AtomicBool, sample: impl Fn() -> Option<u32> + Send + 'static) -> Option<u32> {
     crate::shared::spawn_one(busy, move || {
-        let v = sample();
-        *last.lock().unwrap() = Some(v);
+        *last.lock().unwrap() = sample(); // a failed read clears it: the pill shows a dash, not a stale or made-up 0
     });
     *last.lock().unwrap()
 }
@@ -114,7 +109,7 @@ mod gpu_tests {
         static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         *LAST.lock().unwrap() = Some(7); // as if an earlier sample had landed
         let start = std::time::Instant::now();
-        let v = super::cached_sample(&LAST, &BUSY, || { std::thread::sleep(std::time::Duration::from_millis(60)); 9 });
+        let v = super::cached_sample(&LAST, &BUSY, || { std::thread::sleep(std::time::Duration::from_millis(60)); Some(9) });
         assert_eq!(v, Some(7), "the cached answer, not the slow sample");
         assert!(start.elapsed() < std::time::Duration::from_millis(60), "the read did not wait for the slow sampler");
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
@@ -136,12 +131,14 @@ fn rate(bytes: u64) -> String {
 
 fn net_text() -> String {
     static LAST: Mutex<Rates> = Mutex::new(None);
-    let (down, up) = rates(&mut LAST.lock().unwrap(), net_octets()).unwrap_or((0, 0));
-    format!("↓{} ↑{}", rate(down), rate(up))
+    match rates // no two readings yet: dashes, not a made-up 0B(&mut LAST.lock().unwrap(), net_octets()) {
+        Some((down, up)) => format!("↓{} ↑{}", rate(down), rate(up)),
+        None => "↓– ↑–".into(),
+    }
 }
 
 const HISTORY: usize = 6;
-static LOAD: Mutex<[u8; HISTORY]> = Mutex::new([0; HISTORY]);
+static LOAD: Mutex<Option<[u8; HISTORY]>> = Mutex::new(None); // None until the first real sample: no made-up zeros
 
 fn record(samples: &mut [u8; HISTORY], percent: u8) -> bool {
     let before = *samples;
@@ -155,13 +152,13 @@ pub(crate) fn meter_width() -> i32 {
 }
 
 pub(crate) fn cpu_tip() -> String {
-    format!("CPU {}%", LOAD.lock().unwrap()[HISTORY - 1])
+    LOAD.lock().unwrap().map_or_else(|| "CPU \u{2013}".into(), |s| format!("CPU {}%", s[HISTORY - 1]))
 }
 
 // Six one-second samples, newest at the right. A faint full-height track shows the scale.
 unsafe fn paint_meter(dc: HDC, left: i32, mid: i32, w: i32) {
     let p = pal();
-    let samples = *LOAD.lock().unwrap();
+    let samples = LOAD.lock().unwrap().unwrap_or([0; HISTORY]);
     let h = sc(18);
     let start = left + (w - sc(23)) / 2;
     for (i, &pct) in samples.iter().enumerate() {
@@ -184,13 +181,12 @@ fn cpu_times() -> (u64, u64) {
     (n(&t[0]), n(&t[1]) + n(&t[2])) // kernel time includes the idle time
 }
 
-/// Percent of the physical memory in use.
-fn mem_load() -> u32 {
+/// Percent of the physical memory in use; None when Windows will not say (never a made-up 0).
+fn mem_load() -> Option<u32> {
     use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
     let mut m: MEMORYSTATUSEX = unsafe { zeroed() };
     m.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
-    unsafe { GlobalMemoryStatusEx(&mut m) };
-    m.dwMemoryLoad
+    (unsafe { GlobalMemoryStatusEx(&mut m) } != 0).then_some(m.dwMemoryLoad)
 }
 
 fn own() -> (Vec<String>, Vec<i32>, bool) {
@@ -200,17 +196,20 @@ fn own() -> (Vec<String>, Vec<i32>, bool) {
     let mut cpu: Option<String> = None;
     if crate::opt_smooth(Opt::CpuWidget) {
         let now = cpu_times();
-        let was = std::mem::replace(&mut *TIMES.lock().unwrap(), now);
-        let pct = busy(was, now) as u8;
+        let was = std::mem::replace(&mut *TIMES.lock().unwrap(), Some((std::time::Instant::now(), now)));
+        // first look / first after being off: no honest interval, a dash instead of a since-boot average
+        let pct = was.filter(|(at, _)| at.elapsed() < std::time::Duration::from_secs(5)).map(|(_, was)| busy(was, now) as u8);
         if crate::opt(Opt::CpuWidget) == 2 {
-            changed = record(&mut LOAD.lock().unwrap(), pct);
+            if let Some(pct) = pct {
+                changed = record(LOAD.lock().unwrap().get_or_insert([0; HISTORY]), pct);
+            }
         } else {
-            cpu = Some(format!("CPU {pct}%"));
+            cpu = Some(pct.map_or_else(|| "CPU \u{2013}".into(), |pct| format!("CPU {pct}%")));
         }
     }
     let mut ram: Option<String> = None;
     if crate::opt_smooth(Opt::MemWidget) {
-        ram = Some(format!("RAM {}%", mem_load()));
+        ram = Some(mem_load().map_or_else(|| "RAM \u{2013}".into(), |m| format!("RAM {m}%")));
     }
     // compact (the default off): CPU and RAM share one pill, CPU over RAM, instead of two pills of the row
     match (cpu, ram) {
@@ -249,6 +248,7 @@ fn texts() -> Vec<String> {
 
 /// Once a second: true when a widget's text changed.
 pub(crate) fn poll() -> bool { muelle::tick();
+    if crate::opt(Opt::ScreenWidget) == 0 { islands::screen_flush(); } // off saves today at once
     let (new, kinds, meter_changed) = own();
     let kinds_changed = std::mem::replace(&mut *OWN_KINDS.lock().unwrap(), kinds.clone()) != kinds;
     let changed = std::mem::replace(&mut *OWN.lock().unwrap(), new.clone()) != new || kinds_changed;

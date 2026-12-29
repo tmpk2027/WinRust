@@ -46,7 +46,7 @@ fn count_todo(s: &str) -> usize {
 /// The weather pill: "☀ 26°" for the city (or `lat,lon`) in `topbar-weather.txt`. The fetch runs on
 /// a worker and the answer is kept 30 minutes; until the first one lands, or without a city, a dash.
 pub(super) fn weather_text() -> String {
-    static LAST: Mutex<Option<(Instant, String, String)>> = Mutex::new(None); // (when, city, text)
+    static LAST: Mutex<Option<(Instant, String, String, bool)>> = Mutex::new(None); // (when, city, text, fetched ok)
     static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     let city = {
         static CITY: Mutex<Option<(Instant, String)>> = Mutex::new(None);
@@ -63,24 +63,24 @@ pub(super) fn weather_text() -> String {
     }
     {
         let last = LAST.lock().unwrap();
-        if let Some((at, c, s)) = &*last && *c == city && at.elapsed() < Duration::from_secs(1800) {
+        if let Some((at, c, s, ok)) = &*last && *c == city && at.elapsed() < Duration::from_secs(if *ok { 1800 } else { 300 }) {
             return s.clone();
         }
     }
     let want = city.clone();
     crate::shared::spawn_one(&BUSY, move || {
         if let Some(s) = fetch_weather(&want) {
-            *LAST.lock().unwrap() = Some((Instant::now(), want, s));
+            *LAST.lock().unwrap() = Some((Instant::now(), want, s, true));
         } else {
-            // keep the old text, but do not retry every second while the network is down
+            // keep the old text; retry in 5 minutes, not every second and not in half an hour
             let mut last = LAST.lock().unwrap();
             match &mut *last {
-                Some((at, c, _)) if *c == want => *at = Instant::now(),
-                _ => *last = Some((Instant::now(), want, "☁ –".into())),
+                Some((at, c, _, ok)) if *c == want => { *at = Instant::now(); *ok = false; }
+                _ => *last = Some((Instant::now(), want, "☁ –".into(), false)),
             }
         }
     });
-    LAST.lock().unwrap().as_ref().filter(|(_, c, _)| *c == city).map_or_else(|| "☁ –".into(), |(_, _, s)| s.clone())
+    LAST.lock().unwrap().as_ref().filter(|(_, c, _, _)| *c == city).map_or_else(|| "☁ –".into(), |(_, _, s, _)| s.clone())
 }
 
 /// City name to coordinates, then the current temperature and WMO weather code (Open-Meteo, no key).

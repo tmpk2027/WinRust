@@ -10,8 +10,9 @@ pub(super) fn net_octets() -> Option<Octets> {
     static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     static LAST: Mutex<Option<Octets>> = Mutex::new(None);
     crate::shared::spawn_one(&BUSY, || {
-        let (rx, tx) = read_octets();
-        *LAST.lock().unwrap() = Some((std::time::Instant::now(), rx, tx));
+        if let Some((rx, tx)) = read_octets() { // a failed list keeps the old octets, never zeroes that read as a drop then a spike
+            *LAST.lock().unwrap() = Some((std::time::Instant::now(), rx, tx));
+        }
     });
     *LAST.lock().unwrap()
 }
@@ -31,13 +32,13 @@ pub(super) fn rates(last: &mut Rates, now: Option<Octets>) -> Option<(u64, u64)>
 }
 
 /// Bytes received and sent by the physical adapters that are up (virtual ones would count the same traffic twice).
-fn read_octets() -> (u64, u64) {
+fn read_octets() -> Option<(u64, u64)> {
     use windows_sys::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_TABLE2};
     let mut t: *mut MIB_IF_TABLE2 = std::ptr::null_mut();
     let (mut rx, mut tx) = (0u64, 0u64);
     unsafe {
         if GetIfTable2(&mut t) != 0 || t.is_null() {
-            return (0, 0);
+            return None;
         }
         let rows = std::slice::from_raw_parts((*t).Table.as_ptr(), (*t).NumEntries as usize);
         for r in rows.iter().filter(|r| r.OperStatus == 1 && r.InterfaceAndOperStatusFlags._bitfield & 1 != 0) {
@@ -46,7 +47,7 @@ fn read_octets() -> (u64, u64) {
         }
         FreeMibTable(t as _);
     }
-    (rx, tx)
+    Some((rx, tx))
 }
 
 #[test]
@@ -62,9 +63,10 @@ fn rates_need_two_readings_and_stay_until_the_next() {
 }
 
 /// The island's line as drawn: the percents, then the network rates.
-fn stats_text(load: &str, mem: u32, gpu: Option<u32>, down: &str, up: &str) -> String {
+fn stats_text(load: &str, mem: Option<u32>, gpu: Option<u32>, down: &str, up: &str) -> String {
     let gpu = gpu.map_or("–".into(), |g| format!("{g}%"));
-    format!("CPU {load}   RAM {mem}%   GPU {gpu}   ↓{down} ↑{up}")
+    let mem = mem.map_or("–".into(), |m| format!("{m}%"));
+    format!("CPU {load}   RAM {mem}   GPU {gpu}   ↓{down} ↑{up}")
 }
 
 /// The island's line, "CPU 12%  RAM 40%  GPU 34%  ↓2K ↑15K", read at most once a second. It keeps its own last
@@ -94,7 +96,7 @@ pub(crate) fn island_stats() -> String {
 mod tests {
     #[test]
     fn the_island_line_carries_the_gpu_beside_the_rest() {
-        assert_eq!(super::stats_text("12%", 40, Some(34), "2K", "15K"), "CPU 12%   RAM 40%   GPU 34%   ↓2K ↑15K");
-        assert_eq!(super::stats_text("–", 100, None, "–", "–"), "CPU –   RAM 100%   GPU –   ↓– ↑–");
+        assert_eq!(super::stats_text("12%", Some(40), Some(34), "2K", "15K"), "CPU 12%   RAM 40%   GPU 34%   ↓2K ↑15K");
+        assert_eq!(super::stats_text("–", None, None, "–", "–"), "CPU –   RAM –   GPU –   ↓– ↑–");
     }
 }

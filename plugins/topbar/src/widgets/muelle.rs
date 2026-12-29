@@ -18,7 +18,7 @@ fn break_step(active: u32, idle_secs: u32) -> (u32, bool) {
     if next >= BREAK_AFTER_SECS { (0, true) } else { (next, false) }
 }
 
-fn idle_secs() -> u32 {
+pub(super) fn idle_secs() -> u32 {
     unsafe {
         let mut info: LASTINPUTINFO = zeroed();
         info.cbSize = size_of::<LASTINPUTINFO>() as u32;
@@ -57,7 +57,7 @@ pub(super) fn tick() {
     }
     // Accessory low battery: once per device under 15%, and the NoLowBattery switch turns it off.
     static WARNED: Mutex<Vec<String>> = Mutex::new(Vec::new());
-    let low: Vec<String> = if crate::opt(Opt::NoLowBattery) != 0 { Vec::new() } else { crate::devbat::list().into_iter()
+    let low: Vec<String> = if crate::opt(Opt::NoLowBattery) != 0 || crate::opt(Opt::NoDevBat) != 0 { Vec::new() } else { crate::devbat::list().into_iter()
         .filter(|d| d.pct < 15)
         .map(|d| format!("{} {}%", d.name, d.pct)).collect() };
     let mut warned = WARNED.lock().unwrap();

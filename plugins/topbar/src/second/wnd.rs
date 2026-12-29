@@ -39,7 +39,7 @@ pub(super) unsafe fn wins_here(hwnd: HWND, i: i32) -> Vec<HWND> {
 pub(super) unsafe fn press_button(hwnd: HWND, i: i32, msg: u32, wp: WPARAM) {
     match i {
         CLOCK if msg == WM_LBUTTONDOWN => panel(hwnd, fly::Kind::Cal),
-        crate::WIDGET if msg == WM_LBUTTONDOWN => unsafe { crate::click(crate::WIDGET, true, false) },
+        crate::WIDGET | crate::CPU_METER | crate::widgets::DISK | crate::widgets::WEATHER | crate::widgets::TODO | crate::widgets::DAY | crate::widgets::COUNTDOWN | crate::widgets::AIQUOTA | crate::widgets::GITHUB | crate::widgets::SCREENTIME | crate::widgets::WALLPAPER if msg == WM_LBUTTONDOWN => unsafe { crate::click(i, true, false) },
         CHEV if msg == WM_LBUTTONDOWN => choose(hwnd),
         0 if msg == WM_LBUTTONDOWN => if !crate::start_program::open_chosen() { panel(hwnd, fly::Kind::Start) },
         1.. => {

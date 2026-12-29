@@ -51,14 +51,14 @@ impl Side {
         width - self.width()
     }
 
-    /// CLOCK, CHEV or TAPP + the icon's place at `x` on a bar `width` wide, WIDGET on the widgets, NONE right of the last cell when no clock follows,
-    /// None left of the group (all of the bar when nothing is shown there): the buttons' side.
+    /// CLOCK, CHEV or TAPP + the icon's place at `x`, a widget pill's own id on the widgets, NONE right of the last cell; None left of the group.
     pub(super) fn hit(&self, width: i32, x: i32) -> Option<i32> {
         if self.clock && x >= width - self.clock_w {
             return Some(CLOCK);
         }
         if !self.tray || x < self.tray_x(width, 0) {
-            return (self.widgets_w > 0 && x >= self.widgets_x(width)).then_some(crate::WIDGET); // widgets open the task manager, as on the primary bar
+            // each pill does here what it does on the primary bar; only CPU/RAM/network open the task manager
+            return (self.widgets_w > 0 && x >= self.widgets_x(width)).then(|| crate::widgets::pill_at(x - self.widgets_x(width)).unwrap_or(crate::WIDGET));
         }
         Some(match ((x - self.tray_x(width, 0)) / self.cell) as usize {
             0 => CHEV,

@@ -47,6 +47,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `fly/uninstall.rs` | "Uninstall" of Store apps in the right click menu of Start: which packages may go, the question, the removal. |
 | `fullscreen/` | getting out of the way of full screen windows. |
 | `genie.rs` | Muelle-style Genie minimize into the button and unfold on restore from the bar (Opt::GenieMin, off by default): DWM thumbnail strips, frame-paced, any failure falls back to the system transition. |
+| `ontop.rs` | Always on top (Win+Ctrl+T, `BarAlwaysOnTop` in the shortcut registry): pins/unpins the foreground window, island toast says which; our own windows and the desktop are refused out loud. |
 | `gesture.rs` | three-finger touchpad swipes: which gesture a stream of contacts (in mm) is, per direction the bar takes (pure, tested). |
 | `geometry.rs` | where the bar and its parts go: sides, floating mode, DPI scaling and widths. |
 | `grouping.rs` | Which taskbar buttons windows share. One button per app, but a generic host process (Store apps in Application |

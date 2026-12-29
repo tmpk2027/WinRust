@@ -86,6 +86,7 @@ mod taskbar;
 mod placement;
 mod desk_icons;
 mod genie; // Muelle-style Genie minimize into the button (opt-in, off by default)
+mod ontop; // Win+Ctrl+T: pin the foreground window always on top (configurable shortcut)
 mod launchpad; // Launchpad: a full-screen app grid over Start's app list (Ctrl+Alt+L)
 mod apps;
 mod pins;

@@ -242,6 +242,23 @@ pub(crate) fn own_width() -> i32 {
     }
 }
 
+/// The hit id at `x` px from the widgets' left edge (the meter and the built-in pills, as on
+/// the primary bar; a mod's pill after them is inert). None when nothing built-in is there.
+pub(crate) fn pill_at(x: i32) -> Option<i32> {
+    if x < 0 || vert() {
+        return None;
+    }
+    if x < meter_width() {
+        return Some(CPU_METER);
+    }
+    if let Some(k) = [WEATHER, TODO, DAY, COUNTDOWN, AIQUOTA, GITHUB, SCREENTIME, WALLPAPER, DISK].into_iter()
+        .find(|&k| pill_span(k).is_some_and(|(a, b)| x >= a && x < b))
+    {
+        return Some(k);
+    }
+    (x < own_width()).then_some(WIDGET)
+}
+
 /// The hover text of a built-in pill: the meter reads its load out, a pill names where its click goes.
 pub(crate) fn tip(h: i32) -> String {
     if h == CPU_METER {

@@ -28,32 +28,35 @@ pub(super) fn ai_text() -> String {
         return s.clone();
     }
     let s = match ai_worst(&std::fs::read_to_string(ai_file()).unwrap_or_default()) {
-        Some(pct) => format!("🤖 {pct}%"),
+        Some((name, pct)) => format!("🤖 {} {pct}%", name.chars().take(8).collect::<String>()),
         None => "🤖 –".into(),
     };
     *last = Some((Instant::now(), s.clone()));
     s
 }
 
-/// The highest used percent in the quota file, so the pill warns about the tightest quota first.
-fn ai_worst(s: &str) -> Option<u32> {
+/// The tightest quota in the file (its name and used percent), so the pill says whose it is.
+fn ai_worst(s: &str) -> Option<(String, u32)> {
     s.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).filter_map(|l| {
         let tok = l.split_whitespace().last()?;
-        if let Some(p) = tok.strip_suffix('%') {
-            p.parse::<f64>().ok()
+        let name = l.split_whitespace().next()?;
+        let pct = if let Some(p) = tok.strip_suffix('%') {
+            p.parse::<f64>().ok()?
         } else {
             let (used, total) = tok.split_once('/')?;
             let (used, total) = (used.parse::<f64>().ok()?, total.parse::<f64>().ok()?);
-            (total > 0.0).then(|| used * 100.0 / total)
-        }
-    }).fold(None, |worst: Option<f64>, pct| Some(worst.map_or(pct, |w| w.max(pct))))
-        .map(|pct| pct.round().clamp(0.0, 999.0) as u32)
+            if total <= 0.0 { return None; }
+            used * 100.0 / total
+        };
+        Some((name.to_string(), pct))
+    }).fold(None, |worst: Option<(String, f64)>, cur| Some(worst.map_or(cur.clone(), |w| if cur.1 > w.1 { cur } else { w })))
+        .map(|(name, pct)| (name, pct.round().clamp(0.0, 999.0) as u32))
 }
 
 /// The GitHub pill: today's public events of the user in `topbar-github.txt`, from the public API on a
 /// worker, kept 15 minutes. No name or no network: a dash (or the last count), never a made-up number.
 pub(super) fn github_text() -> String {
-    static LAST: Mutex<Option<(Instant, String, String)>> = Mutex::new(None); // (when, user, text)
+    static LAST: Mutex<Option<(Instant, String, String, bool)>> = Mutex::new(None); // (when, user, text, fetched ok)
     static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     let user = {
         static NAME: Mutex<Option<(Instant, String)>> = Mutex::new(None);
@@ -68,55 +71,105 @@ pub(super) fn github_text() -> String {
     }
     {
         let last = LAST.lock().unwrap();
-        if let Some((at, u, s)) = &*last && *u == user && at.elapsed() < Duration::from_secs(900) {
+        if let Some((at, u, s, ok)) = &*last && *u == user && at.elapsed() < Duration::from_secs(if *ok { 900 } else { 300 }) {
             return s.clone();
         }
     }
     let want = user.clone();
     crate::shared::spawn_one(&BUSY, move || {
-        let today = {
-            let t = unsafe { crate::display_now() };
-            format!("{:04}-{:02}-{:02}", t.wYear, t.wMonth, t.wDay)
-        };
+        // the API stamps UTC; "today" is the user's local day, so count by local date
+        let (today, offset) = local_day();
         let got = super::fetch_text(&format!("https://api.github.com/users/{want}/events/public?per_page=100"))
-            .map(|json| format!("🐙 {}", github_today(&json, &today)));
+            .map(|json| format!("🐙 {}", github_today(&json, today, offset)));
         let mut last = LAST.lock().unwrap();
         match got {
-            Some(s) => *last = Some((Instant::now(), want, s)),
-            None => match &mut *last { // keep the old count, retry in 15 minutes, not every second
-                Some((at, u, _)) if *u == want => *at = Instant::now(),
-                _ => *last = Some((Instant::now(), want, "🐙 –".into())),
+            Some(s) => *last = Some((Instant::now(), want, s, true)),
+            None => match &mut *last { // keep the old count; retry in 5 minutes, not every second
+                Some((at, u, _, ok)) if *u == want => { *at = Instant::now(); *ok = false; }
+                _ => *last = Some((Instant::now(), want, "🐙 –".into(), false)),
             },
         }
     });
-    LAST.lock().unwrap().as_ref().filter(|(_, u, _)| *u == user).map_or_else(|| "🐙 –".into(), |(_, _, s)| s.clone())
+    LAST.lock().unwrap().as_ref().filter(|(_, u, _, _)| *u == user).map_or_else(|| "🐙 –".into(), |(_, _, s, _)| s.clone())
 }
 
-/// Public events created on `today` (the API stamps UTC; close enough for a pill, and said so in the tip).
-fn github_today(json: &str, today: &str) -> usize {
-    json.matches(&format!("\"created_at\":\"{today}T")).count()
-        + json.matches(&format!("\"created_at\": \"{today}T")).count()
+/// Today as a day number (days from civil) and the local offset from UTC in seconds.
+fn local_day() -> (i64, i64) {
+    let epoch = |t: &windows_sys::Win32::System::SystemInformation::SYSTEMTIME| {
+        crate::lunar::days_from_civil(t.wYear as i32, t.wMonth as u32, t.wDay as u32) as i64 * 86_400
+            + t.wHour as i64 * 3600 + t.wMinute as i64 * 60 + t.wSecond as i64
+    };
+    let local = unsafe { crate::display_now() };
+    let mut utc = unsafe { std::mem::zeroed() };
+    unsafe { windows_sys::Win32::System::SystemInformation::GetSystemTime(&mut utc) };
+    (crate::lunar::days_from_civil(local.wYear as i32, local.wMonth as u32, local.wDay as u32) as i64, epoch(&local) - epoch(&utc))
 }
 
-/// Screen time: the foreground app is sampled once a second while the pill is on; today is kept in
-/// `topbar-screentime.txt` (`date<TAB>app<TAB>seconds`, saved every 30 s) and only on this machine.
+/// Public events created on the local day `today` (day number), from the API's UTC stamps.
+fn github_today(json: &str, today: i64, offset_secs: i64) -> usize {
+    let mut n = 0;
+    let mut rest = json;
+    while let Some(at) = rest.find("\"created_at\"") {
+        rest = &rest[at + 12..];
+        let Some(stamp) = rest.trim_start().strip_prefix(':').map(str::trim_start).and_then(|s| s.strip_prefix('"')) else { continue };
+        let b = stamp.as_bytes();
+        let num = |a: usize, z: usize| stamp.get(a..z).and_then(|s| s.parse::<i64>().ok());
+        if b.len() >= 19 && b[4] == b'-' && b[7] == b'-' && b[10] == b'T' {
+            if let (Some(y), Some(m), Some(d), Some(h), Some(mi), Some(s)) = (num(0, 4), num(5, 7), num(8, 10), num(11, 13), num(14, 16), num(17, 19)) {
+                let local = crate::lunar::days_from_civil(y as i32, m as u32, d as u32) as i64 * 86_400 + h * 3600 + mi * 60 + s + offset_secs;
+                if local.div_euclid(86_400) == today {
+                    n += 1;
+                }
+            }
+        }
+    }
+    n
+}
+
+type ScreenState = (String, BTreeMap<String, u64>, Instant, Instant); // date, apps, saved at, last counted at
+static SCREEN: Mutex<Option<ScreenState>> = Mutex::new(None);
+
+fn screen_save(date: &str, apps: &BTreeMap<String, u64>) {
+    let body: String = apps.iter().map(|(app, secs)| format!("{date}\t{app}\t{secs}\n")).collect();
+    let _ = std::fs::write(screen_file(), body);
+}
+
+/// Saves today now (the pill was switched off): the last seconds are not lost with the state.
+pub(super) fn screen_flush() {
+    if let Some((date, apps, saved, _)) = SCREEN.lock().unwrap().as_mut() {
+        if saved.elapsed() >= Duration::from_secs(1) {
+            *saved = Instant::now();
+            screen_save(&date.clone(), &apps.clone());
+        }
+    }
+}
+
+/// Screen time: while the pill is on, the real seconds since the last count go to the foreground
+/// app (never counted by calls, so an extra poll cannot inflate it, and a minute idle counts for
+/// nobody); today is kept in `topbar-screentime.txt` (`date<TAB>app<TAB>seconds`, saved every
+/// 30 s, on switch-off and across midnight) and only on this machine.
 pub(super) fn screen_text() -> String {
-    static STATE: Mutex<Option<(String, BTreeMap<String, u64>, Instant)>> = Mutex::new(None); // (date, apps, saved at)
     let t = unsafe { crate::display_now() };
     let today = format!("{:04}-{:02}-{:02}", t.wYear, t.wMonth, t.wDay);
-    let mut state = STATE.lock().unwrap();
+    let mut state = SCREEN.lock().unwrap();
     if state.as_ref().is_none_or(|(date, ..)| *date != today) {
+        if let Some((date, apps, ..)) = state.take() {
+            screen_save(&date, &apps); // yesterday's tail, before the new day replaces it
+        }
         let apps = parse_screen(&std::fs::read_to_string(screen_file()).unwrap_or_default(), &today);
-        *state = Some((today.clone(), apps, Instant::now()));
+        *state = Some((today.clone(), apps, Instant::now(), Instant::now()));
     }
-    let (date, apps, saved) = state.as_mut().unwrap();
-    if let Some(app) = foreground_app() {
-        *apps.entry(app).or_insert(0) += 1;
+    let (date, apps, saved, counted) = state.as_mut().unwrap();
+    let secs = counted.elapsed().as_secs().min(5); // a stalled bar does not bill the whole stall to one app
+    *counted = Instant::now();
+    if secs > 0 && super::muelle::idle_secs() < 60 {
+        if let Some(app) = foreground_app() {
+            *apps.entry(app).or_insert(0) += secs;
+        }
     }
     if saved.elapsed() >= Duration::from_secs(30) {
         *saved = Instant::now();
-        let body: String = apps.iter().map(|(app, secs)| format!("{date}\t{app}\t{secs}\n")).collect();
-        let _ = std::fs::write(screen_file(), body);
+        screen_save(&date.clone(), &apps.clone());
     }
     format!("⏱ {}", screen_label(apps.values().sum()))
 }
@@ -166,9 +219,10 @@ fn foreground_app() -> Option<String> {
 
 /// The wallpaper pill: the current picture's name (short). Clicking steps to the next picture in the
 /// folder named in `topbar-wallpaper.txt` (default: Pictures), through the same setter Settings uses.
+static WALL_LAST: Mutex<Option<(Instant, String)>> = Mutex::new(None);
+
 pub(super) fn wallpaper_text() -> String {
-    static LAST: Mutex<Option<(Instant, String)>> = Mutex::new(None);
-    let mut last = LAST.lock().unwrap();
+    let mut last = WALL_LAST.lock().unwrap();
     if let Some((at, s)) = &*last && at.elapsed() < Duration::from_secs(5) {
         return s.clone();
     }
@@ -211,7 +265,13 @@ pub(crate) fn cycle_wallpaper() {
     let current = winrust_common::wallpaper::stamp().0;
     if let Some(next) = next_picture(&list, current.as_ref()) {
         winrust_common::wallpaper::end_slideshow();
-        winrust_common::wallpaper::set(&next.to_string_lossy());
+        if winrust_common::wallpaper::set(&next.to_string_lossy()) {
+            *WALL_LAST.lock().unwrap() = None; // the pill names the new picture at once, not in 5 s
+            let name = next.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            crate::island::toast(&tf!("Обои: {name}", "Wallpaper: {name}", zh: "已换壁纸：{name}", tw: "已換桌布：{name}", es: "Fondo: {name}", uk: "Шпалери: {name}"));
+        } else {
+            crate::island::toast(t!("Не удалось поставить обои", "Could not set the wallpaper", zh: "没能换上壁纸", tw: "沒能換上桌布", es: "No se pudo poner el fondo", uk: "Не вдалося поставити шпалери"));
+        }
     } else {
         open_island_file(3); // no pictures there: show where the folder is named
     }
@@ -239,8 +299,8 @@ mod tests {
 
     #[test]
     fn ai_quota_shows_the_fullest_line() {
-        assert_eq!(ai_worst("# note\nClaude 320/1000\nGPT 62%\nbad line\n"), Some(62));
-        assert_eq!(ai_worst("Claude 1500/1000\n"), Some(150));
+        assert_eq!(ai_worst("# note\nClaude 320/1000\nGPT 62%\nbad line\n"), Some(("GPT".into(), 62)));
+        assert_eq!(ai_worst("Claude 1500/1000\n"), Some(("Claude".into(), 150)));
         assert_eq!(ai_worst(""), None);
         assert_eq!(ai_worst("Claude 5/0\n"), None);
     }
@@ -248,8 +308,10 @@ mod tests {
     #[test]
     fn github_counts_only_todays_events() {
         let json = r#"[{"created_at":"2026-12-28T01:00:00Z"},{"created_at": "2026-12-28T02:00:00Z"},{"created_at":"2026-12-27T23:00:00Z"}]"#;
-        assert_eq!(github_today(json, "2026-12-28"), 2);
-        assert_eq!(github_today("[]", "2026-12-28"), 0);
+        let today = crate::lunar::days_from_civil(2026, 12, 28) as i64;
+        assert_eq!(github_today(json, today, 0), 2);
+        assert_eq!(github_today(json, today, 8 * 3600), 3, "UTC+8: the 27th 23:00 UTC is already the 28th");
+        assert_eq!(github_today("[]", today, 0), 0);
     }
 
     #[test]

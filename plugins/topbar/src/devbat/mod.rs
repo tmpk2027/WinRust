@@ -52,6 +52,9 @@ struct BtNode {
 
 /// The devices last seen with a battery level, in a stable order.
 pub(crate) fn list() -> Vec<Dev> {
+    if crate::opt(crate::Opt::NoDevBat) != 0 {
+        return Vec::new(); // switched off in the widgets settings: nothing shown, nothing warned
+    }
     DEVS.lock().map(|d| d.clone()).unwrap_or_default()
 }
 
@@ -60,6 +63,11 @@ pub(crate) fn start() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
         crate::shared::spawn(|| loop {
+            if crate::opt(crate::Opt::NoDevBat) != 0 {
+                if let Ok(mut d) = DEVS.lock() { d.clear(); }
+                std::thread::sleep(Duration::from_secs(30)); // off: no SetupAPI walk at all
+                continue;
+            }
             let mut v = unsafe { bluetooth() };
             let ds = v.iter().any(|d| d.name.contains("DualSense"));
             for d in unsafe { hid_devices(ds) } {

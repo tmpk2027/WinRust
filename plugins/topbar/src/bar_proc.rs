@@ -157,7 +157,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         hist::READ => hist::read_done(),
         NEXT_LANG => next_lang(hwnd, wp == 1),
         crate::launchpad::MSG => { crate::launchpad::toggle(); dim::wake(hwnd); } crate::desk_icons::MSG => crate::desk_icons::toggle_icons(),
-        TILE_WINDOWS => tile_windows(), TILER => tiler::command(wp), crate::assist::MSG => crate::assist::on_action(hwnd, wp),
+        TILE_WINDOWS => tile_windows(), TILER => tiler::command(wp), crate::assist::MSG => crate::assist::on_action(hwnd, wp), crate::ontop::MSG => crate::ontop::toggle(),
         ALT_UP if wp == 2 => alt_close(SW.with_borrow(|(_, i)| *i)),
         ALT_KEY => sw_key(wp), // typed into the switcher / a digit jump (switcher/filter.rs)
         ALT_UP => if IsWindowVisible(SWWND.get()) != 0 { alt_done(wp == 1) }, // a digit jump may have closed it already

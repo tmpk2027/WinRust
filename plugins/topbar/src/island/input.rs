@@ -54,6 +54,29 @@ pub(super) unsafe fn handle(h: HWND, msg: u32, _wp: WPARAM, lp: LPARAM) -> Optio
                     SetTimer(host, TIMER, FRAME_MS, None);
                     return Some(0);
                 }
+                Some(HudAction::Note(n)) => {
+                    let clear = x >= ST.with_borrow(|s| sc(s.w as i32)) - sc(44);
+                    if clear {
+                        crate::notif::clear();
+                        ST.with_borrow_mut(|s| {
+                            s.note_queue.clear();
+                            s.flash_prio(G_BELL, t!("Все уведомления очищены", "All notifications cleared", tw: "通知已全部清除", zh: "通知已全部清除", es: "Avisos borrados", uk: "Сповіщення очищено").to_string(), -1, 1500, Prio::Note);
+                            s.dirty = true;
+                        });
+                    } else if crate::notif::open_note(&n) {
+                        if n.id != 0 {
+                            crate::notif::dismiss(n.id);
+                        }
+                        ST.with_borrow_mut(|s| { s.hud = None; feed::next_note(s); s.dirty = true; });
+                    } else {
+                        ST.with_borrow_mut(|s| {
+                            s.flash_prio(G_BELL, t!("Не удалось открыть приложение, уведомление сохранено", "Could not open the app; notification kept", tw: "打不開對應應用，通知已保留", zh: "打不开对应应用，通知已保留", es: "No se pudo abrir la app; aviso guardado", uk: "Не вдалося відкрити програму; сповіщення збережено").to_string(), -1, 2500, Prio::Note);
+                            s.dirty = true;
+                        });
+                    }
+                    SetTimer(host, TIMER, FRAME_MS, None);
+                    return Some(0);
+                }
                 Some(HudAction::Shot(path)) => {
                     // press and move drags the file out; a plain click (released here) annotates.
                     // The click is told apart on the way up by whether the drag ever started.

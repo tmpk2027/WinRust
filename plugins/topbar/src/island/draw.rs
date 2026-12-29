@@ -7,7 +7,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
     let zoom = if alert { alert_scale() } else { 1.0 };
     let scaled = |px: i32| (px as f32 * SCALE.get() * zoom).round() as i32;
     let (lw, lh, alpha, phase, hot, timer_end) = ST.with_borrow(|s| (s.w, s.h, s.alpha, s.phase, s.hot, s.timer_end));
-    let hud = ST.with_borrow(|s| s.hud.as_ref().map(|h| (h.glyph, h.text.clone(), h.level)));
+    let hud = ST.with_borrow(|s| s.hud.as_ref().map(|h| (h.glyph, h.text.clone(), h.level, matches!(h.action, Some(HudAction::Note(_))))));
     let (w, h) = (sc(lw.round() as i32).max(2), sc(lh.round() as i32).max(2));
     let gap = top_y() - crate::barmon::top();
 
@@ -180,7 +180,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             }
         }
     } else if h > scaled(16) {
-        if let Some((glyph, line1, level)) = hud {
+        if let Some((glyph, line1, level, is_note)) = hud {
             // a change: its icon, then a level or a line of text
             SelectObject(dc, fonts.glyph);
             text(dc, glyph, RECT { left: scaled(9), top: top_pad, right: scaled(33), bottom: h }, white, DT_CENTER);
@@ -195,7 +195,12 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
                 text(dc, &format!("{level}%"), RECT { left: w - scaled(46), top: top_pad, right: w - scaled(12), bottom: h }, dim, DT_RIGHT);
             } else {
                 SelectObject(dc, fonts.semi);
-                text(dc, &line1, RECT { left: scaled(38), top: top_pad, right: w - scaled(14), bottom: h }, white, DT_LEFT);
+                text(dc, &line1, RECT { left: scaled(38), top: top_pad, right: w - scaled(if is_note { 44 } else { 14 }), bottom: h }, white, DT_LEFT);
+                if is_note {
+                    // one click clears every notification
+                    SelectObject(dc, fonts.glyph);
+                    text(dc, "\u{E711}", RECT { left: w - scaled(42), top: top_pad, right: w - scaled(8), bottom: h }, dim, DT_CENTER);
+                }
             }
         } else if timer {
             SelectObject(dc, fonts.glyph);

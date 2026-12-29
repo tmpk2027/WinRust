@@ -161,19 +161,49 @@ pub(crate) fn remind(text: &str) {
     announce(G_BELL, text, 6000, Prio::Urgent);
 }
 
-/// A notification came in (the bar shows them itself when Explorer is not there to). A login
-/// code in it (read only from this machine's notifications, never sent anywhere) is shown big
-/// with one click to copy, and outranks everything else.
-pub(crate) fn note(app: &str, text: &str) {
+/// A notification came in: a phone-style push on the island for every app (WeChat, QQ, ...),
+/// shown 3 s, then folded away; several queue up and take turns. Clicking opens the app/message,
+/// the cross at the right clears every notification at once. A login code in it (read only from
+/// this machine's notifications, never sent anywhere) is shown big with one click to copy.
+pub(crate) fn note(n: crate::notif::Note) {
     if code_on() {
-        if let Some(code) = pure::extract_code(text) {
+        if let Some(code) = pure::extract_code(&n.text) {
             let line = tf!("Код входа: {code} · нажмите, чтобы скопировать", "Login code: {code} · click to copy (stays on this PC)", tw: "登入驗證碼 {code} · 點按複製（只在本機）", zh: "登录验证码 {code} · 点按复制（只在本机）", es: "Código: {code} · clic para copiar", uk: "Код входу: {code} · натисніть, щоб скопіювати");
             announce_action(G_KEYS, &line, 12_000, Prio::Urgent, Some(HudAction::Code(code)));
             return;
         }
     }
-    let line = if text.is_empty() { app.to_string() } else { format!("{app}: {}", text.lines().next().unwrap_or("")) };
-    announce(G_BELL, &line, 4000, Prio::Note);
+    if !alerting() {
+        return;
+    }
+    let h = ST.with_borrow_mut(|s| {
+        if s.hud.as_ref().is_some_and(|h| !h.expired(now())) {
+            if s.note_queue.len() < 20 && !s.note_queue.iter().any(|q| q.id != 0 && q.id == n.id) {
+                s.note_queue.push_back(n);
+            }
+        } else {
+            show_note(s, n);
+        }
+        s.hwnd
+    });
+    if !h.is_null() {
+        unsafe { winrust_common::frames::next(h, TIMER) };
+    }
+}
+
+/// Puts one push on the island for 3 s.
+pub(super) fn show_note(s: &mut State, n: crate::notif::Note) {
+    let line = if n.text.is_empty() { n.app.clone() } else if n.app.is_empty() { n.text.clone() } else { format!("{}: {}", n.app, n.text.lines().next().unwrap_or("")) };
+    s.flash_action(G_BELL, line, 3000, Prio::Note, HudAction::Note(n));
+}
+
+/// After a push folds away (or is opened), the next queued one shows.
+pub(super) fn next_note(s: &mut State) {
+    if s.hud.is_none() {
+        if let Some(n) = s.note_queue.pop_front() {
+            show_note(s, n);
+        }
+    }
 }
 
 /// A screenshot or a recording just finished: it flies into the pill and waits there — drag it

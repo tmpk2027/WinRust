@@ -174,12 +174,18 @@ pub(super) fn target(open: bool, hud: bool, rest: u32, timer: bool, covered: boo
 }
 
 pub(super) fn dims(s: Size, wide: bool, has_media: bool) -> (f32, f32) {
+    dims_note(s, wide, has_media, false)
+}
+
+/// A notification push is wider than a volume readout, like a phone banner.
+pub(super) fn dims_note(s: Size, wide: bool, has_media: bool, note: bool) -> (f32, f32) {
     let (w, h) = match s {
         Size::Hidden => (NUB.0, 2.0),
         Size::Nub => NUB,
         Size::Compact if wide => COMPACT_WIDE,
         Size::Compact if stats() => COMPACT_STATS,
         Size::Compact => COMPACT,
+        Size::Hud if note => return (340.0 * alert_scale(), (HUD.1 + if notch() { NOTCH_EXTRA } else { 0.0 }) * alert_scale()),
         Size::Hud => return alert_dims(alert_scale(), notch()),
         Size::Expanded if has_media && home_on() => EXPANDED,
         Size::Expanded if has_media => (304.0, 106.0),

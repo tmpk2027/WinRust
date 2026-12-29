@@ -63,7 +63,7 @@ fn balloon(d: &[u8], name: &str) -> Option<notif::Note> {
     let s = |r: std::ops::Range<usize>| String::from_utf16_lossy(&d[r].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect::<Vec<u16>>());
     let (text, title) = (s(296..808), s(812..940));
     let app = if title.is_empty() { name.trim_end_matches(".exe").to_string() } else { title };
-    (!text.is_empty()).then(|| notif::Note { id: 0, aumid: String::new(), app, text })
+    (!text.is_empty()).then(|| notif::Note { id: 0, aumid: name.to_string(), app, text }) // aumid carries the exe name: clicking the push opens that app
 }
 
 /// Any process may send this (the bar lets WM_COPYDATA through UIPI), so a short payload is dropped here as well as by the

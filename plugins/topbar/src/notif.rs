@@ -3,9 +3,11 @@
 use std::collections::{HashSet, VecDeque};
 use std::sync::{Mutex, atomic::{AtomicUsize, Ordering::{Acquire, Relaxed, Release}}};
 use std::time::{Duration, Instant, SystemTime};
+mod open;
+pub use open::open_note;
 use windows::UI::Notifications::{KnownNotificationBindings, Management::UserNotificationListener, Management::UserNotificationListenerAccessStatus, NotificationKinds, UserNotification};
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Debug)]
 pub struct Note {
     pub id: u32,
     pub aumid: String,
@@ -263,21 +265,9 @@ fn same_app(source: &str, window: &str) -> bool {
 }
 
 pub fn activate(id: u32) -> bool {
-    let source = LIST.lock().unwrap().iter().flatten().find(|n| n.id == id).map(|n| n.aumid.clone());
-    let Some(source) = source.filter(|s| !s.is_empty()) else { return false };
-    let wins: Vec<_> = crate::BTNS.with_borrow(|b| b.iter().flat_map(|b| b.wins.iter().copied()).collect());
-    for w in wins {
-        unsafe {
-            if windows_sys::Win32::UI::WindowsAndMessaging::IsWindowVisible(w) != 0
-                && same_app(&source, &crate::buttons::win_meta(w).0) {
-                winrust_common::fg::force_restore(w);
-                return windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow() == w;
-            }
-        }
-    }
-    false
+    let note = LIST.lock().unwrap().iter().flatten().find(|n| n.id == id).cloned();
+    note.as_ref().is_some_and(open_note)
 }
-
 pub fn dismiss(id: u32) {
     if let Some(v) = LIST.lock().unwrap().as_mut() {
         v.retain(|n| n.id != id); // the row goes at once; the read after corrects it

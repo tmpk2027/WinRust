@@ -112,6 +112,7 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
         if s.hud.as_ref().is_some_and(|h| h.expired(t)) {
             s.hud = None;
             s.dirty = true;
+            feed::next_note(s); // the next push takes its 3 s turn, then folds away
         }
         let timer = s.timer_end != 0;
         let mut size = if on() {
@@ -129,7 +130,8 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
             size = Size::Agent;
         }
         let wide = playing && !timer;
-        let (tw, th) = dims(size, wide, m.is_some());
+        let note_wide = matches!(s.hud.as_ref().and_then(|h| h.action.as_ref()), Some(HudAction::Note(_)));
+        let (tw, th) = dims_note(size, wide, m.is_some(), note_wide);
         // real elapsed time: a late WM_TIMER must not slow the animation down (clamped after a rest)
         // Instant, not the tick count: that one only moves every 16 ms, and frames come closer than that
         let at = std::time::Instant::now();

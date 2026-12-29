@@ -165,8 +165,8 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         BRIGHTNESS_READ => popups::brightness_osd_read(hwnd, wp, lp),
         TOAST => {
             let fresh: Vec<notif::Note> = notif::FRESH.lock().unwrap().drain(..).collect();
-            if !fly::any_open() {
-                if let Some(n) = fresh.last() { island::note(&n.app, &n.text); }
+            for n in &fresh { island::note(n.clone()); }
+            if !island::alerting() && !fly::any_open() {
                 let text = fresh.iter().map(|n| format!("{}\n{}", n.app, n.text)).collect::<Vec<_>>().join("\n\n");
                 if !text.is_empty() && show_tip(text, tip_cx(&bar_layout(hwnd), CLOCK), false) {
                     SetTimer(hwnd, 6, 6000, None);

@@ -96,7 +96,7 @@ pub(crate) fn refresh_status() {
             announce();
         }
         if n % 4 == 1 {
-            let pop = !up && opt(Opt::NoToasts) == 0; // Explorer shows the pop-ups itself when it is there (#223)
+            let pop = opt(Opt::NoToasts) == 0; // every app (WeChat, QQ, ...) pushes on the island, Explorer or not
             if pop || mac_dock() && i18n::style::glass_cfg().bell {
                 notif::poll(pop); // the dock's bell counts the list either way
             }

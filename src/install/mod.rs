@@ -6,6 +6,7 @@ mod explorer;
 mod journal;
 mod lyrics;
 mod put;
+mod regfix;
 mod rollback;
 mod search;
 mod session;
@@ -15,7 +16,7 @@ mod tools;
 mod topbar;
 mod trial;
 mod wintools_links;
-pub(crate) use {clean::*, explorer::*, journal::*, put::*, rollback::*, search::*, session::*, sid::*, taskmgr::*, tools::*, topbar::*, trial::*};
+pub(crate) use {clean::*, explorer::*, journal::*, put::*, regfix::*, rollback::*, search::*, session::*, sid::*, taskmgr::*, tools::*, topbar::*, trial::*};
 
 pub(crate) fn out(prog: &str, args: &[&str]) -> Result<String, String> {
     // reg.exe: HKCU means the signed-in user's, not the elevated account's (see session.rs)
@@ -29,7 +30,20 @@ pub(crate) fn out(prog: &str, args: &[&str]) -> Result<String, String> {
 }
 
 pub(crate) fn run(prog: &str, args: &[&str]) -> Result<(), String> {
-    out(prog, args).map(|_| ())
+    match out(prog, args) {
+        Ok(_) => Ok(()),
+        // Some PCs refuse even an elevated admin on the Winlogon/IFEO keys (os error 5) while
+        // the same package installs fine elsewhere: retry once (an antivirus scan lets go),
+        // then redo an HKLM reg add/delete natively past the hardened ACL (see regfix.rs).
+        Err(e) if prog == "reg" && access_denied(&e) => {
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            match out(prog, args) {
+                Ok(_) => Ok(()),
+                Err(e2) => reg_fallback(args).unwrap_or(Err(e2)),
+            }
+        }
+        Err(e) => Err(e),
+    }
 }
 
 // Non-fatal failures of one install: shown as a count in the status line, spelled out in install.log.
@@ -225,7 +239,8 @@ pub(crate) fn install_plugin(i: usize) -> Result<String, String> {
     preflight()?;
     init().inspect_err(|e| log(&tf!("{}: ОШИБКА {e}", "{}: ERROR {e}", ja: "{}: エラー {e}", pt: "{}: ERRO {e}", zh: "{}：错误 {e}", es: "{}: ERROR {e}", de: "{}: FEHLER {e}", fr: "{} : ERREUR {e}", tr: "{}: HATA {e}", tw: "{}：錯誤 {e}", uk: "{}: ПОМИЛКА {e}", p.name)))?; // before anything is written: no user, no install
     let was = (p.installed)(); // already installed = an update: a failure must not remove the working copy
-    WARN.lock().unwrap().clear();
+    // WARN is not cleared here: a clean update's removal warnings (clean_old) must survive
+    // into this step's warning count instead of vanishing before the status line
     // one per run is enough: Windows keeps at most one a day, and each try starts PowerShell
     static POINT: AtomicBool = AtomicBool::new(false);
     if !POINT.swap(true, Relaxed) {

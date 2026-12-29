@@ -31,7 +31,14 @@ pub(crate) fn tm_install() -> Result<(), String> {
         soft(t!("ярлык в меню Пуск не создан, поиск не увидит диспетчер", "Start menu shortcut was not created, search will not find the task manager", ja: "スタート メニューのショートカットを作成できませんでした。検索でタスク マネージャーが見つかりません", pt: "O atalho do menu Iniciar não foi criado; a pesquisa não encontrará o gerenciador de tarefas", zh: "开始菜单快捷方式未创建，搜索将找不到任务管理器", es: "no se creó el acceso directo del menú Inicio; la búsqueda no encontrará el administrador de tareas", de: "Die Startmenü-Verknüpfung wurde nicht erstellt, die Suche findet den Task-Manager nicht", fr: "le raccourci du menu Démarrer n’a pas été créé ; le Gestionnaire des tâches ne sera pas trouvé par la recherche", tr: "Başlat menüsü kısayolu oluşturulamadı; arama Görev Yöneticisi'ni bulamayacak", tw: "未建立「開始」功能表捷徑，搜尋將找不到工作管理員", uk: "ярлик у меню «Пуск» не створено, пошук не побачить диспетчер завдань"), shortcut(&start_lnk("Task manager"), &dst, ""));
         // elevated start without a UAC prompt (the exe re-launches itself through this task), so it can end protected processes
         soft(t!("задача rtaskmgr не создана, запуск от администратора будет через UAC", "rtaskmgr task was not created, launching as administrator will go through UAC", ja: "rtaskmgr タスクを作成できませんでした。管理者として起動すると UAC が表示されます", pt: "a tarefa rtaskmgr não foi criada; abrir como administrador passará pelo UAC", zh: "rtaskmgr 计划任务未创建，以管理员身份启动时会经过 UAC", es: "no se creó la tarea rtaskmgr; abrirlo como administrador pasará por el UAC", de: "Die Aufgabe rtaskmgr wurde nicht erstellt, der Start als Administrator läuft über die Benutzerkontensteuerung", fr: "la tâche rtaskmgr n’a pas été créée ; son lancement en tant qu’administrateur passera par l’UAC", tr: "rtaskmgr görevi oluşturulamadı; yönetici olarak açarken UAC devreye girecek", tw: "未建立 rtaskmgr 排程工作，以系統管理員身分啟動時將會經過 UAC 提示", uk: "завдання rtaskmgr не створено, запуск від імені адміністратора відбуватиметься через UAC"), user_task("rtaskmgr", &dst, "", true, crate::task::When::OnDemand));
-        run("reg", &["add", TM_KEY, "/v", "Debugger", "/t", "REG_SZ", "/d", &format!("\"{}\"", dst.display()), "/f"])
+        // refused even past the hardened ACL: the files are in, only the takeover is not;
+        // warn plainly instead of failing the whole update on this PC
+        soft(t!("не удалось заменить диспетчер задач в реестре: Ctrl+Shift+Esc откроет системный; разрешите WinRust в антивирусе и обновите ещё раз",
+            "could not replace Task Manager in the registry: Ctrl+Shift+Esc will open the system one; allow WinRust in your antivirus and update again",
+            zh: "没能在注册表里替换任务管理器：Ctrl+Shift+Esc 会打开系统自带的；请在杀毒软件里放行 WinRust 后再更新一次",
+            tw: "沒能在登錄檔裡取代工作管理員：Ctrl+Shift+Esc 會開啟系統內建的；請在防毒軟體裡放行 WinRust 後再更新一次"),
+            run("reg", &["add", TM_KEY, "/v", "Debugger", "/t", "REG_SZ", "/d", &format!("\"{}\"", dst.display()), "/f"]));
+        Ok(())
     })
 }
 

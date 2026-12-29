@@ -2,8 +2,10 @@
 //! removed whole — each component's own uninstall (its task, IFEO takeover and journal
 //! replay), then a sweep of its folder, Start Menu shortcuts, guardian tasks and any IFEO
 //! Debugger still pointing at us. Settings (%ProgramData%\WinRust) stay unless the user
-//! ticked "also clear settings". Any step that fails is named in plain words and the update
-//! stops there: nothing is half-installed over a half-removed old copy. Full removal
+//! ticked "also clear settings". The old installation is removed completely or the update does
+//! not start: keys a PC refuses an elevated admin on (Winlogon/IFEO) are taken over first
+//! (regfix.rs), writability is probed before anything is touched, and a removal that still
+//! fails stops whole with the reason in plain words, never half-removed. Full removal
 //! (`rollback`) shares the same sweep for whatever its uninstalls left behind.
 use crate::*;
 
@@ -53,8 +55,12 @@ pub(crate) fn sweep_orphans(names: &[&str]) -> Vec<String> {
         };
         for v in run_names {
             let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
-            if reg_str(key, v).is_some() && run("reg", &["delete", key, "/v", v, "/f"]).is_err() && reg_str(key, v).is_some() {
-                errs.push(tf!("не удалось убрать автозапуск {v}", "could not remove the {v} startup entry", zh: "没能去掉开机自启项 {v}", tw: "沒能去掉開機自啟項目 {v}"));
+            if reg_str(key, v).is_some() {
+                if let Err(e) = run("reg", &["delete", key, "/v", v, "/f"]) {
+                    if reg_str(key, v).is_some() {
+                        errs.push(tf!("не удалось убрать автозапуск {v}: {e}", "could not remove the {v} startup entry: {e}", zh: "没能去掉开机自启项 {v}：{e}", tw: "沒能去掉開機自啟項目 {v}：{e}"));
+                    }
+                }
             }
         }
         for exe in ifeos {
@@ -64,8 +70,10 @@ pub(crate) fn sweep_orphans(names: &[&str]) -> Vec<String> {
                 let d = d.to_lowercase();
                 ["rs-search", "rtaskmgr", "wintools"].iter().any(|dir| d.contains(&format!(r"\{dir}\")))
             });
-            if ours && run("reg", &["delete", &key, "/v", "Debugger", "/f"]).is_err() {
-                errs.push(tf!("не удалось убрать перехват {exe} в реестре", "could not remove the {exe} takeover in the registry", ja: "レジストリの {exe} の置き換えを外せませんでした", pt: "não foi possível remover a substituição de {exe} no registro", zh: "没能去掉注册表里对 {exe} 的接管", es: "no se pudo quitar la sustitución de {exe} en el registro", de: "Übernahme von {exe} in der Registrierung konnte nicht entfernt werden", fr: "impossible de retirer le remplacement de {exe} dans le registre", tr: "kayıt defterindeki {exe} devralması kaldırılamadı", tw: "沒能去掉登錄檔裡對 {exe} 的接管", uk: "не вдалося прибрати перехоплення {exe} у реєстрі"));
+            if ours {
+                if let Err(e) = run("reg", &["delete", &key, "/v", "Debugger", "/f"]) {
+                    errs.push(tf!("не удалось убрать перехват {exe} в реестре: {e}", "could not remove the {exe} takeover in the registry: {e}", ja: "レジストリの {exe} の置き換えを外せませんでした: {e}", pt: "não foi possível remover a substituição de {exe} no registro: {e}", zh: "没能去掉注册表里对 {exe} 的接管：{e}", es: "no se pudo quitar la sustitución de {exe} en el registro: {e}", de: "Übernahme von {exe} in der Registrierung konnte nicht entfernt werden: {e}", fr: "impossible de retirer le remplacement de {exe} dans le registre : {e}", tr: "kayıt defterindeki {exe} devralması kaldırılamadı: {e}", tw: "沒能去掉登錄檔裡對 {exe} 的接管：{e}", uk: "не вдалося прибрати перехоплення {exe} у реєстрі: {e}"));
+                }
             }
         }
         if *name == "wintools" {
@@ -85,6 +93,29 @@ pub(crate) fn sweep_orphans(names: &[&str]) -> Vec<String> {
 pub(crate) fn clean_old(picked: &[usize], wipe_settings: bool) -> Result<(), String> {
     need_admin()?;
     init_soft();
+    // Complete removal or nothing: probe every registry key the removal must write before
+    // touching anything. The probe itself takes ownership of a hardened key (regfix.rs),
+    // so a PC that refused an elevated admin is fixed here; one that still refuses stops
+    // the update whole, with the old installation intact, instead of half-removed.
+    for &i in picked {
+        let keys: Vec<String> = match PLUGINS[i].name {
+            "rust-explorer" => vec![WINLOGON_KEY.into(), RX_STATE.into()],
+            "rtaskmgr-win32" => vec![TM_KEY.into(), TM_STATE.into()],
+            "rust-search" => vec![SH_KEY.into(), STATE.into()],
+            "wintools" => winrust_common::assoc::WT_REPLACES.iter()
+                .map(|e| format!(r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\{e}"))
+                .collect(),
+            _ => vec![],
+        };
+        for key in keys {
+            if let Err(e) = probe_hklm(&key) {
+                return Err(tf!("не удалось получить доступ к реестру ({e}): старая установка не тронута, обновление не начато. Запустите установщик от имени администратора, разрешите WinRust в антивирусе, перезагрузите компьютер и попробуйте снова",
+                    "could not get write access to the registry ({e}): the old installation was left untouched and the update did not start. Run the installer as administrator, allow WinRust in your antivirus, restart the PC and try again",
+                    zh: "没能拿到注册表写入权限（{e}）：旧安装没动、更新没开始。请右键以管理员身份运行、在杀毒软件里放行 WinRust、重启电脑后再更新",
+                    tw: "沒能拿到登錄檔寫入權限（{e}）：舊安裝沒動、更新沒開始。請右鍵以系統管理員身分執行、在防毒軟體裡放行 WinRust、重新啟動電腦後再更新"));
+            }
+        }
+    }
     let mut errs: Vec<String> = Vec::new();
     // guardians down before anything is removed, or they respawn the old copy mid-clean and
     // it stands beside the new one afterwards (two bars, two islands)
@@ -113,6 +144,11 @@ pub(crate) fn clean_old(picked: &[usize], wipe_settings: bool) -> Result<(), Str
     }
     let names: Vec<&str> = picked.iter().map(|&i| PLUGINS[i].name).collect();
     errs.extend(sweep_orphans(&names));
+    if !errs.is_empty() {
+        // Stop before deleting folders/settings: a takeover that could not be removed must
+        // never point at a deleted exe, and the old copy stays retryable as a whole.
+        return Err(not_removed(&errs));
+    }
     let dirs: Vec<PathBuf> = names.iter().filter_map(|n| component_dir(n)).collect();
     for left in sweep_dirs(&dirs) {
         errs.push(tf!("не удалось удалить папку {left}: перезагрузите компьютер и попробуйте снова", "could not delete the folder {left}: restart the PC and try again", ja: "フォルダー {left} を削除できませんでした。PC を再起動して再試行してください", pt: "não foi possível excluir a pasta {left}: reinicie o PC e tente de novo", zh: "没能删掉文件夹 {left}：请重启电脑后再试", es: "no se pudo eliminar la carpeta {left}: reinicia el PC e inténtalo de nuevo", de: "Ordner {left} konnte nicht gelöscht werden: PC neu starten und erneut versuchen", fr: "impossible de supprimer le dossier {left} : redémarrez le PC et réessayez", tr: "{left} klasörü silinemedi: bilgisayarı yeniden başlatıp tekrar deneyin", tw: "沒能刪掉資料夾 {left}：請重新啟動電腦後再試", uk: "не вдалося видалити папку {left}: перезавантажте комп'ютер і спробуйте ще раз"));
@@ -140,6 +176,23 @@ pub(crate) fn clean_old(picked: &[usize], wipe_settings: bool) -> Result<(), Str
         log(&format!("clean update: removed {} first{}", names.join(", "), if wipe_settings { ", settings cleared" } else { "" }));
         Ok(())
     } else {
-        Err(tf!("старую установку не удалось убрать полностью, обновление остановлено, ничего нового не установлено: {}", "the old installation could not be removed completely, so the update stopped and nothing new was installed: {}", ja: "旧インストールを完全に削除できなかったため、更新を停止し、新しいものは何もインストールされていません: {}", pt: "a instalação antiga não pôde ser removida por completo, a atualização parou e nada novo foi instalado: {}", zh: "旧安装没能完全移除，更新已停止，没有安装任何新东西：{}", es: "la instalación antigua no se pudo quitar por completo, la actualización se detuvo y no se instaló nada nuevo: {}", de: "die alte Installation konnte nicht vollständig entfernt werden, das Update wurde gestoppt und nichts Neues installiert: {}", fr: "l’ancienne installation n’a pas pu être entièrement supprimée, la mise à jour s’est arrêtée et rien de nouveau n’a été installé : {}", tr: "eski kurulum tamamen kaldırılamadı, güncelleme durduruldu ve yeni bir şey kurulmadı: {}", tw: "舊安裝沒能完全移除，更新已停止，沒有安裝任何新東西：{}", uk: "стару установку не вдалося прибрати повністю, оновлення зупинено і нічого нового не встановлено: {}", errs.join("; ")))
+        Err(not_removed(&errs))
     }
+}
+
+/// The plain reason a clean update stopped: the old installation was not removed completely.
+fn not_removed(errs: &[String]) -> String {
+    let errs = errs.join("; ");
+    log(&format!("clean update stopped, old installation not fully removed: {errs}"));
+    tf!("старую установку не удалось убрать полностью, обновление остановлено, ничего нового не установлено: {errs}. Запустите установщик от имени администратора, разрешите WinRust в антивирусе, перезагрузите компьютер и попробуйте снова",
+        "the old installation could not be removed completely, so the update stopped and nothing new was installed: {errs}. Run the installer as administrator, allow WinRust in your antivirus, restart the PC and try again",
+        ja: "旧インストールを完全に削除できなかったため、更新を停止し、新しいものは何もインストールされていません: {errs}。管理者として実行し、ウイルス対策で WinRust を許可し、PC を再起動して再試行してください",
+        pt: "a instalação antiga não pôde ser removida por completo, a atualização parou e nada novo foi instalado: {errs}. Execute como administrador, permita o WinRust no antivírus, reinicie o PC e tente de novo",
+        zh: "旧安装没能完全移除，更新已停止，没有安装任何新东西：{errs}。请右键以管理员身份运行、在杀毒软件里放行 WinRust、重启电脑后再更新",
+        es: "la instalación antigua no se pudo quitar por completo, la actualización se detuvo y no se instaló nada nuevo: {errs}. Ejecuta como administrador, permite WinRust en el antivirus, reinicia el PC e inténtalo de nuevo",
+        de: "die alte Installation konnte nicht vollständig entfernt werden, das Update wurde gestoppt und nichts Neues installiert: {errs}. Als Administrator ausführen, WinRust im Antivirenprogramm erlauben, PC neu starten und erneut versuchen",
+        fr: "l’ancienne installation n’a pas pu être entièrement supprimée, la mise à jour s’est arrêtée et rien de nouveau n’a été installé : {errs}. Lancez en administrateur, autorisez WinRust dans l’antivirus, redémarrez le PC et réessayez",
+        tr: "eski kurulum tamamen kaldırılamadı, güncelleme durduruldu ve yeni bir şey kurulmadı: {errs}. Yönetici olarak çalıştırın, antivirüste WinRust'a izin verin, bilgisayarı yeniden başlatıp tekrar deneyin",
+        tw: "舊安裝沒能完全移除，更新已停止，沒有安裝任何新東西：{errs}。請右鍵以系統管理員身分執行、在防毒軟體裡放行 WinRust、重新啟動電腦後再更新",
+        uk: "стару установку не вдалося прибрати повністю, оновлення зупинено і нічого нового не встановлено: {errs}. Запустіть від імені адміністратора, дозвольте WinRust в антивірусі, перезавантажте комп'ютер і спробуйте ще раз")
 }

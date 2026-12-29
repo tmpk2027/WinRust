@@ -98,6 +98,19 @@ pub(crate) fn sweep_dirs(dirs: &[PathBuf]) -> Vec<String> {
             let _ = fs::remove_dir_all(&dir);
         }
         if dir.is_dir() {
+            // a folder whose ACL refuses an elevated admin: take ownership and grant
+            // Administrators full control, then delete again instead of leaving it behind
+            let d = dir.display().to_string();
+            let _ = run("takeown", &["/f", &d, "/r", "/d", "y"]);
+            let _ = run("icacls", &[&d, "/grant", "*S-1-5-32-544:F", "/t", "/c", "/q"]);
+            for _ in 0..10 {
+                if fs::remove_dir_all(&dir).is_ok() || !dir.exists() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+        }
+        if dir.is_dir() {
             left.push(dir.display().to_string());
         }
     }

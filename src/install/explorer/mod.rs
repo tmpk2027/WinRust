@@ -48,33 +48,12 @@ mod service_trim;
 pub(crate) use folder_bindings::rx_folders_bak;
 use folder_bindings::{clear_remaining_our_bindings, clear_user_switches, ensure_user_hive_loaded, export_folder_binding, export_sids, folder_verb_exists, our_folder_binding, restore_folder_bindings};
 use service_trim::{
-    apply_service_trim, give_back_services, restore_service_trim, trim_read, trim_registry_error, trim_subkey,
-    trim_write,
+    apply_service_trim, give_back_services, remove_dword, restore_service_trim, trim_read,
+    trim_registry_error, trim_write,
 };
 
 pub(crate) fn rx_lnk() -> PathBuf {
     program_data().join(r"plugin-launcher\rs-overlay.lnk")
-}
-
-fn remove_dword((key, name): Dword<'_>) -> Result<(), String> {
-    let subkey = trim_subkey(key);
-    let value_name = wide(name);
-    let mut handle = null_mut();
-    let code = unsafe { RegOpenKeyExW(HKEY_LOCAL_MACHINE, subkey.as_ptr(), 0, KEY_SET_VALUE, &mut handle) };
-    match code {
-        ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND => return Ok(()),
-        ERROR_SUCCESS => {}
-        _ => return Err(trim_registry_error(key, name, code)),
-    }
-    let code = unsafe { RegDeleteValueW(handle, value_name.as_ptr()) };
-    unsafe { RegCloseKey(handle) };
-    if !matches!(code, ERROR_SUCCESS | ERROR_FILE_NOT_FOUND) {
-        return Err(trim_registry_error(key, name, code));
-    }
-    if trim_read((key, name))?.is_some() {
-        return Err(tf!("{key}: не удалось подтвердить удаление {name}", "{key}: could not verify the deletion of {name}", es: "{key}: no se pudo comprobar la eliminación de {name}", de: "{key}: Löschen von {name} konnte nicht überprüft werden", fr: "{key} : impossible de vérifier la suppression de {name}", tr: "{key}: silme işlemi doğrulanamadı {name}", tw: "{key}：無法驗證 {name} 的刪除結果", uk: "{key}: не вдалося підтвердити видалення {name}"));
-    }
-    Ok(())
 }
 
 pub(crate) fn rx_installed() -> bool {
@@ -188,7 +167,9 @@ pub(crate) fn rx_install() -> Result<(), String> {
             if !has_snapshot && !first_setup {
                 AUTO_RESTART_SHELL.capture(trim_read, trim_write)?;
             }
-            trim_write(AUTO_RESTART_SHELL.target, 0)?;
+            // a PC that still refuses after the privilege fallback: Explorer may restart
+            // itself, which rs-shell handles; warn instead of failing the whole install
+            soft("AutoRestartShell", trim_write(AUTO_RESTART_SHELL.target, 0));
         }
         give_back_services();
         if first_setup {
@@ -235,9 +216,25 @@ pub(crate) fn rx_uninstall() -> Result<(), String> {
         return Ok(());
     }
     let service_restore = restore_service_trim();
-    // Windows may restart its shell again; our hooks off; then the shell back, unelevated, only if none is running
-    if !AUTO_RESTART_SHELL.restore(trim_read, trim_write, remove_dword)? && rx_dir().join("rust-explorer.exe").is_file() {
-        WARN.lock().unwrap().push(MISSING_AUTO_RESTART_BACKUP.get().into());
+    // Windows may restart its shell again; our hooks off; then the shell back, unelevated, only if none is running.
+    // A PC that refuses an elevated admin on Winlogon must not strand the rest of the removal:
+    // warn, keep the snapshot for a later retry, and hand the shell back anyway.
+    let (mut keep_snapshot, mut deferred) = (false, None::<String>);
+    match AUTO_RESTART_SHELL.restore(trim_read, trim_write, remove_dword) {
+        Ok(false) if rx_dir().join("rust-explorer.exe").is_file() => {
+            WARN.lock().unwrap().push(MISSING_AUTO_RESTART_BACKUP.get().into());
+        }
+        Ok(_) => {}
+        Err(e) if access_denied(&e) => {
+            // finish the rest of the removal, keep the backup, then report it as a failure:
+            // a clean update must not call this completely removed
+            keep_snapshot = true;
+            deferred = Some(tf!("не удалось вернуть AutoRestartShell ({e}): значение оставлено, копия сохранена для повторной попытки; разрешите WinRust в антивирусе и удалите ещё раз",
+                "could not restore AutoRestartShell ({e}): the value was left and its backup kept for a retry; allow WinRust in your antivirus and uninstall again",
+                zh: "没能恢复 AutoRestartShell（{e}）：已保留当前值和备份，可重试；请在杀毒软件里放行 WinRust 后再卸载一次",
+                tw: "沒能還原 AutoRestartShell（{e}）：已保留目前值和備份，可重試；請在防毒軟體裡放行 WinRust 後再解除安裝一次"));
+        }
+        Err(e) => return Err(e),
     }
     let saved_sid = winrust_common::reg::get_text(RX_STATE, RX_USER_SID);
     let exports = export_sids();
@@ -282,12 +279,20 @@ pub(crate) fn rx_uninstall() -> Result<(), String> {
     }
     let _ = fs::remove_file(rx_lnk());
     // Complete the shell hand-off even if a service failed to return to its saved state.
-    service_restore?;
+    // A denied service restore is a warning, not a reason to keep the whole component.
+    if let Err(e) = service_restore {
+        if access_denied(&e) {
+            keep_snapshot = true;
+            deferred = Some(match deferred { Some(d) => format!("{d}; {e}"), None => e });
+        } else {
+            return Err(e);
+        }
+    }
     let _ = fs::remove_file(start_lnk("Rust Explorer"));
     let remove_snapshot = run("reg", &["delete", RX_STATE, "/f"]);
-    if has_snapshot || saved_sid.is_some() {
+    if !keep_snapshot && (has_snapshot || saved_sid.is_some()) {
         remove_snapshot?;
     }
     let _ = fs::remove_dir_all(rx_dir());
-    Ok(())
+    deferred.map_or(Ok(()), Err)
 }

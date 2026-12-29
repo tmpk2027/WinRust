@@ -45,6 +45,12 @@ pub(super) fn trim_write((key, name): Dword<'_>, value: u32) -> Result<(), Strin
         RegOpenKeyExW(HKEY_LOCAL_MACHINE, subkey.as_ptr(), 0, KEY_QUERY_VALUE | KEY_SET_VALUE, &mut handle)
     };
     if code != ERROR_SUCCESS {
+        // a hardened Winlogon/service key refuses even an elevated admin on some PCs:
+        // write past its ACL with the backup/restore privileges instead of failing
+        if code == ERROR_ACCESS_DENIED && set_dword_hklm(key, name, value).is_ok()
+            && trim_read((key, name))? == Some(value) {
+            return Ok(());
+        }
         return Err(trim_registry_error(key, name, code));
     }
     let bytes = value.to_le_bytes();
@@ -55,6 +61,10 @@ pub(super) fn trim_write((key, name): Dword<'_>, value: u32) -> Result<(), Strin
     }
     unsafe { RegCloseKey(handle) };
     if code != ERROR_SUCCESS {
+        if code == ERROR_ACCESS_DENIED && set_dword_hklm(key, name, value).is_ok()
+            && trim_read((key, name))? == Some(value) {
+            return Ok(());
+        }
         return Err(trim_registry_error(key, name, code));
     }
     if trim_read((key, name))? != Some(value) {
@@ -62,6 +72,39 @@ pub(super) fn trim_write((key, name): Dword<'_>, value: u32) -> Result<(), Strin
     }
     Ok(())
 }
+
+pub(super) fn remove_dword((key, name): Dword<'_>) -> Result<(), String> {
+    let subkey = trim_subkey(key);
+    let value_name = wide(name);
+    let mut handle = null_mut();
+    let code = unsafe { RegOpenKeyExW(HKEY_LOCAL_MACHINE, subkey.as_ptr(), 0, KEY_SET_VALUE, &mut handle) };
+    match code {
+        ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND => return Ok(()),
+        ERROR_SUCCESS => {}
+        // hardened ACL (some PCs refuse an elevated admin on Winlogon): delete past it
+        ERROR_ACCESS_DENIED if delete_value_hklm(key, name).is_ok() => {
+            if trim_read((key, name))?.is_some() {
+                return Err(trim_registry_error(key, name, ERROR_ACCESS_DENIED));
+            }
+            return Ok(());
+        }
+        _ => return Err(trim_registry_error(key, name, code)),
+    }
+    let code = unsafe { RegDeleteValueW(handle, value_name.as_ptr()) };
+    unsafe { RegCloseKey(handle) };
+    if !matches!(code, ERROR_SUCCESS | ERROR_FILE_NOT_FOUND) {
+        if code == ERROR_ACCESS_DENIED && delete_value_hklm(key, name).is_ok()
+            && trim_read((key, name))?.is_none() {
+            return Ok(());
+        }
+        return Err(trim_registry_error(key, name, code));
+    }
+    if trim_read((key, name))?.is_some() {
+        return Err(tf!("{key}: не удалось подтвердить удаление {name}", "{key}: could not verify the deletion of {name}", es: "{key}: no se pudo comprobar la eliminación de {name}", de: "{key}: Löschen von {name} konnte nicht überprüft werden", fr: "{key} : impossible de vérifier la suppression de {name}", tr: "{key}: silme işlemi doğrulanamadı {name}", tw: "{key}：無法驗證 {name} 的刪除結果", uk: "{key}: не вдалося підтвердити видалення {name}"));
+    }
+    Ok(())
+}
+
 
 fn write_service_start(name: &str, start: u32) -> Result<(), ServiceError> {
     change_start(name, start)?;

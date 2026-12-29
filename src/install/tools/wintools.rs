@@ -28,23 +28,31 @@ fn wt_redirect() -> Result<(), String> {
             run("reg", &["add", &key, "/v", "WinRustUseFilter", "/t", "REG_DWORD", "/d", "1", "/f"])?;
             run("reg", &["add", &key, "/v", "UseFilter", "/t", "REG_DWORD", "/d", "0", "/f"])?;
         }
-        run("reg", &["add", &key, "/v", "Debugger", "/t", "REG_SZ", "/d", &exe, "/f"])?;
+        // one refused IFEO key warns and the rest still redirect, instead of failing all
+        soft(name, run("reg", &["add", &key, "/v", "Debugger", "/t", "REG_SZ", "/d", &exe, "/f"]));
     }
     Ok(())
 }
 
 fn wt_restore() -> Result<(), String> {
+    // One refused IFEO key must not strand the rest; the caller keeps wintools.exe while
+    // any Debugger still points at it, so Notepad and the rest keep starting.
+    let mut errs = Vec::new();
     for name in WT_REPLACES {
         let key = ifeo(name);
         if wt_redirected(&key) {
-            run("reg", &["delete", &key, "/v", "Debugger", "/f"])?;
+            if let Err(e) = run("reg", &["delete", &key, "/v", "Debugger", "/f"]) {
+                errs.push(format!("{name}: {e}"));
+            }
         }
         if reg_dword(&key, "WinRustUseFilter") == Some(1) {
-            run("reg", &["add", &key, "/v", "UseFilter", "/t", "REG_DWORD", "/d", "1", "/f"])?;
-            run("reg", &["delete", &key, "/v", "WinRustUseFilter", "/f"])?;
+            if let Err(e) = run("reg", &["add", &key, "/v", "UseFilter", "/t", "REG_DWORD", "/d", "1", "/f"])
+                .and_then(|()| run("reg", &["delete", &key, "/v", "WinRustUseFilter", "/f"])) {
+                errs.push(format!("{name}: {e}"));
+            }
         }
     }
-    Ok(())
+    if errs.is_empty() { Ok(()) } else { Err(errs.join("; ")) }
 }
 
 fn wt_links(remove: bool) {

@@ -69,8 +69,8 @@ fn with_tray<R>(f: impl FnOnce(&[TIcon], &[String], bool, &TrayDupes) -> R) -> R
 /// icon would be the same app twice on one bar, so it rests in the overflow instead. Every app, not a
 /// list: the pid match also catches a tray icon owned by a helper window of the same process.
 pub(crate) struct TrayDupes {
-    names: Vec<String>,
-    pids: Vec<u32>,
+    pub(super) names: Vec<String>,
+    pub(super) pids: Vec<u32>,
 }
 
 impl TrayDupes {
@@ -79,7 +79,8 @@ impl TrayDupes {
     }
 }
 
-/// An app minimised to the tray alone has no button and keeps its icon. Opt::ShowTrayDupes turns this off.
+/// An app minimised to the tray alone has no button and keeps its icon. Opt::ShowTrayDupes turns this off;
+/// with every icon on the bar (the default) dupes show anyway, so this only bites when folding is back on.
 pub(crate) fn tray_dupes() -> TrayDupes {
     let mut dupes = TrayDupes { names: Vec::new(), pids: Vec::new() };
     if crate::opt(Opt::ShowTrayDupes) != 0 {
@@ -100,8 +101,8 @@ pub(crate) fn tray_dupes() -> TrayDupes {
     dupes
 }
 
-fn kept(icon: &TIcon, shown: &[String], all: bool, dupes: &TrayDupes) -> bool {
-    (all || shown.contains(&icon.key)) && !dupes.contains(icon)
+pub(super) fn kept(icon: &TIcon, shown: &[String], all: bool, dupes: &TrayDupes) -> bool {
+    all || (shown.contains(&icon.key) && !dupes.contains(icon)) // "every icon": none folds away, button twin or not
 }
 
 /// Indices into TAPPS of the icons kept on the bar; the rest live in the chevron flyout ("every icon" keeps none there).

@@ -3,9 +3,8 @@
 use super::*;
 use super::monitors::invalidate;
 
-/// (left of the first button, button width) for `n` buttons on a bar `w` wide whose right `side` pixels hold the tray
-/// and the clock. Centred on the whole bar like the main one, pushed left only when the row would reach the right group;
-/// keeping `side` free at both ends halved the room on a narrow (portrait) monitor and shrank every button.
+/// (left of the first button, button width) for `n` buttons on a bar `w` wide whose right `side` pixels hold the tray and
+/// the clock. Centred on the whole bar, pushed left only when the row would reach the right group.
 pub(super) fn row(w: i32, n: i32, gap: i32, min: i32, max: i32, side: i32, left: bool) -> (i32, i32) {
     let n = n.max(1);
     let room = (w - side - 2 * gap).max(1);
@@ -14,9 +13,8 @@ pub(super) fn row(w: i32, n: i32, gap: i32, min: i32, max: i32, side: i32, left:
     (if left { gap } else { ((w - used) / 2).min(w - side - gap - used).max(gap) }, bw)
 }
 
-/// The right group of a bar: the widgets (`widgets_w` px), the tray (the chevron, then `icons` cells `cell` px wide) and the
-/// clock (`clock_w` px), each hidden by its setting (topbar-second-no-widgets.txt, -no-tray.txt, -no-clock.txt). Plain numbers in this bar's
-/// pixels, so the slots, the hit test, the paint and the tray's icon rectangles all place it the same way.
+/// The right group of a bar: widgets, the tray (a chevron cell only while folding, then `icons` cells) and the clock, each
+/// hidden by its setting. Plain numbers in this bar's pixels, so slots, hit test, paint and icon rects agree.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Side {
     pub(super) tray: bool,
@@ -24,32 +22,29 @@ pub(super) struct Side {
     pub(super) icons: usize, // the tray icons shown: 0 with the tray hidden
     pub(super) clock_w: i32, // 0 with the clock hidden: the tray then meets the bar's right edge
     pub(super) cell: i32,
+    pub(super) chev: bool, // the fold/choose cell before the icons: gone while every icon shows (the default)
     pub(super) widgets_w: i32, // 0 without widgets
 }
 
 impl Side {
     pub(super) fn new(tray: bool, clock: bool, icons: usize, clock_w: i32, cell: i32) -> Side {
-        Side { tray, clock, icons: if tray { icons } else { 0 }, clock_w: if clock { clock_w.max(0) } else { 0 }, cell: cell.max(1), widgets_w: 0 }
+        Side { tray, clock, icons: if tray { icons } else { 0 }, clock_w: if clock { clock_w.max(0) } else { 0 }, cell: cell.max(1), chev: true, widgets_w: 0 }
     }
 
-    pub(super) fn with_widgets(self, widgets_w: i32) -> Side {
-        Side { widgets_w: widgets_w.max(0), ..self }
-    }
+    pub(super) fn with_chev(self, chev: bool) -> Side { Side { chev, ..self } }
+    pub(super) fn with_widgets(self, widgets_w: i32) -> Side { Side { widgets_w: widgets_w.max(0), ..self } }
 
     /// The room the row of buttons leaves free on the right: the clock, the chevron, the icons shown and the widgets, 0 with all hidden.
     pub(super) fn width(&self) -> i32 {
-        self.widgets_w + self.clock_w + if self.tray { (self.icons as i32 + 1) * self.cell } else { 0 }
+        self.widgets_w + self.clock_w + if self.tray { (self.icons as i32 + i32::from(self.chev)) * self.cell } else { 0 }
     }
 
     /// Left edge of tray cell `k` (the chevron is the leftmost, k = 0) on a bar `width` wide.
     pub(super) fn tray_x(&self, width: i32, k: usize) -> i32 {
-        width - self.clock_w - (self.icons as i32 + 1 - k as i32) * self.cell
+        width - self.clock_w - (self.icons as i32 + i32::from(self.chev) - k as i32) * self.cell
     }
 
-    /// Left edge of the widgets, the leftmost of the group.
-    pub(super) fn widgets_x(&self, width: i32) -> i32 {
-        width - self.width()
-    }
+    pub(super) fn widgets_x(&self, width: i32) -> i32 { width - self.width() } // left edge of the widgets
 
     /// CLOCK, CHEV or TAPP + the icon's place at `x`, a widget pill's own id on the widgets, NONE right of the last cell; None left of the group.
     pub(super) fn hit(&self, width: i32, x: i32) -> Option<i32> {
@@ -61,8 +56,8 @@ impl Side {
             return (self.widgets_w > 0 && x >= self.widgets_x(width)).then(|| crate::widgets::pill_at(x - self.widgets_x(width)).unwrap_or(crate::WIDGET));
         }
         Some(match ((x - self.tray_x(width, 0)) / self.cell) as usize {
-            0 => CHEV,
-            k if k <= self.icons => TAPP + k as i32 - 1,
+            0 if self.chev => CHEV,
+            k if k - usize::from(self.chev) < self.icons => TAPP + (k - usize::from(self.chev)) as i32,
             _ => NONE,
         })
     }
@@ -115,6 +110,8 @@ pub(super) fn monitor_of(hwnd: HWND) -> [i32; 4] {
 
 /// Indices into TAPPS of the running icons this bar shows.
 pub(super) fn icons(hwnd: HWND) -> Vec<usize> {
+    // the default, as on the primary bar: every icon shows, none folds behind a chevron
+    if i18n::style::tray_all() { return TAPPS.with_borrow(|t| (0..t.len()).filter(|&i| !t[i].hidden).collect()); }
     let keys = kept(&kept_file(), monitor_of(hwnd));
     let dupes = crate::tray::tray_dupes(); // one icon per app here too: no tray twin of a taskbar button
     TAPPS.with_borrow(|t| (0..t.len()).filter(|&i| !t[i].hidden && keys.contains(&t[i].key) && !dupes.contains(&t[i])).collect())
@@ -127,12 +124,12 @@ pub(super) fn right(hwnd: HWND) -> (Side, Vec<usize>) {
     let clock = crate::opt(crate::Opt::SecondNoClock) == 0;
     let clock_len = if !clock { 0 } else if vert() { vertical::clock_h() } else { clock_w() };
     let widgets = if crate::opt(crate::Opt::SecondNoWidgets) == 0 { crate::widgets::width() } else { 0 };
-    (Side::new(tray, clock, shown.len(), clock_len, sc(TRAY_W)).with_widgets(widgets), shown)
+    (Side::new(tray, clock, shown.len(), clock_len, sc(TRAY_W)).with_chev(!i18n::style::tray_all()).with_widgets(widgets), shown)
 }
 
 /// Tray icon `slot` of `side`, `size` px square, on a bar whose client area is `client`.
 pub(super) fn tray_icon_bounds(client: RECT, side: &Side, slot: usize, size: i32) -> RECT {
-    let left = side.tray_x(client.right, slot + 1) + (side.cell - size) / 2;
+    let left = side.tray_x(client.right, slot + usize::from(side.chev)) + (side.cell - size) / 2;
     let top = client.bottom / 2 - size / 2;
     RECT { left, top, right: left + size, bottom: top + size }
 }

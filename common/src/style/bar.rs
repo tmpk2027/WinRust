@@ -69,12 +69,12 @@ pub fn set_align_left(on: bool) {
     let _ = try_set_align_left(on);
 }
 
-static TRAY_ALL: Flag = Flag::new("tray-all.txt");
+static TRAY_ALL: Flag = Flag::new("tray-all-v2.txt"); // v2: all shown by default; an old tray-all.txt off no longer folds
 
-/// Every tray icon sits on the bar, none behind the arrow. Without a choice of ours: Windows 10's "Always show all icons"
-/// (Windows 11 dropped that switch; its per-icon choices seed the bar instead, see topbar's tray.rs).
+/// Every tray icon sits on the bar, none behind the arrow: the default. Only turning "Every tray icon on the bar"
+/// off in settings folds the rest behind the chevron again.
 pub fn tray_all() -> bool {
-    TRAY_ALL.get(|| !crate::win11() && crate::reg::get_dword(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer", "EnableAutoTray") == Some(0))
+    TRAY_ALL.get(|| true)
 }
 
 pub fn set_tray_all(on: bool) {

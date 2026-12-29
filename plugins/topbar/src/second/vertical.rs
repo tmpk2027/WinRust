@@ -13,7 +13,7 @@ pub(super) fn clock_h() -> i32 {
 /// Tray icon `slot` of `side`, `size` px square, on a vertical bar whose client area is `client`.
 pub(super) fn tray_icon_bounds(client: RECT, side: &Side, slot: usize, size: i32) -> RECT {
     let left = client.right / 2 - size / 2;
-    let top = side.tray_x(client.bottom, slot + 1) + (side.cell - size) / 2;
+    let top = side.tray_x(client.bottom, slot + usize::from(side.chev)) + (side.cell - size) / 2;
     RECT { left, top, right: left + size, bottom: top + size }
 }
 
@@ -221,17 +221,17 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
             let top = side.tray_x(cr.bottom, k);
             RECT { left: lft, top, right: rgt, bottom: top + side.cell }
         };
-        let c0 = cell(0);
-        if hot == CHEV {
-            fill(dc, c0, tray::hover::color(), sc(8));
+        if side.chev {
+            let c0 = cell(0);
+            if hot == CHEV { fill(dc, c0, tray::hover::color(), sc(8)); }
+            chevron(dc, cx, (c0.top + c0.bottom) / 2, icon_sc(5), if left { 90.0 } else { 270.0 }, pal().dim);
         }
-        chevron(dc, cx, (c0.top + c0.bottom) / 2, icon_sc(5), if left { 90.0 } else { 270.0 }, pal().dim);
         let size = sc(crate::tray::tray_px());
         TAPPS.with_borrow(|t| {
             for (k, &i) in kept.iter().enumerate() {
                 let Some(app) = t.get(i) else { continue };
                 if hot == TAPP + k as i32 {
-                    fill(dc, cell(k + 1), tray::hover::color(), sc(8));
+                    fill(dc, cell(k + usize::from(side.chev)), tray::hover::color(), sc(8));
                 }
                 let bounds = tray_icon_bounds(cr, &side, k, size);
                 icon_contrast::draw(dc, bounds.left, bounds.top, app.icon, size);

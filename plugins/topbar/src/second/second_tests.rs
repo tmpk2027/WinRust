@@ -193,6 +193,17 @@ fn a_hidden_tray_leaves_no_chevron_and_no_icons() {
 }
 
 #[test]
+fn every_icon_showing_leaves_no_chevron_cell() {
+    let s = Side::new(true, true, 3, 96, 28).with_chev(false);
+    assert_eq!(s.width(), 96 + 3 * 28);
+    assert_eq!(s.tray_x(W, 0), W - 96 - 3 * 28);
+    assert_eq!(s.hit(W, s.tray_x(W, 0)), Some(TAPP));
+    assert_eq!(s.hit(W, s.tray_x(W, 0) - 1), None);
+    assert_eq!(s.hit(W, W - 97), Some(TAPP + 2));
+    assert!((-10..W + 10).all(|x| s.hit(W, x) != Some(CHEV)));
+}
+
+#[test]
 fn a_hidden_clock_lets_the_tray_meet_the_edge() {
     let s = Side::new(true, false, 3, 96, 28);
     assert_eq!(s.width(), 4 * 28);

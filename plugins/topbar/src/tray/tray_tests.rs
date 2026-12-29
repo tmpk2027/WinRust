@@ -51,6 +51,15 @@ mod tray_cases {
     }
 
     #[test]
+    fn every_icon_shows_even_when_it_twins_a_taskbar_button() {
+        let icon = TIcon { hwnd: null_mut(), uid: 1, guid: [0; 16], pid: 7, icon: null_mut(), cb: 0, ver: 0,
+            hidden: false, standard_tip: false, tip: String::new(), key: "a.exe".into(), overflow_key: "1:a.exe".into() };
+        let dupes = TrayDupes { names: vec!["a.exe".into()], pids: vec![7] };
+        assert!(kept(&icon, &[], true, &dupes), "all shown (the default): nothing folds behind the chevron");
+        assert!(!kept(&icon, &["a.exe".into()], false, &dupes), "folding back on: the twin rests in the overflow");
+    }
+
+    #[test]
     fn single_kept_icon_without_hidden_icons_stays_inside_its_one_slot() {
         let prior_shown = SHOWN.replace(Some(vec!["deepseek.exe".into()]));
         let prior_apps = TAPPS.replace(vec![TIcon {

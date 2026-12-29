@@ -35,9 +35,7 @@ const CLASS: &str = "WinRustShortcuts";
 
 thread_local! { pub(crate) static APP: RefCell<App> = RefCell::new(App::default()); }
 
-pub(crate) fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain([0]).collect()
-}
+pub(crate) use winrust_common::utf16::wide;
 
 fn focus_existing(arg: &str) -> bool {
     unsafe {

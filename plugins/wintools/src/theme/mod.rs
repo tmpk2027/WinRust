@@ -30,12 +30,9 @@ pub fn ui_font() -> HFONT {
     })
 }
 
-fn face(s: Style) -> &'static str {
-    match s {
-        Style::Terminal => "Consolas",
-        Style::Win98 => "Tahoma",
-        _ => "Segoe UI",
-    }
+fn face(_s: Style) -> &'static str {
+    // one shared face: Glow/Smooth/Mac get Inter, a custom UI font wins, Terminal/Win98 keep theirs
+    style::ui_face()
 }
 
 /// One brush for the colour in use. Menus keep the handle, so it is replaced only when the colour changes:

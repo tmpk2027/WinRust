@@ -53,9 +53,7 @@ pub struct Report {
     pub denied: usize, // could not be deleted (HKLM without admin rights)
 }
 
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain([0]).collect()
-}
+use winrust_common::utf16::wide;
 
 /// Whether a path ends where `rest` begins. A space may be part of a longer name (`Foo 2`): it ends the path only before
 /// what looks like an argument (`/s`, `-x`, `"%1"`, `%1`) or nothing.

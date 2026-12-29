@@ -73,7 +73,7 @@ pub(super) unsafe fn tip_text(h: i32) -> String {
             Link::Cable => t!("Интернет по кабелю", "Internet over a cable", ja: "有線のインターネット", pt: "Internet por cabo", zh: "有线网络", es: "Internet por cable", de: "Internet über Kabel", fr: "Internet par câble", tr: "Kablolu internet", tw: "有線網路", uk: "Інтернет через кабель").into(),
             Link::Offline => t!("Нет подключения к сети", "Not connected", ja: "未接続", pt: "Não conectado", zh: "未连接", es: "No conectado", de: "Nicht verbunden", fr: "Non connecté", tr: "Bağlı değil", tw: "未連線", uk: "Немає підключення до мережі").into(),
         },
-        CPU_METER | WIDGET | crate::widgets::DISK | crate::widgets::WEATHER | crate::widgets::TODO | crate::widgets::DAY | crate::widgets::COUNTDOWN | crate::widgets::AIQUOTA | crate::widgets::GITHUB | crate::widgets::SCREENTIME | crate::widgets::WALLPAPER => widgets::tip(h),
+        h if matches!(h, CPU_METER | WIDGET) || crate::widgets::is_life_pill(h) => widgets::tip(h),
         VOL_I => vol_tip(),
         DEV_I => crate::devbat::list().iter().map(|d| format!("{} {}%", d.name, d.pct)).collect::<Vec<_>>().join("  ·  "),
         BAT_I => match BAT.get() {

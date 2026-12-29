@@ -73,7 +73,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (79, "topbar-break-remind.txt", false), (80, "topbar-wallpaper-rotate.txt", false), (81, "topbar-genie-minimize.txt", false), (82, "topbar-no-run-grow.txt", true), (83, "topbar-no-movable-bar.txt", true), (84, "topbar-minimized-thumbs.txt", false), (85, "topbar-search-chips.txt", false),
     (86, "topbar-show-tray-dupes.txt", false), (87, "topbar-system-icons.txt", false), (88, "topbar-text-expand.txt", false), (89, "topbar-flat.txt", true), (112, "topbar-key-remap.txt", false), (98, "topbar-island-home-off.txt", true), (99, "topbar-island-code-off.txt", true),
     (100, "topbar-widget-weather.txt", false), (101, "topbar-widget-todo.txt", false), (102, "topbar-widget-day.txt", false), (103, "topbar-widget-countdown.txt", false), (104, "topbar-widget-ai.txt", false), (105, "topbar-widget-github.txt", false), (106, "topbar-widget-screentime.txt", false),
-    (107, "topbar-widget-wallpaper.txt", false), (108, "topbar-widget-disk.txt", false), (109, "topbar-second-no-widgets.txt", true), (110, "topbar-alttab-pointer.txt", false), (111, "topbar-record-mic.txt", false),
+    (107, "topbar-widget-wallpaper.txt", false), (108, "topbar-widget-disk.txt", false), (109, "topbar-second-no-widgets.txt", true), (110, "topbar-alttab-pointer.txt", false), (111, "topbar-record-mic.txt", false), (113, "topbar-no-device-battery.txt", true), // inverted: file 1 = hide, the switch reads "show"
 ];
 
 fn appdata_dir() -> Option<PathBuf> { std::env::var_os("APPDATA").map(PathBuf::from) }

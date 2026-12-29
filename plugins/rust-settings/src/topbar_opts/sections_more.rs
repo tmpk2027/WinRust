@@ -141,6 +141,7 @@ fn buttons_rows() -> Vec<Row> {
         sw::<109>(t!("Виджеты на других мониторах", "Widgets on other monitors", zh: "副屏小组件", tw: "副螢幕小工具")),
         sw::<110>(t!("Alt+Tab по монитору мыши", "Alt+Tab follows mouse monitor", zh: "Alt+Tab 跟随鼠标屏", tw: "Alt+Tab 跟隨滑鼠螢幕")),
         sw::<111>(t!("Микрофон при записи", "Microphone in recordings", zh: "录制带麦克风", tw: "錄製帶麥克風")),
+        sw::<113>(t!("Заряд внешних устройств", "Accessory battery", zh: "外设电量", tw: "外接裝置電量")),
     ]);
     v
 }

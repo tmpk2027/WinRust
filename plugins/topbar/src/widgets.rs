@@ -28,6 +28,7 @@ fn file() -> Option<PathBuf> {
 pub(crate) const DISK: i32 = -33; // and the life pills: WEATHER, TODO, DAY below
 pub(crate) const WEATHER: i32 = -34; pub(crate) const TODO: i32 = -35; pub(crate) const DAY: i32 = -36; pub(crate) const COUNTDOWN: i32 = -37;
 pub(crate) const AIQUOTA: i32 = -43; pub(crate) const GITHUB: i32 = -44; pub(crate) const SCREENTIME: i32 = -45; pub(crate) const WALLPAPER: i32 = -46; // -38..-42 are TRASH/TOOLS/TF_KEY
+pub(crate) const LIFE_PILLS: [i32; 9] = [DISK, WEATHER, TODO, DAY, COUNTDOWN, AIQUOTA, GITHUB, SCREENTIME, WALLPAPER]; pub(crate) fn is_life_pill(h: i32) -> bool { LIFE_PILLS.contains(&h) }
 static OWN: Mutex<Vec<String>> = Mutex::new(Vec::new()); // the built-in ones, left of the mods'
 static OWN_KINDS: Mutex<Vec<i32>> = Mutex::new(Vec::new()); // their hit ids, parallel to OWN
 static TIMES: Mutex<Option<(std::time::Instant, (u64, u64))>> = Mutex::new(None); // when, and (idle, total) processor time at the last look

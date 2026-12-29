@@ -251,7 +251,7 @@ pub(crate) fn pill_at(x: i32) -> Option<i32> {
     if x < meter_width() {
         return Some(CPU_METER);
     }
-    if let Some(k) = [WEATHER, TODO, DAY, COUNTDOWN, AIQUOTA, GITHUB, SCREENTIME, WALLPAPER, DISK].into_iter()
+    if let Some(k) = LIFE_PILLS.into_iter()
         .find(|&k| pill_span(k).is_some_and(|(a, b)| x >= a && x < b))
     {
         return Some(k);

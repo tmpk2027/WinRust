@@ -205,7 +205,7 @@ pub(crate) unsafe fn tip_cx(l: &Layout, h: i32) -> i32 {
         POW_R | POW_S | POW_H | KEYB => l.power.0 + power_keys().iter().position(|&k| k == h).unwrap_or(0) as i32 * sc(32) + sc(16),
         CPU_METER => l.wid.0 + widgets::meter_width() / 2,
         WIDGET => l.wid.0 + widgets::own_width() / 2,
-        crate::widgets::DISK | crate::widgets::WEATHER | crate::widgets::TODO | crate::widgets::DAY | crate::widgets::COUNTDOWN | crate::widgets::AIQUOTA | crate::widgets::GITHUB | crate::widgets::SCREENTIME | crate::widgets::WALLPAPER =>
+        h if crate::widgets::is_life_pill(h) =>
             l.wid.0 + widgets::pill_span(h).map_or(widgets::own_width() / 2, |(a, b)| (a + b) / 2),
         LANG => l.sys.0 + sc(lang_slot()) / 2,
         WIFI_I => l.sys.0 + sc(lang_slot()) + sc(net_slot()) / 2,

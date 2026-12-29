@@ -19,9 +19,7 @@ use windows_sys::Win32::{
     UI::{Shell::{IsUserAnAdmin, ShellExecuteW}, WindowsAndMessaging::*},
 };
 
-pub(crate) fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain([0]).collect()
-}
+pub(crate) use winrust_common::utf16::wide;
 
 /// The token's elevation type: 3 is the split token Explorer gives, which a UAC request raises. Anything else without admin
 /// rights cannot be raised from here: a standard user (1), or the "basic user" token `runas /trustlevel` derives from an

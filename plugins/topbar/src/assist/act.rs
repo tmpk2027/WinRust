@@ -103,12 +103,22 @@ const REMAP_TEMPLATE: &str = "\
 /// Open a rule file in Notepad, creating it with commented examples first when it does not exist.
 pub(crate) fn open_rule_file(expand: bool) {
     let (name, template) = if expand { ("expand.txt", EXPAND_TEMPLATE) } else { ("remap.txt", REMAP_TEMPLATE) };
-    let Some(file) = rule_file(name) else { return };
-    if !file.is_file() {
-        if let Some(dir) = file.parent() {
-            let _ = std::fs::create_dir_all(dir);
+    let done = rule_file(name).is_some_and(|file| {
+        if !file.is_file() {
+            if let Some(dir) = file.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            if std::fs::write(&file, template).is_err() {
+                return false;
+            }
         }
-        let _ = std::fs::write(&file, template);
+        Command::new(winrust_common::launch::system_program("notepad.exe")).arg(&file).spawn().is_ok()
+    });
+    if !done {
+        // a click that does nothing reads as broken: say so on the bar
+        let bar = crate::BAR.load(std::sync::atomic::Ordering::Relaxed) as HWND;
+        if !bar.is_null() {
+            unsafe { say(bar, tf!("Не удалось открыть {name}", "Could not open {name}", zh: "打不开 {name}", tw: "打不開 {name}", ja: "{name} を開けませんでした", pt: "Não foi possível abrir {name}", uk: "Не вдалося відкрити {name}", es: "No se pudo abrir {name}", fr: "Impossible d’ouvrir {name}", de: "{name} konnte nicht geöffnet werden", tr: "{name} açılamadı")) };
+        }
     }
-    let _ = Command::new(winrust_common::launch::system_program("notepad.exe")).arg(&file).spawn();
 }

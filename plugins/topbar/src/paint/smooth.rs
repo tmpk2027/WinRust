@@ -148,14 +148,7 @@ fn rim_point(x: f32, y: f32, w: f32, h: f32, rad: f32, t: f32) -> (f32, f32) {
 /// The rim's iridescent colour at fraction `t` round the card: cyan -> violet -> magenta -> orange
 /// -> cyan, blended smoothly. The caller offsets `t` by the flow phase, so the colours travel with
 /// the light instead of sitting fixed on the card.
-fn rim_colour(t: f32) -> u32 {
-    const STOPS: [(u8, u8, u8); 4] = [(45, 212, 255), (139, 92, 246), (236, 72, 200), (251, 146, 60)];
-    let t = t.rem_euclid(1.0) * STOPS.len() as f32;
-    let (i, f) = ((t as usize) % STOPS.len(), t.fract());
-    let (a, b) = (STOPS[i], STOPS[(i + 1) % STOPS.len()]);
-    let ch = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * f).round() as u8;
-    rgb(ch(a.0, b.0), ch(a.1, b.1), ch(a.2, b.2))
-}
+fn rim_colour(t: f32) -> u32 { winrust_common::style::flow_colour(t) }
 
 #[cfg(test)]
 mod tests {

@@ -7,7 +7,7 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
     liquid::note(&format!("click {h} left {left}"));
     // the gear and the widget pills toggle a window like app buttons do, so their left clicks keep the
     // pending-toggle record that makes rapid clicks alternate minimize/restore
-    if (h <= 0 && !(left && matches!(h, GEAR | WIDGET | CPU_METER | crate::widgets::DISK | crate::widgets::WEATHER | crate::widgets::TODO | crate::widgets::DAY | crate::widgets::COUNTDOWN | crate::widgets::AIQUOTA | crate::widgets::GITHUB | crate::widgets::SCREENTIME | crate::widgets::WALLPAPER))) || !left || mid {
+    if (h <= 0 && !(left && (matches!(h, GEAR | WIDGET | CPU_METER) || crate::widgets::is_life_pill(h)))) || !left || mid {
         clear_toggle();
     }
     match h {

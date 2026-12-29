@@ -45,19 +45,7 @@ unsafe fn glow(dc: HDC, cx: i32, cy: i32, rx: i32, ry: i32, c: u32, a: f32) {
 
 /// The hue of the flowing line, cycling cyan -> violet -> magenta -> orange (the Glow style's
 /// stops, so the two flows agree); still when Windows animations are off.
-fn flow_colour() -> u32 {
-    const STOPS: [(u8, u8, u8); 4] = [(45, 212, 255), (139, 92, 246), (236, 72, 200), (251, 146, 60)];
-    let phase = if winrust_common::motion::enabled() {
-        (unsafe { GetTickCount64() } % 9000) as f32 / 9000.0
-    } else {
-        0.35
-    };
-    let t = phase * STOPS.len() as f32;
-    let (i, f) = ((t as usize) % STOPS.len(), t.fract());
-    let (a, b) = (STOPS[i], STOPS[(i + 1) % STOPS.len()]);
-    let ch = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * f).round() as u8;
-    rgb(ch(a.0, b.0), ch(a.1, b.1), ch(a.2, b.2))
-}
+fn flow_colour() -> u32 { winrust_common::style::flow_colour(winrust_common::style::flow_phase()) }
 
 /// Start's cached icon for a path, queueing it in the background when missing (the timer
 /// repaints as they land).

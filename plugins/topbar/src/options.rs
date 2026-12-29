@@ -294,9 +294,7 @@ pub(super) fn lnk_uses(lnk: &std::path::Path) -> u32 {
     uses(&lnk.file_stem().unwrap_or_default().to_string_lossy().to_lowercase())
 }
 
-pub(super) fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain([0]).collect()
-}
+pub(super) use winrust_common::utf16::wide;
 
 #[cfg(test)]
 mod tests {

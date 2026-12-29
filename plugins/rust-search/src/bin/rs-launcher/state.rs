@@ -127,9 +127,7 @@ pub(crate) fn st<R>(f: impl FnOnce(&mut St) -> R) -> R {
     ST.with(|s| f(&mut s.borrow_mut()))
 }
 
-pub(crate) fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain([0]).collect()
-}
+pub(crate) use winrust_common::utf16::wide;
 pub(crate) fn rgb(c: Rgb) -> u32 {
     c.0 as u32 | (c.1 as u32) << 8 | (c.2 as u32) << 16
 }

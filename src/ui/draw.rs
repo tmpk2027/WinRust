@@ -9,9 +9,7 @@ pub(crate) const ACCENT: u32 = rgb(139, 92, 246);
 //
 // One back buffer per paint: GDI+ for the anti-aliased shapes, then GDI (ClearType) for text on top.
 
-pub(crate) fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain([0]).collect()
-}
+pub(crate) use winrust_common::utf16::wide;
 
 /// COLORREF (0x00BBGGRR) + alpha -> GDI+ ARGB.
 pub(crate) const fn argb(c: u32, a: u8) -> u32 {

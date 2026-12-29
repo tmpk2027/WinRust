@@ -46,7 +46,7 @@ pub(crate) fn ks_uninstall() -> Result<(), String> {
 /// rust-explorer as a plain file manager next to the Windows taskbar (#196): nothing replaced, no topbar needed.
 /// The copy has its own name: installing or removing it must not end the rust-explorer that is the shell.
 pub(crate) fn files_dir() -> PathBuf {
-    program_files().join("winrust-files")
+    install_base().join("winrust-files")
 }
 
 pub(crate) const FILES_EXE: &str = "rs-files.exe";
@@ -85,17 +85,17 @@ pub(crate) fn pv_install() -> Result<(), String> {
     tool_install("photoview.exe", &pv_dir(), Some("Photo viewer"))?;
     let exe = pv_dir().join("photoview.exe").display().to_string().replace('\\', r"\\");
     let mut reg = format!(
-        "Windows Registry Editor Version 5.00\r\n\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\{PV_PROG}]\r\n@=\"Picture\"\r\n\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\{PV_PROG}\\shell\\open\\command]\r\n@=\"\\\"{exe}\\\" \\\"%1\\\"\"\r\n\r\n\
-         [HKEY_LOCAL_MACHINE\\SOFTWARE\\WinRust\\PhotoView\\Capabilities]\r\n\"ApplicationName\"=\"{PV_APP}\"\r\n\"ApplicationDescription\"=\"Fast picture viewer\"\r\n\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\WinRust\\PhotoView\\Capabilities\\FileAssociations]\r\n"
+        "Windows Registry Editor Version 5.00\r\n\r\n[HKEY_CURRENT_USER\\Software\\Classes\\{PV_PROG}]\r\n@=\"Picture\"\r\n\r\n[HKEY_CURRENT_USER\\Software\\Classes\\{PV_PROG}\\shell\\open\\command]\r\n@=\"\\\"{exe}\\\" \\\"%1\\\"\"\r\n\r\n\
+         [HKEY_CURRENT_USER\\Software\\WinRust\\PhotoView\\Capabilities]\r\n\"ApplicationName\"=\"{PV_APP}\"\r\n\"ApplicationDescription\"=\"Fast picture viewer\"\r\n\r\n[HKEY_CURRENT_USER\\Software\\WinRust\\PhotoView\\Capabilities\\FileAssociations]\r\n"
     );
     for e in PV_EXTS {
         reg += &format!("\".{e}\"=\"{PV_PROG}\"\r\n");
     }
-    reg += &format!("\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\RegisteredApplications]\r\n\"{PV_APP}\"=\"SOFTWARE\\\\WinRust\\\\PhotoView\\\\Capabilities\"\r\n");
+    reg += &format!("\r\n[HKEY_CURRENT_USER\\Software\\RegisteredApplications]\r\n\"{PV_APP}\"=\"SOFTWARE\\\\WinRust\\\\PhotoView\\\\Capabilities\"\r\n");
     for e in PV_EXTS {
-        reg += &format!("\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\.{e}\\OpenWithProgids]\r\n\"{PV_PROG}\"=hex(0):\r\n");
+        reg += &format!("\r\n[HKEY_CURRENT_USER\\Software\\Classes\\.{e}\\OpenWithProgids]\r\n\"{PV_PROG}\"=hex(0):\r\n");
     }
-    // the .reg lives in Program Files (admin-only), not %TEMP%
+    // the .reg lives next to the per-user exe, not %TEMP%
     let f = pv_dir().join("register.reg");
     fs::write(&f, reg).map_err(|e| format!("{}: {e}", f.display()))?;
     let r = run("reg", &["import", &f.display().to_string()]);
@@ -104,12 +104,18 @@ pub(crate) fn pv_install() -> Result<(), String> {
 }
 
 pub(crate) fn pv_uninstall() -> Result<(), String> {
-    for e in PV_EXTS {
-        let _ = run("reg", &["delete", &format!(r"HKLM\SOFTWARE\Classes\.{e}\OpenWithProgids"), "/v", PV_PROG, "/f"]);
+    for root in [r"HKCU\Software", r"HKLM\SOFTWARE"] {
+        if root.starts_with("HKLM") && !elevated() {
+            let _ = optional_admin("Photo viewer legacy registration");
+            continue;
+        }
+        for e in PV_EXTS {
+            let _ = run("reg", &["delete", &format!(r"{root}\Classes\.{e}\OpenWithProgids"), "/v", PV_PROG, "/f"]);
+        }
+        let _ = run("reg", &["delete", &format!(r"{root}\RegisteredApplications"), "/v", PV_APP, "/f"]);
+        let _ = run("reg", &["delete", &format!(r"{root}\Classes\{PV_PROG}"), "/f"]);
+        let _ = run("reg", &["delete", &format!(r"{root}\WinRust\PhotoView"), "/f"]);
     }
-    let _ = run("reg", &["delete", r"HKLM\SOFTWARE\RegisteredApplications", "/v", PV_APP, "/f"]);
-    let _ = run("reg", &["delete", &format!(r"HKLM\SOFTWARE\Classes\{PV_PROG}"), "/f"]);
-    let _ = run("reg", &["delete", r"HKLM\SOFTWARE\WinRust\PhotoView", "/f"]);
     tool_remove("photoview.exe", &pv_dir(), Some("Photo viewer"));
     Ok(())
 }

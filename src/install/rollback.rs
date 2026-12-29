@@ -11,7 +11,9 @@ use crate::*;
 pub(crate) fn leftovers(name: &str) -> bool {
     let dir = match name {
         // its uninstall replays the journal; the folder counts too (rs.exe may be gone, tasks stay)
-        "rust-search" => return program_files().join(r"WinRust\journal\rust-search.txt").is_file() || prog_dir().is_dir(),
+        "rust-search" => return winrust_common::install::home().join(r"journal\rust-search.txt").is_file()
+            || legacy_base().join(r"WinRust\journal\rust-search.txt").is_file() || prog_dir().is_dir()
+            || legacy_base().join("rs-search").is_dir(),
         "rtaskmgr-win32" => return tm_dir().is_dir() || tm_installed(),
         "topbar" => bar_dir(),
         "rust-explorer" => rx_dir(),
@@ -26,13 +28,29 @@ pub(crate) fn leftovers(name: &str) -> bool {
         "rust-store" => store_dir(),
         _ => return false,
     };
-    dir.is_dir()
+    dir.is_dir() || legacy_component_dir(name).is_some_and(|d| d.is_dir())
+}
+
+/// The legacy administrator folder of a component, by plugin name.
+pub(crate) fn legacy_component_dir(name: &str) -> Option<PathBuf> {
+    let dir = match name {
+        "rust-search" => "rs-search", "rtaskmgr-win32" => "rtaskmgr", "topbar" => "topbar",
+        "rust-explorer" => "rust-explorer", "wiztree" => "winrust-disk", "photoview" => "photoview",
+        "rust-settings" => "rust-settings", "rust-shortcuts" => "rust-shortcuts",
+        "rust-explorer-app" => "winrust-files", "wintools" => "wintools", "debloat" => "debloat",
+        "purge" => "purge", "rust-store" => "rust-store", _ => return None,
+    };
+    Some(legacy_base().join(dir))
 }
 
 /// Every folder a component installs into. Never Program Files\wiztree: that may be the real
 /// WizTree's folder (#410); our old exe there is taken out by wiztree's own uninstall.
 fn component_dirs() -> Vec<PathBuf> {
-    vec![prog_dir(), tm_dir(), bar_dir(), rx_dir(), wz_dir(), pv_dir(), st_dir(), ks_dir(), files_dir(), wt_dir(), db_dir(), pu_dir(), store_dir()]
+    let mut dirs = vec![prog_dir(), tm_dir(), bar_dir(), rx_dir(), wz_dir(), pv_dir(), st_dir(), ks_dir(), files_dir(), wt_dir(), db_dir(), pu_dir(), store_dir()];
+    for name in ["rust-search", "rtaskmgr-win32", "topbar", "rust-explorer", "wiztree", "photoview", "rust-settings", "rust-shortcuts", "rust-explorer-app", "wintools", "debloat", "purge", "rust-store"] {
+        if let Some(d) = legacy_component_dir(name) { dirs.push(d); }
+    }
+    dirs
 }
 
 /// The folder a component installs into, by plugin name (the clean update sweeps only the picked ones).
@@ -97,7 +115,7 @@ pub(crate) fn sweep_dirs(dirs: &[PathBuf]) -> Vec<String> {
             }
             let _ = fs::remove_dir_all(&dir);
         }
-        if dir.is_dir() {
+        if dir.is_dir() && elevated() {
             // a folder whose ACL refuses an elevated admin: take ownership and grant
             // Administrators full control, then delete again instead of leaving it behind
             let d = dir.display().to_string();
@@ -118,7 +136,6 @@ pub(crate) fn sweep_dirs(dirs: &[PathBuf]) -> Vec<String> {
 }
 
 pub(crate) fn rollback() -> Result<String, String> {
-    need_admin()?;
     WARN.lock().unwrap().clear();
     init_soft();
     // the SYSTEM watcher runs from Program Files\WinRust\WinRust.exe and would lock it (and could
@@ -139,7 +156,12 @@ pub(crate) fn rollback() -> Result<String, String> {
     }
     updater_sync(); // nothing left: the update task, the ARP entry and the installer copy go too
     errs.extend(sweep_orphans(&PLUGINS.iter().map(|p| p.name).collect::<Vec<_>>()));
-    let left = sweep_dirs(&component_dirs());
+    let left_all = sweep_dirs(&component_dirs());
+    let (left, legacy_left): (Vec<String>, Vec<String>) = left_all.into_iter()
+        .partition(|p| elevated() || !Path::new(p).starts_with(legacy_base()));
+    for p in &legacy_left {
+        let _ = optional_admin(p);
+    }
     if !left.is_empty() {
         let paths = left.join(", ");
         errs.push(tf!("не удалось удалить папки: {paths}. Перезагрузите компьютер и запустите удаление ещё раз; если папка останется, удалите её вручную от имени администратора",
@@ -157,7 +179,7 @@ pub(crate) fn rollback() -> Result<String, String> {
     let warnings = WARN.lock().unwrap().join(" | ");
     let note = if warnings.is_empty() { String::new() } else {
         log(&format!("rollback: {warnings}"));
-        t!(" Есть предупреждения (см. %ProgramData%\\plugin-launcher\\install.log).", " See warnings in %ProgramData%\\plugin-launcher\\install.log.", ja: " 警告は %ProgramData%\\plugin-launcher\\install.log を参照してください。", pt: " Veja os avisos em %ProgramData%\\plugin-launcher\\install.log.", zh: " 警告请见 %ProgramData%\\plugin-launcher\\install.log。", es: " Consulta las advertencias en %ProgramData%\\plugin-launcher\\install.log.", de: " Warnungen siehe %ProgramData%\\plugin-launcher\\install.log.", fr: " Voir les avertissements dans %ProgramData%\\plugin-launcher\\install.log.", tr: " %ProgramData%\\plugin-launcher\\install.log dosyasındaki uyarıları inceleyin.", tw: " 請參閱 %ProgramData%\\plugin-launcher\\install.log 中的警告。", uk: " Див. попередження у %ProgramData%\\plugin-launcher\\install.log.").to_string()
+        t!(" Есть предупреждения (см. %LOCALAPPDATA%\\WinRust\\install.log).", " See warnings in %LOCALAPPDATA%\\WinRust\\install.log.", ja: " 警告は %LOCALAPPDATA%\\WinRust\\install.log を参照してください。", pt: " Veja os avisos em %LOCALAPPDATA%\\WinRust\\install.log.", zh: " 警告请见 %LOCALAPPDATA%\\WinRust\\install.log。", es: " Consulta las advertencias en %LOCALAPPDATA%\\WinRust\\install.log.", de: " Warnungen siehe %LOCALAPPDATA%\\WinRust\\install.log.", fr: " Voir les avertissements dans %LOCALAPPDATA%\\WinRust\\install.log.", tr: " %LOCALAPPDATA%\\WinRust\\install.log dosyasındaki uyarıları inceleyin.", tw: " 請參閱 %LOCALAPPDATA%\\WinRust\\install.log 中的警告。", uk: " Див. попередження у %LOCALAPPDATA%\\WinRust\\install.log.").to_string()
     };
     if errs.is_empty() {
         Ok(tf!("Все плагины удалены.{note}", "All plugins removed.{note}", ja: "すべてのプラグインを削除しました。{note}", pt: "Todos os plugins foram removidos.{note}", zh: "所有插件已移除。{note}", es: "Se quitaron todos los plugins.{note}", de: "Alle Plugins entfernt.{note}", fr: "Tous les composants ont été supprimés.{note}", tr: "Bütün pluginler yok edildi 💥.{note}", tw: "所有外掛程式已移除。{note}", uk: "Усі плагіни видалено.{note}"))

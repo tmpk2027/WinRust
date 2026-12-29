@@ -168,7 +168,7 @@ pub(crate) unsafe fn open_lang_list(hwnd: HWND) {
 }
 
 /// The status line after a language switch: the other programs follow lang.txt at once. `written` is false
-/// when lang.txt could not be written (the installer runs without administrator rights), which is said instead.
+/// when lang.txt could not be written (your user folder is not writable), which is said instead.
 pub(crate) fn lang_changed(hwnd: HWND, written: bool) {
     let (text, ok) = if written {
         (
@@ -184,11 +184,11 @@ pub(crate) fn lang_changed(hwnd: HWND, written: bool) {
     } else {
         (
             t!(
-                "Язык переключён только в этом окне: %ProgramData%\\WinRust\\lang.txt защищён от записи. Запустите установщик от имени администратора, чтобы он применился везде.",
-                "Only this window switched: %ProgramData%\\WinRust\\lang.txt could not be written. Run the installer as administrator to apply the language everywhere.",
-                ja: "このウィンドウだけが切り替わりました: %ProgramData%\\WinRust\\lang.txt に書き込めません。すべてに反映するにはインストーラーを管理者として実行してください。",
-                pt: "Somente esta janela mudou: não foi possível gravar %ProgramData%\\WinRust\\lang.txt. Execute o instalador como administrador para aplicar o idioma em todos.",
-                zh: "只有这个窗口切换了：无法写入 %ProgramData%\\WinRust\\lang.txt。请以管理员身份运行安装程序，才能让所有程序都生效。", es: "Solo cambió esta ventana: no se pudo escribir %ProgramData%\\WinRust\\lang.txt. Ejecuta el instalador como administrador para aplicar el idioma en todas.", de: "Nur dieses Fenster wurde umgestellt: %ProgramData%\\WinRust\\lang.txt konnte nicht geschrieben werden. Führen Sie das Setup als Administrator aus, um die Sprache überall zu übernehmen.", fr: "La langue n’a changé que dans cette fenêtre : impossible d’écrire %ProgramData%\\WinRust\\lang.txt. Relancez l’installeur en tant qu’administrateur pour appliquer la langue partout.", tr: "Yalnızca bu pencerenin dili değişti: %ProgramData%\\WinRust\\lang.txt yazılamadı. Her yerde uygulamak için kurucuyu yönetici olarak açın.", tw: "僅切換此視窗：無法寫入 %ProgramData%\\WinRust\\lang.txt。請以系統管理員身分執行安裝程式，以套用至所有程式。", ko: "이 창에만 언어가 적용되었습니다. %ProgramData%\\WinRust\\lang.txt에 쓸 수 없습니다. 모든 프로그램에 적용하려면 설치 프로그램을 관리자 권한으로 실행하세요.", uk: "Мову перемкнуто лише в цьому вікні: %ProgramData%\\WinRust\\lang.txt захищено від запису. Запустіть інсталятор від імені адміністратора, щоб вона застосувалася скрізь."
+                "Язык переключён только в этом окне: %APPDATA%\\WinRust\\lang.txt защищён от записи. Запустите установщик от имени администратора, чтобы он применился везде.",
+                "Only this window switched: %APPDATA%\\WinRust\\lang.txt could not be written. Check that your user folder is writable.",
+                ja: "このウィンドウだけが切り替わりました: %APPDATA%\\WinRust\\lang.txt に書き込めません。すべてに反映するにはインストーラーを管理者として実行してください。",
+                pt: "Somente esta janela mudou: não foi possível gravar %APPDATA%\\WinRust\\lang.txt. Execute o instalador como administrador para aplicar o idioma em todos.",
+                zh: "只有这个窗口切换了：无法写入 %APPDATA%\\WinRust\\lang.txt。请检查你的用户文件夹是否可写。", es: "Solo cambió esta ventana: no se pudo escribir %APPDATA%\\WinRust\\lang.txt. Ejecuta el instalador como administrador para aplicar el idioma en todas.", de: "Nur dieses Fenster wurde umgestellt: %APPDATA%\\WinRust\\lang.txt konnte nicht geschrieben werden. Führen Sie das Setup als Administrator aus, um die Sprache überall zu übernehmen.", fr: "La langue n’a changé que dans cette fenêtre : impossible d’écrire %APPDATA%\\WinRust\\lang.txt. Relancez l’installeur en tant qu’administrateur pour appliquer la langue partout.", tr: "Yalnızca bu pencerenin dili değişti: %APPDATA%\\WinRust\\lang.txt yazılamadı. Her yerde uygulamak için kurucuyu yönetici olarak açın.", tw: "僅切換此視窗：無法寫入 %APPDATA%\\WinRust\\lang.txt。請檢查你的使用者資料夾是否可寫入。", ko: "이 창에만 언어가 적용되었습니다. %APPDATA%\\WinRust\\lang.txt에 쓸 수 없습니다. 모든 프로그램에 적용하려면 설치 프로그램을 관리자 권한으로 실행하세요.", uk: "Мову перемкнуто лише в цьому вікні: %APPDATA%\\WinRust\\lang.txt захищено від запису. Запустіть інсталятор від імені адміністратора, щоб вона застосувалася скрізь."
             ),
             false,
         )

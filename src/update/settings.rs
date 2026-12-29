@@ -69,9 +69,17 @@ pub(crate) fn updater_sync() {
         let _ = crate::task::stop(TASK); // fails when the watcher is not running; what matters is that home() goes below
         let _ = crate::task::delete(TASK);
         let _ = fs::remove_file(start_lnk(UPDATER_LNK));
+        let _ = fs::remove_file(legacy_start_lnk(UPDATER_LNK));
         let _ = fs::remove_file(i18n::install::updater_exe());
         notify_ui::unregister_toast();
         let _ = run("reg", &["delete", ARP, "/f"]);
+        if elevated() {
+            let _ = run("reg", &["delete", LEGACY_ARP_KEY, "/f"]);
+            let legacy_home = i18n::install::legacy_home();
+            if legacy_home.is_dir() { soft("WinRust (legacy)", swap::remove_dir(&legacy_home, 10)); }
+        } else if i18n::reg::exists(LEGACY_ARP_KEY, None) || i18n::install::legacy_home().is_dir() {
+            let _ = optional_admin("old administrator WinRust entry/folder");
+        }
         // Removed from "Installed apps" this very copy runs from there: a running exe cannot delete
         // itself, so home() used to stay behind and the removal looked unfinished. Leave a marker
         // and a detached cmd that deletes the folder a few seconds after this process exits; a
@@ -196,6 +204,9 @@ pub(super) fn enable() -> Result<(), String> {
     for (name, kind, data) in vals {
         soft(t!("нет записи в «Установленных приложениях»", "no entry in Installed apps", ja: "インストール済みアプリに登録されませんでした", pt: "sem entrada em Aplicativos instalados", zh: "未添加到“已安装的应用”", es: "no hay entrada en Aplicaciones instaladas", de: "kein Eintrag unter „Installierte Apps“", fr: "aucune entrée dans les applications installées", tr: "Yüklü uygulamalar listesinde kayıt yok", tw: "「已安裝的應用程式」中沒有項目", uk: "немає запису в «Установлених програмах»"), run("reg", &["add", ARP, "/v", name, "/t", kind, "/d", data, "/f"]));
     }
+    if elevated() {
+        let _ = run("reg", &["delete", LEGACY_ARP_KEY, "/f"]);
+    }
     let installed_self = self_exe();
     sync_updater_presence(swap::updater_source(newer.is_some(), &installed_self, &me));
     // The hourly task used to purge rs-du's 30-day quarantine; do it on
@@ -218,6 +229,7 @@ pub(crate) fn sync_version_markers() {
         return; // nothing installed: updater_sync removes home(), markers must not resurrect it
     }
     let unified = unified_version();
+    let _ = fs::create_dir_all(home());
     soft("version.txt", fs::write(version_file(), &unified).map_err(|e| e.to_string()));
     sync_arp_version(&unified);
     if marker_outdated(current(), &unified) {

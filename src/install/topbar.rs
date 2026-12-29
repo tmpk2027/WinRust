@@ -3,7 +3,7 @@ use super::lyrics;
 use crate::*;
 
 pub(crate) fn bar_dir() -> PathBuf {
-    program_files().join("topbar")
+    install_base().join("topbar")
 }
 
 /// Where the View Bar Spotify widget lives: the signed-in user's profile, so its settings.ini is writable even though the
@@ -13,21 +13,11 @@ pub(crate) fn vbs_dir() -> Option<PathBuf> {
 }
 
 pub(crate) fn user_local_appdata() -> Option<PathBuf> {
-    let sid = crate::install::session::task_sid();
-    if sid.is_empty() {
-        return None;
-    }
-    let key = format!(r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\{sid}");
-    reg_str(&key, "ProfileImagePath").map(PathBuf::from).map(|p| p.join("AppData").join("Local"))
+    winrust_common::install::local_app_data()
 }
 
 pub(crate) fn user_roaming_appdata() -> Option<PathBuf> {
-    let sid = crate::install::session::task_sid();
-    if sid.is_empty() {
-        return None;
-    }
-    let key = format!(r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\{sid}");
-    reg_str(&key, "ProfileImagePath").map(PathBuf::from).map(|p| p.join("AppData").join("Roaming"))
+    winrust_common::install::roaming_app_data()
 }
 
 pub(crate) const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
@@ -166,18 +156,19 @@ pub(crate) fn bar_install() -> Result<(), String> {
         }
         let _ = winrust_common::launch::program(&rsh.to_string_lossy());
         run(dst.to_str().unwrap(), &["--restore", "--no-shell"])?; // clean state, no Explorer rebound: the new bar starts next in case a killed instance left the taskbar hidden
-        // The bar runs elevated (a task with the highest run level starts it at logon without a UAC prompt): that lets it close
-        // elevated windows and click elevated apps' tray icons. It starts everything else through explorer, i.e. unelevated.
-        // Fallback when the task cannot be made: the plain Run key and a normal-rights bar.
+        // The bar runs as the normal user (LeastPrivilege logon task): a per-user
+        // exe must never be started with the highest run level. Trade-off, said
+        // plainly in the docs: it cannot close elevated windows or click an
+        // elevated app's tray icon. Fallback: the plain Run key.
         // A guardian may have respawned a bar while the files were being put in place; that copy
         // can be the old binary with the old settings, so it goes too and exactly one new bar starts.
         if !winrust_common::proc::pids("topbar.exe").is_empty() && !kill_bar() {
             return Err(t!("старая панель не закрылась, установка остановлена: перезагрузите компьютер и попробуйте снова", "the old bar would not close, so the install stopped: restart the PC and try again", zh: "旧任务栏没能关掉，安装已停止：请重启电脑后再试", tw: "舊工作列沒能關掉，安裝已停止：請重新啟動電腦後再試").into());
         }
-        if user_task("topbar", &dst, "", true, crate::task::When::Logon).is_ok() && crate::task::run("topbar").is_ok() {
+        if user_task("topbar", &dst, "", false, crate::task::When::Logon).is_ok() && crate::task::run("topbar").is_ok() {
             let _ = run("reg", &["delete", RUN_KEY, "/v", "topbar", "/f"]);
         } else {
-            WARN.lock().unwrap().push(t!("задача topbar не создана: запуск через Run, без прав администратора", "topbar task was not created: it starts via Run, without administrator rights", ja: "topbar タスクを作成できませんでした: 管理者権限なしで Run 経由で起動します", pt: "a tarefa topbar não foi criada: ela inicia pelo Run, sem direitos de administrador", zh: "topbar 计划任务未创建：它将通过 Run 启动，没有管理员权限", es: "no se creó la tarea topbar: se inicia mediante Run, sin permisos de administrador", de: "Aufgabe topbar wurde nicht erstellt: Sie startet über Run, ohne Administratorrechte", fr: "la tâche topbar n’a pas été créée : elle démarre via Run, sans droits d’administrateur", tr: "topbar görevi oluşturulamadı: yönetici izni olmadan Çalıştır üzerinden başlayacak", tw: "未建立 topbar 排程工作：它將透過 Run 機碼啟動，且不具系統管理員權限", uk: "завдання topbar не створено: запуск через Run, без прав адміністратора").into());
+            WARN.lock().unwrap().push(t!("задача topbar не создана: запуск через Run, без прав администратора", "topbar task was not created: it starts via Run instead", ja: "topbar タスクを作成できませんでした: 管理者権限なしで Run 経由で起動します", pt: "a tarefa topbar não foi criada: ela inicia pelo Run, sem direitos de administrador", zh: "topbar 计划任务未创建：它将通过 Run 启动", es: "no se creó la tarea topbar: se inicia mediante Run, sin permisos de administrador", de: "Aufgabe topbar wurde nicht erstellt: Sie startet über Run, ohne Administratorrechte", fr: "la tâche topbar n’a pas été créée : elle démarre via Run, sans droits d’administrateur", tr: "topbar görevi oluşturulamadı: yönetici izni olmadan Çalıştır üzerinden başlayacak", tw: "未建立 topbar 排程工作：它將透過 Run 機碼啟動", uk: "завдання topbar не створено: запуск через Run, без прав адміністратора").into());
             run("reg", &["add", RUN_KEY, "/v", "topbar", "/t", "REG_SZ", "/d", &format!("\"{}\"", dst.display()), "/f"])?;
             let _ = winrust_common::launch::program(&dst.to_string_lossy()); // normal user token, like rs-launcher
         }
@@ -191,6 +182,7 @@ pub(crate) fn bar_install() -> Result<(), String> {
 /// The task manager's Speed page can block the Windows Start menu and widgets (boost/shell.rs), but only while the bar stands in
 /// for them: without the bar there would be no Start menu at all. Only our own value goes, not another program's debugger.
 fn unblock_start() {
+    if !optional_admin("StartMenu/Widgets IFEO cleanup") { return; }
     for exe in ["StartMenuExperienceHost.exe", "Widgets.exe", "WidgetService.exe", "PhoneExperienceHost.exe"] {
         let key = format!(r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\{exe}");
         if i18n::reg::get_text(&key, "Debugger").is_some_and(|d| d.to_lowercase().ends_with(r"\system32\systray.exe")) {

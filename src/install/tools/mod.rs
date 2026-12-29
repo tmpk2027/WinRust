@@ -1,4 +1,4 @@
-//! wiztree, photoview, rust-settings, debloat, purge: small stand-alone tools, one exe each in its own Program Files folder.
+//! wiztree, photoview, rust-settings, debloat, purge: small stand-alone tools, one exe each in its own per-user folder.
 use crate::*;
 
 mod apps;
@@ -7,12 +7,12 @@ mod wintools;
 pub(crate) use apps::*;
 pub(crate) use wintools::{wt_dir, wt_install, wt_uninstall};
 
-// ---------- wiztree, photoview, debloat: small stand-alone tools, one exe each in its own Program Files folder ----------
+// ---------- wiztree, photoview, debloat: small stand-alone tools, one exe each in its own per-user folder ----------
 
 /// WinRust Disk's own folder. It used to be Program Files\wiztree, which on a case-blind file system is the folder of the
 /// real WizTree: installing overwrote its WizTree.exe, the updater kept doing so, and removing deleted the folder (#410).
 pub(crate) fn wz_dir() -> PathBuf {
-    program_files().join("winrust-disk")
+    install_base().join("winrust-disk")
 }
 
 /// Where v0.8.1 and older put WinRust Disk.
@@ -67,27 +67,27 @@ pub(super) fn retry(mut f: impl FnMut() -> std::io::Result<()>) -> Result<(), St
 }
 
 pub(crate) fn pv_dir() -> PathBuf {
-    program_files().join("photoview")
+    install_base().join("photoview")
 }
 
 pub(crate) fn st_dir() -> PathBuf {
-    program_files().join("rust-settings")
+    install_base().join("rust-settings")
 }
 
 pub(crate) fn ks_dir() -> PathBuf {
-    program_files().join("rust-shortcuts")
+    install_base().join("rust-shortcuts")
 }
 
 pub(crate) fn pu_dir() -> PathBuf {
-    program_files().join("purge")
+    install_base().join("purge")
 }
 
 pub(crate) fn db_dir() -> PathBuf {
-    program_files().join("debloat")
+    install_base().join("debloat")
 }
 
 pub(crate) fn store_dir() -> PathBuf {
-    program_files().join("rust-store")
+    install_base().join("rust-store")
 }
 
 /// Copies `exe` out of the payload into `dir` (an update: the running copy is killed first) and adds the Start Menu shortcut `lnk`.
@@ -109,6 +109,7 @@ pub(crate) fn tool_install(exe: &str, dir: &Path, lnk: Option<&str>) -> Result<(
 pub(crate) fn tool_remove(exe: &str, dir: &Path, lnk: Option<&str>) {
     if let Some(n) = lnk {
         let _ = fs::remove_file(start_lnk(n));
+        let _ = fs::remove_file(legacy_start_lnk(n));
     }
     i18n::proc::kill_exe(&dir.join(exe));
     soft(&dir.display().to_string(), retry(|| fs::remove_dir_all(dir)));

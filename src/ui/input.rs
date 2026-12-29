@@ -115,6 +115,7 @@ pub(crate) unsafe fn click(hwnd: HWND, id: usize) {
         (_, ID_SHORTCUTS) => {
             let _ = winrust_common::shortcuts::open_tool(None);
         }
+        (0, ID_ADMIN) => { admin_finish(); repaint(); }
         (0, ID_UPD_PAGE) => {
             open_update_page();
             repaint();

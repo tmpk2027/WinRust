@@ -15,7 +15,7 @@ pub(crate) const ID_UPD_PAGE: usize = 15; // "Update" picks among the installed 
 pub(crate) const ID_SHORTCUTS: usize = 16; // opens rust-shortcuts.exe when installed
 pub(crate) const ID_DEFAULT_APPS: usize = 17;
 pub(crate) const ID_WIPE: usize = 18;
-pub(crate) const ID_CANCEL_JOB: usize = 19; // progress page: stop after the current component // update dialog: also clear settings (clean install) // done page: opens Default apps for WinRust Notepad
+pub(crate) const ID_CANCEL_JOB: usize = 19; pub(crate) const ID_ADMIN: usize = 20; // finish system-wide parts: one UAC prompt, only when clicked // progress page: stop after the current component // update dialog: also clear settings (clean install) // done page: opens Default apps for WinRust Notepad
 pub(crate) const ID_GEAR: usize = 50; // + plugin index: its settings panel
 pub(crate) const ID_CHECK: usize = 100; // + plugin index: the whole window toggles it
 pub(crate) const STARTING: usize = usize::MAX - 1; // JOB before apply() picks its first step

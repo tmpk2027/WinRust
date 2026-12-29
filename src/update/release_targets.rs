@@ -2,7 +2,7 @@ use super::*;
 
 /// Where a released file lives once installed (debloat.exe in two places). Names are the ones in payload.txt.
 pub(super) fn targets(name: &str) -> Vec<PathBuf> {
-    let pf = program_files();
+    let pf = install_base();
     match name {
         "WinRust.exe" => vec![self_exe()],
         "rs.exe" | "rs-launcher.exe" => vec![prog_dir().join(name)],

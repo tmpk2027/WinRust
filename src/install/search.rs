@@ -1,21 +1,22 @@
-//! rust-search: NTFS search service + Alt+Space launcher; disables Windows Search (reversibly) unless the user keeps it.
+//! rust-search: per-user NTFS search + Alt+Space launcher. Disabling Windows Search
+//! (service + SearchHost IFEO) is system-wide, so it is optional-administrator only.
 use crate::*;
 
 /// Where launchers before the change journal kept the originals; turned into the journal's first lines, then deleted.
-pub(crate) const STATE: &str = r"HKLM\SOFTWARE\plugin-launcher\rust-search";
+pub(crate) const STATE: &str = r"HKLM\SOFTWARE\plugin-launcher\rust-search"; // legacy administrator state, read for migration
 pub(crate) const SB_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Search";
 
 pub(crate) const SH_KEY: &str = r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\SearchHost.exe";
 
 pub(crate) fn prog_dir() -> PathBuf {
-    program_files().join("rs-search")
+    install_base().join("rs-search")
 }
 
 /// What this plugin changed in the system (journal.rs). An install by an older launcher is read from STATE: the Windows
 /// defaults where it saved nothing.
 pub(crate) fn journal() -> Result<Journal, String> {
     let j = Journal::open("rust-search", || {
-        if run("reg", &["query", STATE]).is_err() && !prog_dir().join("rs.exe").is_file() {
+        if run("reg", &["query", STATE]).is_err() && !any_component_file(r"rs-search\rs.exe") {
             return vec![]; // never installed
         }
         let ws = svc_mode(reg_dword(STATE, "WSearchStart"), reg_dword(STATE, "WSearchDelayed")).unwrap_or("delayed-auto");
@@ -26,7 +27,7 @@ pub(crate) fn journal() -> Result<Journal, String> {
             Entry::Reg { key: SB_KEY.into(), name: "SearchboxTaskbarMode".into(), old: Some(("REG_DWORD".into(), sb.to_string())) },
         ]
     })?;
-    let _ = run("reg", &["delete", STATE, "/f"]);
+    if elevated() { let _ = run("reg", &["delete", STATE, "/f"]); }
     Ok(j)
 }
 
@@ -35,13 +36,17 @@ pub(crate) fn has_wsearch() -> bool {
     run("sc.exe", &["query", "WSearch"]).is_ok()
 }
 
-/// The switch in the component's settings: Windows' own search stays on next to ours (#1011). No value = off. In HKLM, where only
-/// an administrator writes; a preference, so it outlives an uninstall.
-const KEEP_KEY: &str = r"HKLM\SOFTWARE\plugin-launcher";
+/// The switch in the component's settings: Windows' own search stays on next to ours (#1011).
+/// Per-user preference in HKCU; the legacy HKLM value is read for migration.
+const KEEP_KEY: &str = r"HKCU\Software\plugin-launcher";
+const KEEP_LEGACY_KEY: &str = r"HKLM\SOFTWARE\plugin-launcher";
 const KEEP: &str = "KeepWindowsSearch";
 
 pub(crate) fn keep_windows_search() -> bool {
-    i18n::reg::get_dword(KEEP_KEY, KEEP) == Some(1)
+    // Without administrator rights Windows Search cannot be blocked anyway,
+    // so it stays on next to ours; the preference still records the choice.
+    !elevated() || i18n::reg::get_dword(KEEP_KEY, KEEP) == Some(1)
+        || i18n::reg::get_dword(KEEP_LEGACY_KEY, KEEP) == Some(1)
 }
 
 /// What the component says instead of its usual text (which promises to switch Windows' search off) while that one is kept.
@@ -72,14 +77,14 @@ pub(crate) fn set_keep_windows_search(keep: bool) -> Result<(), String> {
 /// Windows Search off, every old value in the journal first.
 fn block_windows_search(j: &Journal) -> Result<(), String> {
     if has_wsearch() {
-        j.set_svc("WSearch", "disabled")?;
-        let _ = run("sc.exe", &["stop", "WSearch"]);
+        soft("WSearch", j.set_svc("WSearch", "disabled"));
+        if elevated() { let _ = run("sc.exe", &["stop", "WSearch"]); }
     } else {
         WARN.lock().unwrap().push(t!("службы Windows Search (WSearch) нет в этой системе: шаг пропущен", "the Windows Search service (WSearch) does not exist on this system: step skipped", ja: "Windows Search サービス (WSearch) がこのシステムに存在しません: 手順をスキップしました", pt: "o serviço Pesquisa do Windows (WSearch) não existe neste sistema: etapa ignorada", zh: "此系统上不存在 Windows Search 服务（WSearch）：已跳过该步骤", es: "el servicio Búsqueda de Windows (WSearch) no existe en este sistema: paso omitido", de: "Der Windows-Suchdienst (WSearch) existiert auf diesem System nicht: Schritt übersprungen", fr: "le service Windows Search (WSearch) n’existe pas sur ce système : étape ignorée", tr: "Bu sistemde Windows Arama hizmeti (WSearch) mevcut değil: adım atlandı", tw: "此系統上不存在 Windows Search 服務（WSearch）：已略過此步驟", uk: "служби Windows Search (WSearch) немає в цій системі: крок пропущено").into());
     }
     // SearchHost.exe (the Start/Win+S search UI) is not a service, so it gets the same IFEO trick as taskmgr: Windows runs `cmd /c exit` instead.
-    j.set_reg(SH_KEY, "Debugger", "REG_SZ", "cmd.exe /c exit")?;
-    let _ = run("taskkill", &["/f", "/im", "SearchHost.exe"]);
+    soft("SearchHost", j.set_reg(SH_KEY, "Debugger", "REG_SZ", "cmd.exe /c exit"));
+    if elevated() { let _ = run("taskkill", &["/f", "/im", "SearchHost.exe"]); }
     // cosmetic, and UCPD may deny it (#299)
     soft("SearchboxTaskbarMode", j.set_reg(SB_KEY, "SearchboxTaskbarMode", "REG_DWORD", "0"));
     Ok(())
@@ -106,7 +111,7 @@ pub(crate) fn install() -> Result<(), String> {
         give_back_windows_search(&j)?; // an update; before the launcher starts, which ends SearchHost while the block is there
     }
     with_payload(&["rs.exe", "rs-launcher.exe"], |src| {
-        run(src.join("rs.exe").to_str().unwrap(), &["--install"])?; // copies itself to Program Files, registers boot tasks
+        run(src.join("rs.exe").to_str().unwrap(), &["--install"])?; // per-user: copies to %LOCALAPPDATA%\Programs\rs-search, user logon task
         let dst = prog_dir().join("rs-launcher.exe"); // must live somewhere stable: --autostart registers its own path
         let _ = run("taskkill", &["/f", "/im", "rs-launcher.exe"]);
         put(&src.join("rs-launcher.exe"), &dst)?;
@@ -118,6 +123,8 @@ pub(crate) fn install() -> Result<(), String> {
         // Before the launcher starts: it looks for the SearchHost block only then. Started first, a first install left it
         // without its guard, and Windows' search ran on until the next sign-in.
         let blocked = if keep { Ok(()) } else { block_windows_search(&j) };
+        if let Err(e) = &blocked { soft("Windows Search", Err(e.clone())); }
+        let blocked = Ok(());
         // with the desktop user's normal token (launch::program): started from here it would inherit admin rights, and
         // every file opened from search would run elevated too. Also after a failed block: an update keeps its launcher.
         let _ = winrust_common::launch::program(&dst.to_string_lossy());
@@ -135,9 +142,12 @@ pub(crate) fn uninstall() -> Result<(), String> {
     // run the unpacked copy: an exe cannot delete itself, so the installed one would leave its folder behind
     let files = with_payload(&["rs.exe"], |src| run(src.join("rs.exe").to_str().unwrap(), &["--uninstall"]));
     let _ = fs::remove_dir_all(prog_dir());
-    // what the text search remembered about the user's files (the registry backups next to it stay)
-    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-        let _ = fs::remove_file(std::path::Path::new(&local).join(r"rs-search\content.bin"));
+    if let Some(local) = winrust_common::install::local_app_data() {
+        let _ = fs::remove_file(local.join(r"rs-search\content.bin"));
+    }
+    let legacy = legacy_base().join("rs-search");
+    if legacy.is_dir() && fs::remove_dir_all(&legacy).is_err() && legacy.is_dir() {
+        let _ = optional_admin(&legacy.display().to_string());
     }
     files
 }

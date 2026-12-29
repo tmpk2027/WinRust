@@ -3,7 +3,7 @@ use super::super::wintools_links::{self, WT_LINKS};
 use winrust_common::assoc::{WT_REPLACES, WT_TYPES};
 
 pub(crate) fn wt_dir() -> PathBuf {
-    program_files().join("wintools")
+    install_base().join("wintools")
 }
 
 fn ifeo(exe: &str) -> String {
@@ -67,12 +67,37 @@ fn wt_links(remove: bool) {
     }
 }
 
+
+/// Per-user replacement without admin: HKCU App Paths sends bare `notepad`/`calc`/... shell launches to an
+/// alias hardlink of wintools.exe (the alias name tells it which tool to open). Same result as the IFEO
+/// takeover for Run box / Start / ShellExecute launches; IFEO (optional admin) also catches full-path starts.
+fn wt_app_paths(remove: bool) {
+    for name in WT_REPLACES {
+        let key = format!(r"HKCU\Software\Microsoft\Windows\CurrentVersion\App Paths\{name}");
+        let alias = wt_dir().join(name);
+        if remove {
+            if out("reg", &["query", &key, "/ve"]).ok().and_then(|o| i18n::reg::value(&o).map(|(_, d)| d.to_string())).is_some_and(|v| v.eq_ignore_ascii_case(&alias.display().to_string())) {
+                let _ = run("reg", &["delete", &key, "/f"]);
+            }
+            continue;
+        }
+        let _ = fs::remove_file(&alias); // recreate: an update replaced wintools.exe, the old hardlink is stale
+        if fs::hard_link(wt_dir().join("wintools.exe"), &alias).is_ok() {
+            soft(name, run("reg", &["add", &key, "/ve", "/d", &alias.display().to_string(), "/f"]));
+        }
+    }
+}
+
 /// Shortcuts, then Windows' own programs are redirected to ours.
 pub(crate) fn wt_install() -> Result<(), String> {
     tool_install("wintools.exe", &wt_dir(), None)?;
     wt_links(false);
     soft("Open with", wt_open_with());
-    wt_redirect()
+    wt_app_paths(false);
+    if elevated() { wt_redirect() } else {
+        let _ = optional_admin("Notepad/Calc/Regedit full-path replacement (bare names already open WinRust tools)");
+        Ok(())
+    }
 }
 
 /// "Open with" and Default apps entries; Windows lets only the user pick the default.
@@ -88,16 +113,16 @@ fn wt_open_with() -> Result<(), String> {
     };
     for (prog, app, tool, what, exts) in WT_TYPES {
         let what = i18n::tables::extra(what, what);
-        add(&format!(r"HKLM\SOFTWARE\Classes\{prog}"), None, what)?;
-        add(&format!(r"HKLM\SOFTWARE\Classes\{prog}\shell\open\command"), None, &format!("\"{exe}\" {tool} \"%1\""))?;
-        let caps = format!(r"SOFTWARE\WinRust\wintools\{tool}\Capabilities");
-        add(&format!(r"HKLM\{caps}"), Some("ApplicationName"), i18n::tables::extra(app, app))?;
-        add(&format!(r"HKLM\{caps}"), Some("ApplicationDescription"), what)?;
+        add(&format!(r"HKCU\Software\Classes\{prog}"), None, what)?;
+        add(&format!(r"HKCU\Software\Classes\{prog}\shell\open\command"), None, &format!("\"{exe}\" {tool} \"%1\""))?;
+        let caps = format!(r"Software\WinRust\wintools\{tool}\Capabilities");
+        add(&format!(r"HKCU\{caps}"), Some("ApplicationName"), i18n::tables::extra(app, app))?;
+        add(&format!(r"HKCU\{caps}"), Some("ApplicationDescription"), what)?;
         for e in exts {
-            add(&format!(r"HKLM\{caps}\FileAssociations"), Some(&format!(".{e}")), prog)?;
-            add(&format!(r"HKLM\SOFTWARE\Classes\.{e}\OpenWithProgids"), Some(prog), "")?;
+            add(&format!(r"HKCU\{caps}\FileAssociations"), Some(&format!(".{e}")), prog)?;
+            add(&format!(r"HKCU\Software\Classes\.{e}\OpenWithProgids"), Some(prog), "")?;
         }
-        add(r"HKLM\SOFTWARE\RegisteredApplications", Some(app), &caps)?;
+        add(r"HKCU\Software\RegisteredApplications", Some(app), &caps)?;
     }
     Ok(())
 }
@@ -105,18 +130,38 @@ fn wt_open_with() -> Result<(), String> {
 fn wt_open_without() {
     for (prog, app, _, _, exts) in WT_TYPES {
         for e in exts {
-            let _ = run("reg", &["delete", &format!(r"HKLM\SOFTWARE\Classes\.{e}\OpenWithProgids"), "/v", prog, "/f"]);
+            let _ = run("reg", &["delete", &format!(r"HKCU\Software\Classes\.{e}\OpenWithProgids"), "/v", prog, "/f"]);
         }
-        let _ = run("reg", &["delete", r"HKLM\SOFTWARE\RegisteredApplications", "/v", app, "/f"]);
-        let _ = run("reg", &["delete", &format!(r"HKLM\SOFTWARE\Classes\{prog}"), "/f"]);
+        let _ = run("reg", &["delete", r"HKCU\Software\RegisteredApplications", "/v", app, "/f"]);
+        let _ = run("reg", &["delete", &format!(r"HKCU\Software\Classes\{prog}"), "/f"]);
     }
-    let _ = run("reg", &["delete", r"HKLM\SOFTWARE\WinRust\wintools", "/f"]);
+    let _ = run("reg", &["delete", r"HKCU\Software\WinRust\wintools", "/f"]);
 }
 
 pub(crate) fn wt_uninstall() -> Result<(), String> {
+    let redirected = WT_REPLACES.iter().any(|n| wt_redirected(&ifeo(n)));
+    if redirected && !elevated() {
+        let _ = optional_admin("Notepad/WordPad replacement removal (IFEO)");
+        wt_links(true);
+        wt_open_without();
+        wt_app_paths(true);
+        return Ok(()); // keep the exe the IFEO Debugger points at
+    }
     wt_restore()?; // first: with the exe gone, Notepad and the rest would not start at all
     wt_links(true);
     wt_open_without();
+    wt_app_paths(true);
+    if elevated() {
+        // legacy administrator Open-with entries
+        for (prog, app, _, _, exts) in WT_TYPES {
+            for e in exts {
+                let _ = run("reg", &["delete", &format!(r"HKLM\SOFTWARE\Classes\.{e}\OpenWithProgids"), "/v", prog, "/f"]);
+            }
+            let _ = run("reg", &["delete", r"HKLM\SOFTWARE\RegisteredApplications", "/v", app, "/f"]);
+            let _ = run("reg", &["delete", &format!(r"HKLM\SOFTWARE\Classes\{prog}"), "/f"]);
+        }
+        let _ = run("reg", &["delete", r"HKLM\SOFTWARE\WinRust\wintools", "/f"]);
+    }
     tool_remove("wintools.exe", &wt_dir(), None);
     Ok(())
 }

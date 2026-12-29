@@ -69,6 +69,10 @@ pub(crate) unsafe fn text_changed(h: HWND) {
         let (res, src): (Vec<_>, Vec<_>) = st(|s| run::suggest(&String::from_utf16_lossy(&s.text), &run::history(), &s.programs, Some(&s.folder))).into_iter().unzip();
         apply_results(h, res);
         st(|s| s.run_src = src);
+    } else if let Some(path) = st(|s| pasted_path(&String::from_utf16_lossy(&s.text))) {
+        // PixelPerch-style: a pasted full path goes straight to that file/folder
+        KillTimer(h, T_DEBOUNCE);
+        apply_results(h, vec![path]);
     } else if st(|s| s.text.is_empty()) {
         KillTimer(h, T_DEBOUNCE);
         apply_recent(h);
@@ -78,6 +82,14 @@ pub(crate) unsafe fn text_changed(h: HWND) {
     }
     ime_follow(h); // the caret moved with the text: keep the candidate list under it
     InvalidateRect(h, null(), 0);
+}
+
+/// The query as an existing full path (quotes stripped, %VAR% expanded), or None for a plain search.
+pub(crate) fn pasted_path(q: &str) -> Option<String> {
+    let q = q.trim().trim_matches('"').trim();
+    if q.len() < 3 || !(q.as_bytes()[1] == b':' || q.starts_with("\\\\") || q.starts_with('%')) { return None; }
+    let expanded = run::expand(q);
+    std::path::Path::new(&expanded).exists().then_some(expanded)
 }
 
 /// Fonts and frame of the current WinRust style: at start, and again when the topbar broadcasts a style change.

@@ -240,7 +240,7 @@ pub(crate) unsafe fn update(main: HWND) {
                 i18n::style::AutoHide::Off => false,
             };
             dock::watch(w, dock && hides);
-            let wanted = !hides || over || crate::fullscreen::tray_in_use() || fly::open_on(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST));
+            let wanted = !hides || over || crate::attention_pending() || crate::fullscreen::tray_in_use() || fly::open_on(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST));
             let now = crate::now_ms();
             let last = KEPT.with_borrow_mut(|k| {
                 let at = k.entry(w as isize).or_insert(0);

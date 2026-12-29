@@ -154,7 +154,7 @@ pub(crate) unsafe fn fs_update(hwnd: HWND) {
         i18n::style::AutoHide::Smart => !fly_here && front_covers(hwnd, bar_area()),
         i18n::style::AutoHide::Off => dock_covered(),
     };
-    if fs || !hides || fly_here || over || tray_in_use() {
+    if fs || !hides || fly_here || over || tray_in_use() || attention_pending() {
         DESK_T.set(now);
     }
     // out of a full-screen app's way at once; auto-hide waits for the pointer to be gone a while

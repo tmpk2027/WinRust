@@ -247,9 +247,10 @@ pub(crate) fn attention_mode() -> attention::Mode {
 
 pub(crate) fn flash_phase() -> bool { attention_mode().lit(FLASH_ON.get()) }
 
-pub(crate) fn blink_pending() -> bool {
-    attention_mode().needs_timer(FLASH.with_borrow(|f| !f.is_empty()))
-}
+pub(crate) fn attention_pending() // attention pending: keep bar visible, no auto-hide/dim (PixelPerch-style)
+     -> bool { attention_mode() != attention::Mode::Off && FLASH.with_borrow(|f| !f.is_empty()) }
+
+pub(crate) fn blink_pending() -> bool { attention_mode().needs_timer(FLASH.with_borrow(|f| !f.is_empty())) }
 
 pub(crate) unsafe fn redraw_attention(hwnd: HWND) {
     InvalidateRect(hwnd, null(), 0);

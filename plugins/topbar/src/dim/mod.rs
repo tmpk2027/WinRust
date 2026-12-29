@@ -79,6 +79,7 @@ unsafe fn global_reveal() -> bool {
         || BUTTON_DRAG.with_borrow(|d| d.is_some())
         || TRAY_DRAG.with_borrow(|d| d.is_some())
         || own_ui_foreground()
+        || attention_pending()
 }
 
 /// Every open classic menu: a submenu lies above the menu that touches the bar.

@@ -129,18 +129,23 @@ fn github_today(json: &str, today: i64, offset_secs: i64) -> usize {
 type ScreenState = (String, BTreeMap<String, u64>, Instant, Instant); // date, apps, saved at, last counted at
 static SCREEN: Mutex<Option<ScreenState>> = Mutex::new(None);
 
-fn screen_save(date: &str, apps: &BTreeMap<String, u64>) {
-    let body: String = apps.iter().map(|(app, secs)| format!("{date}\t{app}\t{secs}\n")).collect();
+fn screen_save(date: &str, apps: &BTreeMap<String, u64>) { // keep history: replace only today, cap file
+    let old = std::fs::read_to_string(screen_file()).unwrap_or_default();
+    let mut lines: Vec<&str> = old.lines().filter(|l| !l.starts_with(&format!("{date}\t"))).collect();
+    if lines.len() > 20000 { lines.drain(..lines.len() - 20000); }
+    let mut body: String = lines.iter().map(|l| format!("{l}\n")).collect();
+    body.extend(apps.iter().map(|(app, secs)| format!("{date}\t{app}\t{secs}\n")));
     let _ = std::fs::write(screen_file(), body);
 }
-
+fn screen_total(s: &str, today: &str, days: i64) -> u64 { // seconds in last `days` days incl. today
+    let parse = |d: &str| { let mut it = d.split('-'); Some(crate::lunar::days_from_civil(it.next()?.parse().ok()?, it.next()?.parse().ok()?, it.next()?.parse().ok()?) as i64) };
+    let Some(now) = parse(today) else { return 0 };
+    s.lines().filter_map(|l| { let mut it = l.split('\t'); let age = now - parse(it.next()?)?; let _ = it.next()?; (0 <= age && age < days).then(|| it.next()?.parse::<u64>().ok()).flatten() }).sum()
+}
 /// Saves today now (the pill was switched off): the last seconds are not lost with the state.
 pub(super) fn screen_flush() {
-    if let Some((date, apps, saved, _)) = SCREEN.lock().unwrap().as_mut() {
-        if saved.elapsed() >= Duration::from_secs(1) {
-            *saved = Instant::now();
-            screen_save(&date.clone(), &apps.clone());
-        }
+    if let Some((date, apps, saved, _)) = SCREEN.lock().unwrap().as_mut() && saved.elapsed() >= Duration::from_secs(1) {
+        *saved = Instant::now(); screen_save(&date.clone(), &apps.clone());
     }
 }
 
@@ -294,7 +299,7 @@ pub(crate) fn open_island_file(which: u8) {
 
 #[cfg(test)]
 mod tests {
-    use super::{ai_worst, github_today, next_picture, parse_screen, screen_label};
+    use super::{ai_worst, github_today, next_picture, parse_screen, screen_label, screen_total};
     use std::path::PathBuf;
 
     #[test]
@@ -320,6 +325,9 @@ mod tests {
         assert_eq!(apps.values().sum::<u64>(), 3660);
         assert_eq!(screen_label(59), "0m");
         assert_eq!(screen_label(3660), "1h01m");
+        let hist = "2026-12-28\tcode.exe\t3600\n2026-12-27\tcode.exe\t600\n2026-12-01\tcode.exe\t9999\n";
+        assert_eq!(screen_total(hist, "2026-12-28", 7), 4200);
+        assert_eq!(screen_total(hist, "2026-12-28", 365), 14199);
     }
 
     #[test]

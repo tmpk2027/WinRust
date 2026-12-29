@@ -1,9 +1,11 @@
-// rs [-d X] <term>...   search file names on an NTFS volume (reads the MFT; needs an admin shell).
+// rs [-d X] <term>...   search file names on an NTFS volume (MFT when readable, else a limited folder walk).
 // rs [-d X] page:2 <term>...   next 100 filename matches per drive (also accepted by the service).
-// rs [-d X] --serve     keep the index in memory, follow the USN journal, answer queries over a named pipe.
+// rs [-d X] --serve     keep the index in memory, follow the USN journal when readable (else re-walk
+//                       periodically, explicitly limited), answer queries over a named pipe.
 // `rs text:<phrase> [*.ext] [C:\folder]` searches inside files (needs the server).
 // With a server running, `rs <term>` answers in milliseconds; without one it scans the volume itself.
-// rs --install / --uninstall   (admin) run the server at every boot as a SYSTEM scheduled task.
+// rs --install / --uninstall   per-user install under %LOCALAPPDATA%\Programs\rs-search; the server runs
+//                       at logon as the current user (limited token), no administrator needed.
 // Queries take Everything syntax: a|b, !term, * ?, ext:txt;md, path:word, file:, folder:, size:>10mb, dm:today, sort:size.
 use std::{
     env,
@@ -34,12 +36,14 @@ mod links;
 mod ntfs;
 mod query;
 mod search;
+mod walk;
 mod watch;
 use index::*;
 use install::*;
 use links::*;
 use ntfs::*;
 use search::*;
+use walk::*;
 
 /// Pipe security: only SYSTEM, Administrators and `allow` (a user SID) get access. None = Windows' default for a pipe
 /// (full control for SYSTEM, Administrators and the owner; others may read but cannot send a query).
@@ -58,22 +62,35 @@ fn pipe_security(allow: Option<&str>) -> Result<Option<SECURITY_ATTRIBUTES>, Str
 fn serve(drive: char, allow: Option<String>) -> Result<(), String> {
     let sa = pipe_security(allow.as_deref())?;
     winrust_common::mem::enable_privilege("SeBackupPrivilege"); // `names_of` also opens files closed to SYSTEM
-    let h = open_volume(drive)?;
-    let j = journal(h)?; // read the cursor BEFORE scanning so no change is missed
     let t = Instant::now();
-    // A saved snapshot is only a head start: the journal replays everything that changed since it was written.
-    let (idx, usn, loaded) = match load_saved(drive, &j) {
-        Some((idx, usn)) => (idx, usn, true),
-        None => (scan(drive, h)?, j.NextUsn, false),
+    // The full index needs the volume (MFT + USN journal), which a standard user cannot open. Then the
+    // service still runs, from a limited directory-walk index that says so in the log and status file
+    // and refreshes periodically; it upgrades itself if the volume becomes readable.
+    let shared = match mft_start(drive) {
+        Ok((idx, jid, usn, loaded)) => {
+            eprintln!("{}", if loaded {
+                winrust_common::tf!("загружено {} записей за {:?}, канал {}", "loaded {} entries in {:?}, serving {}", zh: "已加载 {} 条记录，用时 {:?}，服务管道 {}", tw: "已載入 {} 筆記錄，耗時 {:?}，服務管道 {}", ja: "{} 件を {:?} で読み込みました。パイプ {}", pt: "{} entradas carregadas em {:?}, canal {}", cs: "Načteno {} položek za {:?}, kanál {}", es: "{} entradas cargadas en {:?}, canal {}", de: "{} Einträge in {:?} geladen, Pipe {}", fr: "{} entrées chargées en {:?}, canal {}", tr: "{} kayıt {:?} içinde yüklendi, kanal {}", ko: "{}개 항목을 {:?} 동안 불러옴, 파이프 {}", uk: "завантажено {} записів за {:?}, канал {}", idx.len(), t.elapsed(), pipe_name(drive))
+            } else {
+                winrust_common::tf!("просканировано {} записей за {:?}, канал {}", "scanned {} entries in {:?}, serving {}", zh: "已扫描 {} 条记录，用时 {:?}，服务管道 {}", tw: "已掃描 {} 筆記錄，耗時 {:?}，服務管道 {}", ja: "{} 件を {:?} でスキャンしました。パイプ {}", pt: "{} entradas verificadas em {:?}, canal {}", cs: "Prohledáno {} položek za {:?}, kanál {}", es: "{} entradas examinadas en {:?}, canal {}", de: "{} Einträge in {:?} gescannt, Pipe {}", fr: "{} entrées analysées en {:?}, canal {}", tr: "{} kayıt {:?} içinde tarandı, kanal {}", ko: "{}개 항목을 {:?} 동안 검색함, 파이프 {}", uk: "проскановано {} записів за {:?}, канал {}", idx.len(), t.elapsed(), pipe_name(drive))
+            });
+            write_status(drive, Mode::Mft, idx.len());
+            Shared { idx, jid, usn, saved: loaded.then_some(usn), mode: Mode::Mft }
+        }
+        Err(reason) => {
+            // A walk snapshot is only a head start: it is stale, so the first re-walk comes soon.
+            let (idx, skipped, delay) = match load_walk_saved(drive) {
+                Some((idx, skipped)) => (idx, skipped, WALK_STALE_FIRST),
+                None => {
+                    let w = walk_drive(drive)?;
+                    (w.idx, w.skipped, WALK_REFRESH)
+                }
+            };
+            eprintln!("{}", limited_log(drive, &reason, idx.len(), skipped));
+            write_status(drive, Mode::Walk { skipped }, idx.len());
+            Shared { idx, jid: 0, usn: 0, saved: (delay == WALK_STALE_FIRST).then_some(0), mode: Mode::Walk { skipped } }
+        }
     };
-    unsafe { CloseHandle(h) };
-    eprintln!("{}", if loaded {
-        winrust_common::tf!("загружено {} записей за {:?}, канал {}", "loaded {} entries in {:?}, serving {}", zh: "已加载 {} 条记录，用时 {:?}，服务管道 {}", tw: "已載入 {} 筆記錄，耗時 {:?}，服務管道 {}", ja: "{} 件を {:?} で読み込みました。パイプ {}", pt: "{} entradas carregadas em {:?}, canal {}", cs: "Načteno {} položek za {:?}, kanál {}", es: "{} entradas cargadas en {:?}, canal {}", de: "{} Einträge in {:?} geladen, Pipe {}", fr: "{} entrées chargées en {:?}, canal {}", tr: "{} kayıt {:?} içinde yüklendi, kanal {}", ko: "{}개 항목을 {:?} 동안 불러옴, 파이프 {}", uk: "завантажено {} записів за {:?}, канал {}", idx.len(), t.elapsed(), pipe_name(drive))
-    } else {
-        winrust_common::tf!("просканировано {} записей за {:?}, канал {}", "scanned {} entries in {:?}, serving {}", zh: "已扫描 {} 条记录，用时 {:?}，服务管道 {}", tw: "已掃描 {} 筆記錄，耗時 {:?}，服務管道 {}", ja: "{} 件を {:?} でスキャンしました。パイプ {}", pt: "{} entradas verificadas em {:?}, canal {}", cs: "Prohledáno {} položek za {:?}, kanál {}", es: "{} entradas examinadas en {:?}, canal {}", de: "{} Einträge in {:?} gescannt, Pipe {}", fr: "{} entrées analysées en {:?}, canal {}", tr: "{} kayıt {:?} içinde tarandı, kanal {}", ko: "{}개 항목을 {:?} 동안 검색함, 파이프 {}", uk: "проскановано {} записів за {:?}, канал {}", idx.len(), t.elapsed(), pipe_name(drive))
-    });
-    let idx = Arc::new(Mutex::new(Shared { idx, jid: j.UsnJournalID, usn, saved: loaded.then_some(usn) }));
-
+    let idx = Arc::new(Mutex::new(shared));
     let sh = idx.clone();
     thread::spawn(move || maintain(drive, sh));
     let sh = idx.clone();
@@ -145,10 +162,7 @@ fn bench(drive: char, args: &[String]) -> Result<(), String> {
     if terms.is_empty() {
         return Err(winrust_common::t!("использование: rs --bench <запрос>", "usage: rs --bench <term>", zh: "用法：rs --bench <关键词>", ja: "使い方: rs --bench <検索語>", pt: "Uso: rs --bench <termo>", cs: "Použití: rs --bench <výraz>", de: "Aufruf: rs --bench <Suchbegriff>", fr: "Utilisation : rs --bench <terme>", tr: "Kullanım: rs --bench <terim>", ko: "사용법: rs --bench <검색어>", tw: "用法：rs --bench <關鍵字>", uk: "використання: rs --bench <term>", es: "uso: rs --bench <term>").into());
     }
-    let h = open_volume(drive)?;
-    let idx = scan(drive, h);
-    unsafe { CloseHandle(h) };
-    let idx = idx?;
+    let idx = scan_or_walk(drive)?;
     for _ in 0..5 {
         let t = Instant::now();
         let (_, total) = query(&idx, drive, &terms, &[]);
@@ -162,15 +176,17 @@ fn split_terms(s: &str) -> Vec<String> {
     s.split_whitespace().map(|t| t.to_lowercase()).collect()
 }
 
-/// The boot task has no console, so stderr would go nowhere: when run from Program Files, send it to serve-<drive>.log there
-/// (admin-only writable, unlike ProgramData where a user could plant a link for SYSTEM to follow). Restarted at 1 MB.
+/// The logon task has no console, so stderr would go nowhere: when run from the installed copy, send it
+/// to serve-<drive>.log in the per-user cache (%LOCALAPPDATA%\rs-search). Restarted at 1 MB.
 fn serve_log(drive: char) {
     use std::os::windows::io::IntoRawHandle;
     use windows_sys::Win32::System::Console::{STD_ERROR_HANDLE, SetStdHandle};
-    if !env::current_exe().is_ok_and(|e| e.starts_with(install_dir())) {
+    if !env::current_exe().is_ok_and(|e| e.starts_with(install_dir()) || e.starts_with(legacy_install_dir())) {
         return;
     }
-    let p = install_dir().join(format!("serve-{drive}.log"));
+    let Some(cache) = cache_dir() else { return };
+    let _ = std::fs::create_dir_all(&cache);
+    let p = cache.join(format!("serve-{drive}.log"));
     if std::fs::metadata(&p).is_ok_and(|m| m.len() > 1 << 20) {
         let _ = std::fs::remove_file(&p);
     }
@@ -245,16 +261,10 @@ fn main() {
     if answered {
         return;
     }
-    // No service anywhere: scan the volume(s) ourselves (needs an admin shell).
+    // No service anywhere: scan the volume(s) ourselves (MFT when readable, else a limited walk).
     for d in explicit.map_or_else(fixed_ntfs_drives, |d| vec![d]).into_iter().filter(|&d| !rules.iter().any(|r| r.hides_drive(d))) {
         let t = Instant::now();
-        let idx = open_volume(d)
-            .and_then(|h| {
-                let r = scan(d, h);
-                unsafe { CloseHandle(h) };
-                r
-            })
-            .unwrap_or_else(|e| {
+        let idx = scan_or_walk(d).unwrap_or_else(|e| {
             eprintln!("{e}");
             std::process::exit(1);
         });
@@ -300,7 +310,7 @@ mod tests {
 
     #[test]
     fn saving_does_not_hold_index_lock_or_lose_journal_changes() {
-        let sh = Mutex::new(Shared { idx: sample(), jid: 42, usn: 100, saved: None });
+        let sh = Mutex::new(Shared { idx: sample(), jid: 42, usn: 100, saved: None, mode: Mode::Mft });
         save_with(&sh, |bytes| {
             let (_, jid, usn) = Index::read_from(bytes).unwrap();
             assert_eq!((jid, usn), (42, 100));
@@ -321,7 +331,7 @@ mod tests {
 
     #[test]
     fn the_index_answers_on_after_a_panic_under_its_lock() {
-        let sh = Mutex::new(Shared { idx: sample(), jid: 42, usn: 100, saved: Some(i64::MAX) });
+        let sh = Mutex::new(Shared { idx: sample(), jid: 42, usn: 100, saved: Some(i64::MAX), mode: Mode::Mft });
         assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let _g = lock(&sh);
             panic!("a bad record");
@@ -626,12 +636,13 @@ mod tests {
 
     #[test]
     fn reinstall_keeps_disabled_drive_tasks_off() {
-        let s = task_script(&['C', 'W'], r"C:\Program Files\rs-search\rs.exe", "S-1-5-21-1-2-3-1001");
+        let s = task_script(&['C', 'W'], r"C:\Users\u\AppData\Local\Programs\rs-search\rs.exe", "S-1-5-21-1-2-3-1001");
         let (off, reg) = (s.find("$off = ").unwrap(), s.find("Register-ScheduledTask").unwrap());
         assert!(off < reg, "the disabled tasks are read before they are replaced");
         assert!(s[..reg].contains("Where-Object State -eq 'Disabled'"));
         assert!(s.contains("foreach ($d in 'C','W')"));
-        assert!(s[reg..].contains("if ($off -contains $n) { Disable-ScheduledTask -TaskName $n"), "{s}");
-        assert!(s.contains(r#"-Execute 'C:\Program Files\rs-search\rs.exe' -Argument "-d $d --serve --allow S-1-5-21-1-2-3-1001""#), "{s}");
+        assert!(s[reg..].contains("if (($off -contains $n) -or ($off -contains $old)) { Disable-ScheduledTask -TaskName $n"), "{s}");
+        assert!(s.contains(r#"-Execute 'C:\Users\u\AppData\Local\Programs\rs-search\rs.exe' -Argument "-d $d --serve""#), "{s}");
+        assert!(s.contains("-AtLogOn") && s.contains("-RunLevel Limited") && !s.contains("SYSTEM"), "{s}");
     }
 }

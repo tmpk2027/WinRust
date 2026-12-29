@@ -173,7 +173,7 @@ pub(crate) unsafe fn quick_act(h: HWND, act: &str) {
     } else if let Some(cmd) = act.strip_prefix("run:") {
         run_mod_cmd(cmd);
     } else if let Some(word) = act.strip_prefix("define:") {
-        if let Some(exe) = std::env::var_os("ProgramFiles").map(|p| std::path::Path::new(&p).join(r"wintools\wintools.exe")).filter(|p| p.is_file()) {
+        if let Some(exe) = Some(winrust_common::install::component_path(r"wintools\wintools.exe")).filter(|p| p.is_file()) {
             let _ = std::process::Command::new(exe).arg("translate").arg(word).spawn();
         }
     } else if let Some(pid) = act.strip_prefix("kill:").and_then(|p| p.parse().ok()) {

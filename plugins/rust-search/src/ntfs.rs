@@ -8,8 +8,8 @@ pub(crate) fn open_volume(drive: char) -> Result<HANDLE, String> {
     };
     if h == INVALID_HANDLE_VALUE {
         return Err(winrust_common::tf!(
-            "не удалось открыть {drive}: (ошибка {}). Запустите от имени администратора и проверьте, что том использует NTFS.",
-            "cannot open {drive}: (error {}). Run from an elevated (admin) shell; volume must be NTFS.",
+            "не удалось открыть {drive}: (ошибка {}). Для MFT/USN нужны права администратора; том должен быть NTFS.",
+            "cannot open {drive}: (error {}). The MFT/USN needs elevation; volume must be NTFS.",
             zh: "无法打开 {drive}:（错误 {}）。请以管理员身份运行，并确认该卷使用 NTFS。", ja: "{drive}: を開けません（エラー {}）。管理者として実行し、NTFS ボリュームか確認してください。", pt: "Não foi possível abrir {drive}: (erro {}). Execute como administrador e use um volume NTFS.", cs: "Nelze otevřít {drive}: (chyba {}). Spusťte jako správce a ověřte, že svazek používá NTFS.", de: "{drive}: kann nicht geöffnet werden (Fehler {}). Als Administrator ausführen und NTFS-Format prüfen.", fr: "Impossible d’ouvrir {drive}: (erreur {}). Exécutez en tant qu’administrateur et vérifiez que le volume est en NTFS.", tr: "{drive}: açılamadı (hata {}). Yönetici olarak çalıştırın ve birimin NTFS olduğundan emin olun.", ko: "{drive}: 드라이브를 열 수 없습니다(오류 {}). 관리자 권한으로 실행하고 NTFS 볼륨인지 확인하세요.", tw: "無法開啟 {drive}:（錯誤 {}）。請以系統管理員身分執行，並確認磁碟區使用 NTFS。", uk: "не вдалося відкрити {drive}: (помилка {}). Запустіть з оболонки з правами адміністратора; том має бути NTFS.", es: "no se puede abrir {drive}: (error {}). Ejecuta desde una consola con privilegios elevados (administrador); el volumen debe ser NTFS.",
             unsafe { GetLastError() }
         ));
@@ -107,11 +107,29 @@ pub(crate) fn journal(h: HANDLE) -> Result<USN_JOURNAL_DATA_V0, String> {
 
 /// The live index plus the journal position it is consistent with. Index and position change together
 /// under one lock, so a snapshot taken under that lock can always be resumed from `usn`.
+/// How the index is kept: the live NTFS journal, or — for a standard user
+/// who cannot open the volume — a limited directory walk (see `walk.rs`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Mode {
+    Mft,
+    Walk { skipped: u64 },
+}
+
 pub(crate) struct Shared {
     pub(crate) idx: Index,
-    pub(crate) jid: u64,
+    pub(crate) jid: u64, // 0 in walk mode: its snapshot must never resume an MFT start
     pub(crate) usn: i64,
     pub(crate) saved: Option<i64>, // the journal position of the last snapshot; None: none that fits, write one
+    pub(crate) mode: Mode,
+}
+
+/// A fresh MFT index and the journal cursor taken before the scan, so no
+/// change is missed. Err for a standard user (the volume will not open).
+pub(crate) fn rebuild_mft(drive: char) -> Result<(Index, USN_JOURNAL_DATA_V0), String> {
+    let h = open_volume(drive)?;
+    let r = journal(h).and_then(|j| scan(drive, h).map(|idx| (idx, j)));
+    unsafe { CloseHandle(h) };
+    r
 }
 
 /// The index, also after a thread panicked while it held it: one bad query or record must not end the search for good
@@ -180,6 +198,12 @@ pub(crate) fn next_backoff(cur_secs: u64, ran: Duration) -> u64 {
 /// Keeps the index current for as long as the process lives: follow the journal, and when that is no
 /// longer possible (journal wrapped past us, recreated, volume remounted) index from scratch and go on.
 pub(crate) fn maintain(drive: char, sh: Arc<Mutex<Shared>>) {
+    if lock(&sh).mode != Mode::Mft {
+        // a snapshot loaded at start (saved is set) is stale: re-walk soon, not after a full interval
+        let delay = if lock(&sh).saved.is_some() { crate::walk::WALK_STALE_FIRST } else { crate::walk::WALK_REFRESH };
+        crate::walk::maintain_walk(drive, &sh, delay);
+        return;
+    }
     let mut backoff = 15u64;
     loop {
         let t0 = Instant::now();
@@ -190,18 +214,25 @@ pub(crate) fn maintain(drive: char, sh: Arc<Mutex<Shared>>) {
         backoff = next_backoff(backoff, t0.elapsed());
         thread::sleep(Duration::from_secs(backoff)); // never spin or hammer a resetting disk
         loop {
-            match open_volume(drive).and_then(|h| {
-                // cursor first, then scan: nothing is missed
-                let r = journal(h).and_then(|j| scan(drive, h).map(|idx| (idx, j)));
-                unsafe { CloseHandle(h) };
-                r
-            }) {
+            match rebuild_mft(drive) {
                 Ok((idx, j)) => {
-                    *lock(&sh) = Shared { idx, jid: j.UsnJournalID, usn: j.NextUsn, saved: None };
+                    let n = idx.len();
+                    *lock(&sh) = Shared { idx, jid: j.UsnJournalID, usn: j.NextUsn, saved: None, mode: Mode::Mft };
+                    write_status(drive, Mode::Mft, n);
                     eprintln!("{}", winrust_common::t!("индекс создан заново", "index rebuilt", zh: "索引已重建", ja: "索引を再構築しました", pt: "Índice recriado", cs: "Index byl znovu vytvořen", de: "Index neu erstellt", fr: "Index reconstruit", tr: "Dizin yeniden oluşturuldu", ko: "색인 다시 만들기 완료", tw: "已重建索引", uk: "індекс перебудовано", es: "índice reconstruido"));
                     break;
                 }
                 Err(e) => {
+                    // The volume stopped being readable (rights lost): serve a limited walk index instead of nothing.
+                    if let Ok(w) = crate::walk::walk_drive(drive) {
+                        let (n, skipped) = (w.idx.len(), w.skipped);
+                        *lock(&sh) = Shared { idx: w.idx, jid: 0, usn: 0, saved: None, mode: Mode::Walk { skipped } };
+                        save(drive, &sh);
+                        write_status(drive, Mode::Walk { skipped }, n);
+                        eprintln!("{}", crate::walk::limited_log(drive, &e, n, skipped));
+                        crate::walk::maintain_walk(drive, &sh, crate::walk::WALK_REFRESH);
+                        return;
+                    }
                     backoff = (backoff * 2).min(120);
                     eprintln!("{}", winrust_common::tf!("не удалось пересоздать индекс: {e}. Повтор через {backoff} с", "rebuild failed: {e}; retrying in {backoff}s", zh: "重建索引失败：{e}，{backoff} 秒后重试", ja: "索引の再構築に失敗：{e}。{backoff} 秒後に再試行します", pt: "Falha ao recriar o índice: {e}. Nova tentativa em {backoff} s", cs: "Obnovení indexu selhalo: {e}. Další pokus za {backoff} s", de: "Indexerstellung fehlgeschlagen: {e}. Neuer Versuch in {backoff} s", fr: "Échec de la reconstruction : {e}. Nouvel essai dans {backoff} s", tr: "Dizin oluşturulamadı: {e}. {backoff} sn sonra yeniden denenecek", ko: "색인을 다시 만들지 못했습니다: {e}. {backoff}초 후 재시도합니다.", tw: "重建失敗：{e}。將於 {backoff} 秒後重試。", uk: "не вдалося перебудувати: {e}; повтор через {backoff}с", es: "error al reconstruir: {e}; reintentando en {backoff}s"));
                     thread::sleep(Duration::from_secs(backoff));
@@ -209,12 +240,6 @@ pub(crate) fn maintain(drive: char, sh: Arc<Mutex<Shared>>) {
             }
         }
     }
-}
-
-/// Per-drive snapshot path. Under the account's own LOCALAPPDATA: for the SYSTEM service that is its private
-/// profile, so other users cannot read a listing of every file name on the disk.
-pub(crate) fn index_path(drive: char) -> Option<PathBuf> {
-    Some(PathBuf::from(env::var_os("LOCALAPPDATA")?).join("rs-search").join(format!("index-{drive}.bin")))
 }
 
 /// The saved index and the journal position to resume from, if it still fits this volume's journal.

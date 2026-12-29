@@ -77,7 +77,19 @@ fn answers_for_language(q: &str, mods: &[Mod], procs: impl FnOnce() -> Vec<(u32,
         }
     }
     // wintools has its own Start Menu entry for these: keep Windows' row only when the command itself is typed
-    let ours = !cfg!(test) && std::env::var_os("ProgramFiles").is_some_and(|p| std::path::Path::new(&p).join(r"wintools\wintools.exe").is_file());
+    // per keystroke: presence cached 5 s, no disk probe while typing; install/uninstall shows within 5 s
+    static WINTOOLS: std::sync::Mutex<Option<(std::time::Instant, bool)>> = std::sync::Mutex::new(None);
+    let ours = !cfg!(test) && {
+        let mut cache = WINTOOLS.lock().unwrap_or_else(|e| e.into_inner());
+        match *cache {
+            Some((at, on)) if at.elapsed() < std::time::Duration::from_secs(5) => on,
+            _ => {
+                let on = winrust_common::install::component_path(r"wintools\wintools.exe").is_file();
+                *cache = Some((std::time::Instant::now(), on));
+                on
+            }
+        }
+    };
     let replaced = |c: &str| ["notepad", "calc", "regedit", "devmgmt.msc", "diskmgmt.msc", "eventvwr.msc"].contains(&c);
     let description = |k: &(&'static str, &'static str, &'static str, &'static str, &'static str, &'static str, &'static str)| {
         use winrust_common::Lang;

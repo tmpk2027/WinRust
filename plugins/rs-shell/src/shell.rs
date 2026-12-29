@@ -15,30 +15,24 @@ pub(crate) use winrust_common::utf16::wide;
 
 pub(crate) fn dir() -> PathBuf { std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf())).unwrap_or_default() }
 
-fn program_files() -> PathBuf {
-    PathBuf::from(std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into()))
-}
-
 /// An exe next to us, else the one the topbar plugin installed (the rust-explorer plugin keeps only its own files in its folder).
+/// Per-user install first, legacy Program Files still recognised (common::install::bases).
 pub(crate) fn find_exe(name: &str) -> PathBuf {
     let own = dir().join(name);
     if own.exists() { return own; }
-    program_files().join("topbar").join(name)
+    winrust_common::install::component_path(&format!(r"topbar\{name}"))
 }
 
-/// Finds `rust-explorer.exe` next to `rs-shell.exe`, else in its Program Files folder, else in topbar's folder.
-pub(crate) fn find_explorer(own_dir: &Path, program_files: &Path) -> Option<PathBuf> {
-    [
-        own_dir.join("rust-explorer.exe"),
-        program_files.join("rust-explorer").join("rust-explorer.exe"),
-        program_files.join("topbar").join("rust-explorer.exe"),
-    ]
-    .into_iter()
-    .find(|p| p.is_file())
+/// Finds `rust-explorer.exe` next to `rs-shell.exe`, else in its install folder, else in topbar's folder,
+/// trying each install base (per-user, then legacy Program Files) in turn.
+pub(crate) fn find_explorer(own_dir: &Path, bases: &[PathBuf]) -> Option<PathBuf> {
+    let own = own_dir.join("rust-explorer.exe");
+    if own.is_file() { return Some(own); }
+    bases.iter().flat_map(|b| [b.join(r"rust-explorer\rust-explorer.exe"), b.join(r"topbar\rust-explorer.exe")]).find(|p| p.is_file())
 }
 
 pub(crate) fn find_explorer_exe() -> Option<PathBuf> {
-    find_explorer(&dir(), &program_files())
+    find_explorer(&dir(), &winrust_common::install::bases())
 }
 
 pub(crate) fn bar_up() -> bool { unsafe { !FindWindowW(wide("topbar").as_ptr(), std::ptr::null()).is_null() } }

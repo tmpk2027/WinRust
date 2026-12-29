@@ -3,9 +3,10 @@
 
 use super::*;
 
-/// Our own tools installed by the launcher (photoview): the exe in Program Files, None when not installed.
+/// Our own tools installed by the launcher (photoview): per-user install, legacy Program Files
+/// still recognised; None when not installed.
 pub(super) fn tool(name: &str) -> Option<PathBuf> {
-    let p = PathBuf::from(env::var_os("ProgramFiles")?).join(name).join(format!("{name}.exe"));
+    let p = winrust_common::install::component_path(&format!(r"{name}\{name}.exe"));
     p.is_file().then_some(p)
 }
 

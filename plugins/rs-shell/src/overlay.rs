@@ -262,12 +262,18 @@ fn restore_and_exit<R>(replace: bool, restore_bar: impl FnOnce(), restore_shell:
 }
 
 /// Windows will not start a shell from a folder the user can write to (a boot from %LOCALAPPDATA% fell back to explorer),
-/// so the copy in Program Files is only a loader: it runs the real rs-shell from %LOCALAPPDATA%\plugin-launcher\bin, which
-/// can be updated without admin. true = the user-folder shell took over (the loader must not run the shell logic as well).
+/// so a legacy copy in Program Files is only a loader: it runs the real rs-shell from the per-user install
+/// (%LOCALAPPDATA%\Programs\rust-explorer, or the older %LOCALAPPDATA%\plugin-launcher\bin), which can be
+/// updated without admin. true = the user-folder shell took over (the loader must not run the shell logic as well).
 /// A missing copy or one that dies within 3 s (it started nothing yet) leaves false: the loader then does the job itself.
 pub(crate) fn bootstrap() -> bool {
     let Ok(base) = std::env::var("LOCALAPPDATA") else { return false };
-    let real = PathBuf::from(base).join(r"plugin-launcher\bin\rs-shell.exe");
+    let me0 = std::env::current_exe().and_then(|p| p.canonicalize()).ok();
+    // not component_path: that prefers this (legacy) copy's own base over the per-user one
+    let real = [winrust_common::install::user_base().join(r"rust-explorer\rs-shell.exe"),
+                PathBuf::from(base).join(r"plugin-launcher\bin\rs-shell.exe")]
+        .into_iter().find(|p| p.is_file() && p.canonicalize().ok() != me0)
+        .unwrap_or_else(|| PathBuf::from(r"rust-explorer\rs-shell.exe"));
     let me = std::env::current_exe().and_then(|p| p.canonicalize()).ok();
     let age = |p: &PathBuf| p.metadata().and_then(|m| m.modified()).ok();
     // an older user copy is a leftover (nothing writes there any more): the installed shell runs itself

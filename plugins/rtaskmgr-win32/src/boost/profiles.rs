@@ -1,6 +1,6 @@
 use crate::sys;
 use std::{fs, path::{Path, PathBuf}, ptr::null_mut, sync::Mutex};
-use super::{Id, program_data};
+use super::Id;
 
 static PROFILE_LOCK: Mutex<()> = Mutex::new(());
 
@@ -37,8 +37,14 @@ pub(super) const WORK_PROCS: &[ProcSpec] = &[
     ("gamebarftserver.exe", None),
 ];
 
+/// The profile undo file now lives with the other shared settings (%APPDATA%\WinRust, where topbar's
+/// eco loop reads it); the legacy %ProgramData% copy is only read, and only when admin-owned (below).
 fn profile_file() -> PathBuf {
-    program_data().join(r"WinRust\profile.txt")
+    winrust_common::install::data_dir().map(|d| d.join("profile.txt")).unwrap_or_else(legacy_profile_file)
+}
+
+fn legacy_profile_file() -> PathBuf {
+    winrust_common::install::legacy_data_dir().join("profile.txt")
 }
 
 /// Файл профиля: первая строка game/work, дальше `svc|<имя>` (остановлено нами) и `run|<команда>` (закрыто нами).
@@ -71,7 +77,7 @@ pub(super) fn profile_text(id: Id, svcs: &[&str], runs: &[String]) -> String {
     text
 }
 
-/// profile.txt лежит в ProgramData, где файл может создать любой, а мы по нему запускаем службы и программы от админа:
+/// Legacy profile.txt лежит в ProgramData, где файл может создать любой, а мы по нему запускаем службы и программы от админа:
 /// верим только файлу, которым владеет администратор или SYSTEM (так создаёт его повышенный диспетчер).
 pub(super) fn admin_owned(path: &Path) -> bool {
     use std::os::windows::ffi::OsStrExt;
@@ -97,17 +103,30 @@ fn read_profile_at(path: &Path, trusted: &impl Fn(&Path) -> bool) -> Option<(Id,
 }
 
 fn read_profile() -> Option<(Id, Vec<String>, Vec<String>)> {
-    read_profile_at(&profile_file(), &admin_owned)
+    // the per-user file sits behind the account's own ACL; the legacy one must be admin-owned
+    let (path, user) = profile_source();
+    read_profile_at(&path, &|p| user || admin_owned(p))
+}
+
+/// Where the active profile file is: the per-user copy when present, else the legacy one.
+fn profile_source() -> (PathBuf, bool) {
+    let user = profile_file();
+    if user.is_file() || user == legacy_profile_file() { (user, true) } else { (legacy_profile_file(), false) }
 }
 
 fn write_profile(text: &str) -> Result<(), String> {
     let f = profile_file();
-    // чужой файл перезаписывать нельзя: владелец остался бы прежним
-    if f.exists() && !admin_owned(&f) {
-        fs::remove_file(&f).map_err(|e| e.to_string())?;
+    if let Some(parent) = f.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     // the undo list: written again while services are already stopped, so the old one must survive a failed write
-    crate::store::replace(&f, text).map_err(|e| e.to_string())
+    crate::store::replace(&f, text).map_err(|e| e.to_string())?;
+    // the legacy copy must not resurrect the profile once the per-user file is gone
+    let legacy = legacy_profile_file();
+    if legacy != f && admin_owned(&legacy) {
+        let _ = fs::remove_file(&legacy);
+    }
+    Ok(())
 }
 
 pub(super) fn active_profile() -> Option<Id> {
@@ -231,7 +250,16 @@ pub(super) fn profile_off_with(
 }
 
 fn profile_off_inner(donors: &[u32]) -> Result<String, String> {
-    profile_off_with(&profile_file(), admin_owned, |s| sys::service_ctl(s, true), |r| launch_app(donors, r))
+    let (path, user) = profile_source();
+    let r = profile_off_with(&path, |p| user || admin_owned(p), |s| sys::service_ctl(s, true), |r| launch_app(donors, r));
+    if r.is_ok() {
+        // whichever copy was restored from, the other must not bring the profile back
+        let other = if user { legacy_profile_file() } else { profile_file() };
+        if other != path && (user && admin_owned(&other) || !user) {
+            let _ = fs::remove_file(&other);
+        }
+    }
+    r
 }
 
 pub(super) fn profile_off(donors: &[u32]) -> Result<String, String> {

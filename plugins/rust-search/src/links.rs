@@ -222,7 +222,7 @@ mod tests {
         reject(links + 12, 0, "a link without a name");
         reject(8 + 5 * 8, 3, "count");
         idx.lost = true;
-        let sh = Mutex::new(Shared { idx, jid: 1, usn: 2, saved: None });
+        let sh = Mutex::new(Shared { idx, jid: 1, usn: 2, saved: None, mode: Mode::Mft });
         save_with(&sh, |_| panic!("an index that lacks names was written")).unwrap();
     }
 
@@ -255,7 +255,7 @@ mod tests {
         let mut idx = Index::new();
         idx.insert(frn, 5, "stale");
         idx.doubt = vec![frn, frn];
-        let sh = Mutex::new(Shared { idx, jid: 0, usn: 0, saved: None });
+        let sh = Mutex::new(Shared { idx, jid: 0, usn: 0, saved: None, mode: Mode::Mft });
         resolve(root.as_raw_handle() as _, &sh);
         let g = lock(&sh);
         assert_eq!((g.idx.get((frn & REC_MASK) as u32), g.idx.doubt.len()), (Some(((sub & REC_MASK) as u32, "ссылка 0")), 0));
@@ -294,7 +294,7 @@ mod tests {
             eprintln!("round {round}: after: {} names, {} KB, {:?} more; in doubt {}, lost {}", idx.len(), memory(&idx) >> 10, t.elapsed(), idx.doubt.len(), idx.lost);
             ask(&idx, "after");
             if round == 1 { continue; }
-            let sh = Arc::new(Mutex::new(Shared { idx, jid: j.UsnJournalID, usn: j.NextUsn, saved: None }));
+            let sh = Arc::new(Mutex::new(Shared { idx, jid: j.UsnJournalID, usn: j.NextUsn, saved: None, mode: Mode::Mft }));
             let follower = sh.clone();
             thread::spawn(move || tail(drive, &follower));
             let within = |what: &str, ok: &dyn Fn(&Index) -> bool| {

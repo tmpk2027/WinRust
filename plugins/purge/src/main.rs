@@ -1,12 +1,28 @@
 // purge              show what would be removed (nothing is modified)
-// purge --apply      REMOVE it, for good (admin). There is no undo: only a log of what went is kept
+// purge --apply      REMOVE it, for good. There is no undo: only a log of what went is kept
+//                              (%LOCALAPPDATA%\WinRust\purge\removed.txt). A standard user removes only their
+//                              own installed apps first (no -AllUsers, no prompt); provisioned/all-users apps,
+//                              the telemetry tasks and system-level Edge then make the program re-run itself
+//                              elevated once (one UAC prompt) for the system part only. Same features as the
+//                              original, nothing dropped for a standard user.
 // purge --ask        list, then ask to type YES before removing (what the topbar menu starts, in its own window)
 // purge --onedrive   (with --apply) also uninstall OneDrive      purge --edge   (with --apply) also try to uninstall Edge
 //
-// What Tiny11 cuts out of the image, done on a running system: bundled Store apps (installed and provisioned, so new
-// users do not get them back) and the telemetry scheduled tasks. Never touched: the Store, Settings, the shell hosts,
-// runtimes and everything in PROTECTED. Reinstalling an app means Store or winget; deleted tasks do not come back.
-use std::{fs, io::Write, path::PathBuf, process::Command};
+// What Tiny11 cuts out of the image, done on a running system: bundled Store apps (installed and provisioned,
+// so new users do not get them back) and the telemetry scheduled tasks. Never touched: the Store,
+// Settings, the shell hosts, runtimes and everything in PROTECTED. Reinstalling an app means Store or winget;
+// deleted tasks do not come back.
+mod apply;
+mod elevate;
+mod scope;
+
+use apply::{apply, apply_system};
+use scope::{found, note_unelevated};
+#[cfg(test)]
+use scope::{legacy_log_dir, log_dir};
+#[cfg(test)]
+use scope::listing_script;
+use std::{fs, io::{Read, Write}, path::PathBuf, process::{Command, Stdio}, time::{Duration, Instant}};
 use winrust_common::{t, tf, tweaks::TELEMETRY_TASKS};
 
 /// Apps to remove: exact package names (case-insensitive), or publisher prefixes ending with '.' ("Disney.", "AmazonVideo.", "king.com.").
@@ -50,7 +66,7 @@ fn is_junk(name: &str) -> bool {
     })
 }
 
-enum Item {
+pub(crate) enum Item {
     Appx { full: String, name: String },
     Prov { pkg: String, name: String },
 }
@@ -59,15 +75,50 @@ fn resolve_program(prog: &str) -> String {
     winrust_common::launch::system_program(prog)
 }
 
-fn run(prog: &str, args: &[&str]) -> (bool, String) {
-    match Command::new(resolve_program(prog)).args(args).output() {
-        Ok(o) => (o.status.success(), String::from_utf8_lossy(&o.stdout).into_owned()),
-        Err(e) => (false, e.to_string()),
-    }
+/// Per-item output reaches the window (or the result file) at once.
+pub(crate) fn flush_out() {
+    let _ = std::io::stdout().flush();
 }
 
-fn ps(script: &str) -> (bool, String) {
-    run("powershell", &["-NoProfile", "-NonInteractive", "-Command", script])
+/// Runs a helper with a hard timeout: a hung PowerShell/schtasks/setup is
+/// killed and reported as failed for that item instead of freezing the run.
+/// Stdout is drained on a thread so a chatty helper cannot deadlock us.
+pub(crate) fn run(prog: &str, args: &[&str], secs: u64) -> (bool, String) {
+    let mut child = match Command::new(resolve_program(prog))
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()
+    {
+        Ok(c) => c,
+        Err(e) => return (false, e.to_string()),
+    };
+    let mut pipe = child.stdout.take().unwrap();
+    let reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = pipe.read_to_end(&mut buf);
+        buf
+    });
+    let deadline = Instant::now() + Duration::from_secs(secs);
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                eprintln!("{}", tf!("ОШИБКА  {prog}: превышено время ожидания ({secs} с), процесс остановлен", "FAILED  {prog}: timed out after {secs} s, process stopped", ja: "失敗  {prog}: {secs} 秒でタイムアウト、プロセスを停止しました", pt: "FALHOU  {prog}: tempo esgotado após {secs} s, processo parado", zh: "失败  {prog}：超时（{secs} 秒），已停止该进程", es: "FALLÓ  {prog}: tiempo agotado tras {secs} s, proceso detenido", de: "FEHLER  {prog}: Zeitüberschreitung nach {secs} s, Prozess gestoppt", fr: "ÉCHEC  {prog} : délai dépassé après {secs} s, processus arrêté", tr: "BAŞARISIZ  {prog}: {secs} sn sonra zaman aşımı, işlem durduruldu", tw: "失敗  {prog}：逾時（{secs} 秒），已停止該處理程序", ko: "실패  {prog}: {secs}초 후 시간 초과, 프로세스 중지됨", uk: "ПОМИЛКА  {prog}: перевищено час очікування ({secs} с), процес зупинено"));
+                break None;
+            }
+            Err(_) => break None,
+        }
+    };
+    let out = reader.join().unwrap_or_default();
+    (status.is_some_and(|s| s.success()), String::from_utf8_lossy(&out).into_owned())
+}
+
+pub(crate) fn ps(script: &str, secs: u64) -> (bool, String) {
+    run("powershell", &["-NoProfile", "-NonInteractive", "-Command", script], secs)
 }
 
 /// `appx|FullName|Name|NonRemovable` and `prov|PackageName|DisplayName` lines of the listing script.
@@ -88,16 +139,8 @@ fn parse(out: &str) -> Vec<Item> {
     v
 }
 
-fn found() -> Result<Vec<Item>, String> {
-    let (ok, out) = ps(r#"Get-AppxPackage -AllUsers | ForEach-Object { "appx|$($_.PackageFullName)|$($_.Name)|$($_.NonRemovable)" }; Get-AppxProvisionedPackage -Online | ForEach-Object { "prov|$($_.PackageName)|$($_.DisplayName)" }"#);
-    if !ok && out.trim().is_empty() {
-        return Err(t!("не удалось получить список приложений (нужны права администратора)", "cannot list apps (run as administrator)", ja: "アプリの一覧を取得できません (管理者として実行してください)", pt: "não foi possível listar os aplicativos (execute como administrador)", zh: "无法列出应用（请以管理员身份运行）", es: "no se pueden listar las aplicaciones (ejecuta como administrador)", de: "Apps können nicht aufgelistet werden (als Administrator ausführen)", fr: "impossible de lister les applications (exécutez en tant qu’administrateur)", tr: "uygulamalar listelenemedi (yönetici olarak aç)", tw: "無法列出應用程式（請以系統管理員身分執行）", uk: "не вдалося отримати список програм (потрібні права адміністратора)").into());
-    }
-    Ok(parse(&out))
-}
-
-fn task_exists(t: &str) -> bool {
-    run("schtasks.exe", &["/Query", "/TN", t]).0
+pub(crate) fn task_exists(t: &str) -> bool {
+    run("schtasks.exe", &["/Query", "/TN", t], 30).0
 }
 
 /// `%ProgramFiles(x86)%` as Windows reports it, not as the launcher environment says.
@@ -118,7 +161,7 @@ fn onedrive_candidates() -> [PathBuf; 2] {
     [root.join("SysWOW64").join("OneDriveSetup.exe"), root.join("System32").join("OneDriveSetup.exe")]
 }
 
-fn onedrive_setup() -> Option<PathBuf> {
+pub(crate) fn onedrive_setup() -> Option<PathBuf> {
     onedrive_candidates().into_iter().find(|p| p.is_file())
 }
 
@@ -126,7 +169,7 @@ fn edge_base_dir() -> PathBuf {
     PathBuf::from(program_files_x86_dir()).join(r"Microsoft\Edge\Application")
 }
 
-fn edge_setup() -> Option<PathBuf> {
+pub(crate) fn edge_setup() -> Option<PathBuf> {
     newest(fs::read_dir(edge_base_dir()).ok()?.flatten().map(|e| e.path()).filter(|d| d.join(r"Installer\setup.exe").is_file())).map(|d| d.join(r"Installer\setup.exe"))
 }
 
@@ -135,13 +178,19 @@ fn newest(dirs: impl Iterator<Item = PathBuf>) -> Option<PathBuf> {
     dirs.max_by_key(|d| d.file_name().and_then(|n| winrust_common::install::parse_ver(&n.to_string_lossy())))
 }
 
-fn log_dir() -> PathBuf {
-    PathBuf::from(winrust_common::launch::program_data_dir()).join("winrust-purge")
-}
-
 fn plan(od: bool, edge: bool) {
+    let admin = winrust_common::proc::elevated();
+    // Slow enumeration (Appx listing, task queries, setup search) runs in the
+    // background; the actionable per-user list is printed as soon as it lands.
+    let found_thread = std::thread::spawn(move || found(admin));
+    let tasks_thread = std::thread::spawn(|| TELEMETRY_TASKS.iter().filter(|t| task_exists(t)).copied().collect::<Vec<_>>());
+    let od_thread = od.then(|| std::thread::spawn(onedrive_setup));
+    let edge_thread = edge.then(|| std::thread::spawn(edge_setup));
     println!("{}", t!("Пробный прогон: ничего не удаляется. --apply УДАЛЯЕТ НАВСЕГДА (отмены нет).\n", "Dry run: nothing is removed. --apply REMOVES it FOR GOOD (no undo).\n", ja: "確認のみ: 何も削除されません。--apply で完全に削除されます (元に戻せません)。\n", pt: "Simulação: nada é removido. --apply REMOVE DEFINITIVAMENTE (não há como desfazer).\n", zh: "试运行：不会移除任何内容。--apply 会永久移除（无法撤销）。\n", es: "Simulación: no se quita nada. --apply lo QUITA PARA SIEMPRE (sin deshacer).\n", de: "Testlauf: Es wird nichts entfernt. --apply ENTFERNT ES DAUERHAFT (kein Rückgängigmachen).\n", fr: "Simulation : rien n’est supprimé. --apply SUPPRIME DÉFINITIVEMENT (sans possibilité d’annulation).\n", tr: "Deneme: hiçbir şey kaldırılmaz. --apply uygulamaları KALICI OLARAK SİLER (geri alınamaz).\n", tw: "試執行：不會移除任何項目。--apply 將永久移除（無法復原）。\n", uk: "Пробний прогін: нічого не видаляється. --apply ВИДАЛЯЄ НАЗАВЖДИ (скасувати неможливо).\n"));
-    match found() {
+    if !admin {
+        note_unelevated();
+    }
+    match found_thread.join().unwrap_or_else(|_| Err("listing".into())) {
         Ok(items) => {
             for i in &items {
                 match i {
@@ -153,64 +202,53 @@ fn plan(od: bool, edge: bool) {
         }
         Err(e) => println!("  {e}"),
     }
-    for t in TELEMETRY_TASKS.iter().filter(|t| task_exists(t)) {
-        println!("{}", tf!("  задача             {t}", "  task               {t}", ja: "  タスク             {t}", pt: "  tarefa             {t}", zh: "  任务               {t}", es: "  tarea              {t}", de: "  Aufgabe               {t}", fr: "  tâche              {t}", tr: "  görev                 {t}", tw: "  排程工作            {t}", uk: "  завдання           {t}"));
+    flush_out();
+    let tasks: Vec<_> = tasks_thread.join().unwrap_or_default();
+    if admin {
+        for t in &tasks {
+            println!("{}", tf!("  задача             {t}", "  task               {t}", ja: "  タスク             {t}", pt: "  tarefa             {t}", zh: "  任务               {t}", es: "  tarea              {t}", de: "  Aufgabe               {t}", fr: "  tâche              {t}", tr: "  görev                 {t}", tw: "  排程工作            {t}", uk: "  завдання           {t}"));
+        }
+    } else if !tasks.is_empty() {
+        println!("{}", tf!("  задачи телеметрии  {} (системный пункт: при применении один запрос подтверждения администратора)", "  telemetry tasks    {} (system item: applying asks once for administrator confirmation)", ja: "  テレメトリ タスク  {} (システム項目: 適用時に管理者確認が一度表示されます)", pt: "  tarefas telemetria {} (item de sistema: aplicar pede uma confirmação de administrador)", zh: "  遥测任务           {}（系统项：应用时会弹出一次管理员确认）", es: "  tareas telemetría  {} (elemento de sistema: al aplicar se pide una confirmación de administrador)", de: "  Telemetrie-Aufg.   {} (Systemeintrag: beim Anwenden eine Administratorbestätigung)", fr: "  tâches télémétrie  {} (élément système : l’application demande une confirmation d’administrateur)", tr: "  telemetri görevleri {} (sistem öğesi: uygularken bir kez yönetici onayı istenecek)", tw: "  遙測工作           {}（系統項目：套用時會彈出一次系統管理員確認）", ko: "  원격 측정 작업     {} (시스템 항목: 적용 시 관리자 확인을 한 번 요청)", uk: "  завдання телеметрії {} (системний пункт: під час застосування один запит підтвердження адміністратора)", tasks.len()));
     }
     if od {
-        println!("{}", tf!("  OneDrive           {}", "  OneDrive           {}", ja: "  OneDrive           {}", pt: "  OneDrive           {}", zh: "  OneDrive           {}", es: "  OneDrive           {}", de: "  OneDrive              {}", tr: "  OneDrive             {}", tw: "  OneDrive            {}", uk: "  OneDrive           {}", onedrive_setup().map_or(t!("не найден", "not present", ja: "見つかりません", pt: "não encontrado", zh: "未安装", es: "no existe", de: "nicht vorhanden", fr: "absent", tr: "mevcut değil", tw: "未安裝", uk: "не знайдено").to_string(), |p| p.display().to_string())));
+        println!("{}", tf!("  OneDrive           {}", "  OneDrive           {}", ja: "  OneDrive           {}", pt: "  OneDrive           {}", zh: "  OneDrive           {}", es: "  OneDrive           {}", de: "  OneDrive              {}", tr: "  OneDrive             {}", tw: "  OneDrive            {}", uk: "  OneDrive           {}", od_thread.and_then(|h| h.join().ok()).flatten().map_or(t!("не найден", "not present", ja: "見つかりません", pt: "não encontrado", zh: "未安装", es: "no existe", de: "nicht vorhanden", fr: "absent", tr: "mevcut değil", tw: "未安裝", uk: "не знайдено").to_string(), |p| p.display().to_string())));
     }
-    if edge {
-        println!("{}", tf!("  Edge               {}", "  Edge               {}", ja: "  Edge               {}", pt: "  Edge               {}", zh: "  Edge               {}", es: "  Edge               {}", de: "  Edge                  {}", tr: "  Edge                 {}", tw: "  Edge                {}", uk: "  Edge               {}", edge_setup().map_or(t!("не найден", "not present", ja: "見つかりません", pt: "não encontrado", zh: "未安装", es: "no existe", de: "nicht vorhanden", fr: "absent", tr: "mevcut değil", tw: "未安裝", uk: "не знайдено").to_string(), |p| p.display().to_string())));
+    if edge && !admin {
+        println!("{}", t!("  Edge               системный пункт: при применении один запрос подтверждения администратора", "  Edge               system item: applying asks once for administrator confirmation", ja: "  Edge               システム項目: 適用時に管理者確認が一度表示されます", pt: "  Edge               item de sistema: aplicar pede uma confirmação de administrador", zh: "  Edge               系统项：应用时会弹出一次管理员确认", es: "  Edge               elemento de sistema: al aplicar se pide una confirmación de administrador", de: "  Edge               Systemeintrag: beim Anwenden eine Administratorbestätigung", fr: "  Edge               élément système : l’application demande une confirmation d’administrateur", tr: "  Edge               sistem öğesi: uygularken bir kez yönetici onayı istenecek", tw: "  Edge               系統項目：套用時會彈出一次系統管理員確認", ko: "  Edge               시스템 항목: 적용 시 관리자 확인을 한 번 요청", uk: "  Edge               системний пункт: під час застосування один запит підтвердження адміністратора"));
+    } else if edge {
+        println!("{}", tf!("  Edge               {}", "  Edge               {}", ja: "  Edge               {}", pt: "  Edge               {}", zh: "  Edge               {}", es: "  Edge               {}", de: "  Edge                  {}", fr: "  Edge                {}", tr: "  Edge                 {}", tw: "  Edge                {}", uk: "  Edge               {}", edge_thread.and_then(|h| h.join().ok()).flatten().map_or(t!("не найден", "not present", ja: "見つかりません", pt: "não encontrado", zh: "未安装", es: "no existe", de: "nicht vorhanden", fr: "absent", tr: "mevcut değil", tw: "未安裝", uk: "не знайдено").to_string(), |p| p.display().to_string())));
     }
-}
-
-fn apply(od: bool, edge: bool) -> Result<(), String> {
-    let dir = log_dir();
-    fs::create_dir_all(&dir).map_err(|e| tf!("{0}: {1} (нужны права администратора)", "{0}: {1} (run as admin)", ja: "{0}: {1} (管理者として実行してください)", pt: "{0}: {1} (execute como admin)", zh: "{0}: {1}（请以管理员身份运行）", es: "{0}: {1} (ejecuta como administrador)", de: "{0}: {1} (als Administrator ausführen)", fr: "{0} : {1} (exécutez en tant qu’administrateur)", tr: "{0}: {1} (yönetici olarak aç)", tw: "{0}: {1}（請以系統管理員身分執行）", uk: "{0}: {1} (потрібні права адміністратора)", dir.display(), e))?;
-    let mut log = fs::OpenOptions::new().create(true).append(true).open(dir.join("removed.txt")).map_err(|e| e.to_string())?;
-    let mut failed = 0;
-    let mut did = |what: String, ok: bool| {
-        println!("{}  {what}", if ok { t!("удалено", "removed", ja: "削除しました", pt: "removido", zh: "已移除", es: "quitado", de: "entfernt", fr: "supprimé", tr: "kaldırıldı", tw: "已移除", uk: "видалено") } else { t!("ОШИБКА ", "FAILED ", ja: "失敗   ", pt: "FALHOU ", zh: "失败   ", es: "FALLÓ", de: "FEHLER ", fr: "ÉCHEC ", tr: "BAŞARISIZ ", tw: "失敗   ", uk: "ПОМИЛКА ") });
-        if ok {
-            let _ = writeln!(log, "{what}");
-        } else {
-            failed += 1;
-        }
-    };
-    for i in found()? {
-        match i {
-            Item::Appx { full, name } => did(tf!("приложение {name}", "app {name}", ja: "アプリ {name}", pt: "app {name}", zh: "应用 {name}", es: "aplicación {name}", de: "App {name}", fr: "application {name}", tr: "uygulama {name}", tw: "應用程式 {name}", uk: "програма {name}"), ps(&format!("Remove-AppxPackage -Package '{full}' -AllUsers -ErrorAction Stop")).0),
-            Item::Prov { pkg, name } => did(tf!("подготовлено {name}", "provisioned {name}", ja: "プロビジョニング {name}", pt: "provisionado {name}", zh: "预置应用 {name}", es: "en imagen {name}", de: "bereitgestellt {name}", fr: "application préinstallée {name}", tr: "ön yüklü {name}", tw: "預載應用程式 {name}", uk: "підготовлено {name}"), ps(&format!("Remove-AppxProvisionedPackage -Online -PackageName '{pkg}' -ErrorAction Stop")).0),
-        }
-    }
-    for t in TELEMETRY_TASKS.iter().filter(|t| task_exists(t)) {
-        did(tf!("задача {t}", "task {t}", ja: "タスク {t}", pt: "tarefa {t}", zh: "任务 {t}", es: "tarea {t}", de: "Aufgabe {t}", fr: "tâche {t}", tr: "görev {t}", tw: "排程工作 {t}", uk: "завдання {t}"), run("schtasks.exe", &["/Delete", "/TN", t, "/F"]).0);
-    }
-    if od {
-        let _ = run("taskkill", &["/f", "/im", "OneDrive.exe"]);
-        match onedrive_setup() {
-            Some(p) => did("OneDrive".into(), run(&p.display().to_string(), &["/uninstall"]).0),
-            None => println!("{}", t!("пропуск  OneDrive: не найден", "skip     OneDrive: not present", ja: "スキップ OneDrive: 見つかりません", pt: "pular    OneDrive: não encontrado", zh: "跳过     OneDrive：未安装", es: "omite    OneDrive: no existe", de: "überspr. OneDrive: nicht vorhanden", fr: "ignoré     OneDrive : absent", tr: "atla     OneDrive: mevcut değil", tw: "略過     OneDrive：未安裝", uk: "пропуск  OneDrive: не знайдено")),
-        }
-    }
-    if edge {
-        match edge_setup() {
-            // Windows only lets Edge go outside the EU when this value exists
-            Some(p) => {
-                let _ = run("reg", &["add", r"HKLM\SOFTWARE\Microsoft\EdgeUpdateDev", "/v", "AllowUninstall", "/t", "REG_SZ", "/d", "", "/f"]);
-                did(t!("Edge (по возможности, Windows может отказать)", "Edge (best effort, Windows may refuse)", ja: "Edge (可能な範囲で。Windows が拒否することがあります)", pt: "Edge (melhor esforço, o Windows pode recusar)", zh: "Edge（尽力而为，Windows 可能会拒绝）", es: "Edge (con lo que se pueda, Windows puede negarse)", de: "Edge (nach Möglichkeit, Windows kann es verweigern)", fr: "Edge (dans la mesure du possible, Windows peut refuser)", tr: "Edge (mümkünse kaldırılır, Windows reddedebilir)", tw: "Edge（盡力嘗試，Windows 可能會拒絕）", uk: "Edge (за можливості, Windows може відмовити)").into(), run(&p.display().to_string(), &["--uninstall", "--system-level", "--verbose-logging", "--force-uninstall"]).0)
-            }
-            None => println!("{}", t!("пропуск  Edge: не найден", "skip     Edge: not present", ja: "スキップ Edge: 見つかりません", pt: "pular    Edge: não encontrado", zh: "跳过     Edge：未安装", es: "omite    Edge: no existe", de: "überspr. Edge: nicht vorhanden", fr: "ignoré     Edge : absent", tr: "atla     Edge: mevcut değil", tw: "略過     Edge：未安裝", uk: "пропуск  Edge: не знайдено")),
-        }
-    }
-    println!("{}", tf!("\nОтменить это нельзя. Журнал удалённого: {}", "\nThis cannot be undone. A log of what was removed: {}", ja: "\nこの操作は元に戻せません。削除したもののログ: {}", pt: "\nIsto não pode ser desfeito. Registro do que foi removido: {}", zh: "\n此操作无法撤销。已移除内容的日志：{}", es: "\nEsto no se puede deshacer. Registro de lo que se quitó: {}", de: "\nDas lässt sich nicht rückgängig machen. Protokoll der entfernten Elemente: {}", fr: "\nCette opération est irréversible. Journal des éléments supprimés : {}", tr: "\nBu işlem geri alınamaz. Kaldırılanların günlüğü: {}", tw: "\n此操作無法復原。已移除項目的記錄檔：{}", uk: "\nСкасувати це не можна. Журнал видаленого: {}", dir.join("removed.txt").display()));
-    if failed > 0 { Err(tf!("не удалось выполнить: {} (нужны права администратора)", "{} item(s) failed (run as administrator)", ja: "{} 件失敗しました (管理者として実行してください)", pt: "{} item(ns) falharam (execute como administrador)", zh: "{} 项失败（请以管理员身份运行）", es: "fallaron {} elemento(s) (ejecuta como administrador)", de: "{} Element(e) fehlgeschlagen (als Administrator ausführen)", fr: "{} élément(s) en échec (exécutez en tant qu’administrateur)", tr: "{} öğe başarısız (yönetici olarak aç)", tw: "{} 個項目失敗（請以系統管理員身分執行）", uk: "не вдалося виконати: {} (потрібні права адміністратора)", failed)) } else { Ok(()) }
 }
 
 fn main() {
+    let raw: Vec<String> = winrust_common::launch::args().skip(1).collect();
+    // Internal flags of the elevated re-run (not part of the public CLI).
+    let (mut sid, mut result_file) = (None, None);
+    let mut a: Vec<String> = vec![];
+    let mut it = raw.into_iter();
+    while let Some(x) = it.next() {
+        match x.as_str() {
+            "--sid" => sid = it.next(),
+            "--result-file" => result_file = it.next().map(PathBuf::from),
+            _ => a.push(x),
+        }
+    }
+    if let Err(e) = elevate::child_setup(sid.as_deref(), result_file.as_deref()) {
+        eprintln!("{e}");
+        std::process::exit(2);
+    }
     winrust_common::utf8_console();
-    let a: Vec<String> = winrust_common::launch::args().skip(1).collect();
     let has = |f: &str| a.iter().any(|x| x == f);
+    if has("--apply-system") {
+        let r = apply_system(has("--edge"));
+        elevate::child_verdict(result_file.as_deref(), r.is_ok());
+        if let Err(e) = r {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+        return;
+    }
     let r = if has("--ask") {
         plan(has("--onedrive"), has("--edge"));
         print!("{}", t!("
@@ -261,6 +299,14 @@ mod tests {
         for n in ["Microsoft.WindowsStore", "windows.immersivecontrolpanel", "Microsoft.Windows.ShellExperienceHost", "Microsoft.Windows.StartMenuExperienceHost", "Microsoft.WindowsCalculator", "Microsoft.XboxIdentityProvider", "MicrosoftWindows.Client.CBS", "Microsoft.VCLibs.140.00", "Microsoft.Windows.Photos", "Facebook.Muse", "Contoso.NetflixRemote.Pro"] {
             assert!(!is_junk(n), "{n}");
         }
+    }
+
+    #[test]
+    fn unelevated_listing_asks_only_for_the_current_user() {
+        let user = listing_script(false);
+        assert!(!user.contains("-AllUsers") && !user.contains("Provisioned"), "{user}");
+        let admin = listing_script(true);
+        assert!(admin.contains("-AllUsers") && admin.contains("Get-AppxProvisionedPackage"), "{admin}");
     }
 
     #[test]
@@ -356,7 +402,7 @@ mod tests {
 
         let log = log_dir();
         assert!(!log.to_string_lossy().to_ascii_lowercase().starts_with(&bogus_data.to_ascii_lowercase()));
-        assert!(log.parent().is_some_and(|p| p.is_dir()), "{}", log.display());
-        assert!(log.to_string_lossy().to_ascii_lowercase().ends_with(r"\winrust-purge"), "{}", log.display());
+        assert!(log.to_string_lossy().to_ascii_lowercase().ends_with(r"\winrust\purge"), "{}", log.display());
+        assert!(legacy_log_dir().to_string_lossy().to_ascii_lowercase().ends_with(r"\winrust-purge"));
     }
 }

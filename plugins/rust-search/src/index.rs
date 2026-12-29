@@ -36,6 +36,7 @@ pub(crate) struct Index {
     pub(crate) doubt: Vec<u64>, // file references whose names changed in a way the journal does not tell: read again by `resolve`
     pub(crate) lost: bool,     // some names are missing for good (no room, or the links could not be read): never written to disk
     pub(crate) current: bool,  // the journal is read up to its end
+    pub(crate) limited: bool,  // built by walking folders (no MFT/USN rights): may miss unreadable folders and go stale between refreshes
 }
 
 /// Slots from here on are `links`, those below are record numbers.
@@ -60,7 +61,7 @@ impl Index {
 
     /// Whether every name on the drive is in here, up to what happened in the last moment.
     pub(crate) fn complete(&self) -> bool {
-        self.current && !self.lost && self.doubt.is_empty()
+        self.current && !self.lost && !self.limited && self.doubt.is_empty()
     }
 
     /// The only name of a file: it takes the place of all it had.

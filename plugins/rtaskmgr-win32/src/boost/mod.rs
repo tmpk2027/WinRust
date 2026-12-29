@@ -105,26 +105,39 @@ pub fn take_done() -> Vec<String> {
     std::mem::take(&mut *DONE.lock().unwrap())
 }
 
-fn program_files() -> PathBuf {
-    PathBuf::from(std::env::var_os("ProgramFiles").unwrap_or_else(|| r"C:\Program Files".into()))
-}
-
-pub(super) fn program_data() -> PathBuf {
-    PathBuf::from(std::env::var_os("ProgramData").unwrap_or_else(|| r"C:\ProgramData".into()))
+/// Disk probes behind `state()` (rebuilt on every model refresh): cached 1 s, so a change still shows at once.
+fn cached_probe(key: &str, probe: impl FnOnce() -> bool) -> bool {
+    static CACHE: Mutex<Vec<(String, std::time::Instant, bool)>> = Mutex::new(Vec::new());
+    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(hit) = cache.iter().find(|(k, at, _)| k == key && at.elapsed() < std::time::Duration::from_secs(1)) {
+        return hit.2;
+    }
+    let on = probe();
+    cache.retain(|(k, ..)| k != key);
+    cache.push((key.to_string(), std::time::Instant::now(), on));
+    on
 }
 
 fn topbar_installed() -> bool {
-    program_files().join(r"topbar\topbar.exe").is_file()
+    cached_probe("topbar", || winrust_common::install::component_path(r"topbar\topbar.exe").is_file())
 }
 
-/// debloat.exe: установленный плагин или копия рядом с диспетчером (её кладёт установщик).
+/// debloat.exe: установленный плагин (per-user, legacy Program Files тоже) или копия рядом с диспетчером.
 fn debloat_exe() -> Option<PathBuf> {
     let near = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("debloat.exe")));
-    [Some(program_files().join(r"debloat\debloat.exe")), near].into_iter().flatten().find(|p| p.is_file())
+    [Some(winrust_common::install::component_path(r"debloat\debloat.exe")), near].into_iter().flatten().find(|p| p.is_file())
 }
 
+/// debloat's undo file: the per-user data folders, with the legacy %ProgramData% copy still read.
 fn debloat_applied(group: &str) -> bool {
-    program_data().join("winrust-debloat").join(format!("undo-{group}.txt")).is_file()
+    cached_probe(&format!("debloat-{group}"), || debloat_applied_fresh(group))
+}
+
+fn debloat_applied_fresh(group: &str) -> bool {
+    let name = format!("undo-{group}.txt");
+    let legacy = PathBuf::from(winrust_common::launch::program_data_dir()).join("winrust-debloat").join(&name);
+    [winrust_common::install::data_dir(), winrust_common::install::local_data_dir()].into_iter().flatten()
+        .any(|d| d.join("winrust-debloat").join(&name).is_file()) || legacy.is_file()
 }
 
 fn is_profile(id: Id) -> bool {
@@ -213,7 +226,7 @@ fn run(id: Id, on: bool, donors: &[u32]) -> Result<String, String> {
             Ok(tf!("освобождено {}", "{} freed", ja: "{} 解放", pt: "{} liberados", zh: "已释放 {}", es: "{} liberados", de: "{} freigegeben", fr: "{} libérés", tr: "{} boşaltıldı", tw: "已釋放 {}", uk: "звільнено {}", crate::ui::fmt_mem(freed)))
         }
         Id::MemAuto => {
-            let f = winrust_common::mem::auto_file().ok_or("ProgramData?")?;
+            let f = winrust_common::mem::auto_file().ok_or("APPDATA?")?;
             if on {
                 fs::create_dir_all(f.parent().unwrap()).and_then(|_| fs::write(&f, "1")).map_err(|e| e.to_string())?;
                 Ok(t!("включено (работает, пока запущена панель)", "on (works while the bar runs)", ja: "オン (バーの実行中に動作)", pt: "ligado (funciona enquanto a barra estiver em execução)", zh: "开（仅在 topbar 运行时有效）", es: "activado (funciona mientras la barra esté en marcha)", de: "an (wirkt, solange die Leiste läuft)", fr: "activé (fonctionne tant que la barre est active)", tr: "açık (çubuk çalışırken etkili)", tw: "開啟（於 topbar 執行期間生效）", uk: "увімкнено (працює, поки запущена панель)").into())

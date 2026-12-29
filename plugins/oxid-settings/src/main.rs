@@ -1,6 +1,6 @@
 //! Oxid's settings: a Liquid Glass dock for WinRust. Drawn with rust-glass over the user's wallpaper.
 //!
-//! Every change is written at once to %ProgramData%\WinRust (glass.txt, icon-size.txt and the accent in colors.txt);
+//! Every change is written at once to %APPDATA%\WinRust (glass.txt, icon-size.txt and the accent in colors.txt);
 //! the bar re-reads those files every second and repaints, so the dock changes while the slider moves.
 //!
 //!   oxid-settings --welcome             opens on the welcome page (the bar does this once, after a first install)

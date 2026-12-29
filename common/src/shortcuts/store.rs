@@ -20,8 +20,7 @@ pub fn file() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("WINRUST_SHORTCUTS") {
         return Some(p.into());
     }
-    let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(crate::launch::program_data_dir()));
-    Some(base.join("WinRust").join("shortcuts.txt"))
+    crate::install::migrate_data_file("shortcuts.txt")
 }
 
 fn legacy_launcher_file() -> Option<PathBuf> {
@@ -178,7 +177,7 @@ pub fn current_mods() -> u32 {
 
 /// rust-shortcuts.exe: where the installer puts it, else next to this program (a development build).
 pub fn tool_exe() -> Option<PathBuf> {
-    let installed = PathBuf::from(crate::launch::program_files_dir()).join(r"rust-shortcuts\rust-shortcuts.exe");
+    let installed = crate::install::component_path(r"rust-shortcuts\rust-shortcuts.exe");
     let beside = std::env::current_exe().ok().map(|e| e.with_file_name("rust-shortcuts.exe"));
     [Some(installed), beside].into_iter().flatten().find(|p| p.is_file())
 }

@@ -19,7 +19,7 @@ mod paths;
 mod session;
 
 pub use job::leave_job;
-pub use paths::{desktop_dir, downloads_dir, file_command_lines, is_program, program_data_dir, program_files_dir, program_files_x86_dir, system32_dir, system_program, syswow64_dir, windows_dir};
+pub use paths::{desktop_dir, downloads_dir, file_command_lines, is_program, local_app_data_dir, program_data_dir, program_files_dir, program_files_x86_dir, roaming_app_data_dir, system32_dir, system_program, syswow64_dir, windows_dir};
 pub use session::has_session_user_token;
 
 use paths::{args_cmdline, cpl_target, exe_target, explorer_select_arg, ext_of, line_params, quoted_arg, script_line, shortcut_line};
@@ -276,11 +276,16 @@ pub fn url(target: &str) -> bool {
 }
 
 /// `ShellExecuteW("open", file, args)`: true when the shell started it.
-fn shell_execute_args(file: &str, args: &str) -> bool {
+fn shell_execute_args(file: &str, args: &str) -> bool { shell_execute_verb("open", file, args) }
+
+/// Starts `exe` elevated through one UAC prompt (the user asked for a system-wide part); false when declined.
+pub fn elevated_args(exe: &Path, args: &[&str]) -> bool { shell_execute_verb("runas", &exe.to_string_lossy(), &args.join(" ")) }
+
+fn shell_execute_verb(verb: &str, file: &str, args: &str) -> bool {
     use std::ptr::{null, null_mut};
     use windows_sys::Win32::{UI::Shell::ShellExecuteW, UI::WindowsAndMessaging::SW_SHOWNORMAL};
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    let (verb, file_w, args_w) = (wide("open"), wide(file), wide(args));
+    let (verb, file_w, args_w) = (wide(verb), wide(file), wide(args));
     unsafe { ShellExecuteW(null_mut(), verb.as_ptr(), file_w.as_ptr(), if args.is_empty() { null() } else { args_w.as_ptr() }, null(), SW_SHOWNORMAL) as isize > 32 }
 }
 

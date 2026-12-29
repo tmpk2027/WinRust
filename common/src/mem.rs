@@ -96,14 +96,14 @@ pub fn should_purge(l: Lists, total: u64) -> bool {
 
 /// The switch file of the auto purge (rtaskmgr's Speed page writes it, topbar's thread acts on it).
 pub fn auto_file() -> Option<PathBuf> {
-    Some(PathBuf::from(crate::launch::program_data_dir()).join(r"WinRust\autopurge.txt"))
+    crate::install::migrate_data_file("autopurge.txt")
 }
 
 pub fn auto_on() -> bool {
     auto_file().is_some_and(|f| f.is_file())
 }
 
-/// Endless loop for a resident elevated program (topbar): every 10 s, while the switch file exists, purges when `should_purge`,
+/// Endless loop for a resident program (topbar): every 10 s, while the switch file exists, purges when `should_purge`,
 /// at most once a minute.
 pub fn auto_loop() {
     let total = total_ram();

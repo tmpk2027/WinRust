@@ -129,6 +129,20 @@ pub fn program_data_dir() -> String {
     DIR.get_or_init(|| known_folder(&FOLDERID_ProgramData, r"C:\ProgramData")).clone()
 }
 
+/// `%LOCALAPPDATA%` as Windows reports it for this process's user.
+pub fn local_app_data_dir() -> Option<String> {
+    use windows_sys::Win32::UI::Shell::FOLDERID_LocalAppData;
+    static DIR: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| known_folder_opt(&FOLDERID_LocalAppData)).clone()
+}
+
+/// `%APPDATA%` (roaming) as Windows reports it for this process's user.
+pub fn roaming_app_data_dir() -> Option<String> {
+    use windows_sys::Win32::UI::Shell::FOLDERID_RoamingAppData;
+    static DIR: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| known_folder_opt(&FOLDERID_RoamingAppData)).clone()
+}
+
 /// The user's Desktop folder, also when it was moved: OneDrive's backup moves it to `OneDrive\Desktop`. Empty: unknown.
 pub fn desktop_dir() -> String { known_folder(&windows_sys::Win32::UI::Shell::FOLDERID_Desktop, "") }
 

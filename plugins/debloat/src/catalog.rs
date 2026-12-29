@@ -144,6 +144,26 @@ impl Group {
             _ => return None,
         })
     }
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Group::Base => "base",
+            Group::Updaters => "updaters",
+            Group::Defender => "defender",
+            Group::Ntfs => "ntfs",
+            Group::Dns => "dns",
+            Group::Background => "background",
+            Group::Vbs => "vbs",
+        }
+    }
+    /// Per-user (HKCU) items a standard user can apply and undo alone.
+    pub(crate) fn has_user_items(self) -> bool {
+        matches!(self, Group::Base | Group::Background)
+    }
+    /// System items (services, HKLM, tasks, hosts, Defender): only an
+    /// elevated re-run (one UAC prompt) applies or undoes them. Every group has some.
+    pub(crate) fn has_system_items(self) -> bool {
+        true
+    }
     pub(crate) fn file(self) -> &'static str {
         match self {
             Group::Base => "undo.txt",

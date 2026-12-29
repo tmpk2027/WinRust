@@ -20,7 +20,8 @@ pub(crate) fn hex(c: u32) -> Color {
 }
 
 fn colors_path() -> Option<std::path::PathBuf> {
-    std::env::var_os("ProgramData").map(|p| std::path::PathBuf::from(p).join("WinRust").join("colors.txt"))
+    static PATH: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
+    PATH.get_or_init(|| winrust_common::install::migrate_data_file("colors.txt")).clone()
 }
 
 /// The accent now in colors.txt, if one is set.

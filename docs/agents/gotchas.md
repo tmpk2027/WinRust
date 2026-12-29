@@ -10,12 +10,12 @@ HKLM is real.
 
 - Start the installer (`install`, `update`) through `explorer.exe` (a shortcut, or `explorer.exe <bat>`). `scripts\update-plugin.ps1` does that itself.
 - `reg query HKCU\...` from such a shell shows the copy, not the truth. To read the real value, run a `.bat` through `explorer.exe`.
-- The installer itself runs elevated and may run as another administrator: `src/install/session.rs` finds the real user and writes
+- The installer runs per-user without administrator by default; in an optional administrator run it may run as another administrator: `src/install/session.rs` finds the real user and writes
   their HKCU through `reg.exe` with the right hive (`i18n::reg::user_args`).
 
 ## The installer cannot run its own tests
 
-`plugin-launcher.exe` has `test = false`: its manifest demands admin, so a test exe could not start from a normal shell. Testable
+`plugin-launcher.exe` has `test = false` (manifest `asInvoker`, per-user install). Testable
 installer logic lives in modules registered as extra `[[test]]` targets in the root `Cargo.toml` (`selection.rs`, `task.rs`,
 `install/put.rs`, `update/manifest.rs`, `update/swap.rs`, parts of `install/explorer/`). Such a file may use only `std` and the
 `t!`/`tf!` macros. Put new pure logic there, not in a file that pulls in the whole `crate::*`.
@@ -23,7 +23,7 @@ installer logic lives in modules registered as extra `[[test]]` targets in the r
 ## Install code was not run end to end
 
 `src/install/` has not been run in full on a live system. Test one plugin at a time and read the install log
-(`%ProgramData%\plugin-launcher\install.log`, UTF-8: `Get-Content -Encoding UTF8`). Success is `<plugin>: updated` or `installed`;
+(`%LOCALAPPDATA%\WinRust\install.log`, UTF-8: `Get-Content -Encoding UTF8`). Success is `<plugin>: updated` or `installed`;
 warnings follow `|`. Failure is `ERROR` (`ОШИБКА` in Russian).
 
 ## Replacing running exes

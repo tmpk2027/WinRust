@@ -1,24 +1,69 @@
 use crate::catalog::{BLOCK, Group, HOSTS_BEGIN, HOSTS_END};
 use std::{
-    env,
     fs,
-    io,
+    io::{self, Read, Write},
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
+    time::{Duration, Instant},
 };
-use winrust_common::{reg, t};
+use winrust_common::{reg, t, tf};
+
+/// Per-item output reaches the window (or the result file) at once, not in a
+/// buffered lump at the end: progress is incremental and never looks frozen.
+pub(crate) fn flush_out() {
+    let _ = io::stdout().flush();
+}
+
+/// Runs a helper with a hard timeout: a hung schtasks/PowerShell is killed
+/// and reported as failed for that item instead of freezing the whole run.
+/// Stdout is drained on a thread so a chatty helper cannot deadlock on a
+/// full pipe while we wait.
+pub(crate) fn run_timeout(prog: &str, args: &[&str], secs: u64) -> (bool, String) {
+    let mut child = match Command::new(winrust_common::launch::system_program(prog))
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()
+    {
+        Ok(c) => c,
+        Err(e) => return (false, e.to_string()),
+    };
+    let mut pipe = child.stdout.take().unwrap();
+    let reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = pipe.read_to_end(&mut buf);
+        buf
+    });
+    let deadline = Instant::now() + Duration::from_secs(secs);
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                eprintln!("{}", tf!("ОШИБКА  {prog}: превышено время ожидания ({secs} с), процесс остановлен", "FAILED  {prog}: timed out after {secs} s, process stopped", ja: "失敗  {prog}: {secs} 秒でタイムアウト、プロセスを停止しました", pt: "FALHOU  {prog}: tempo esgotado após {secs} s, processo parado", zh: "失败  {prog}：超时（{secs} 秒），已停止该进程", es: "FALLÓ  {prog}: tiempo agotado tras {secs} s, proceso detenido", de: "FEHLER  {prog}: Zeitüberschreitung nach {secs} s, Prozess gestoppt", fr: "ÉCHEC  {prog} : délai dépassé après {secs} s, processus arrêté", tr: "BAŞARISIZ  {prog}: {secs} sn sonra zaman aşımı, işlem durduruldu", tw: "失敗  {prog}：逾時（{secs} 秒），已停止該處理程序", ko: "실패  {prog}: {secs}초 후 시간 초과, 프로세스 중지됨", uk: "ПОМИЛКА  {prog}: перевищено час очікування ({secs} с), процес зупинено"));
+                break None;
+            }
+            Err(_) => break None,
+        }
+    };
+    let out = reader.join().unwrap_or_default();
+    (status.is_some_and(|s| s.success()), String::from_utf8_lossy(&out).into_owned())
+}
 
 pub(crate) fn run(prog: &str, args: &[&str]) -> (bool, String) {
-    match Command::new(winrust_common::launch::system_program(prog)).args(args).output() {
-        Ok(o) => (o.status.success(), String::from_utf8_lossy(&o.stdout).into_owned()),
-        Err(e) => (false, e.to_string()),
-    }
+    run_timeout(prog, args, 30)
 }
 
 pub(crate) fn ps(script: &str) -> (bool, String) {
+    ps_timeout(script, 120)
+}
+
+pub(crate) fn ps_timeout(script: &str, secs: u64) -> (bool, String) {
     // -ErrorAction does not cover a missing cmdlet: without this the script goes on and exits 0
     let script = format!("$ErrorActionPreference='Stop'; {script}");
-    run("powershell.exe", &["-NoProfile", "-NonInteractive", "-Command", &script])
+    run_timeout("powershell.exe", &["-NoProfile", "-NonInteractive", "-Command", &script], secs)
 }
 
 /// A PowerShell single-quoted string.
@@ -52,12 +97,39 @@ pub(crate) fn reg_set(key: &str, value: &str, data: u32) -> bool {
     reg::set_dword(&reg::user_path(key), value, data)
 }
 
-pub(crate) fn undo_path(g: Group) -> PathBuf {
-    PathBuf::from(env::var("ProgramData").unwrap_or_else(|_| r"C:\ProgramData".into())).join("winrust-debloat").join(g.file())
+/// This process has administrator rights. Without them only per-user (HKCU)
+/// items are applied here; system items wait for the one UAC re-run.
+pub(crate) fn elevated() -> bool {
+    winrust_common::proc::elevated()
+}
+
+/// A registry item a standard user owns. Everything else (HKLM policies,
+/// services, tasks, hosts, Defender) is a system item.
+pub(crate) fn reg_is_user(key: &str) -> bool {
+    key.get(..5).is_some_and(|h| h.eq_ignore_ascii_case(r"HKCU\"))
+}
+
+/// The per-user undo journal (`%LOCALAPPDATA%\WinRust\debloat\`): only HKCU
+/// entries are ever written here, so a standard user can undo their own part.
+/// `local_data_dir` follows the signed-in user even in an elevated run.
+pub(crate) fn user_undo_path(g: Group) -> Option<PathBuf> {
+    winrust_common::install::local_data_dir().map(|d| d.join("debloat").join(g.file()))
+}
+
+/// The administrator-protected undo journal (`%ProgramData%\winrust-debloat\`,
+/// the path older versions used for everything): system entries live only
+/// here, where a standard user cannot plant values for an elevated undo to
+/// replay. The folder ACL is hardened in `apply` before anything is written.
+pub(crate) fn system_undo_path(g: Group) -> PathBuf {
+    PathBuf::from(winrust_common::launch::program_data_dir()).join("winrust-debloat").join(g.file())
+}
+
+pub(crate) fn journal_present(path: &Path) -> bool {
+    fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() > 0)
 }
 
 pub(crate) fn hosts_path() -> PathBuf {
-    PathBuf::from(env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into())).join(r"System32\drivers\etc\hosts")
+    PathBuf::from(winrust_common::launch::windows_dir()).join(r"System32\drivers\etc\hosts")
 }
 
 /// Task paths (`\Folder\Name`) from `schtasks /query /fo csv /nh`: the first column, quoted.
@@ -89,26 +161,24 @@ pub(crate) fn task_enabled(name: &str) -> Option<bool> {
 }
 
 pub(crate) fn has_winget() -> bool {
-    run("where.exe", &["winget"]).0
+    run_timeout("where.exe", &["winget"], 15).0
 }
 
 /// Folders where a build or a game reads thousands of files: caches of cargo, rustup, npm, pip, NuGet, and game libraries.
 pub(crate) fn defender_paths() -> Vec<String> {
     let mut v = vec![];
-    if let Some(home) = env::var_os("USERPROFILE").map(PathBuf::from) {
+    if let Some(home) = winrust_common::install::user_profile_dir() {
         for d in [".cargo", ".rustup", r".nuget\packages", r".gradle\caches", r".m2\repository"] {
             v.push(home.join(d));
         }
     }
-    if let Some(la) = env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+    if let Some(la) = winrust_common::install::local_app_data() {
         v.push(la.join("npm-cache"));
         v.push(la.join(r"pip\cache"));
         v.push(la.join(r"Yarn\Cache"));
         v.push(la.join(r"pnpm\store"));
     }
-    if let Some(pf) = env::var_os("ProgramFiles").map(PathBuf::from) {
-        v.push(pf.join("Epic Games"));
-    }
+    v.push(PathBuf::from(winrust_common::launch::program_files_dir()).join("Epic Games"));
     v.extend(steam_libraries());
     // SteamPath is stored with forward slashes and in lower case: one spelling per folder
     let mut seen = std::collections::HashSet::new();

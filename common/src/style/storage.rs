@@ -1,11 +1,11 @@
-//! Shared %ProgramData%\WinRust file paths and atomic ACL-preserving reads/writes.
+//! Shared per-user `%APPDATA%\WinRust` file paths and atomic reads/writes.
 use std::{
     io,
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering::Relaxed},
 };
 
-/// Every shared file under %ProgramData%\WinRust that non-elevated settings apps may update.
+/// Every shared setting file migrated from legacy `%ProgramData%\WinRust`.
 pub const SHARED_FILES: &[&str] = &[
     "style.txt", "colors.txt", "side.txt", "autohide.txt", "bar-size.txt", "icon-size.txt",
     "bar-opacity.txt", "align-left.txt", "start-left.txt", "floating.txt", "themes.txt",
@@ -13,14 +13,14 @@ pub const SHARED_FILES: &[&str] = &[
     "windows-looks.txt", "tray-all.txt", "alttab-monitor.txt", "ui-font.txt", "corners.txt",
 ];
 
-/// %ProgramData%\WinRust, where shared look and bar settings live.
+/// `%APPDATA%\WinRust`, where shared look and bar settings live.
 pub fn data_dir() -> Option<PathBuf> {
-    Some(PathBuf::from(crate::launch::program_data_dir()).join("WinRust"))
+    crate::install::data_dir()
 }
 
-/// %ProgramData%\WinRust\`name`.
+/// The per-user setting file, migrated once from legacy ProgramData.
 pub fn data_file(name: &str) -> Option<PathBuf> {
-    data_dir().map(|d| d.join(name))
+    crate::install::migrate_data_file(name)
 }
 
 pub(super) fn read_file_in(dir: Option<&Path>, name: &str) -> Option<String> {
@@ -28,7 +28,9 @@ pub(super) fn read_file_in(dir: Option<&Path>, name: &str) -> Option<String> {
 }
 
 pub(crate) fn read_file(name: &str) -> Option<String> {
+    let _ = data_file(name); // migrate the legacy copy first
     read_file_in(data_dir().as_deref(), name)
+        .or_else(|| std::fs::read_to_string(crate::install::legacy_data_dir().join(name)).ok())
 }
 
 /// The file's text, "" when there is no file. Any other error is returned: a caller that writes the file back must not
@@ -129,7 +131,7 @@ pub(crate) fn write_atomic(dir: &Path, name: &str, text: &str) -> io::Result<()>
 }
 
 pub(super) fn write_file_in(dir: Option<&Path>, name: &str, text: &str) -> io::Result<()> {
-    let dir = dir.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "ProgramData"))?;
+    let dir = dir.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "APPDATA"))?;
     std::fs::create_dir_all(dir)?;
     let target = dir.join(name);
     let res = write_tmp(dir, std::ffi::OsStr::new(name), text.as_bytes()).and_then(|tmp| {
@@ -167,7 +169,7 @@ pub(super) fn is_writable_in(dir: Option<&Path>, name: &str) -> bool {
     !path.exists() || std::fs::OpenOptions::new().append(true).open(&path).is_ok()
 }
 
-/// True when `name` under %ProgramData%\WinRust does not exist yet or can be opened for writing.
+/// True when the per-user setting does not exist yet or can be opened for writing.
 pub fn is_writable(name: &str) -> bool {
     is_writable_in(data_dir().as_deref(), name)
 }

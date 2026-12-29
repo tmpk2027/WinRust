@@ -1,6 +1,13 @@
 // debloat                      show what would change (nothing is modified)
-// debloat --apply              apply (admin); the old value of every change is written to the undo file BEFORE the change
-// debloat --undo               put every value and service back exactly as it was
+// debloat --apply              apply everything, as the original did; the old value of every change is written
+//                              to an undo file BEFORE the change. Per-user (HKCU) items need no administrator
+//                              and are journaled under %LOCALAPPDATA%\WinRust\debloat\. System items (services,
+//                              HKLM policies, telemetry tasks, hosts, Defender, NTFS, VBS, updaters) make the
+//                              program re-run itself elevated once (one UAC prompt, only when such items are
+//                              actually waiting), journaled in the administrator-protected
+//                              %ProgramData%\winrust-debloat\. No feature is dropped for a standard user.
+// debloat --undo               put every value and service back exactly as it was (the system part likewise
+//                              asks once; system lines in the per-user journal are never replayed)
 // debloat <cmd> <group>...     the same for optional groups, each with its own undo file (rtaskmgr's Speed page uses them):
 //   updaters   third-party updater services and tasks off, one weekly `winget upgrade --all` task instead (browsers keep theirs)
 //   defender   Defender exclusions for build caches and game libraries (opt-in: those folders are no longer scanned)
@@ -9,29 +16,54 @@
 //   background Store apps kept out of the background, no peer-to-peer update sharing, startup apps without Explorer's delay,
 //              Defender's scheduled scans at low CPU priority
 //   vbs        virtualization-based security and memory integrity off (opt-in: faster games, weaker protection; after a reboot)
-// debloat --status <group>...  prints on/off; exit code 0 = all applied (their undo files exist)
+// debloat --status <group>...  prints on/off; exit code 0 = on (an undo journal, per-user or system, exists;
+//                              a per-user-only apply of a mixed group therefore reads as on)
 //
 // Only reversible things. Not touched on purpose: Windows Update, Print Spooler, Xbox/Game services, SysMain, installed apps,
 // browser updaters (a browser must patch itself quickly), Microsoft domains in hosts (Defender flags that as hijacking).
 // Side effect worth knowing: Edge shows "managed by your organization" while its two policies below are set.
 mod apply;
 mod catalog;
+mod elevate;
+mod items;
+mod journal;
+mod plan;
 mod probe;
+mod restore;
 mod undo;
 
-use apply::{apply, plan};
+use apply::{apply_many, apply_system};
 use catalog::Group;
-use probe::undo_path;
-use undo::undo;
+use plan::plan;
+use probe::{journal_present, system_undo_path, user_undo_path};
+use undo::{undo_many, undo_system};
 use winrust_common::{t, tf};
 
 fn main() {
+    let raw: Vec<String> = winrust_common::launch::args().skip(1).collect();
+    // Internal flags of the elevated re-run (not part of the public CLI):
+    // --apply-system/--undo-system do only the system items, --sid names the
+    // signed-in user, --result-file is where this child's output is streamed.
+    let (mut sid, mut result_file) = (None, None);
+    let mut args: Vec<String> = vec![];
+    let mut it = raw.into_iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--sid" => sid = it.next(),
+            "--result-file" => result_file = it.next().map(std::path::PathBuf::from),
+            _ => args.push(a),
+        }
+    }
+    if let Err(e) = elevate::child_setup(sid.as_deref(), result_file.as_deref()) {
+        eprintln!("{e}");
+        std::process::exit(2);
+    }
     winrust_common::utf8_console();
-    let args: Vec<String> = winrust_common::launch::args().skip(1).collect();
+    let system_run = args.iter().any(|a| a == "--apply-system" || a == "--undo-system");
     let names: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
     let mut groups = vec![];
     for g in &names {
-        let Some(group) = Group::parse(g) else {
+        let Some(group) = Group::parse(g).or_else(|| (system_run && g.eq_ignore_ascii_case("base")).then_some(Group::Base)) else {
             eprintln!("{}", tf!("неизвестная группа '{g}' (updaters, defender, ntfs, dns, background, vbs)", "unknown group '{g}' (updaters, defender, ntfs, dns, background, vbs)", ja: "不明なグループ '{g}' (updaters、defender、ntfs、dns、background、vbs)", pt: "grupo desconhecido '{g}' (updaters, defender, ntfs, dns, background, vbs)", zh: "未知的组 '{g}'（updaters、defender、ntfs、dns、background、vbs）", es: "grupo desconocido '{g}' (updaters, defender, ntfs, dns, background, vbs)", de: "unbekannte Gruppe '{g}' (updaters, defender, ntfs, dns, background, vbs)", fr: "groupe inconnu '{g}' (updaters, defender, ntfs, dns, background, vbs)", tr: "'{g}' grubu bilinmiyor (updaters, defender, ntfs, dns, background, vbs)", tw: "未知的群組 '{g}'（updaters、defender、ntfs、dns、background、vbs）", uk: "невідома група '{g}' (updaters, defender, ntfs, dns, background, vbs)"));
             std::process::exit(2); // before anything is changed
         };
@@ -41,18 +73,32 @@ fn main() {
         groups.push(Group::Base);
     }
     let has = |f: &str| args.iter().any(|a| a == f);
+    // apply/undo run all groups together so the system part asks at most once
+    if has("--apply-system") || has("--undo-system") || has("--apply") || has("--undo") {
+        let r = if has("--apply-system") {
+            apply_system(&groups)
+        } else if has("--undo-system") {
+            undo_system(&groups)
+        } else if has("--apply") {
+            apply_many(&groups)
+        } else {
+            undo_many(&groups)
+        };
+        elevate::child_verdict(result_file.as_deref(), r.is_ok());
+        if let Err(e) = r {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+        return;
+    }
     let mut failed = false;
     for (i, &group) in groups.iter().enumerate() {
-        let r = if has("--status") {
-            let on = undo_path(group).is_file();
+        let r: Result<(), String> = if has("--status") {
+            let on = user_undo_path(group).as_deref().is_some_and(journal_present) || journal_present(&system_undo_path(group));
             let state = if on { t!("включено", "on", ja: "オン", pt: "ligado", zh: "开", es: "activado", de: "an", fr: "activé", tr: "açık", tw: "開啟", uk: "увімкнено") } else { t!("выключено", "off", ja: "オフ", pt: "desligado", zh: "关", es: "desactivado", de: "aus", fr: "désactivé", tr: "kapalı", tw: "關閉", uk: "вимкнено") };
             println!("{}{state}", if groups.len() > 1 { format!("{}: ", names[i]) } else { String::new() });
             failed |= !on;
             Ok(())
-        } else if has("--apply") {
-            apply(group)
-        } else if has("--undo") {
-            undo(group)
         } else {
             plan(group);
             Ok(())
@@ -67,7 +113,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use crate::{apply::*, catalog::*, probe::*, undo::*};
+    use crate::{catalog::*, items::can_replace_updaters, probe::*, undo::*};
     use std::{env, fs, io, path::Path};
     use winrust_common::tweaks::{bg_regs, ntfs_regs, vbs_regs};
 
@@ -278,6 +324,37 @@ mod tests {
         let files: std::collections::HashSet<_> = gs.iter().map(|g| g.file()).chain([Group::Base.file()]).collect();
         assert_eq!(files.len(), 7);
         assert_eq!((Group::parse("x"), Group::parse("DEFENDER")), (None, Some(Group::Defender)));
+    }
+
+    #[test]
+    fn only_hkcu_entries_are_per_user() {
+        let user = r"reg|HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager|SilentInstalledAppsEnabled|-";
+        assert!(!entry_is_system(&parse_undo_line(user).unwrap()), "{user}");
+        for system in ["svc|DiagTrack|auto", r"reg|HKLM\SOFTWARE\Policies\Microsoft\Windows\DataCollection|AllowTelemetry|-", r"task|\Microsoft\Windows\Feedback\Siuf\DmClient", r"newtask|\WinRust\Update apps", r"mpx|path|C:\Build", "mpx|proc|cargo.exe", "hosts|block"] {
+            let entry = parse_undo_line(system).unwrap();
+            assert!(entry_is_system(&entry), "{system}");
+            // a user-writable journal must not drive these back in, elevated or not
+            assert!(!restore_user_entry(entry), "{system}");
+        }
+    }
+
+    #[test]
+    fn group_scopes_match_their_items() {
+        assert!(Group::Base.has_user_items() && Group::Background.has_user_items());
+        for g in [Group::Updaters, Group::Defender, Group::Ntfs, Group::Dns, Group::Vbs] {
+            assert!(!g.has_user_items() && g.has_system_items(), "{}", g.name());
+        }
+        // the mixed groups really have HKCU items to apply unelevated
+        assert!(regs().iter().any(|r| reg_is_user(r.0)));
+        assert!(bg_regs().iter().any(|r| reg_is_user(r.0)));
+        assert!(ntfs_regs().iter().chain(&vbs_regs()).all(|r| !reg_is_user(r.0)));
+    }
+
+    #[test]
+    fn elevated_child_refuses_a_result_file_outside_the_user_folder() {
+        let outside = Path::new(r"C:\Windows\result-x.txt");
+        assert!(crate::elevate::child_setup(None, Some(outside)).is_err());
+        assert!(crate::elevate::child_setup(Some("not-a-sid"), None).is_ok());
     }
 
     #[test]

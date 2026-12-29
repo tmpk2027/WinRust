@@ -17,7 +17,7 @@ use windows_sys::Win32::{
         CreateWindowExW, DefWindowProcW, DestroyWindow,
         MSG, GetMessageW, PostQuitMessage, TranslateMessage, DispatchMessageW, WM_KEYDOWN,
         IsIconic, IsWindow, KillTimer, LoadCursorW, LoadIconW, PostMessageW, RegisterClassW, SetTimer, ShowWindow, SetWindowTextW,
-        SetForegroundWindow, SetWindowPos, SystemParametersInfoW, WNDCLASSW, SW_RESTORE, SW_SHOW, WM_CLOSE, WM_DESTROY, WM_ERASEBKGND,
+        SetWindowPos, SystemParametersInfoW, WNDCLASSW, SW_RESTORE, SW_SHOWNOACTIVATE, WM_CLOSE, WM_DESTROY, WM_ERASEBKGND,
         WM_PAINT, WM_TIMER, WM_LBUTTONDOWN, WM_MOUSEMOVE, WS_CAPTION, WS_EX_APPWINDOW,
         WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, IDC_ARROW, SPI_GETWORKAREA, HWND_TOPMOST, HWND_NOTOPMOST,
         SWP_NOMOVE, SWP_NOSIZE, SWP_NOACTIVATE,
@@ -59,17 +59,17 @@ thread_local! {
     static DONE_AT: Cell<Option<Instant>> = const { Cell::new(None) }; // when the job finished and the countdown to close began
 }
 
-/// Raises the dialog in front of the current foreground window. A plain SetForegroundWindow from a background process can
-/// be refused by the foreground lock (the dialog would open at the bottom of the stack), so it briefly goes topmost and
-/// back — that keeps the stacking order natural, newest window on top, without leaving it always-on-top.
+/// Raises the dialog in front without taking the keyboard: a transfer starting must not
+/// steal focus from the window the user is working in (their next right-click or keypress
+/// would land on the progress dialog instead). It briefly goes topmost and back, both
+/// times without activation, so the stacking order stays natural.
 unsafe fn bring_to_front(h: HWND) {
     SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-    SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
-    SetForegroundWindow(h);
+    SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 }
 
 fn reuse_show_cmd(iconic: bool) -> i32 {
-    if iconic { SW_RESTORE } else { SW_SHOW }
+    if iconic { SW_RESTORE } else { SW_SHOWNOACTIVATE } // a new transfer does not steal the keyboard
 }
 
 /// Show the dialog for a new job. Resets the completed state and brings the window to the front.
@@ -106,7 +106,7 @@ pub(super) unsafe fn show(what: &str) -> bool {
     WINDOW.store(hw as isize, Ordering::Relaxed);
     ui::dark_title(hw);
     if SetTimer(hw, TIMER, 120, None) == 0 { DestroyWindow(hw); return false; }
-    ShowWindow(hw, SW_SHOW);
+    ShowWindow(hw, SW_SHOWNOACTIVATE);
     bring_to_front(hw);
     true
 }
@@ -304,6 +304,6 @@ mod tests {
     #[test]
     fn reusing_minimized_dialog_restores_instead_of_sw_show() {
         assert_eq!(reuse_show_cmd(true), SW_RESTORE);
-        assert_eq!(reuse_show_cmd(false), SW_SHOW);
+        assert_eq!(reuse_show_cmd(false), SW_SHOWNOACTIVATE);
     }
 }

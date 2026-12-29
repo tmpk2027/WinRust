@@ -179,7 +179,11 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
     }
     if matches!(paths, [p] if p.is_file()) { extra.push((MENU_CHECKSUM, checksum::label())); }
     if matches!(paths, [p] if p.is_file() || p.is_dir()) { extra.push((MENU_LOCKSMITH, file_lock::label())); }
-    let extra = if jobs::busy() || paths.iter().any(sh::is_portable) { &[][..] } else { &extra[..] };
+    // A running transfer must not take the right-click menu away: dropping our items here
+    // forced the slow shell menu (it waits for every extension) for the whole copy, which
+    // read as "right-click does not work while transferring". Our quick menu opens at once;
+    // the few actions that would start a second job say so plainly instead (begin/warn_busy).
+    let extra = if paths.iter().any(sh::is_portable) { &[][..] } else { &extra[..] };
     // where the click was: the long menu opens at the same spot as the short one
     let at = at.or_else(|| unsafe {
         let mut pt: POINT = std::mem::zeroed();
@@ -187,7 +191,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
         Some(pt)
     });
     // Windows' menu waits for every extension before it shows. It comes first only when there is nothing of ours to offer
-    // (a phone, a running job), with Shift, which asks for its extended verbs, or when the user prefers it (#1425).
+    // (a phone), with Shift, which asks for its extended verbs, or when the user prefers it (#1425).
     let picked = if extra.is_empty() || unsafe { GetKeyState(0x10) } < 0 || full_menu_marker().exists() {
         sh::show(h, paths, extra, at, true)
     } else {

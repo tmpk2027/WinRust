@@ -137,7 +137,14 @@ pub(crate) fn clean_old(picked: &[usize], wipe_settings: bool) -> Result<(), Str
     }
     // reverse install order, like rollback: rust-explorer before topbar
     for &i in picked.iter().rev() {
+        if crate::ui::CANCEL.load(Relaxed) {
+            return Err(t!("отменено пользователем во время удаления старой установки: часть компонентов уже удалена, запустите обновление ещё раз, чтобы довести до конца",
+                "cancelled by the user while the old installation was being removed: some components are already gone, run the update again to finish it",
+                zh: "用户在移除旧安装时取消了：部分组件已移除，请再运行一次更新把它装完",
+                tw: "使用者在移除舊安裝時取消了：部分元件已移除，請再執行一次更新把它裝完").into());
+        }
         let p = &PLUGINS[i];
+        log(&format!("clean update: removing {}", p.name));
         if (p.installed)() || leftovers(p.name) {
             if let Some((_, uninst)) = p.actions {
                 if let Err(e) = uninst() {

@@ -1,6 +1,7 @@
 //! Scheduled tasks through the Task Scheduler COM API (ITaskService): no hidden PowerShell or schtasks.exe children,
 //! which antivirus heuristics read as malware persistence (#519, #546, #603).
-use std::path::Path;
+use std::{path::Path, sync::atomic::{AtomicBool, Ordering::Relaxed}, time::Duration};
+use winrust_common::tf;
 use windows::Win32::Foundation::{VARIANT_FALSE, VARIANT_TRUE};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
 use windows::Win32::System::TaskScheduler::{ITaskFolder, ITaskService, TASK_CREATE_OR_UPDATE, TASK_LOGON_INTERACTIVE_TOKEN, TASK_LOGON_SERVICE_ACCOUNT, TaskScheduler};
@@ -64,10 +65,15 @@ impl Task<'_> {
     /// Creates or replaces the task in the root folder.
     pub fn register(&self) -> Result<(), String> {
         let logon = if self.user.is_some() { TASK_LOGON_INTERACTIVE_TOKEN } else { TASK_LOGON_SERVICE_ACCOUNT };
-        let v = VARIANT::default();
-        unsafe { root()?.RegisterTask(&BSTR::from(self.name), &BSTR::from(self.xml()), TASK_CREATE_OR_UPDATE.0, &v, &v, logon, &v) }
-            .map(|_| ())
-            .map_err(|e| format!("task {}: {e}", self.name))
+        let (name, xml) = (self.name.to_string(), self.xml());
+        let label = name.clone();
+        bounded(move || {
+            let v = VARIANT::default();
+            unsafe { root()?.RegisterTask(&BSTR::from(name.as_str()), &BSTR::from(xml.as_str()), TASK_CREATE_OR_UPDATE.0, &v, &v, logon, &v) }
+                .map(|_| ())
+                .map_err(|e| format!("task {name}: {e}"))
+        })
+        .unwrap_or_else(|| Err(stuck(&label)))
     }
 }
 
@@ -81,13 +87,50 @@ fn root() -> Result<ITaskFolder, String> {
     }
 }
 
+/// Task Scheduler COM calls have no timeout of their own: a hung Schedule service
+/// froze the whole install (clean update stops/deletes many tasks) with no message.
+/// Each call runs on its own thread with a limit; after one timeout the service is
+/// treated as stuck and later calls fail at once instead of queueing up behind it.
+static COM_STUCK: AtomicBool = AtomicBool::new(false);
+
+fn bounded<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    if COM_STUCK.load(Relaxed) {
+        return None;
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(f());
+    });
+    match rx.recv_timeout(Duration::from_secs(10)) {
+        Ok(v) => Some(v),
+        Err(_) => {
+            COM_STUCK.store(true, Relaxed);
+            None
+        }
+    }
+}
+
+fn stuck(name: &str) -> String {
+    tf!("задача {name}: планировщик заданий не ответил за 10 с (служба зависла). Перезагрузите компьютер и попробуйте снова",
+        "task {name}: Task Scheduler did not answer within 10 s (its service is stuck). Restart the PC and try again",
+        zh: "计划任务 {name}：任务计划服务超过 10 秒没反应（服务卡住了）。请重启电脑后再试",
+        tw: "排程工作 {name}：工作排程器服務超過 10 秒沒反應（服務卡住了）。請重新啟動電腦後再試")
+}
+
 /// Starts a registered task now.
 pub fn run(name: &str) -> Result<(), String> {
-    unsafe { root()?.GetTask(&BSTR::from(name)).and_then(|t| t.Run(&VARIANT::default())) }.map(|_| ()).map_err(|e| format!("task {name}: {e}"))
+    let owned = name.to_string();
+    bounded(move || unsafe { root()?.GetTask(&BSTR::from(owned.as_str())).and_then(|t| t.Run(&VARIANT::default())) }.map(|_| ()).map_err(|e| format!("task {owned}: {e}")))
+        .unwrap_or_else(|| Err(stuck(name)))
 }
 
 /// Starts every enabled root-folder task whose name starts with `prefix`. Returns how many started.
 pub fn run_prefix(prefix: &str) -> usize {
+    let owned = prefix.to_string();
+    bounded(move || run_prefix_inner(&owned)).unwrap_or(0)
+}
+
+fn run_prefix_inner(prefix: &str) -> usize {
     let Ok(folder) = root() else { return 0 };
     let Ok(tasks) = (unsafe { folder.GetTasks(0) }) else { return 0 };
     let count = unsafe { tasks.Count() }.unwrap_or(0);
@@ -107,23 +150,33 @@ pub fn run_prefix(prefix: &str) -> usize {
 
 /// Ends the running copies of a task: `delete` leaves them running (#1569).
 pub fn stop(name: &str) -> Result<(), String> {
-    unsafe { root()?.GetTask(&BSTR::from(name)).and_then(|t| t.Stop(0)) }.map_err(|e| format!("task {name}: {e}"))
+    let owned = name.to_string();
+    bounded(move || unsafe { root()?.GetTask(&BSTR::from(owned.as_str())).and_then(|t| t.Stop(0)) }.map_err(|e| format!("task {owned}: {e}")))
+        .unwrap_or_else(|| Err(stuck(name)))
 }
 
 /// True when a task with this name (root folder, or a path like `\WinRust\Update apps`) exists.
 pub fn exists(name: &str) -> bool {
-    root().is_ok_and(|f| unsafe { f.GetTask(&BSTR::from(name)) }.is_ok())
+    let owned = name.to_string();
+    bounded(move || root().is_ok_and(|f| unsafe { f.GetTask(&BSTR::from(owned.as_str())) }.is_ok())).unwrap_or(false)
 }
 
 /// Removes a task; a missing one is not an error worth reporting (callers ignore the result).
 pub fn delete(name: &str) -> Result<(), String> {
-    unsafe { root()?.DeleteTask(&BSTR::from(name), 0) }.map_err(|e| format!("task {name}: {e}"))
+    let owned = name.to_string();
+    bounded(move || unsafe { root()?.DeleteTask(&BSTR::from(owned.as_str()), 0) }.map_err(|e| format!("task {owned}: {e}")))
+        .unwrap_or_else(|| Err(stuck(name)))
 }
 
 /// Stops and removes every root-folder task whose name starts with `prefix` (the per-drive
 /// `rs-search-<letter>` SYSTEM tasks): a removal that leaves them behind gets its component
 /// restarted at the next boot. Returns how many were removed.
 pub fn stop_delete_prefix(prefix: &str) -> usize {
+    let owned = prefix.to_string();
+    bounded(move || stop_delete_prefix_inner(&owned)).unwrap_or(0)
+}
+
+fn stop_delete_prefix_inner(prefix: &str) -> usize {
     let Ok(folder) = root() else { return 0 };
     let Ok(tasks) = (unsafe { folder.GetTasks(0) }) else { return 0 };
     let count = unsafe { tasks.Count() }.unwrap_or(0);
@@ -134,8 +187,8 @@ pub fn stop_delete_prefix(prefix: &str) -> usize {
         .collect();
     let mut removed = 0;
     for name in &names {
-        let _ = stop(name);
-        if delete(name).is_ok() {
+        let _ = root().and_then(|f| unsafe { f.GetTask(&BSTR::from(name.as_str())) }.map_err(|e| e.to_string())).and_then(|t| unsafe { t.Stop(0) }.map_err(|e| e.to_string()));
+        if root().is_ok_and(|f| unsafe { f.DeleteTask(&BSTR::from(name.as_str()), 0) }.is_ok()) {
             removed += 1;
         }
     }
@@ -148,11 +201,16 @@ fn already_disabled(on: bool, code: u32) -> bool {
 
 /// Enables or disables a task without changing its definition.
 pub fn set_enabled(name: &str, on: bool) -> Result<(), String> {
-    match unsafe { root()?.GetTask(&BSTR::from(name)) } {
-        Ok(t) => unsafe { t.SetEnabled(if on { VARIANT_TRUE } else { VARIANT_FALSE }) },
-        Err(e) if already_disabled(on, e.code().0 as u32) => Ok(()),
-        Err(e) => Err(e),
-    }.map_err(|e| format!("task {name}: {e}"))
+    let owned = name.to_string();
+    bounded(move || {
+        match unsafe { root()?.GetTask(&BSTR::from(owned.as_str())) } {
+            Ok(t) => unsafe { t.SetEnabled(if on { VARIANT_TRUE } else { VARIANT_FALSE }) },
+            Err(e) if already_disabled(on, e.code().0 as u32) => Ok(()),
+            Err(e) => Err(e),
+        }
+        .map_err(|e| format!("task {owned}: {e}"))
+    })
+    .unwrap_or_else(|| Err(stuck(name)))
 }
 
 #[cfg(test)]

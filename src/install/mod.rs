@@ -1,6 +1,7 @@
 //! Install logic, shared by the window and the command line so both do exactly the same thing:
 //! process/registry helpers, the embedded payload, and one file per plugin with its install/uninstall pair.
 use crate::*;
+mod bounded;
 mod clean;
 mod explorer;
 mod journal;
@@ -16,17 +17,12 @@ mod tools;
 mod topbar;
 mod trial;
 mod wintools_links;
-pub(crate) use {clean::*, explorer::*, journal::*, put::*, regfix::*, rollback::*, search::*, session::*, sid::*, taskmgr::*, tools::*, topbar::*, trial::*};
+pub(crate) use {bounded::*, clean::*, explorer::*, journal::*, put::*, regfix::*, rollback::*, search::*, session::*, sid::*, taskmgr::*, tools::*, topbar::*, trial::*};
 
 pub(crate) fn out(prog: &str, args: &[&str]) -> Result<String, String> {
     // reg.exe: HKCU means the signed-in user's, not the elevated account's (see session.rs)
     let owned: Vec<String> = if prog == "reg" { i18n::reg::user_args(args) } else { args.iter().map(|a| a.to_string()).collect() };
-    let o = Command::new(winrust_common::launch::system_program(prog)).args(&owned).creation_flags(0x0800_0000).output().map_err(|e| format!("{prog}: {e}"))?;
-    if o.status.success() {
-        Ok(String::from_utf8_lossy(&o.stdout).into_owned())
-    } else {
-        Err(format!("{prog} {}: {}{}", owned.join(" "), String::from_utf8_lossy(&o.stdout).trim(), String::from_utf8_lossy(&o.stderr).trim()))
-    }
+    out_bounded(prog, &owned, limit_for(prog, args))
 }
 
 pub(crate) fn run(prog: &str, args: &[&str]) -> Result<(), String> {
@@ -208,10 +204,21 @@ pub(crate) fn program_files() -> PathBuf {
 
 // shortcut: Windows makes at most one restore point per 24 h and it needs System Protection on; failures are ignored.
 pub(crate) fn checkpoint() -> Result<(), String> {
-    // a stuck System Restore must not hold the whole install (#331); powershell is left to finish on its own
+    // A restore point can take minutes on a busy PC and a stuck System Restore must
+    // not hold the whole install (#331, and a 20-minute "installing" report): wait a
+    // short while, then let PowerShell finish in the background and install on.
     let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || tx.send(run("powershell", &["-NoProfile", "-Command", "Checkpoint-Computer -Description 'Plugin Launcher' -RestorePointType MODIFY_SETTINGS"])));
-    rx.recv_timeout(std::time::Duration::from_secs(120)).unwrap_or_else(|_| Err("Checkpoint-Computer: > 120 s".into()))
+    std::thread::spawn(move || {
+        let args: Vec<String> = ["-NoProfile", "-Command", "Checkpoint-Computer -Description 'Plugin Launcher' -RestorePointType MODIFY_SETTINGS"].iter().map(|a| a.to_string()).collect();
+        let _ = tx.send(out_bounded("powershell", &args, 180).map(|_| ()));
+    });
+    match rx.recv_timeout(std::time::Duration::from_secs(15)) {
+        Ok(r) => r,
+        Err(_) => {
+            log("restore point still being created in the background; install continues");
+            Ok(())
+        }
+    }
 }
 
 // Shared by the window and the command line, so both do exactly the same thing.

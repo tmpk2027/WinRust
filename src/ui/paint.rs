@@ -129,6 +129,12 @@ pub(crate) unsafe fn footer(ui: &Ui, s: &State, hover: Option<usize>) {
         };
         ui.shape([0.0, DESK_H, WIN_W, DESK_H + 5.0], 0.0, argb(rgb(52, 48, 78), 255));
         ui.shape([WIN_W * a, DESK_H, WIN_W * b, DESK_H + 5.0], 0.0, argb(ACCENT, 255));
+        let label = if CANCEL.load(Relaxed) {
+            t!("Останавливается…", "Stopping…", zh: "正在停止…", tw: "正在停止…")
+        } else {
+            t!("Отмена", "Cancel", ja: "キャンセル", pt: "Cancelar", zh: "取消", es: "Cancelar", de: "Abbrechen", fr: "Annuler", tr: "İptal", tw: "取消", uk: "Скасувати")
+        };
+        button(ui, primary_box(), label, 1, hot(ID_CANCEL_JOB));
         return;
     }
     let lb = lang_box();

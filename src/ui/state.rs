@@ -14,7 +14,8 @@ pub(crate) const ID_TRY: usize = 13; // "try without installing" on the first pa
 pub(crate) const ID_UPD_PAGE: usize = 15; // "Update" picks among the installed components (#539)
 pub(crate) const ID_SHORTCUTS: usize = 16; // opens rust-shortcuts.exe when installed
 pub(crate) const ID_DEFAULT_APPS: usize = 17;
-pub(crate) const ID_WIPE: usize = 18; // update dialog: also clear settings (clean install) // done page: opens Default apps for WinRust Notepad
+pub(crate) const ID_WIPE: usize = 18;
+pub(crate) const ID_CANCEL_JOB: usize = 19; // progress page: stop after the current component // update dialog: also clear settings (clean install) // done page: opens Default apps for WinRust Notepad
 pub(crate) const ID_GEAR: usize = 50; // + plugin index: its settings panel
 pub(crate) const ID_CHECK: usize = 100; // + plugin index: the whole window toggles it
 pub(crate) const STARTING: usize = usize::MAX - 1; // JOB before apply() picks its first step
@@ -87,6 +88,15 @@ pub(crate) fn reset_selection() {
     for i in rows() {
         SELECTED[i].store(preselected(PLUGINS[i].name, INSTALLED[i].load(Relaxed), fresh), Relaxed);
     }
+}
+
+/// Cancel asked for on the progress page: honoured between components (and between
+/// clean-update removals), never mid-component, so nothing is left half-changed.
+pub(crate) static CANCEL: AtomicBool = AtomicBool::new(false);
+/// When the running job started, for the elapsed time on the progress page.
+pub(crate) static JOB_SINCE: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+pub(crate) fn job_elapsed() -> u64 {
+    JOB_SINCE.lock().unwrap().map_or(0, |t| t.elapsed().as_secs())
 }
 
 /// The running job's steps, (plugin, install?) in order: the progress page reads it.

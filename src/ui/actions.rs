@@ -19,6 +19,8 @@ thread_local! { pub(crate) static DIALOG: std::cell::RefCell<Option<Dialog>> = c
 
 pub(crate) fn start(hwnd: HWND, which: usize, job: impl FnOnce() -> Result<String, String> + Send + 'static) {
     JOB.store(which, Relaxed);
+    CANCEL.store(false, Relaxed);
+    *JOB_SINCE.lock().unwrap() = Some(std::time::Instant::now());
     BUSY.store(true, Relaxed);
     REMOVING_ALL.set(which == PLUGINS.len());
     RESULTS.lock().unwrap().clear();
@@ -77,7 +79,12 @@ pub(crate) fn apply_steps(h: isize, steps: Vec<(usize, bool)>, update: bool) -> 
     *STEPS.lock().unwrap() = steps.clone();
     let (mut added, mut removed, mut failed, mut warned) = (Vec::new(), Vec::new(), Vec::new(), false);
     for (i, install) in steps {
+        if CANCEL.load(Relaxed) {
+            failed.push(t!("отменено пользователем: остальные компоненты не тронуты", "cancelled by the user: the remaining components were left alone", zh: "用户已取消：后面的组件没有动", tw: "使用者已取消：後面的元件沒有動").into());
+            break;
+        }
         JOB.store(i, Relaxed);
+        log(&format!("step: {} {}", if install { "install" } else { "remove" }, PLUGINS[i].name));
         unsafe { InvalidateRect(h as HWND, null(), 0) };
         let r = if install { install_plugin(i) } else { uninstall_plugin(i) };
         match r {

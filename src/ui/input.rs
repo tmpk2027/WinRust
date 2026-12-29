@@ -19,7 +19,7 @@ pub(crate) unsafe fn hit(hwnd: HWND, lp: isize) -> Option<usize> {
         return if wipe && inside(wipe_box(w)) { Some(ID_WIPE) } else if inside(ok) { Some(ID_OK) } else if inside(cancel) { Some(ID_CANCEL) } else { None };
     }
     if BUSY.load(Relaxed) {
-        return None;
+        return (PAGE.get() == 2 && inside(primary_box())).then_some(ID_CANCEL_JOB);
     }
     if inside(lang_box()) {
         return Some(ID_LANG);
@@ -95,6 +95,11 @@ pub(crate) unsafe fn click(hwnd: HWND, id: usize) {
         return close_dialog(hwnd, id == ID_OK);
     }
     if BUSY.load(Relaxed) {
+        if id == ID_CANCEL_JOB {
+            CANCEL.store(true, Relaxed);
+            HOVER.set(None);
+            InvalidateRect(hwnd, null(), 0);
+        }
         return;
     }
     let repaint = || InvalidateRect(hwnd, null(), 0);
@@ -274,7 +279,12 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
         WM_TIMER if wp == 1 => {
             InvalidateRect(hwnd, null(), 0); // the progress page's animation
         }
-        WM_CLOSE if BUSY.load(Relaxed) => {} // closing mid-install would leave the system half-changed
+        WM_CLOSE if BUSY.load(Relaxed) => {
+            // closing mid-install would leave the system half-changed: treat it as
+            // Cancel (stops after the current component) instead of ignoring it
+            CANCEL.store(true, Relaxed);
+            InvalidateRect(hwnd, null(), 0);
+        }
         WM_DESTROY => {
             LANG_OPEN.with(|o| {
                 if let Some(h) = o.take() {

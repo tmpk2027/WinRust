@@ -30,27 +30,33 @@ pub(super) fn sync_arp_version(version: &str) {
     }
 }
 
+/// The swapped-in copy applying components, bounded: it installs, so it gets
+/// minutes, but a hung child must not hold the updater (or the install) forever.
+fn run_self(args: &[&str]) -> Result<(bool, Option<i32>, String, String), String> {
+    let owned: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+    match out_bounded(&self_exe().to_string_lossy(), &owned, 300) {
+        Ok(out) => Ok((true, Some(0), out.trim().to_string(), String::new())),
+        Err(e) => Ok((false, None, String::new(), e)),
+    }
+}
+
 pub(super) fn run_self_apply() -> Result<String, String> {
-    let o = Command::new(self_exe()).args(["autoupdate", "apply"]).creation_flags(0x0800_0000).output().map_err(|e| format!("autoupdate apply: {e}"))?;
-    let out = String::from_utf8_lossy(&o.stdout).trim().to_string();
-    let err = String::from_utf8_lossy(&o.stderr).trim().to_string();
-    if o.status.success() {
+    let (ok, code, out, err) = run_self(&["autoupdate", "apply"]).map_err(|e| format!("autoupdate apply: {e}"))?;
+    if ok {
         return Ok(out);
     }
     // Older releases (such as v0.8.7) do not have `autoupdate apply` yet: fall back to `autoupdate`,
     // which runs `from_self()` once `UpdateLock` has been released.
-    if o.status.code() == Some(2) || out.contains("usage:") || err.contains("usage:") {
-        let fb = Command::new(self_exe()).arg("autoupdate").creation_flags(0x0800_0000).output().map_err(|e| format!("autoupdate fallback: {e}"))?;
-        let fb_out = String::from_utf8_lossy(&fb.stdout).trim().to_string();
-        let fb_err = String::from_utf8_lossy(&fb.stderr).trim().to_string();
-        return if fb.status.success() {
+    if code == Some(2) || out.contains("usage:") || err.contains("usage:") {
+        let (fb_ok, _, fb_out, fb_err) = run_self(&["autoupdate"]).map_err(|e| format!("autoupdate fallback: {e}"))?;
+        return if fb_ok {
             Ok(fb_out)
         } else if !fb_out.is_empty() {
             Err(fb_out)
         } else if !fb_err.is_empty() {
             Err(fb_err)
         } else {
-            Err(format!("autoupdate fallback: exit {}", fb.status))
+            Err("autoupdate fallback: failed".into())
         };
     }
     if !out.is_empty() {
@@ -58,7 +64,7 @@ pub(super) fn run_self_apply() -> Result<String, String> {
     } else if !err.is_empty() {
         Err(err)
     } else {
-        Err(format!("autoupdate apply: exit {}", o.status))
+        Err("autoupdate apply: failed".into())
     }
 }
 

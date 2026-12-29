@@ -70,7 +70,7 @@ pub(crate) fn sweep_dirs(dirs: &[PathBuf]) -> Vec<String> {
         if dir == tm_dir() && ('A'..='Z').any(|d| fs::metadata(dir.join(format!("quarantine-{d}.tsv"))).is_ok_and(|m| m.len() > 0)) {
             continue;
         }
-        for _ in 0..25 {
+        for _ in 0..12 {
             if fs::remove_dir_all(&dir).is_ok() || !dir.exists() {
                 break;
             }
@@ -103,7 +103,7 @@ pub(crate) fn sweep_dirs(dirs: &[PathBuf]) -> Vec<String> {
             let d = dir.display().to_string();
             let _ = run("takeown", &["/f", &d, "/r", "/d", "y"]);
             let _ = run("icacls", &[&d, "/grant", "*S-1-5-32-544:F", "/t", "/c", "/q"]);
-            for _ in 0..10 {
+            for _ in 0..6 {
                 if fs::remove_dir_all(&dir).is_ok() || !dir.exists() {
                     break;
                 }
@@ -127,7 +127,16 @@ pub(crate) fn rollback() -> Result<String, String> {
     let _ = crate::task::delete("WinRust-update");
     i18n::proc::kill_exe(&i18n::install::updater_exe());
     // reverse install order: rust-explorer (which switched Explorer off) goes before topbar, else the session is left with no panel and no shell
-    let mut errs: Vec<String> = PLUGINS.iter().rev().filter(|p| (p.installed)() || leftovers(p.name)).filter_map(|p| p.actions.and_then(|a| a.1().err().map(|e| format!("{}: {e}", p.name)))).collect();
+    let mut errs: Vec<String> = Vec::new();
+    for p in PLUGINS.iter().rev().filter(|p| (p.installed)() || leftovers(p.name)) {
+        if crate::ui::CANCEL.load(Relaxed) {
+            errs.push(t!("отменено пользователем: остальные компоненты не тронуты", "cancelled by the user: the remaining components were left alone", zh: "用户已取消：后面的组件没有动", tw: "使用者已取消：後面的元件沒有動").into());
+            break;
+        }
+        if let Some(e) = p.actions.and_then(|a| a.1().err()) {
+            errs.push(format!("{}: {e}", p.name));
+        }
+    }
     updater_sync(); // nothing left: the update task, the ARP entry and the installer copy go too
     errs.extend(sweep_orphans(&PLUGINS.iter().map(|p| p.name).collect::<Vec<_>>()));
     let left = sweep_dirs(&component_dirs());

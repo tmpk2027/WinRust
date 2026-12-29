@@ -212,7 +212,21 @@ pub fn restart_stale_component(
         let pf = PathBuf::from(crate::launch::program_files_dir());
         let rs = pf.join(r"rs-search\rs.exe");
         if rs.is_file() {
-            let _ = std::process::Command::new(rs).arg("--install").creation_flags(0x0800_0000).status();
+            // bounded: a hung self-install must not freeze the restart of everything else
+            if let Ok(mut child) = std::process::Command::new(rs).arg("--install").creation_flags(0x0800_0000).spawn() {
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+                loop {
+                    match child.try_wait() {
+                        Ok(Some(_)) => break,
+                        Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(std::time::Duration::from_millis(50)),
+                        _ => {
+                            let _ = child.kill();
+                            let _ = child.wait();
+                            break;
+                        }
+                    }
+                }
+            }
         }
     }
     if let Some(exe) = night_light {

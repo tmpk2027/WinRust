@@ -2,8 +2,6 @@
 use super::service_state::{ServiceError, ServiceState};
 use crate::wide;
 use std::{
-    os::windows::process::CommandExt,
-    process::Command,
     ptr::{null, null_mut},
     thread,
     time::{Duration, Instant},
@@ -70,18 +68,12 @@ fn service_error(name: &str) -> ServiceError {
 }
 
 fn run_sc(command: &str, name: &str) -> Result<(), ServiceError> {
-    let o = Command::new(winrust_common::launch::system_program("sc.exe"))
-        .args([command, name])
-        .creation_flags(0x0800_0000)
-        .output()
-        .map_err(|e| ServiceError::new(e.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32), format!("sc.exe: {e}")))?;
-    if o.status.success() {
-        return Ok(());
+    // sc.exe against a stuck service can wait forever; bound it like every other helper
+    let args: Vec<String> = [command, name].iter().map(|a| a.to_string()).collect();
+    match crate::out_bounded("sc.exe", &args, 15) {
+        Ok(_) => Ok(()),
+        Err(e) => Err(ServiceError::new(crate::access_denied(&e), e)),
     }
-    Err(ServiceError::new(
-        o.status.code() == Some(ERROR_ACCESS_DENIED as i32),
-        format!("sc.exe {command} {name}: {}{}", String::from_utf8_lossy(&o.stdout).trim(), String::from_utf8_lossy(&o.stderr).trim()),
-    ))
 }
 
 fn is_settled(status: u32) -> bool {

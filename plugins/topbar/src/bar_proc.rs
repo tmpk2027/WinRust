@@ -58,7 +58,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         let w = lp as HWND;
         match wp {
             0x8006 => {
-                FLASH.with_borrow_mut(|f| if !f.contains(&w) { f.push(w) }); // HSHELL_FLASH
+                FLASH.with_borrow_mut(|f| if !f.contains(&w) { f.push(w) }); FLASH_AT.set(now_ms()); // HSHELL_FLASH
             }
             4 | 0x8004 => {
                 // HSHELL_WINDOWACTIVATED / RUDEAPPACTIVATED: clear the flash of this window AND of hidden windows

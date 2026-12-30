@@ -742,12 +742,12 @@ mod monitor_tests {
 #[cfg(test)]
 mod smart_hide_tests {
     #[test]
-    fn only_a_window_under_the_bar_hides_it() {
+    fn an_open_app_hides_it_but_the_desktop_does_not() {
         let bar = [0, 1032, 1920, 1080];
         assert!(super::in_the_way("Notepad", true, [-8, -8, 1928, 1040], bar));
         assert!(super::in_the_way("Notepad", false, [100, 600, 700, 1050], bar));
-        assert!(!super::in_the_way("Notepad", false, [100, 100, 700, 900], bar));
-        assert!(!super::in_the_way("RustExplorer", false, [0, 0, 1920, 1080], bar)); // the desktop
+        assert!(super::in_the_way("Notepad", false, [100, 100, 700, 900], bar)); // open app, not overlapping
+        assert!(super::in_the_way("RustExplorer", false, [0, 0, 1920, 1080], bar)); // a folder window (desktop is Progman)
         assert!(super::in_the_way("RustExplorer", true, [0, 0, 1920, 1080], bar)); // a maximized file manager
         assert!(!super::in_the_way("Progman", false, [0, 0, 1920, 1080], bar));
     }

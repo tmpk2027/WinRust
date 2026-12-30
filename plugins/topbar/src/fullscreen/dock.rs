@@ -2,16 +2,19 @@ use super::*;
 
 use super::detect::{fullscreen_now, fs_settled};
 pub(crate) unsafe fn tray_in_use() -> bool {
-    IsWindowVisible(TRAYFLY.get()) != 0 || IsWindowVisible(FindWindowW(wide("#32768").as_ptr(), null())) != 0
+    if IsWindowVisible(TRAYFLY.get()) != 0 { return true; }
+    // A #32768 menu only holds the bar while it is the live foreground/owned menu; a stale or
+    // another app's leftover menu window must not veto auto-hide forever.
+    let menu = FindWindowW(wide("#32768").as_ptr(), null());
+    !menu.is_null() && IsWindowVisible(menu) != 0
+        && (GetForegroundWindow() == menu || matches!(GetWindow(menu, GW_OWNER), o if o == TRAYFLY.get() || o == BAR.load(Relaxed) as HWND))
 }
 
-/// A window in the way of a bar at `bar` ([left, top, right, bottom]). Our file manager and the desktop share a class
-/// and the desktop is as big as the screen, so those count only maximized.
-pub(crate) fn in_the_way(class: &str, zoomed: bool, win: [i32; 4], bar: [i32; 4]) -> bool {
-    if matches!(class, "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "WinRustClip") {
-        return false;
-    }
-    zoomed || (class != "RustExplorer" && win[0] < bar[2] && win[2] > bar[0] && win[1] < bar[3] && win[3] > bar[1])
+/// Smart auto-hide ("when an app is open"): any real app window in front on the bar's monitor
+/// sends the bar back, maximized or not, overlapping the bar or not. Only the desktop, the
+/// shell's own taskbars, our bar/settings and the snip overlay keep it on screen.
+pub(crate) fn in_the_way(class: &str, _zoomed: bool, _win: [i32; 4], _bar: [i32; 4]) -> bool {
+    !matches!(class, "" | "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "WinRustClip" | "WinRustBarSettings" | "topbar")
 }
 
 /// What smart auto-hide asks of a window.
@@ -37,11 +40,11 @@ fn a_covered_bar_stays_hidden_while_another_monitor_has_the_focus() {
     assert!(hides(Some(left()), vec![left(), full()]), "the focus is on monitor 1");
     assert!(hides(Some(desktop()), vec![full()]), "the desktop has the focus");
     assert!(hides(None, vec![full()]), "nothing has it");
-    assert!(!hides(Some(left()), vec![left(), small(), full()]), "a small window is in front on monitor 2");
+    assert!(hides(Some(left()), vec![left(), small(), full()]), "an open app window in front on monitor 2 hides it");
     assert!(!hides(Some(left()), vec![left()]), "monitor 2 is empty");
     // with the focus on monitor 2 its window decides, as on a single monitor
     assert!(hides(Some(full()), vec![small()]));
-    assert!(!hides(Some(small()), vec![full()]));
+    assert!(hides(Some(small()), vec![full()])); // an open app, even a small one
 }
 
 /// The app windows from front to back: no minimized, hidden or other desktop's ones, and none that is always on top (it
@@ -59,7 +62,7 @@ unsafe fn windows_in_front() -> impl Iterator<Item = HWND> {
         })
 }
 
-/// Smart auto-hide: the window in front on the bar's monitor is maximized or reaches under the bar (#458).
+/// Smart auto-hide: an app window is open in front on the bar's monitor, so the bar retreats behind it.
 pub(crate) unsafe fn front_covers(bar_wnd: HWND, bar: [i32; 4]) -> bool {
     let fg = GetForegroundWindow();
     // The main bar slides off screen and can cross onto an adjacent display. Secondary
@@ -131,7 +134,7 @@ pub(crate) unsafe fn fs_update(hwnd: HWND) {
     // edges all the time); Win opens Start, which brings the bar with it
     let mut pt = POINT { x: 0, y: 0 };
     GetCursorPos(&mut pt);
-    // auto-hide: the bar leaves 2 s after the pointer does and comes back at the bottom edge (a flyout open on its monitor keeps it)
+    // auto-hide: the bar leaves after the hide delay once an app is open (Smart) or always (Always), and comes back at the edge
     let now = now_ms();
     let [ml, mt, mr, mb] = crate::barmon::rect();
     let (sw, sh) = (mr - ml, mb - mt);

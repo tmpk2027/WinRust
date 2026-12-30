@@ -5,7 +5,6 @@ use super::*;
 
 pub(crate) const SW_CLIP_TIMER: usize = 9;
 
-
 pub(crate) struct WorkFit {
     pub(crate) mon: HMONITOR,
     pub(crate) screen: RECT,
@@ -16,12 +15,11 @@ pub(crate) struct WorkFit {
 
 // ---------- data: windows, pins, tray apps, volume, wifi, battery ----------
 
-
 pub(crate) use app_icon::APP_ICON_SIZES;
-
 
 thread_local! {
     pub(crate) static PRIMARY_N: Cell<usize> = const { Cell::new(usize::MAX) };
+    pub(crate) static FLASH_AT: Cell<u64> = const { Cell::new(0) }; // when the last app asked for attention
 }
 
 pub(crate) const META_TTL: u64 = 4000;
@@ -86,11 +84,9 @@ thread_local! { pub(crate) static SLIDE: RefCell<Vec<(DragButton, f32)>> = const
 
 // ---------- animation ----------
 
-
 thread_local! {
     pub(crate) static FS_LEFT: Cell<u64> = const { Cell::new(0) }; // when Alt+Tab last picked another window than the fullscreen one
 }
-
 
 pub(crate) const CHARGE_STEP_MS: u64 = 400; // charging pulse
 
@@ -247,8 +243,13 @@ pub(crate) fn attention_mode() -> attention::Mode {
 
 pub(crate) fn flash_phase() -> bool { attention_mode().lit(FLASH_ON.get()) }
 
-pub(crate) fn attention_pending() // attention pending: keep bar visible, no auto-hide/dim (PixelPerch-style)
-     -> bool { attention_mode() != attention::Mode::Off && FLASH.with_borrow(|f| !f.is_empty()) }
+/// A flashing app holds the bar only briefly (8 s from its last flash): the button keeps its
+/// amber mark until activated, but a tray app that flashed once must not veto auto-hide forever.
+pub(crate) fn attention_pending() -> bool {
+    if attention_mode() == attention::Mode::Off { return false; }
+    FLASH.with_borrow_mut(|f| f.retain(|&w| unsafe { IsWindow(w) } != 0));
+    FLASH.with_borrow(|f| !f.is_empty()) && unsafe { now_ms() }.saturating_sub(FLASH_AT.get()) < 8000
+}
 
 pub(crate) fn blink_pending() -> bool { attention_mode().needs_timer(FLASH.with_borrow(|f| !f.is_empty())) }
 

@@ -3,7 +3,7 @@ use super::{data_dir, data_file, storage::{read_file_in, write_file_in}};
 use std::{
     io,
     path::Path,
-    sync::atomic::{AtomicU8, AtomicU64, Ordering::Relaxed},
+    sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering::Relaxed},
 };
 
 pub(super) fn now_ms() -> u64 {
@@ -51,15 +51,25 @@ pub(super) fn stale(at: u64) -> bool {
     })
 }
 
+/// One-time legacy (%ProgramData%) -> per-user (%APPDATA%) migration for a cached setting file.
+/// Without it, a value set by an older build (autohide, side, sizes...) read as the default
+/// after the per-user move, and a still-running old bar read a different file than settings wrote.
+fn migrate_once(done: &AtomicBool, file: &str) {
+    if !done.swap(true, Relaxed) {
+        let _ = data_file(file);
+    }
+}
+
 pub(super) struct Flag {
     file: &'static str,
     val: AtomicU8, // 0 off, 1 on, MAX not read yet
     at: AtomicU64,
+    migrated: AtomicBool,
 }
 
 impl Flag {
     pub(super) const fn new(file: &'static str) -> Flag {
-        Flag { file, val: AtomicU8::new(u8::MAX), at: AtomicU64::new(0) }
+        Flag { file, val: AtomicU8::new(u8::MAX), at: AtomicU64::new(0), migrated: AtomicBool::new(false) }
     }
     fn get_with<P: AsRef<Path>>(&self, dir: impl FnOnce() -> Option<P>, default: impl FnOnce() -> bool) -> bool {
         let v = self.val.load(Relaxed);
@@ -77,6 +87,7 @@ impl Flag {
         self.get_with(|| dir, default)
     }
     pub(super) fn get(&self, default: impl FnOnce() -> bool) -> bool {
+        migrate_once(&self.migrated, self.file);
         self.get_with(data_dir, default)
     }
     pub(super) fn set_in(&self, dir: Option<&Path>, on: bool) -> io::Result<()> {
@@ -86,6 +97,7 @@ impl Flag {
         Ok(())
     }
     pub(super) fn set(&self, on: bool) -> io::Result<()> {
+        self.migrated.store(true, Relaxed); // the new value wins; never copy the legacy one over it
         self.set_in(data_dir().as_deref(), on)
     }
     pub(super) fn invalidate(&self) {
@@ -95,9 +107,11 @@ impl Flag {
     /// Back to the default: the file goes, the next `get` asks the default again.
     pub(super) fn clear(&self) {
         self.invalidate();
+        self.migrated.store(true, Relaxed);
         if let Some(f) = data_file(self.file) {
             let _ = std::fs::remove_file(f);
         }
+        let _ = std::fs::remove_file(crate::install::legacy_data_dir().join(self.file)); // else it migrates back
     }
 }
 
@@ -106,11 +120,12 @@ pub(super) struct CachedU8 {
     file: &'static str,
     val: AtomicU8,
     at: AtomicU64,
+    migrated: AtomicBool,
 }
 
 impl CachedU8 {
     pub(super) const fn new(file: &'static str, init: u8) -> CachedU8 {
-        CachedU8 { file, val: AtomicU8::new(init), at: AtomicU64::new(0) }
+        CachedU8 { file, val: AtomicU8::new(init), at: AtomicU64::new(0), migrated: AtomicBool::new(false) }
     }
     fn get_with<P: AsRef<Path>>(&self, dir: impl FnOnce() -> Option<P>, parse: impl FnOnce(Option<String>) -> u8) -> u8 {
         if stale(self.at.load(Relaxed)) {
@@ -127,6 +142,7 @@ impl CachedU8 {
         self.get_with(|| dir, parse)
     }
     pub(super) fn get(&self, parse: impl FnOnce(Option<String>) -> u8) -> u8 {
+        migrate_once(&self.migrated, self.file);
         self.get_with(data_dir, parse)
     }
     pub(super) fn set_in(&self, dir: Option<&Path>, val: u8, text: &str) -> io::Result<()> {
@@ -136,6 +152,7 @@ impl CachedU8 {
         Ok(())
     }
     pub(super) fn set(&self, val: u8, text: &str) -> io::Result<()> {
+        self.migrated.store(true, Relaxed);
         self.set_in(data_dir().as_deref(), val, text)
     }
     pub(super) fn invalidate(&self) {
@@ -148,11 +165,12 @@ pub(super) struct Cached<T> {
     file: &'static str,
     val: std::sync::Mutex<T>,
     at: AtomicU64,
+    migrated: AtomicBool,
 }
 
 impl<T: Clone> Cached<T> {
     pub(super) const fn new(file: &'static str, init: T) -> Cached<T> {
-        Cached { file, val: std::sync::Mutex::new(init), at: AtomicU64::new(0) }
+        Cached { file, val: std::sync::Mutex::new(init), at: AtomicU64::new(0), migrated: AtomicBool::new(false) }
     }
     fn get_with<P: AsRef<Path>>(&self, dir: impl FnOnce() -> Option<P>, parse: impl FnOnce(Option<&str>) -> T) -> T {
         let mut slot = self.val.lock().unwrap_or_else(|e| e.into_inner());
@@ -168,6 +186,7 @@ impl<T: Clone> Cached<T> {
         self.get_with(|| dir, parse)
     }
     pub(super) fn get(&self, parse: impl FnOnce(Option<&str>) -> T) -> T {
+        migrate_once(&self.migrated, self.file);
         self.get_with(data_dir, parse)
     }
     pub(super) fn store(&self, val: T) {

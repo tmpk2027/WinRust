@@ -5,6 +5,7 @@ use super::monitors::invalidate;
 
 /// (left of the first button, button width) for `n` buttons on a bar `w` wide whose right `side` pixels hold the tray and
 /// the clock. Centred on the whole bar, pushed left only when the row would reach the right group.
+#[cfg(test)]
 pub(super) fn row(w: i32, n: i32, gap: i32, min: i32, max: i32, side: i32, left: bool) -> (i32, i32) { row_edge(w, n, gap, min, max, side, left, gap) }
 /// `row` with the bar-edge air (`edge`, wider than the button gap) kept clear at both ends.
 pub(super) fn row_edge(w: i32, n: i32, gap: i32, min: i32, max: i32, side: i32, left: bool, edge: i32) -> (i32, i32) {

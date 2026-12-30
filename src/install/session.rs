@@ -184,6 +184,45 @@ pub(crate) fn user_task(name: &str, exe: &Path, args: &str, highest: bool, when:
     crate::task::Task { name, exe, args, user: Some(&sid), highest, when }.register()
 }
 
+/// Explorer waits `StartupDelayInMSec` (10 s by default) after sign-in before it runs the Run keys and the Startup
+/// folder. The shell parts race their logon task against their Run value (whichever the system starts first wins,
+/// the single-instance guards drop the other), so that wait is pure native-taskbar flash: set it to 0 while a
+/// shell part is installed. The old value is backed up once, in the desktop user's hive, and put back by
+/// [`restore_startup_delay`] when the last shell part goes. Best effort: a refused write only costs the race.
+const SERIALIZE_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize";
+const DELAY_STATE: &str = r"HKCU\Software\plugin-launcher";
+
+pub(crate) fn no_startup_delay() {
+    let sid = task_sid();
+    let (key, state) = (i18n::reg::for_user(SERIALIZE_KEY, &sid), i18n::reg::for_user(DELAY_STATE, &sid));
+    if winrust_common::reg::get_dword(&state, "StartupDelaySaved").is_none()
+        && winrust_common::reg::get_dword(&state, "StartupDelayAbsent").is_none()
+    {
+        let _ = match winrust_common::reg::get_dword(&key, "StartupDelayInMSec") {
+            Some(v) => run("reg", &["add", &state, "/v", "StartupDelaySaved", "/t", "REG_DWORD", "/d", &v.to_string(), "/f"]),
+            None => run("reg", &["add", &state, "/v", "StartupDelayAbsent", "/t", "REG_DWORD", "/d", "1", "/f"]),
+        };
+    }
+    let _ = run("reg", &["add", &key, "/v", "StartupDelayInMSec", "/t", "REG_DWORD", "/d", "0", "/f"]);
+}
+
+/// Puts `StartupDelayInMSec` back, but only once no shell part is left to race its Run value: the caller has
+/// already deleted its own logon task, so a remaining rs-overlay/topbar task means the other part still needs it.
+pub(crate) fn restore_startup_delay() {
+    if crate::task::exists("rs-overlay") || crate::task::exists("topbar") {
+        return;
+    }
+    let sid = task_sid();
+    let (key, state) = (i18n::reg::for_user(SERIALIZE_KEY, &sid), i18n::reg::for_user(DELAY_STATE, &sid));
+    if let Some(v) = winrust_common::reg::get_dword(&state, "StartupDelaySaved") {
+        let _ = run("reg", &["add", &key, "/v", "StartupDelayInMSec", "/t", "REG_DWORD", "/d", &v.to_string(), "/f"]);
+        let _ = run("reg", &["delete", &state, "/v", "StartupDelaySaved", "/f"]);
+    } else if winrust_common::reg::get_dword(&state, "StartupDelayAbsent").is_some() {
+        let _ = run("reg", &["delete", &key, "/v", "StartupDelayInMSec", "/f"]);
+        let _ = run("reg", &["delete", &state, "/v", "StartupDelayAbsent", "/f"]);
+    }
+}
+
 pub(crate) fn profile_path() -> String {
     match env::var(i18n::reg::SID_ENV).ok().filter(|s| i18n::reg::valid_sid(s)) {
         Some(sid) => format!(

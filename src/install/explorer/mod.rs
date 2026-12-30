@@ -137,16 +137,15 @@ pub(crate) fn rx_install() -> Result<(), String> {
             soft(k, run("reg", &["add", &c, "/ve", "/t", "REG_SZ", "/d", &format!("\"{}\" \"%1\"", fm.display()), "/f"]));
             soft(k, run("reg", &["add", &c, "/v", "DelegateExecute", "/t", "REG_SZ", "/d", "", "/f"]));
         }
-        // A logon task starts the overlay right at sign-in; Explorer runs the Run key only after its own startup delay (~20 s of
-        // plain Windows on screen). Limited run level: the shell side must never run elevated. Fallback: the Run key.
+        // The overlay races its logon task against its Run value at sign-in
+        // (no_startup_delay removes Explorer's delay); the mutex drops the loser.
         let run_key = i18n::reg::for_user(RUN_KEY, sid);
         let switch_key = i18n::reg::for_user(RX_SWITCH, sid);
         let task_ok = crate::task::Task { name: "rs-overlay", exe: &sh, args: "--overlay", user: Some(sid), highest: false, when: crate::task::When::Logon }.register().is_ok();
-        if task_ok {
-            let _ = run("reg", &["delete", &run_key, "/v", "rs-overlay", "/f"]);
-        } else {
+        no_startup_delay();
+        soft("rs-overlay autostart", run("reg", &["add", &run_key, "/v", "rs-overlay", "/t", "REG_SZ", "/d", &format!("\"{}\" --overlay", sh.display()), "/f"]));
+        if !task_ok {
             WARN.lock().unwrap().push(t!("задача rs-overlay не создана: запуск через Run, с задержкой Windows", "rs-overlay task was not created: it starts via Run, with a Windows startup delay", ja: "rs-overlay タスクを作成できませんでした: Windows の起動遅延付きで Run 経由で起動します", pt: "a tarefa rs-overlay não foi criada: ela inicia pelo Run, com o atraso de inicialização do Windows", zh: "rs-overlay 计划任务未创建：它将通过 Run 启动，会有 Windows 启动延迟", es: "no se creó la tarea rs-overlay: se inicia mediante Run, con el retraso de inicio de Windows", de: "Aufgabe rs-overlay wurde nicht erstellt: Sie startet über Run, mit Windows-Startverzögerung", fr: "la tâche rs-overlay n’a pas été créée : elle démarre via Run, avec un délai au démarrage de Windows", tr: "rs-overlay görevi oluşturulmadı: Bu görev, “Çalıştır” üzerinden başlatılıyor ve Windows’un açılışında bir gecikme yaşanıyor", tw: "未建立 rs-overlay 排程工作：它將透過 Run 機碼啟動，並會有 Windows 啟動延遲", uk: "завдання rs-overlay не створено: запуск через Run, із затримкою Windows").into());
-            soft("rs-overlay autostart", run("reg", &["add", &run_key, "/v", "rs-overlay", "/t", "REG_SZ", "/d", &format!("\"{}\" --overlay", sh.display()), "/f"]));
         }
         // on by default, but an update keeps the user's choice: turning it off in the gear menu must survive a reinstall
         if first_setup || winrust_common::reg::get_dword(&switch_key, "ReplaceExplorer").is_none() {
@@ -246,6 +245,7 @@ pub(crate) fn rx_uninstall() -> Result<(), String> {
         clear_user_switches(sid);
     }
     let _ = crate::task::delete("rs-overlay");
+    restore_startup_delay(); // no-op while the topbar still races its Run value
     let mut skip_sids = exports;
     let folder_restore = if target_sid.is_none() && skip_sids.is_empty() && has_backup {
         // Unparseable or legacy HKCU backups exist without a known user SID; keep bindings and backups intact.

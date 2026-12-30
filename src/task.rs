@@ -32,12 +32,15 @@ fn esc(s: &str) -> String {
 }
 
 impl Task<'_> {
-    /// The task definition. Normal priority (4): the default 7 gives every child Low I/O priority (#486).
+    /// The task definition. A logon task is part of the shell takeover, so it runs above normal priority (2) with an
+    /// explicit zero trigger delay: the default priority 7 gives every child Low I/O priority (#486), and a logon
+    /// trigger left to the scheduler's own timing can lag the sign-in by tens of seconds, which is exactly the
+    /// native-taskbar flash at boot. On-demand tasks keep normal priority (4).
     pub fn xml(&self) -> String {
         let user = self.user.map(esc);
         let triggers = match (self.when, &user) {
-            (When::Logon, Some(u)) => format!("<LogonTrigger><UserId>{u}</UserId></LogonTrigger>"),
-            (When::Logon, None) => "<LogonTrigger/>".into(),
+            (When::Logon, Some(u)) => format!("<LogonTrigger><Enabled>true</Enabled><Delay>PT0S</Delay><UserId>{u}</UserId></LogonTrigger>"),
+            (When::Logon, None) => "<LogonTrigger><Enabled>true</Enabled><Delay>PT0S</Delay></LogonTrigger>".into(),
             (When::OnDemand, _) => String::new(),
         };
         let principal = match &user {
@@ -46,13 +49,15 @@ impl Task<'_> {
             None => "<UserId>S-1-5-18</UserId>".into(),
         };
         let level = if self.highest { "HighestAvailable" } else { "LeastPrivilege" };
-        let (instances, limit, extra) = match self.when {
-            When::OnDemand => ("Parallel", "PT0S", ""),
-            When::Logon => ("IgnoreNew", "PT0S", ""),
+        // StartWhenAvailable: a logon trigger the scheduler missed (service still starting) runs as soon as it can
+        // instead of never; the Run key the installer also writes is the other half of that race.
+        let (instances, limit, extra, priority) = match self.when {
+            When::OnDemand => ("Parallel", "PT0S", "", 4),
+            When::Logon => ("IgnoreNew", "PT0S", "<StartWhenAvailable>true</StartWhenAvailable>", 2),
         };
         let args = if self.args.is_empty() { String::new() } else { format!("<Arguments>{}</Arguments>", esc(self.args)) };
         format!(
-            r#"<?xml version="1.0" encoding="UTF-16"?><Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><Triggers>{triggers}</Triggers><Principals><Principal id="Author">{principal}<RunLevel>{level}</RunLevel></Principal></Principals><Settings><MultipleInstancesPolicy>{instances}</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>{limit}</ExecutionTimeLimit><Priority>4</Priority>{extra}</Settings><Actions Context="Author"><Exec><Command>{}</Command>{args}</Exec></Actions></Task>"#,
+            r#"<?xml version="1.0" encoding="UTF-16"?><Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><Triggers>{triggers}</Triggers><Principals><Principal id="Author">{principal}<RunLevel>{level}</RunLevel></Principal></Principals><Settings><MultipleInstancesPolicy>{instances}</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>{extra}<ExecutionTimeLimit>{limit}</ExecutionTimeLimit><Priority>{priority}</Priority></Settings><Actions Context="Author"><Exec><Command>{}</Command>{args}</Exec></Actions></Task>"#,
             esc(&self.exe.to_string_lossy())
         )
     }
@@ -243,7 +248,7 @@ mod tests {
             _ => Ok(()),
         };
         assert_eq!(check(&x), Ok(()));
-        assert!(check(&x.replace("<LogonTrigger/>", "<LogonTrigger>")).is_err(), "a broken definition is refused");
+        assert!(check(&x.replace("<Delay>PT0S</Delay>", "<Delay>")).is_err(), "a broken definition is refused");
     }
 
     #[test]
@@ -251,12 +256,13 @@ mod tests {
         let t = Task { name: "x", exe: Path::new(r"C:\A & B\x.exe"), args: "--overlay", user: Some("S-1-5-21-1"), highest: false, when: When::Logon };
         let x = t.xml();
         assert!(x.contains(r"<Command>C:\A &amp; B\x.exe</Command><Arguments>--overlay</Arguments>"));
-        assert!(x.contains("<LogonTrigger><UserId>S-1-5-21-1</UserId></LogonTrigger>"));
+        assert!(x.contains("<LogonTrigger><Enabled>true</Enabled><Delay>PT0S</Delay><UserId>S-1-5-21-1</UserId></LogonTrigger>"), "zero-delay logon trigger");
         assert!(x.contains("<LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel>"));
-        assert!(x.contains("<Priority>4</Priority>"));
+        assert!(x.contains("<Priority>2</Priority>") && x.contains("<StartWhenAvailable>true</StartWhenAvailable>"), "logon tasks take over at once");
         let u = Task { name: "u", exe: Path::new(r"C:\u.exe"), args: "", user: None, highest: true, when: When::OnDemand }.xml();
         assert!(u.contains("<UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel>"));
         assert!(!u.contains("<Arguments>") && !u.contains("PT1H"), "no hourly repetition anywhere");
+        assert!(u.contains("<Priority>4</Priority>") && !u.contains("<Delay>"), "on-demand tasks stay normal");
         let d = Task { name: "d", exe: Path::new(r"C:\d.exe"), args: "", user: Some("S-1-5-21-1"), highest: true, when: When::OnDemand }.xml();
         assert!(d.contains("<Triggers></Triggers>") && d.contains("<MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy>"));
     }

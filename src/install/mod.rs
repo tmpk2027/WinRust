@@ -9,6 +9,7 @@ mod peruser;
 mod lyrics;
 mod put;
 mod regfix;
+mod reggone;
 mod rollback;
 mod search;
 mod session;
@@ -19,7 +20,7 @@ mod topbar;
 mod trial;
 mod wintools_links;
 pub(crate) use peruser::*;
-pub(crate) use {bounded::*, clean::*, explorer::*, journal::*, put::*, regfix::*, rollback::*, search::*, session::*, sid::*, taskmgr::*, tools::*, topbar::*, trial::*};
+pub(crate) use {bounded::*, clean::*, explorer::*, journal::*, put::*, regfix::*, reggone::*, rollback::*, search::*, session::*, sid::*, taskmgr::*, tools::*, topbar::*, trial::*};
 
 pub(crate) fn out(prog: &str, args: &[&str]) -> Result<String, String> {
     // reg.exe: HKCU means the signed-in user's, not the elevated account's (see session.rs)

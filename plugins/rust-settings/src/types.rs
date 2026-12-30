@@ -137,7 +137,7 @@ pub(crate) enum Op {
     EdgeSmartScreen,
     EdgePua,
     Cfa,
-    MemoryIntegrity,
+    MemoryIntegrity, SysOpt(u8), // SysOpt: a System-page switch/picker, see rows/system_opts.rs
 }
 
 /// The languages the drop-down offers, in the order it shows them.
@@ -199,6 +199,7 @@ pub(crate) enum Cmd {
     /// a device tool by key (printers::open_tool), and Windows Settings > Printers for the rest.
     Printer(String), PrinterQueue(String), PrinterProps(String), PrinterPrefs(String), AddPrinter,
     SysTool(&'static str), NativeSettings(&'static str),
+    Startup(String), // a startup entry ("u:name" HKCU / "m:name" HKLM): a click enables or disables it
     Net(netops::Action), // an action on a network adapter (enable/disable, DHCP renew, DNS/IP, category), see netops.rs
 }
 pub(crate) struct Page {

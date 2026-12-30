@@ -41,8 +41,8 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
             (st::AutoHide::Smart, t!("Когда открыто приложение", "When an app is open", ja: "アプリを開いたとき", pt: "Com app aberto", zh: "打开应用时", es: "Con una app abierta", de: "Bei offener App", fr: "Quand une app est ouverte", tr: "Uygulama açıkken", tw: "開啟應用程式時", ko: "앱이 열렸을 때", uk: "Коли відкрито застосунок").to_string()),
             (st::AutoHide::Always, t!("Всегда", "Always", ja: "常に", pt: "Sempre", zh: "始终", es: "Siempre", de: "Immer", fr: "Toujours", tr: "Her zaman", tw: "一律", ko: "항상", uk: "Завжди").to_string()),
         ], st::autohide_mode(), |m| {
-            st::set_autohide_mode(m); // the reserved strip comes or goes with it
-            relook(true);
+            if st::try_set_autohide_mode(m).is_err() { crate::island::toast(t!("Не удалось сохранить настройку", "Could not save the setting", zh: "设置保存失败", tw: "設定儲存失敗")); }
+            relook(true); // the reserved strip comes or goes with it
         }),
     ];
     if crate::vert() {

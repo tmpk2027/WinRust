@@ -101,6 +101,13 @@ pub fn parse_interfaces(text: &str) -> Vec<String> {
         // The separator is the first " : " (the SSID itself may contain colons); a fullwidth one too.
         let Some((key, value)) = line.split_once(" : ").or_else(|| line.split_once(':')).or_else(|| line.split_once('：')) else { continue };
         let (key, value) = (key.trim(), value.trim());
+        // A new interface header starts a new block even with no blank line before it (netsh
+        // sometimes runs blocks together); settle the previous interface first.
+        const NAME: &[&str] = &["NAME", "名称", "名稱", "ИМЯ", "NOM", "NOMBRE", "AD", "ІМ'Я", "名前", "이름", "NÁZEV"];
+        if NAME.iter().any(|n| key.eq_ignore_ascii_case(n)) {
+            flush(&mut on, &mut ssid, &mut profile, &mut out);
+            continue;
+        }
         if key == "SSID" {
             ssid = value.to_string();
             continue;

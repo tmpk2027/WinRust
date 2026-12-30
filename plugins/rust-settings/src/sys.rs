@@ -88,6 +88,44 @@ pub fn subkeys(root: HKEY, key: &str) -> Vec<String> {
     out
 }
 
+/// A REG_BINARY value (the StartupApproved flags), None when missing or not binary.
+pub fn binary(root: HKEY, key: &str, name: &str) -> Option<Vec<u8>> {
+    let (k, v) = (wide(key), wide(name));
+    let mut n = 0u32;
+    if unsafe { RegGetValueW(root, k.as_ptr(), v.as_ptr(), RRF_RT_REG_BINARY, null_mut(), null_mut(), &mut n) } != ERROR_SUCCESS {
+        return None;
+    }
+    let mut buf = vec![0u8; n as usize];
+    let rc = unsafe { RegGetValueW(root, k.as_ptr(), v.as_ptr(), RRF_RT_REG_BINARY, null_mut(), buf.as_mut_ptr() as _, &mut n) };
+    (rc == ERROR_SUCCESS).then_some(buf)
+}
+
+/// Writes a REG_BINARY value under `root` (HKLM needs administrator rights; false says so).
+pub fn set_binary(root: HKEY, key: &str, name: &str, v: &[u8]) -> bool {
+    unsafe { RegSetKeyValueW(root, wide(key).as_ptr(), wide(name).as_ptr(), REG_BINARY, v.as_ptr() as _, v.len() as u32) == ERROR_SUCCESS }
+}
+
+/// The names of the values of `root\\key` (the Run keys' startup entries).
+pub fn value_names(root: HKEY, key: &str) -> Vec<String> {
+    let mut out = vec![];
+    unsafe {
+        let mut h: HKEY = null_mut();
+        if RegOpenKeyExW(root, wide(key).as_ptr(), 0, KEY_READ, &mut h) != ERROR_SUCCESS {
+            return out;
+        }
+        for i in 0.. {
+            let mut buf = [0u16; 512];
+            let mut n = buf.len() as u32;
+            if RegEnumValueW(h, i, buf.as_mut_ptr(), &mut n, null_mut(), null_mut(), null_mut(), null_mut()) != ERROR_SUCCESS {
+                break;
+            }
+            out.push(String::from_utf16_lossy(&buf[..n as usize]));
+        }
+        RegCloseKey(h);
+    }
+    out
+}
+
 /// Single-file wallpaper selection. Keep the system dialog available as a fallback.
 pub fn pick_file(owner: HWND, filter: &str) -> Option<String> {
     winrust_picker::choose(owner, filter, || native_file(owner, filter).map(Into::into))

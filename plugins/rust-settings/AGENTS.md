@@ -10,7 +10,7 @@ documented Win32 or WinRT calls only: no `reg.exe`, no shell, no strings run as 
 | File or directory under `src/` | What |
 |---|---|
 | `main.rs`, `types.rs`, `state.rs`, `wndproc.rs`, `events.rs` | entry point and CLI helpers; shared UI/command types; `App` state and constants; main window procedure and its longer arms |
-| `rows/` (`mod`, `app_meta`, `devices`, `system`, `pages`, `winrust_apply`) | row builders for every page; `winrust_apply` only applies an update the notification offered (`winrust-update://apply/…`) — there is no WinRust Updates page |
+| `rows/` (`mod`, `app_meta`, `devices`, `system`, `system_opts`, `pages`, `winrust_apply`) | row builders for every page; `system_opts` is the System page (notifications, clipboard, mouse/keyboard, app permissions, gaming, startup apps, Remote Desktop); `winrust_apply` only applies an update the notification offered (`winrust-update://apply/…`) — there is no WinRust Updates page |
 | `overview/` (`mod`, `layout`, `state`, `paint`) | the first view: cards with the most used controls, on live data read in a thread |
 | `sidebar.rs`, `chrome.rs` | the sidebar with its search and badges; the window's own caption buttons and scroll thumb |
 | `glass/` (`mod`, `back`), `fx.rs`, `frame.rs` | cards, sliders and switches, the backdrop behind them; animations and their pacing |

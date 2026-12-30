@@ -5,13 +5,14 @@ use crate::*;
 
 /// Rows whose value is picked from a list (the others act on a click). Screen modes need a second screen.
 pub(crate) fn listed(op: Op) -> bool {
-    matches!(op, Op::Res | Op::Hz | Op::Orient | Op::Scale | Op::Monitor | Op::Plan | Op::PowerMode | Op::Screen | Op::Sleep | Op::Lid { .. } | Op::SaverAt | Op::OutDev | Op::InDev | Op::AppOut(_) | Op::Night | Op::UiLang | Op::Region | Op::DeskIcon(_) | Op::Look(_) | Op::BarOpt(_) | Op::PictureScreen | Op::LiveScreen)
+    matches!(op, Op::SysOpt(0 | 3 | 4 | 9) | Op::Res | Op::Hz | Op::Orient | Op::Scale | Op::Monitor | Op::Plan | Op::PowerMode | Op::Screen | Op::Sleep | Op::Lid { .. } | Op::SaverAt | Op::OutDev | Op::InDev | Op::AppOut(_) | Op::Night | Op::UiLang | Op::Region | Op::DeskIcon(_) | Op::Look(_) | Op::BarOpt(_) | Op::PictureScreen | Op::LiveScreen)
         || (matches!(op, Op::Topology) && display::connected() > 1)
 }
 
 /// The values a list offers and the index of the current one. None when there is nothing to choose.
 pub(crate) fn choices(op: Op) -> Option<(Vec<String>, Option<usize>)> {
     let list = match op {
+        Op::SysOpt(id) => rows::system_opts::choices(id),
         Op::UiLang => (LANGS.iter().map(|l| l.name().to_string()).collect(), LANGS.iter().position(|l| *l == lang!())),
         Op::Region => region::choices(),
         Op::DeskIcon(id) => desk_icons::choices(id),
@@ -159,6 +160,7 @@ pub(crate) unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
         (Op::SaverAt, _) if !power::set_saver_at(i) => note(t!("Не удалось изменить порог экономии энергии.", "Could not change the energy saver level.", ja: "省エネをオンにするバッテリー残量を変更できませんでした。", pt: "Não foi possível alterar o nível da economia de energia.", cs: "Úroveň pro spořič energie se nepodařilo změnit.", es: "No se pudo cambiar el nivel del modo ahorro.", de: "Der Akkustand für den Energiesparmodus konnte nicht geändert werden.", tr: "Enerji tasarrufu düzeyi değiştirilemedi.", tw: "無法變更省電模式的電量門檻。", ko: "에너지 절약 모드의 배터리 수준을 변경할 수 없습니다.", zh: "无法更改节能模式的电量阈值。", fr: "Impossible de modifier le seuil de l’économiseur d’énergie.", uk: "Не вдалося змінити рівень для енергозбереження.").into()),
         (Op::Screen, _) if !power::set_timeout(power::Timeout::Screen, i) => note(t!("Не удалось изменить время отключения экрана", "Could not change the screen-off time", zh: "无法更改息屏时间", tw: "無法變更螢幕關閉時間").into()),
         (Op::Sleep, _) if !power::set_timeout(power::Timeout::Sleep, i) => note(t!("Не удалось изменить время сна", "Could not change the sleep time", zh: "无法更改睡眠时间", tw: "無法變更睡眠時間").into()),
+        (Op::SysOpt(id), _) => { if let Some(m) = rows::system_opts::apply_choice(id, i) { note(m); } }
         _ => {}
     }
 }

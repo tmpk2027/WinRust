@@ -1,0 +1,252 @@
+//! The System page: notifications, clipboard, mouse & keyboard, app permissions, gaming,
+//! startup apps and Remote Desktop — real registry / SystemParametersInfo writes, with the
+//! parts Windows keeps to itself left as labelled entries into Windows Settings.
+
+use super::*;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SPI_SETKEYBOARDDELAY, SPI_SETKEYBOARDSPEED, SPI_SETMOUSE,
+    SPI_SETMOUSEBUTTONSWAP, SPI_SETMOUSESPEED, SystemParametersInfoW,
+};
+
+const PUSH: &str = r"Software\Microsoft\Windows\CurrentVersion\PushNotifications";
+const CLIP: &str = r"Software\Microsoft\Clipboard";
+const ADV: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
+const MOUSE: &str = r"Control Panel\Mouse";
+const KBD: &str = r"Control Panel\Keyboard";
+const CONSENT: &str = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore";
+const GAMEBAR: &str = r"Software\Microsoft\GameBar";
+const GAMEDVR: &str = r"Software\Microsoft\Windows\CurrentVersion\GameDVR";
+const GAMECFG: &str = r"System\GameConfigStore";
+const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+const TERMINAL: &str = r"SYSTEM\CurrentControlSet\Control\Terminal Server";
+
+fn in_windows() -> String {
+    t!("в параметрах Windows", "in Windows Settings", zh: "在 Windows 设置中", tw: "在 Windows 設定中", uk: "у параметрах Windows", es: "en Configuración de Windows", de: "in den Windows-Einstellungen", fr: "dans les paramètres Windows", tr: "Windows Ayarları'nda").into()
+}
+fn failed() -> String {
+    t!("Не удалось сохранить настройку", "Could not save the setting", zh: "设置保存失败", tw: "設定儲存失敗", uk: "Не вдалося зберегти налаштування").into()
+}
+fn admin_failed() -> String {
+    t!("Не удалось: нужны права администратора. Откройте этот пункт в параметрах Windows.", "Could not change it: administrator rights are needed. Open this in Windows Settings.", zh: "修改失败：需要管理员权限。请在 Windows 设置中打开此项。", tw: "修改失敗：需要系統管理員權限。請在 Windows 設定中開啟此項。", uk: "Не вдалося: потрібні права адміністратора. Відкрийте це в параметрах Windows.").into()
+}
+
+/// A Control Panel string number ("10"), clamped; `def` when missing or not a number.
+fn num(key: &str, name: &str, def: u32, lo: u32, hi: u32) -> u32 {
+    sys::string(HKEY_CURRENT_USER, key, name).and_then(|s| s.trim().parse().ok()).unwrap_or(def).clamp(lo, hi)
+}
+fn set_num(key: &str, name: &str, v: u32) -> bool {
+    sys::set_hkcu_string(key, name, &v.to_string())
+}
+unsafe fn spi(action: u32, a: u32, b: *mut core::ffi::c_void) -> bool {
+    unsafe { SystemParametersInfoW(action, a, b, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE) != 0 }
+}
+
+// ids of Op::SysOpt: 0 mouse speed, 1 swap buttons, 2 pointer precision, 3 repeat delay,
+// 4 repeat rate, 5..7 camera/microphone/location permission, 8 hidden files, 9 Explorer start,
+// 10 Remote Desktop. The pickers are 0, 3, 4, 9 (see labels/picker.rs).
+pub(crate) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
+    match id {
+        0 => ((1..=20).map(|n| n.to_string()).collect(), Some((num(MOUSE, "MouseSensitivity", 10, 1, 20) - 1) as usize)),
+        3 => ((0..=3).map(|n| n.to_string()).collect(), Some(num(KBD, "KeyboardDelay", 1, 0, 3) as usize)),
+        4 => ((0..=31).map(|n| n.to_string()).collect(), Some(num(KBD, "KeyboardSpeed", 31, 0, 31) as usize)),
+        _ => (
+            vec![
+                t!("Этот компьютер", "This PC", zh: "此电脑", tw: "本機", uk: "Цей комп'ютер").into(),
+                t!("Быстрый доступ", "Quick access", zh: "快速访问", tw: "快速存取", uk: "Швидкий доступ").into(),
+            ],
+            Some(usize::from(sys::dword(HKEY_CURRENT_USER, ADV, "LaunchTo").unwrap_or(2) != 1)),
+        ),
+    }
+}
+
+/// Applies picker entry `i`; Some(message) when it could not be saved.
+pub(crate) fn apply_choice(id: u8, i: usize) -> Option<String> {
+    let ok = match id {
+        0 => set_num(MOUSE, "MouseSensitivity", i as u32 + 1) && unsafe { spi(SPI_SETMOUSESPEED, 0, (i + 1) as *mut _) },
+        3 => set_num(KBD, "KeyboardDelay", i as u32) && unsafe { spi(SPI_SETKEYBOARDDELAY, i as u32, null_mut()) },
+        4 => set_num(KBD, "KeyboardSpeed", i as u32) && unsafe { spi(SPI_SETKEYBOARDSPEED, i as u32, null_mut()) },
+        _ => sys::set_hkcu_dword(ADV, "LaunchTo", if i == 0 { 1 } else { 2 }),
+    };
+    (!ok).then(failed)
+}
+
+fn consent(cap: &str) -> Option<bool> {
+    // missing means Allow, the Windows default; only an explicit Deny turns it off
+    Some(sys::string(HKEY_CURRENT_USER, &format!(r"{CONSENT}\{cap}"), "Value").is_none_or(|v| !v.eq_ignore_ascii_case("Deny")))
+}
+fn set_consent(cap: &str, on: bool) -> bool {
+    sys::set_hkcu_string(&format!(r"{CONSENT}\{cap}"), "Value", if on { "Allow" } else { "Deny" })
+}
+fn cap(id: u8) -> &'static str {
+    ["webcam", "microphone", "location"][(id - 5) as usize]
+}
+
+/// A switch row of this page was clicked; Some(message) to show in the bottom bar.
+pub(crate) fn toggle(id: u8) -> Option<String> {
+    let ok = match id {
+        1 => {
+            let on = num(MOUSE, "SwapMouseButtons", 0, 0, 1) == 0;
+            set_num(MOUSE, "SwapMouseButtons", u32::from(on)) && unsafe { spi(SPI_SETMOUSEBUTTONSWAP, u32::from(on), null_mut()) }
+        }
+        2 => {
+            let on = num(MOUSE, "MouseSpeed", 1, 0, 1) == 0;
+            let (t1, t2) = if on { (6, 10) } else { (0, 0) };
+            let mut p = [t1, t2, i32::from(on)];
+            set_num(MOUSE, "MouseSpeed", u32::from(on))
+                && set_num(MOUSE, "MouseThreshold1", t1 as u32)
+                && set_num(MOUSE, "MouseThreshold2", t2 as u32)
+                && unsafe { spi(SPI_SETMOUSE, 0, p.as_mut_ptr() as _) }
+        }
+        5..=7 => set_consent(cap(id), !consent(cap(id)).unwrap_or(true)),
+        8 => sys::set_hkcu_dword(ADV, "Hidden", if hidden_on().unwrap_or(false) { 2 } else { 1 }),
+        10 => {
+            let deny = if remote_on().unwrap_or(false) { 1 } else { 0 };
+            if sys::set_hklm_dword(TERMINAL, "fDenyTSConnections", deny) {
+                return None;
+            }
+            return Some(admin_failed());
+        }
+        _ => return None,
+    };
+    (!ok).then(failed)
+}
+
+fn swap_on() -> Option<bool> { Some(num(MOUSE, "SwapMouseButtons", 0, 0, 1) == 1) }
+fn precision_on() -> Option<bool> { Some(num(MOUSE, "MouseSpeed", 1, 0, 1) == 1) }
+fn cam_on() -> Option<bool> { consent("webcam") }
+fn mic_on() -> Option<bool> { consent("microphone") }
+fn loc_on() -> Option<bool> { consent("location") }
+fn hidden_on() -> Option<bool> { Some(sys::dword(HKEY_CURRENT_USER, ADV, "Hidden").unwrap_or(2) == 1) }
+fn remote_on() -> Option<bool> { Some(sys::dword(HKEY_LOCAL_MACHINE, TERMINAL, "fDenyTSConnections").unwrap_or(1) == 0) }
+fn mouse_text() -> String { num(MOUSE, "MouseSensitivity", 10, 1, 20).to_string() }
+fn delay_text() -> String { num(KBD, "KeyboardDelay", 1, 0, 3).to_string() }
+fn rate_text() -> String { num(KBD, "KeyboardSpeed", 31, 0, 31).to_string() }
+fn launch_text() -> String { choices(9).0[choices(9).1.unwrap_or(1)].clone() }
+
+/// StartupApproved: first byte 2 = enabled, 3 = disabled; no value = enabled.
+pub(crate) fn approved_on(flag: Option<&[u8]>) -> bool {
+    flag.is_none_or(|b| b.first() != Some(&3))
+}
+/// One startup entry: (label, value text, Cmd key "u:name" / "m:name").
+fn startup_rows() -> Vec<Row> {
+    let mut rows = vec![];
+    for (root, scope) in [(HKEY_CURRENT_USER, 'u'), (HKEY_LOCAL_MACHINE, 'm')] {
+        let mut names = sys::value_names(root, RUN);
+        names.sort_by_key(|n| n.to_lowercase());
+        for name in names.into_iter().take(30) {
+            let on = approved_on(sys::binary(root, APPROVED, &name).as_deref());
+            let state = if on {
+                t!("включено · нажмите, чтобы выключить", "on · click to turn off", zh: "已启用 · 点击禁用", tw: "已啟用 · 點選停用", uk: "увімкнено · натисніть, щоб вимкнути")
+            } else {
+                t!("выключено · нажмите, чтобы включить", "off · click to turn on", zh: "已禁用 · 点击启用", tw: "已停用 · 點選啟用", uk: "вимкнено · натисніть, щоб увімкнути")
+            };
+            let scope_text = if scope == 'u' { "" } else { " · HKLM" };
+            rows.push(Row::Item(name.clone(), format!("{state}{scope_text}"), Cmd::Startup(format!("{scope}:{name}"))));
+        }
+    }
+    if rows.is_empty() {
+        rows.push(Row::Info(
+            t!("Программы автозагрузки", "Startup apps", zh: "开机启动应用", tw: "開機啟動應用程式", uk: "Програми автозавантаження").into(),
+            t!("нет", "none", zh: "无", tw: "無", uk: "немає").into(),
+        ));
+    }
+    rows
+}
+
+/// Toggles one startup entry by its Cmd key; the message for the bottom bar.
+pub(crate) fn toggle_startup(key: &str) -> String {
+    let (root, name) = match key.split_once(':') {
+        Some(("m", n)) => (HKEY_LOCAL_MACHINE, n),
+        Some((_, n)) => (HKEY_CURRENT_USER, n),
+        None => return failed(),
+    };
+    let on = approved_on(sys::binary(root, APPROVED, name).as_deref());
+    let mut flag = [0u8; 12];
+    flag[0] = if on { 3 } else { 2 };
+    if sys::set_binary(root, APPROVED, name, &flag) {
+        if on {
+            tf!("«{}» больше не запускается при входе", "\"{}\" will no longer start at sign-in", zh: "“{}”将不再开机启动", tw: "「{}」將不再開機啟動", uk: "«{}» більше не запускатиметься під час входу", name)
+        } else {
+            tf!("«{}» будет запускаться при входе", "\"{}\" will start at sign-in", zh: "“{}”将开机启动", tw: "「{}」將開機啟動", uk: "«{}» запускатиметься під час входу", name)
+        }
+    } else if root == HKEY_LOCAL_MACHINE {
+        admin_failed()
+    } else {
+        failed()
+    }
+}
+
+pub(crate) fn rows() -> Vec<Row> {
+    let head = |s: &str| Row::Header(s.into());
+    let jump = |label: &str, uri: &'static str| Row::Item(label.into(), in_windows(), Cmd::NativeSettings(uri));
+    let mut rows = vec![
+        head(t!("Уведомления и буфер обмена", "Notifications & clipboard", zh: "通知和剪贴板", tw: "通知與剪貼簿", uk: "Сповіщення та буфер обміну")),
+        toggle_row(t!("Уведомления приложений", "App notifications", zh: "应用通知", tw: "應用程式通知", uk: "Сповіщення програм"), PUSH, "ToastEnabled", 1, 1),
+        toggle_row(t!("Журнал буфера обмена (Win+V)", "Clipboard history (Win+V)", zh: "剪贴板历史记录 (Win+V)", tw: "剪貼簿歷程記錄 (Win+V)", uk: "Журнал буфера обміну (Win+V)"), CLIP, "EnableClipboardHistory", 1, 0),
+        jump(t!("Не беспокоить и фокусировка…", "Do not disturb & focus…", zh: "勿扰和专注…", tw: "勿擾與專注…", uk: "Не турбувати та фокус…"), "ms-settings:quietmomentshome"),
+        jump(t!("Уведомления по приложениям…", "Notifications per app…", zh: "按应用设置通知…", tw: "依應用程式設定通知…", uk: "Сповіщення за програмами…"), "ms-settings:notifications"),
+        head(t!("Мышь и клавиатура", "Mouse & keyboard", zh: "鼠标和键盘", tw: "滑鼠與鍵盤", uk: "Миша та клавіатура")),
+        Row::Cycle(t!("Скорость указателя мыши", "Mouse pointer speed", zh: "鼠标指针速度", tw: "滑鼠指標速度", uk: "Швидкість вказівника миші").into(), mouse_text, Op::SysOpt(0)),
+        Row::Switch(t!("Основная кнопка — правая", "Right button is primary", zh: "将右键设为主按钮", tw: "將右鍵設為主要按鈕", uk: "Основна кнопка — права").into(), swap_on, Op::SysOpt(1)),
+        Row::Switch(t!("Повышенная точность указателя", "Enhance pointer precision", zh: "提高指针精确度", tw: "增強指標精確度", uk: "Підвищена точність вказівника").into(), precision_on, Op::SysOpt(2)),
+        Row::Cycle(t!("Задержка перед повтором клавиши (0–3)", "Keyboard repeat delay (0–3)", zh: "键盘重复延迟 (0–3)", tw: "鍵盤重複延遲 (0–3)", uk: "Затримка перед повтором клавіші (0–3)").into(), delay_text, Op::SysOpt(3)),
+        Row::Cycle(t!("Скорость повтора клавиши (0–31)", "Keyboard repeat rate (0–31)", zh: "键盘重复速度 (0–31)", tw: "鍵盤重複速度 (0–31)", uk: "Швидкість повтору клавіші (0–31)").into(), rate_text, Op::SysOpt(4)),
+        head(t!("Разрешения приложений", "App permissions", zh: "应用权限", tw: "應用程式權限", uk: "Дозволи програм")),
+        Row::Switch(t!("Камера", "Camera", zh: "相机", tw: "相機", uk: "Камера").into(), cam_on, Op::SysOpt(5)),
+        Row::Switch(t!("Микрофон", "Microphone", zh: "麦克风", tw: "麥克風", uk: "Мікрофон").into(), mic_on, Op::SysOpt(6)),
+        Row::Switch(t!("Расположение", "Location", zh: "位置", tw: "位置", uk: "Розташування").into(), loc_on, Op::SysOpt(7)),
+        jump(t!("Остальные разрешения…", "More permissions…", zh: "更多权限…", tw: "更多權限…", uk: "Інші дозволи…"), "ms-settings:privacy"),
+        head(t!("Игры", "Gaming", zh: "游戏", tw: "遊戲", uk: "Ігри")),
+        toggle_row(t!("Игровой режим", "Game Mode", zh: "游戏模式", tw: "遊戲模式", uk: "Ігровий режим"), GAMEBAR, "AllowAutoGameMode", 1, 1),
+        toggle_row(t!("Game DVR", "Game DVR", zh: "Game DVR", tw: "Game DVR", uk: "Game DVR"), GAMECFG, "GameDVR_Enabled", 1, 1),
+        toggle_row(t!("Запись игр (захват)", "Game recording (capture)", zh: "游戏录制（捕获）", tw: "遊戲錄製（擷取）", uk: "Запис ігор (захоплення)"), GAMEDVR, "AppCaptureEnabled", 1, 1),
+        head(t!("Проводник и многозадачность", "Explorer & multitasking", zh: "资源管理器和多任务", tw: "檔案總管與多工", uk: "Провідник і багатозадачність")),
+        toggle_row(t!("Макеты привязки окон", "Snap layouts flyout", zh: "贴靠布局浮出菜单", tw: "貼齊版面配置浮出功能表", uk: "Макети прив'язки вікон"), ADV, "EnableSnapAssistFlyout", 1, 1),
+        toggle_row(t!("Заполнять место при привязке", "Snap fill", zh: "贴靠时填充空间", tw: "貼齊時填滿空間", uk: "Заповнювати місце під час прив'язки"), ADV, "SnapFill", 1, 1),
+        toggle_row(t!("Показывать расширения файлов", "Show file name extensions", zh: "显示文件扩展名", tw: "顯示副檔名", uk: "Показувати розширення файлів"), ADV, "HideFileExt", 0, 1),
+        Row::Switch(t!("Показывать скрытые файлы", "Show hidden files", zh: "显示隐藏文件", tw: "顯示隱藏檔案", uk: "Показувати приховані файли").into(), hidden_on, Op::SysOpt(8)),
+        Row::Cycle(t!("Проводник открывается в", "File Explorer opens to", zh: "文件资源管理器打开位置", tw: "檔案總管開啟位置", uk: "Провідник відкривається у").into(), launch_text, Op::SysOpt(9)),
+        head(t!("Автозагрузка", "Startup apps", zh: "开机启动", tw: "開機啟動", uk: "Автозавантаження")),
+    ];
+    rows.extend(startup_rows());
+    rows.extend([
+        head(t!("Удалённый рабочий стол", "Remote Desktop", zh: "远程桌面", tw: "遠端桌面", uk: "Віддалений робочий стіл")),
+        Row::Switch(t!("Разрешить удалённый рабочий стол", "Allow Remote Desktop", zh: "允许远程桌面", tw: "允許遠端桌面", uk: "Дозволити віддалений робочий стіл").into(), remote_on, Op::SysOpt(10)),
+        jump(t!("Параметры удалённого рабочего стола…", "Remote Desktop settings…", zh: "远程桌面设置…", tw: "遠端桌面設定…", uk: "Параметри віддаленого робочого столу…"), "ms-settings:remotedesktop"),
+    ]);
+    rows
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn startup_approved_flag_means_enabled_unless_three() {
+        assert!(approved_on(None));
+        assert!(approved_on(Some(&[2, 0, 0])));
+        assert!(!approved_on(Some(&[3, 0, 0])));
+        assert!(approved_on(Some(&[])));
+    }
+
+    #[test]
+    fn consent_capabilities_are_the_documented_names() {
+        assert_eq!((cap(5), cap(6), cap(7)), ("webcam", "microphone", "location"));
+    }
+
+    #[test]
+    fn picker_choices_cover_the_documented_ranges() {
+        assert_eq!(choices(0).0.len(), 20);
+        assert_eq!(choices(3).0, ["0", "1", "2", "3"]);
+        assert_eq!(choices(4).0.len(), 32);
+        assert_eq!(choices(9).0.len(), 2);
+    }
+
+    #[test]
+    fn every_switch_id_has_a_state_reader() {
+        for f in [swap_on, precision_on, cam_on, mic_on, loc_on, hidden_on, remote_on] {
+            assert!(f().is_some());
+        }
+    }
+}

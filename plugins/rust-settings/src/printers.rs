@@ -198,9 +198,7 @@ pub(crate) fn rows() -> Vec<Row> {
     rows.push(Row::Item(t!("Принтеры в параметрах Windows…", "Printers in Windows Settings…", zh: "在 Windows 设置中打开打印机…", tw: "在 Windows 設定中開啟印表機…", uk: "Принтери в параметрах Windows…", es: "Impresoras en Configuración de Windows…", de: "Drucker in den Windows-Einstellungen …", fr: "Imprimantes dans les paramètres Windows…", tr: "Windows Ayarları'nda Yazıcılar…").into(), String::new(), Cmd::NativeSettings("ms-settings:printers")));
     rows.push(head(t!("Устройства ввода", "Input devices", zh: "输入设备", tw: "輸入裝置", uk: "Пристрої вводу", es: "Dispositivos de entrada", de: "Eingabegeräte", fr: "Périphériques d’entrée", tr: "Giriş aygıtları")));
     for (label, uri) in [
-        (t!("Мышь", "Mouse", zh: "鼠标", tw: "滑鼠", uk: "Миша", es: "Mouse", de: "Maus", fr: "Souris", tr: "Fare"), "ms-settings:mousetouchpad"),
         (t!("Сенсорная панель", "Touchpad", zh: "触控板", tw: "觸控板", uk: "Сенсорна панель", es: "Panel táctil", de: "Touchpad", fr: "Pavé tactile", tr: "Dokunmatik yüzey"), "ms-settings:devices-touchpad"),
-        (t!("Клавиатура и ввод", "Keyboard & typing", zh: "键盘和输入", tw: "鍵盤與輸入", uk: "Клавіатура та ввід", es: "Teclado y escritura", de: "Tastatur und Eingabe", fr: "Clavier et saisie", tr: "Klavye ve yazma"), "ms-settings:typing"),
         (t!("Перо и Windows Ink", "Pen & Windows Ink", zh: "笔和 Windows Ink", tw: "手寫筆與 Windows Ink", uk: "Перо та Windows Ink", es: "Lápiz y Windows Ink", de: "Stift und Windows Ink", fr: "Stylet et Windows Ink", tr: "Kalem ve Windows Ink"), "ms-settings:pen"),
         (t!("Автозапуск", "AutoPlay", zh: "自动播放", tw: "自動播放", uk: "Автозапуск", es: "Reproducción automática", de: "Automatische Wiedergabe", fr: "Exécution automatique", tr: "Otomatik Kullanım"), "ms-settings:autoplay"),
         (t!("USB", "USB", zh: "USB", tw: "USB", uk: "USB", es: "USB", de: "USB", fr: "USB", tr: "USB"), "ms-settings:usb"),
@@ -208,6 +206,7 @@ pub(crate) fn rows() -> Vec<Row> {
     ] {
         rows.push(Row::Item(label.into(), t!("в параметрах Windows", "in Windows Settings", zh: "在 Windows 设置中", tw: "在 Windows 設定中", uk: "у параметрах Windows", es: "en Configuración de Windows", de: "in den Windows-Einstellungen", fr: "dans les paramètres Windows", tr: "Windows Ayarları'nda").into(), Cmd::NativeSettings(uri)));
     }
+    rows.push(Row::Item(t!("Мышь и клавиатура", "Mouse & keyboard", zh: "鼠标和键盘", tw: "滑鼠與鍵盤", uk: "Миша та клавіатура", es: "Mouse y teclado", de: "Maus und Tastatur", fr: "Souris et clavier", tr: "Fare ve klavye").into(), String::new(), Cmd::OpenPage(SYSTEM_PAGE)));
     rows
 }
 
@@ -215,16 +214,11 @@ pub(crate) fn rows() -> Vec<Row> {
 pub(crate) fn system_rows() -> Vec<Row> {
     let mut rows = vec![Row::Header(t!("Другие параметры системы", "More system settings", zh: "更多系统设置", tw: "更多系統設定", uk: "Інші параметри системи", es: "Más ajustes del sistema", de: "Weitere Systemeinstellungen", fr: "Autres paramètres système", tr: "Diğer sistem ayarları").into())];
     for (label, uri) in [
-        (t!("Уведомления", "Notifications", zh: "通知", tw: "通知", uk: "Сповіщення", es: "Notificaciones", de: "Benachrichtigungen", fr: "Notifications", tr: "Bildirimler"), "ms-settings:notifications"),
         (t!("Дата и время", "Date & time", zh: "日期和时间", tw: "日期與時間", uk: "Дата та час", es: "Fecha y hora", de: "Datum und Uhrzeit", fr: "Date et heure", tr: "Tarih ve saat"), "ms-settings:dateandtime"),
         (t!("Учётные записи", "Accounts", zh: "账户", tw: "帳戶", uk: "Облікові записи", es: "Cuentas", de: "Konten", fr: "Comptes", tr: "Hesaplar"), "ms-settings:yourinfo"),
         (t!("Другие пользователи", "Other users", zh: "其他用户", tw: "其他使用者", uk: "Інші користувачі", es: "Otros usuarios", de: "Andere Benutzer", fr: "Autres utilisateurs", tr: "Diğer kullanıcılar"), "ms-settings:otherusers"),
         (t!("Специальные возможности", "Accessibility", zh: "辅助功能", tw: "協助工具", uk: "Спеціальні можливості", es: "Accesibilidad", de: "Barrierefreiheit", fr: "Accessibilité", tr: "Erişilebilirlik"), "ms-settings:easeofaccess"),
         (t!("Конфиденциальность", "Privacy", zh: "隐私", tw: "隱私權", uk: "Конфіденційність", es: "Privacidad", de: "Datenschutz", fr: "Confidentialité", tr: "Gizlilik"), "ms-settings:privacy"),
-        (t!("Буфер обмена", "Clipboard", zh: "剪贴板", tw: "剪貼簿", uk: "Буфер обміну", es: "Portapapeles", de: "Zwischenablage", fr: "Presse-papiers", tr: "Pano"), "ms-settings:clipboard"),
-        (t!("Многозадачность", "Multitasking", zh: "多任务处理", tw: "多工", uk: "Багатозадачність", es: "Multitarea", de: "Multitasking", fr: "Multitâche", tr: "Çoklu görev"), "ms-settings:multitasking"),
-        (t!("Автозагрузка приложений", "Startup apps", zh: "启动应用", tw: "啟動應用程式", uk: "Автозавантаження програм", es: "Aplicaciones de inicio", de: "Autostart-Apps", fr: "Applications de démarrage", tr: "Başlangıç uygulamaları"), "ms-settings:startupapps"),
-        (t!("Игры", "Gaming", zh: "游戏", tw: "遊戲", uk: "Ігри", es: "Juegos", de: "Gaming", fr: "Jeux", tr: "Oyun"), "ms-settings:gaming-gamebar"),
         (t!("Восстановление", "Recovery", zh: "恢复", tw: "復原", uk: "Відновлення", es: "Recuperación", de: "Wiederherstellung", fr: "Récupération", tr: "Kurtarma"), "ms-settings:recovery"),
         (t!("Активация", "Activation", zh: "激活", tw: "啟用", uk: "Активація", es: "Activación", de: "Aktivierung", fr: "Activation", tr: "Etkinleştirme"), "ms-settings:activation"),
     ] {

@@ -152,6 +152,7 @@ pub(crate) fn pages_for(build: impl Fn(usize) -> bool) -> Vec<Page> {
         Page { title: t!("Безопасность", "Security", ja: "セキュリティ", pt: "Segurança", zh: "安全", es: "Seguridad", de: "Sicherheit", fr: "Sécurité", tr: "Güvenlik", tw: "安全性", ko: "보안", uk: "Безпека").into(), rows: rows(SECURITY_PAGE, &security::rows) },
         Page { title: t!("Горячие клавиши", "Shortcuts", ja: "ショートカット", pt: "Atalhos", zh: "快捷键", es: "Atajos", tw: "快速鍵", uk: "Гарячі клавіші", fr: "Raccourcis", de: "Tastenkürzel", tr: "Kısayollar").into(), rows: rows(SHORTCUTS_PAGE, &shortcuts_rows) },
         Page { title: t!("Устройства и принтеры", "Devices & printers", zh: "设备和打印机", tw: "裝置和印表機", uk: "Пристрої та принтери", es: "Dispositivos e impresoras", de: "Geräte und Drucker", fr: "Appareils et imprimantes", tr: "Aygıtlar ve yazıcılar", ja: "デバイスとプリンター", pt: "Dispositivos e impressoras", ko: "장치 및 프린터").into(), rows: rows(DEVICES_PAGE, &printers::rows) },
+        Page { title: t!("Система", "System", zh: "系统", tw: "系統", uk: "Система", es: "Sistema", de: "System", fr: "Système", tr: "Sistem", ja: "システム", pt: "Sistema", ko: "시스템").into(), rows: rows(SYSTEM_PAGE, &super::system_opts::rows) },
         Page {
             title: t!("О системе", "About", ja: "バージョン情報", pt: "Sobre", zh: "关于", es: "Acerca de", de: "Info", fr: "À propos", tr: "Hakkında", tw: "關於", ko: "정보", uk: "Про систему").into(),
             rows: rows(ABOUT_PAGE, &|| {

@@ -152,6 +152,7 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
         Op::Pac => unsafe { open_prompt(_hwnd, Prompt::Proxy(true)) },
         Op::NightSchedule => unsafe { open_prompt(_hwnd, Prompt::NightSchedule) },
         Op::BarFlag(id) => topbar_opts::toggle_flag(id),
+        Op::SysOpt(id) => { if let Some(m) = rows::system_opts::toggle(id) { note(m); } }
         Op::Aurora => {
             if let Err(e) = glass::set_aurora_enabled(!glass::aurora_enabled()) {
                 note(e.to_string());

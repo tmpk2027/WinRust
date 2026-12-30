@@ -36,7 +36,7 @@ thread_local! { static GLIDE: Cell<(u64, f32)> = const { Cell::new((0, 0.0)) }; 
 /// The part of the way left that a frame `ms` after the last one goes: 0.3 for 16 ms, so the glide lasts the same at any
 /// frame rate. The first frame after a rest counts as 16 ms.
 fn glide_part(ms: u64) -> f32 {
-    1.0 - 0.7f32.powf(if ms > 100 { 1.0 } else { ms.min(50) as f32 / 16.0 })
+    winrust_common::ui_anim::glide_part(ms) // dnd kit / Motion: neighbours glide into the vacated slot
 }
 
 /// Once per painted row, before its `slide_x` calls: all buttons of a frame take the same step.
@@ -73,7 +73,7 @@ pub(crate) fn slide_x(key: &Option<DragButton>, target: i32) -> i32 {
             None => { v.push((key.clone(), target as f32)); v.last_mut().unwrap() }
         };
         let d = target as f32 - at.1;
-        at.1 = if d.abs() < 1.0 { target as f32 } else { at.1 + d * GLIDE.get().1 };
+        at.1 = if d.abs() < 0.5 { target as f32 } else { at.1 + d * GLIDE.get().1 }; // snap the last half pixel: no long tail
         if at.1 != target as f32 { BUSY.set(true); }
         at.1.round() as i32
     })
@@ -174,8 +174,7 @@ pub(crate) unsafe fn drag_target(hwnd: HWND, x: i32, y: i32) -> Option<DragButto
 
 /// The button under `axis`: button i sits in slot i + `lead` from x0 (Layout::btn_pos); Start (0) is never a target.
 pub(crate) fn drag_slot(axis: i32, x0: i32, bw: i32, gap: i32, count: i32, apps_left: i32, lead: i32) -> Option<i32> {
-    if count <= 1 || bw <= 0 || gap < 0 || axis < x0 || axis >= apps_left { return None; }
-    Some(((axis - x0 + gap / 2) / (bw + gap) - lead).clamp(1, count - 1))
+    winrust_common::ui_anim::drop_slot(axis, x0, bw, gap, count, apps_left, lead)
 }
 
 #[cfg(test)]

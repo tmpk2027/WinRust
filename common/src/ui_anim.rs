@@ -1,0 +1,245 @@
+//! Micro-interaction curves and motion rules, learned from nine web UI libraries and reimplemented
+//! natively for WinRust's GDI painters (ideas only, no code copied): affectUI (restrained component
+//! taste: small, quick, never bouncy by default), NumberFlow (per-digit rolling with the sign kept
+//! in its own aligned column), Magic UI (press / hover micro-interactions), Liquid Glass (a bright
+//! refracting rim that is strongest where light hits), dnd kit (the drop slot is decided at slot
+//! midpoints and neighbours glide into the vacated space), Bezier Easing (two control points,
+//! solved exactly), Motion (frame-rate independent glides that can retarget mid-flight), React Bits
+//! (per-character / per-row stagger, dynamic rim light) and Animate UI (elastic switch knobs and a
+//! smooth loading sweep). Pure and allocation-light except `digit_roll`: painters call these per
+//! frame, so no clock, disk or window access, and hostile input is clamped instead of panicking.
+
+pub fn clamp01(t: f32) -> f32 { if t.is_finite() { t.clamp(0.0, 1.0) } else { 0.0 } }
+
+/// A CSS cubic-bezier(x1, y1, x2, y2) curve: the two control points are the whole tuning knob.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bezier { pub x1: f32, pub y1: f32, pub x2: f32, pub y2: f32 }
+
+impl Bezier {
+    /// Arriving things decelerate hard and settle without overshoot (panels, settings rows).
+    pub const SNAP: Self = Self { x1: 0.22, y1: 1.0, x2: 0.36, y2: 1.0 };
+    /// Symmetric ease-in-out for hovers and glides that may reverse mid-flight.
+    pub const GLIDE: Self = Self { x1: 0.42, y1: 0.0, x2: 0.58, y2: 1.0 };
+    /// A touch of overshoot for knobs and presses (Animate UI's elastic feel, kept small).
+    pub const PRESS: Self = Self { x1: 0.34, y1: 1.35, x2: 0.64, y2: 1.0 };
+
+    fn axis(u: f32, a: f32, b: f32) -> f32 {
+        let v = 1.0 - u;
+        3.0 * v * v * u * a + 3.0 * v * u * u * b + u * u * u
+    }
+    fn slope(u: f32, a: f32, b: f32) -> f32 {
+        let v = 1.0 - u;
+        3.0 * v * v * a + 6.0 * v * u * (b - a) + 3.0 * u * u * (1.0 - b)
+    }
+    /// y at x: Newton steps from u = x, falling back to bisection whenever Newton would leave
+    /// [0, 1] or the slope is too flat to trust (flat control points are the hostile case).
+    pub fn eval(self, x: f32) -> f32 {
+        let x = clamp01(x);
+        if x == 0.0 || x == 1.0 { return x; }
+        let (mut lo, mut hi, mut u) = (0.0f32, 1.0f32, x);
+        for _ in 0..8 {
+            let err = Self::axis(u, self.x1, self.x2) - x;
+            if err.abs() < 1e-6 { break; }
+            if err > 0.0 { hi = u } else { lo = u }
+            let d = Self::slope(u, self.x1, self.x2);
+            let next = if d.abs() > 1e-6 { u - err / d } else { f32::NAN };
+            u = if next.is_finite() && next > lo && next < hi { next } else { (lo + hi) / 2.0 };
+        }
+        Self::axis(u, self.y1, self.y2)
+    }
+}
+
+/// Magic UI press flash: 1 at the click, gone quickly and smoothly (t is elapsed / duration).
+pub fn press_flash(t: f32) -> f32 { 1.0 - Bezier::SNAP.eval(t) }
+
+/// React Bits stagger: item `i` starts `step_ms` after the previous one and eases over `dur_ms`;
+/// returns its eased 0..1 progress at `elapsed_ms`. Used per row and per digit alike.
+pub fn stagger_t(i: usize, elapsed_ms: f32, step_ms: f32, dur_ms: f32) -> f32 {
+    let local = (elapsed_ms - i as f32 * step_ms.max(0.0)) / dur_ms.max(1.0);
+    Bezier::GLIDE.eval(local)
+}
+
+/// One NumberFlow column: the incoming glyph and the outgoing one, each with a vertical offset
+/// in line heights (positive = below its place) and an opacity, so a painter draws both.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DigitSlot {
+    pub ch: char,
+    pub dy: f32,
+    pub alpha: f32,
+    pub prev_ch: char,
+    pub prev_dy: f32,
+    pub prev_alpha: f32,
+}
+
+/// NumberFlow digit rolling from `from` to `to` at progress `t`: columns stay right-aligned, the
+/// sign keeps its own column (so -9 -> 10 does not shift the digits), changed digits roll in the
+/// direction of the change with a small per-digit stagger from the right, unchanged digits sit
+/// still, and a leading digit that appears or vanishes fades in its own column.
+pub fn digit_roll(from: i64, to: i64, t: f32) -> Vec<DigitSlot> {
+    let t = clamp01(t);
+    let digits = |v: i64| v.unsigned_abs().to_string();
+    let (a, b) = (digits(from), digits(to));
+    let width = a.len().max(b.len());
+    let pad = |s: &str| format!("{:>width$}", s);
+    let (a, b) = (pad(&a), pad(&b));
+    let dir = if to >= from { 1.0 } else { -1.0 };
+    let mut out = Vec::with_capacity(width + 1);
+    if from < 0 || to < 0 {
+        let e = Bezier::GLIDE.eval(t);
+        let (ch, alpha) = if to < 0 { ('-', e.max(if from < 0 { 1.0 } else { 0.0 })) } else { (' ', 1.0) };
+        let prev_alpha = if from < 0 && to >= 0 { 1.0 - e } else { 0.0 };
+        out.push(DigitSlot { ch, dy: 0.0, alpha, prev_ch: '-', prev_dy: 0.0, prev_alpha });
+    }
+    for (i, (ca, cb)) in a.chars().zip(b.chars()).enumerate() {
+        if ca == cb {
+            out.push(DigitSlot { ch: cb, dy: 0.0, alpha: 1.0, prev_ch: ca, prev_dy: 0.0, prev_alpha: 0.0 });
+            continue;
+        }
+        // the units column leads, higher columns follow a beat later (React Bits stagger)
+        let e = stagger_t(width - 1 - i, t * 360.0, 45.0, 360.0 - 45.0 * (width - 1) as f32);
+        out.push(DigitSlot {
+            ch: cb,
+            dy: (1.0 - e) * 0.55 * dir,
+            alpha: e,
+            prev_ch: ca,
+            prev_dy: -e * 0.55 * dir,
+            prev_alpha: 1.0 - e,
+        });
+    }
+    out
+}
+
+/// dnd kit drop slot: the slot whose midpoint the pointer has crossed, clamped to the row;
+/// Start (slot 0) is never a target. None when the row cannot be reordered at all.
+pub fn drop_slot(axis: i32, x0: i32, bw: i32, gap: i32, count: i32, apps_left: i32, lead: i32) -> Option<i32> {
+    if count <= 1 || bw <= 0 || gap < 0 || axis < x0 || axis >= apps_left { return None; }
+    Some(((axis - x0 + gap / 2) / (bw + gap) - lead).clamp(1, count - 1))
+}
+
+/// Motion glide step: the part of the remaining distance one frame covers, so the glide lasts
+/// the same at any frame rate (0.3 for 16 ms). The first frame after a rest counts as 16 ms,
+/// and a long hitch can never teleport the item.
+pub fn glide_part(ms: u64) -> f32 {
+    1.0 - 0.7f32.powf(if ms > 100 { 1.0 } else { ms.min(50) as f32 / 16.0 })
+}
+
+/// dnd kit placeholder shift: while item `from` is dragged over slot `to`, every item between
+/// them shifts one slot toward the vacated place, eased by `t`; the dragged item and the rest
+/// do not move. In slot units, so the caller multiplies by its slot size.
+pub fn dnd_shift(index: usize, from: usize, to: usize, t: f32) -> f32 {
+    let e = Bezier::GLIDE.eval(t);
+    if from < to && index > from && index <= to { -e }
+    else if to < from && index >= to && index < from { e }
+    else { 0.0 }
+}
+
+/// Animate UI switch knob: position along the track (elastic arrival, clamped to the track so
+/// the knob never pokes out) and how much wider it stretches mid-travel (1 at rest).
+pub fn switch_pos(at: f32) -> f32 { Bezier::PRESS.eval(at).clamp(0.0, 1.0) }
+pub fn switch_stretch(at: f32) -> f32 { 1.0 + 0.38 * (std::f32::consts::PI * clamp01(at)).sin().max(0.0) }
+
+/// Animate UI loading sweep: where the busy piece sits on its track at `step` of `steps`,
+/// eased in and out instead of jumping in equal hops; 0 first, 1 last, always moving forward.
+pub fn loading_offset(step: u64, steps: u64) -> f32 {
+    if steps <= 1 { return 0.0; }
+    Bezier::GLIDE.eval((step % steps) as f32 / (steps - 1) as f32)
+}
+
+/// Liquid Glass rim: (alpha, stroke width, refraction px) for a rim segment `behind` of a turn
+/// behind the travelling light's head (0 at the head, >= 0.2 at rest) and `topness` 0..1 for how
+/// near the top edge it is, where light catches. The head refracts: the caller pulls the segment
+/// that many px toward the card's centre, so the rim looks bent through glass, not just lit.
+pub fn glass_edge(behind: f32, topness: f32) -> (f32, f32, f32) {
+    let glow = if behind.is_finite() && behind < 0.20 {
+        let k = 1.0 - behind.max(0.0) / 0.20;
+        k * k
+    } else { 0.0 };
+    let alpha = (0.16 + 0.72 * glow + 0.06 * clamp01(topness) * (1.0 - glow)).min(0.92);
+    (alpha, 1.0 + 0.9 * glow, 1.5 * glow)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bezier_presets_land_and_stay_monotonic() {
+        for c in [Bezier::SNAP, Bezier::GLIDE, Bezier::PRESS] {
+            assert_eq!(c.eval(0.0), 0.0);
+            assert_eq!(c.eval(1.0), 1.0);
+            assert_eq!(c.eval(f32::NAN), 0.0);
+            let mut prev = 0.0;
+            for i in 0..=100 {
+                let v = c.eval(i as f32 / 100.0);
+                assert!(v >= prev - 0.02, "step {i}: {prev} -> {v}"); // PRESS may settle back a touch
+                prev = v;
+            }
+        }
+        assert!((Bezier::GLIDE.eval(0.5) - 0.5).abs() < 0.001, "symmetric");
+        assert!(Bezier::SNAP.eval(0.5) > 0.8, "arriving decelerates");
+        assert!(Bezier::PRESS.eval(0.7) > 1.0, "the knob overshoots a touch");
+        // flat control points (the Newton-hostile case) still solve by bisection
+        let flat = Bezier { x1: 0.0, y1: 0.9, x2: 1.0, y2: 0.1 };
+        assert!((flat.eval(0.5) - 0.5).abs() < 0.01);
+        assert_eq!(press_flash(0.0), 1.0);
+        assert_eq!(press_flash(1.0), 0.0);
+    }
+
+    #[test]
+    fn digit_roll_aligns_sign_and_rolls_changed_digits() {
+        let done = digit_roll(-9, 10, 1.0);
+        assert_eq!(done.len(), 3, "sign column plus two digits");
+        assert_eq!(done[0].ch, ' ');
+        assert_eq!((done[1].ch, done[2].ch), ('1', '0'));
+        assert!(done.iter().all(|s| s.alpha == 1.0 && s.dy == 0.0));
+        let mid = digit_roll(42, 43, 0.5);
+        assert_eq!(mid[0].ch, '4');
+        assert_eq!(mid[0].dy, 0.0, "an unchanged digit sits still");
+        assert!(mid[1].dy > 0.0 && mid[1].prev_dy < 0.0, "counting up rolls up");
+        assert!(mid[1].alpha > 0.0 && mid[1].alpha < 1.0);
+        let down = digit_roll(43, 42, 0.5);
+        assert!(down[1].dy < 0.0, "counting down rolls the other way");
+        let neg = digit_roll(5, -5, 1.0);
+        assert_eq!(neg[0].ch, '-');
+        assert_eq!(neg[0].alpha, 1.0);
+        assert_eq!(digit_roll(9, 100, 0.0).len(), 3, "width is the wider side from the start");
+    }
+
+    #[test]
+    fn dnd_slot_glide_and_placeholder_shift() {
+        assert_eq!(drop_slot(0, 0, 40, 4, 5, 300, 0), Some(1), "Start is never a target");
+        assert_eq!(drop_slot(299, 0, 40, 4, 5, 300, 0), Some(4));
+        assert_eq!(drop_slot(10, 0, 40, 4, 1, 300, 0), None);
+        assert_eq!(drop_slot(-1, 0, 40, 4, 5, 300, 0), None);
+        let left = |ms: u64| (0..48 / ms).fold(1.0, |d, _| d * (1.0 - glide_part(ms)));
+        assert!((left(16) - 0.343).abs() < 0.001);
+        assert!((left(4) - left(16)).abs() < 0.001 && (left(8) - left(16)).abs() < 0.001);
+        assert_eq!(glide_part(60_000), glide_part(16));
+        assert_eq!(dnd_shift(2, 1, 3, 1.0), -1.0, "between items make room");
+        assert_eq!(dnd_shift(1, 1, 3, 1.0), 0.0, "the dragged item itself");
+        assert_eq!(dnd_shift(0, 3, 1, 1.0), 0.0);
+        assert_eq!(dnd_shift(1, 3, 1, 1.0), 1.0);
+        assert_eq!(dnd_shift(2, 1, 3, 0.0), 0.0);
+    }
+
+    #[test]
+    fn switch_loading_and_glass_edge() {
+        assert_eq!(switch_pos(0.0), 0.0);
+        assert_eq!(switch_pos(1.0), 1.0);
+        assert!((0..=100).all(|i| (0.0..=1.0).contains(&switch_pos(i as f32 / 100.0))), "never pokes out");
+        assert_eq!(switch_stretch(0.0), 1.0);
+        assert_eq!(switch_stretch(1.0), 1.0);
+        assert!(switch_stretch(0.5) > 1.3, "the knob stretches mid-travel");
+        assert_eq!(loading_offset(0, 8), 0.0);
+        assert_eq!(loading_offset(7, 8), 1.0);
+        let offs: Vec<f32> = (0..8).map(|s| loading_offset(s, 8)).collect();
+        assert!(offs.windows(2).all(|w| w[0] < w[1]), "always moving forward: {offs:?}");
+        let (a, w, r) = glass_edge(0.0, 0.0);
+        assert!(a > 0.85 && w > 1.8 && r > 1.4, "the head is bright, wide and refracting");
+        let (a, w, r) = glass_edge(1.0, 0.0);
+        assert_eq!((w, r), (1.0, 0.0), "at rest it is a plain faint line");
+        assert!(glass_edge(1.0, 1.0).0 > a, "the top edge catches more light");
+        assert_eq!(stagger_t(2, 80.0, 40.0, 220.0), 0.0, "not started yet");
+        assert_eq!(stagger_t(0, 220.0, 40.0, 220.0), 1.0);
+    }
+}

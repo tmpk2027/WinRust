@@ -57,7 +57,7 @@ fn piece(p: Progress, size: i32, step: u64) -> Option<(i32, i32)> {
     match (p.kind, p.value) {
         (Kind::Busy, _) => {
             let len = (size / 3).max(1);
-            Some(((size - len) * (step % STEPS) as i32 / (STEPS as i32 - 1), len))
+            Some((((size - len) as f32 * winrust_common::ui_anim::loading_offset(step, STEPS)).round() as i32, len)) // eased sweep, not equal hops
         }
         (Kind::Running, 0) => None,
         (_, 0) => Some((0, size)), // stopped before it knew how far it was: the colour is what counts

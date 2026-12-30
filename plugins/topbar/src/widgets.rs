@@ -11,7 +11,7 @@ use std::sync::Mutex;
 
 mod disk; mod islands; mod muelle; // AI quota / GitHub / screen time / wallpaper
 mod life; // weather / to-dos / day progress
-mod draw; mod net; mod parts;
+mod draw; mod net; mod numflow; mod parts;
 pub(crate) use {draw::{own_width, pill_at, pill_span, tip}, islands::{cycle_wallpaper, open_island_file}, life::{fetch as fetch_text, json_num as json_number, open_countdown_file, open_life_file}, net::island_stats};
 use net::{Rates, net_octets, rates};
 use parts::sample;
@@ -357,7 +357,7 @@ pub(crate) unsafe fn paint_for(dc: HDC, x0: i32, top: i32, bot: i32, glass: bool
                 text(dc, l, RECT { top: lt, bottom: lt + slot, ..r }, pal().text, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
             }
         } else {
-            text(dc, s, r, pal().text, DT_CENTER);
+            numflow::paint(dc, f_small, s, r, pill); // NumberFlow rolling digits for readings like CPU 42%
         }
         x = r.right + sc(GAP);
     }

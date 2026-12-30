@@ -70,9 +70,17 @@ unsafe fn flow_rim(dc: HDC, r: RECT, rad: f32) {
         let t = (i as f32 + 0.5) / N as f32;
         // distance behind the head, wrapping round: 0 at the head, growing along the tail
         let behind = if phase < 0.0 { 1.0 } else { (phase - t).rem_euclid(1.0) };
-        let glow = if behind < 0.20 { (1.0 - behind / 0.20).powi(2) } else { 0.0 };
-        let a = 0.16 + 0.72 * glow; // restrained: the head never reaches full white glare
-        let width = if glow > 0.02 { 1.6 } else { 1.0 };
+        // Liquid Glass rim: alpha, width and refraction from one rule; the top edge catches more
+        // light, and the head is pulled toward the centre so the rim bends like through glass.
+        let topness = 1.0 - ((pts[i].1 - y) / h).clamp(0.0, 1.0);
+        let (a, width, refract) = winrust_common::ui_anim::glass_edge(behind, topness);
+        let pull = |p: (f32, f32)| {
+            let (cx, cy) = (x + w / 2.0, y + h / 2.0);
+            let (dx, dy) = (cx - p.0, cy - p.1);
+            let len = (dx * dx + dy * dy).sqrt().max(0.001);
+            (p.0 + dx / len * refract * 0.4, p.1 + dy / len * refract * 0.4)
+        };
+        let (p0, p1) = (pull(pts[i]), pull(pts[i + 1]));
         let mut pen = null_mut();
         GdipCreatePen1(mac_argb(rim_colour(t - phase.max(0.0)), a), width, UnitPixel, &mut pen);
         if pen.is_null() {
@@ -80,7 +88,7 @@ unsafe fn flow_rim(dc: HDC, r: RECT, rad: f32) {
         }
         GdipSetPenStartCap(pen, LineCapRound);
         GdipSetPenEndCap(pen, LineCapRound);
-        GdipDrawLine(g, pen, pts[i].0, pts[i].1, pts[i + 1].0, pts[i + 1].1);
+        GdipDrawLine(g, pen, p0.0, p0.1, p1.0, p1.1);
         GdipDeletePen(pen);
     }
     GdipDeleteGraphics(g);

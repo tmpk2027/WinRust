@@ -60,6 +60,7 @@ pub mod style;
 pub mod tables;
 pub mod touch;
 pub mod tweaks;
+pub mod ui_anim;
 pub mod ui_kit;
 pub mod usage;
 pub mod utf16;

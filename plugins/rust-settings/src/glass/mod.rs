@@ -187,9 +187,14 @@ pub(super) unsafe fn switch(g: *mut GpGraphics, right: i32, cy: i32, at: Option<
         fill_rounded_on(g, r, t.fg, 0.2 * (1.0 - at), rd(h));
         let end = if warm { rgb(255, 205, 140) } else { blue(t).1 };
         gradient(g, r, argb(t.accent, at), argb(mix(t.accent, end, if warm { 0.75 } else { 0.35 }), at), rd(h), true);
-        let x = r.left + p(2) + ((w - h) as f32 * at) as i32;
+        // Animate UI elastic knob: it stretches wider mid-travel and arrives with a small snap,
+        // its centre on the eased position and never poking out of the track.
+        let pos = winrust_common::ui_anim::switch_pos(at);
+        let kw = ((h - p(4)) as f32 * winrust_common::ui_anim::switch_stretch(at)) as i32;
+        let centre = r.left + p(2) + (h - p(4)) / 2 + ((w - h) as f32 * pos) as i32;
+        let x = (centre - kw / 2).clamp(r.left + p(2), r.right - p(2) - kw);
         let knob = if warm { mix(WHITE, rgb(255, 232, 196), at) } else { WHITE };
-        fill_rounded_on(g, RECT { left: x, top: r.top + p(2), right: x + h - p(4), bottom: r.bottom - p(2) }, knob, 1.0, rd(h - p(4)));
+        fill_rounded_on(g, RECT { left: x, top: r.top + p(2), right: x + kw, bottom: r.bottom - p(2) }, knob, 1.0, rd(h - p(4)));
     }
 }
 

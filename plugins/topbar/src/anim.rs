@@ -46,7 +46,7 @@ pub(super) fn mix(a: u32, b: u32, t: f32) -> u32 {
 }
 
 pub(super) fn ease(t: f32) -> f32 {
-    winrust_common::ui_kit::ease_in_out(t)
+    winrust_common::ui_anim::Bezier::GLIDE.eval(t)
 }
 
 static CLOCK_EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
@@ -161,7 +161,7 @@ pub(super) unsafe fn press_t(key: i32) -> f32 {
         return 0.0;
     }
     BUSY.set(true);
-    winrust_common::ui_kit::ease_out_cubic(1.0 - t)
+    winrust_common::ui_anim::press_flash(t)
 }
 
 /// How far the bar sits below its place: it rises in at start and drops out of the way (and back) when a fullscreen
@@ -189,7 +189,7 @@ pub(crate) fn lie(p: f32) -> f32 {
 
 /// 0 below `a`, 1 above `b`, smooth between.
 pub(crate) fn smooth(a: f32, b: f32, x: f32) -> f32 {
-    winrust_common::ui_kit::ease_in_out((x - a) / (b - a))
+    winrust_common::ui_anim::Bezier::GLIDE.eval((x - a) / (b - a))
 }
 
 thread_local! {

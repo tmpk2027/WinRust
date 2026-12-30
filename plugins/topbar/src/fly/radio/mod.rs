@@ -45,6 +45,7 @@ fn ssid_label(b: &[u8]) -> String {
 
 
 mod adapters;
+mod fallback;
 mod brightness;
 mod wlan;
 

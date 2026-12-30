@@ -1,5 +1,6 @@
 use super::*;
 use super::adapters::{adapter_name, merge};
+use super::fallback::{fallback_nets, saved_profiles};
 
 unsafe fn for_each_wlan(mut f: impl FnMut(HANDLE, &windows_sys::core::GUID)) {
     let (mut h, mut ver) = (null_mut(), 0u32);
@@ -108,7 +109,7 @@ unsafe fn read_one(h: HANDLE, g: &windows_sys::core::GUID) -> (Vec<Net>, bool) {
 }
 
 pub(in crate::fly) unsafe fn read_nets(scan: bool) -> NetworkSnapshot {
-    let mut lists: Vec<(windows_sys::core::GUID, Vec<Net>)> = vec![];
+    let mut lists: Vec<(windows_sys::core::GUID, Vec<Net>, Vec<String>, bool)> = vec![];
     let mut denied = false;
     let mut radio: Option<bool> = None;
     for_each_wlan(|h, g| {
@@ -118,11 +119,25 @@ pub(in crate::fly) unsafe fn read_nets(scan: bool) -> NetworkSnapshot {
         if scan { WlanScan(h, g, null(), null(), null()); }
         let (o, blocked) = read_one(h, g);
         denied |= blocked;
-        lists.push((*g, o));
+        // the saved profiles only matter when the scan list is hidden; reading them is cheap and ungated
+        let profiles = if blocked { saved_profiles(h, g) } else { vec![] };
+        lists.push((*g, o, profiles, blocked));
     });
+    if denied {
+        // location is off for desktop apps: netsh still sees the networks, and the saved profiles connect by
+        // name, so the panel shows a real, joinable list instead of only asking for the permission (#279)
+        let seen = winrust_common::wlan_scan::scan();
+        for (g, o, profiles, blocked) in &mut lists {
+            if *blocked && (!profiles.is_empty() || !seen.is_empty()) {
+                o.extend(fallback_nets(&seen, profiles, o, g));
+            }
+        }
+    }
     let several = lists.len() > 1;
-    let mut nets = merge(lists.into_iter().map(|(g, o)| (if several { adapter_name(&g) } else { String::new() }, o)).collect());
+    let mut nets = merge(lists.into_iter().map(|(g, o, _, _)| (if several { adapter_name(&g) } else { String::new() }, o)).collect());
     nets.truncate(7);
+    // with a list on screen the permission note would only block it; it stays for the truly empty case
+    let denied = denied && nets.is_empty();
     NetworkSnapshot { nets, denied, radio }
 }
 
@@ -282,9 +297,6 @@ unsafe fn wifi_radio_wlan(on: bool) {
 mod auth_tests {
     use super::{DOT11_SSID, join_auth, ssid_bytes, wifi_is_on};
 
-    /// Only the networks a password alone can join return a profile name. Everything else returns None, which
-    /// is what keeps an unsaved enterprise network out of the passphrase prompt (#1339): WPA3-Enterprise 192-bit
-    /// is 8, and 2/3/5/6 are the other enterprise or obsolete algorithms, none of which a password can join.
     #[test]
     fn only_personal_networks_get_the_password_prompt() {
         for a in [1, 4, 7, 9] {

@@ -13,7 +13,9 @@ use windows_sys::{
 
 /// The message a WLAN event posts to the window: wParam = the ACM notification code.
 /// For `wlan_notification_acm_connection_complete` lParam is a `Box<(u32 reason, String profile)>` the window takes back.
+mod fallback;
 mod profile;
+use fallback::{current, fallback_nets, saved_profiles};
 pub use profile::{add_and_connect, add_eap_and_connect, saved};
 
 pub const WM_WIFI: u32 = 0x8000 + 1; // WM_APP + 1
@@ -161,15 +163,21 @@ fn merge_denied(prev: bool, err: u32) -> bool {
     prev || err == ERROR_ACCESS_DENIED
 }
 
-/// Visible networks from the last scan. Empty without a Wi-Fi adapter or with the radio off.
+/// Visible networks from the last scan; empty without an adapter or with the radio off. While the location
+/// permission hides the scan, the fallback (netsh + saved profiles + current connection) fills the list.
 pub fn list() -> Vec<Net> {
     let Some((c, guids)) = open_all() else { return vec![] };
     let mut out = vec![];
     let mut denied = false;
+    let mut blocked: Vec<(GUID, Vec<String>)> = vec![];
     for guid in guids {
         let mut nl: *mut WLAN_AVAILABLE_NETWORK_LIST = null_mut();
         let err = unsafe { WlanGetAvailableNetworkList(c.0, &guid, 0, null(), &mut nl) };
         denied = merge_denied(denied, err);
+        if err == ERROR_ACCESS_DENIED {
+            blocked.push((guid, saved_profiles(&c, &guid)));
+            out.extend(current(&c, &guid));
+        }
         if err != 0 || nl.is_null() {
             continue;
         }
@@ -189,8 +197,13 @@ pub fn list() -> Vec<Net> {
         }));
         unsafe { WlanFreeMemory(nl as _) };
     }
-    DENIED.store(denied, Ordering::Relaxed);
-    tidy(out)
+    if !blocked.is_empty() {
+        let seen = winrust_common::wlan_scan::scan();
+        for (guid, profiles) in &blocked { out.extend(fallback_nets(&seen, profiles, &out, guid)); }
+    }
+    let nets = tidy(out);
+    DENIED.store(denied && nets.is_empty(), Ordering::Relaxed); // the note stays only for the truly empty case
+    nets
 }
 
 /// (software switch on, hardware switch on) of the adapter's radio; None without a Wi-Fi adapter.

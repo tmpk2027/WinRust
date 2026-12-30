@@ -68,6 +68,7 @@ pub mod svc;
 pub mod vulkan;
 pub mod wallpaper;
 pub mod window_list;
+pub mod wlan_scan;
 
 pub use i18n::{Lang, lang, reload_lang, set_lang};
 #[cfg(test)]

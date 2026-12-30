@@ -4,7 +4,7 @@
 use super::*;
 
 /// Handles the message when it is one of ours; None lets the window procedure carry on.
-pub(super) unsafe fn handle(h: HWND, msg: u32, _wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+pub(super) unsafe fn handle(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
     Some(match msg {
         WM_MOUSEMOVE if drag::active() => { drag::moved(); 0 }
         WM_LBUTTONDBLCLK => { drag::centre(); 0 }
@@ -38,6 +38,26 @@ pub(super) unsafe fn handle(h: HWND, msg: u32, _wp: WPARAM, lp: LPARAM) -> Optio
             ReleaseCapture();
             if let Some(path) = shot {
                 crate::shot::open_editor(std::path::Path::new(&path));
+            }
+            0
+        }
+        WM_MOUSEWHEEL => {
+            // the wheel over the open island is the volume, like on the bar; a card asking is left alone
+            if ST.with_borrow(|s| s.hover || s.pinned) && agent::lock().card.is_none() {
+                let steps = crate::bar_input::wheel_notches(i32::MAX - 1, wp);
+                if steps != 0 {
+                    add_volume(2 * steps);
+                    ST.with_borrow_mut(|s| (s.wheel_until, s.moved, s.dirty) = (now() + 1500, now(), true));
+                    SetTimer(HWND_ISL.load(Relaxed) as HWND, TIMER, FRAME_MS, None);
+                }
+            }
+            0
+        }
+        WM_MBUTTONDOWN => {
+            if ST.with_borrow(|s| s.hover || s.pinned) && agent::lock().card.is_none() {
+                toggle_mute();
+                ST.with_borrow_mut(|s| (s.wheel_until, s.moved, s.dirty) = (now() + 1500, now(), true));
+                SetTimer(HWND_ISL.load(Relaxed) as HWND, TIMER, FRAME_MS, None);
             }
             0
         }
@@ -130,4 +150,63 @@ pub(super) unsafe fn handle(h: HWND, msg: u32, _wp: WPARAM, lp: LPARAM) -> Optio
         }
         _ => return None,
     })
+}
+
+/// The island's right-click menu (a native menu: arrows and Esc work, like every other menu here).
+/// It only opens where the island already takes clicks: open, or showing a change with an action.
+pub(super) unsafe fn menu(h: HWND, lp: LPARAM) {
+    let m = CreatePopupMenu();
+    if m.is_null() {
+        return;
+    }
+    let pinned = ST.with_borrow(|s| s.pinned);
+    let unread = home::unread() + ST.with_borrow(|s| s.note_queue.len());
+    let rows: [(usize, &str, bool); 5] = [
+        (1, if pinned { t!("Не удерживать открытым", "Let it close by itself", tw: "不再保持展開", zh: "不再保持展开", es: "Dejar que se cierre", uk: "Не тримати відкритим") } else { t!("Удерживать открытым", "Keep it open", tw: "保持展開", zh: "保持展开", es: "Mantener abierto", uk: "Тримати відкритим") }, true),
+        (2, t!("Уведомления", "Notifications", tw: "通知", zh: "通知", es: "Notificaciones", uk: "Сповіщення"), true),
+        (3, t!("Очистить все уведомления", "Clear all notifications", tw: "清除全部通知", zh: "清除全部通知", es: "Borrar todas las notificaciones", uk: "Очистити всі сповіщення"), unread > 0),
+        (4, t!("Настройки острова", "Island settings", tw: "動態島設定", zh: "灵动岛设置", es: "Ajustes de la isla", uk: "Налаштування острова"), true),
+        (5, t!("Скрыть сейчас", "Hide now", tw: "立即隱藏", zh: "立即隐藏", es: "Ocultar ahora", uk: "Сховати зараз"), true),
+    ];
+    for (id, label, enabled) in rows {
+        AppendMenuW(m, if enabled { MF_STRING } else { MF_STRING | MF_GRAYED }, id, wide(label).as_ptr());
+    }
+    // engaged with the menu: the island stays up behind it instead of folding away mid-choice
+    ST.with_borrow_mut(|s| (s.pinned, s.moved, s.dirty) = (true, now(), true));
+    let mut pt = POINT { x: (lp & 0xFFFF) as i16 as i32, y: (lp >> 16 & 0xFFFF) as i16 as i32 };
+    ClientToScreen(h, &mut pt);
+    i18n::style::menus();
+    let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, h, null());
+    DestroyMenu(m);
+    match cmd {
+        1 => ST.with_borrow_mut(|s| (s.pinned, s.moved, s.dirty) = (!pinned, now(), true)),
+        2 => {
+            ST.with_borrow_mut(|s| {
+                (s.hover, s.pinned, s.block) = (false, false, true);
+                s.hud = None;
+                s.dirty = true;
+            });
+            let mut r: RECT = zeroed();
+            GetWindowRect(h, &mut r);
+            crate::fly::toggle_month((r.left + r.right) / 2, r.top + sc(month_gap())); // the notifications live under the calendar
+        }
+        3 => {
+            crate::notif::clear();
+            ST.with_borrow_mut(|s| {
+                s.note_queue.clear();
+                s.flash_prio(G_BELL, t!("Все уведомления очищены", "All notifications cleared", tw: "通知已全部清除", zh: "通知已全部清除", es: "Avisos borrados", uk: "Сповіщення очищено").to_string(), -1, 1500, Prio::Note);
+                s.dirty = true;
+            });
+        }
+        4 => {
+            ST.with_borrow_mut(|s| (s.hover, s.pinned, s.block, s.dirty) = (false, false, true, true));
+            open_bar_settings();
+        }
+        5 => ST.with_borrow_mut(|s| {
+            (s.hover, s.pinned, s.block) = (false, false, true);
+            s.hud = None;
+            s.dirty = true;
+        }),
+        _ => ST.with_borrow_mut(|s| (s.pinned, s.moved, s.dirty) = (pinned, now(), true)), // Esc: as it was
+    }
 }

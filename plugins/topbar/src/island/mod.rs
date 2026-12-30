@@ -4,9 +4,11 @@
 //! the volume, the brightness, Caps Lock, Num Lock, Scroll Lock, the sound output, the charger, a new track, a reminder, a timer that ran out.
 //! It opens when the pointer rests on the top edge of the screen over it: the track with its position and
 //! previous / play-pause / next, or the time and date, and three buttons (next sound output, screenshot, timer).
-//! A click keeps it open (a second click lets it go), a right click closes it. It hides while a fullscreen app runs:
-//! only the answer to a key (the volume, the brightness, a lock key) still shows there, and not even that over a game
-//! that owns the screen.
+//! A click keeps it open (a second click lets it go); the wheel over the open island is the volume (middle click
+//! mutes), and a right click is its menu (keep open, notifications, clear them, settings, hide now). Unread
+//! notifications put a bell badge beside the clock, and a queued push says how many wait behind it. It hides while
+//! a fullscreen app runs: only the answer to a key (the volume, the brightness, a lock key) and the urgent few (a
+//! reminder, a finished timer, a login code) still show there, and not even those over a game that owns the screen.
 //!
 //! The window is layered with per-pixel alpha (UpdateLayeredWindow): GDI draws the content on an opaque canvas,
 //! GDI+ draws the pill's anti-aliased outline as a mask, and the mask becomes the alpha, so the corners stay smooth at
@@ -201,6 +203,7 @@ struct State {
     priv_seen: (bool, bool), // microphone / camera in use as last announced
     drag: Option<(String, i32, i32)>, // a file pressed on the island, drags out past a few px
     seek_drag: bool, // the pointer is scrubbing the track position
+    wheel_until: u64, // the wheel just changed the volume: the open island names the level until this tick
     // what watch() saw last, to notice a change
     vol: Option<(i32, bool)>,
     out: String,
@@ -214,7 +217,7 @@ thread_local! {
     static ST: RefCell<State> = const { RefCell::new(State {
         hwnd: null_mut(), w: 0.0, h: 0.0, vw: 0.0, vh: 0.0, alpha: 0.0, hover: false, pinned: false, block: false, enter: 0, left: 0, pt: (0, 0), moved: 0,
         hot: None, hud: None, note_queue: std::collections::VecDeque::new(), track: String::new(), phase: 0.0, shown: false, through: true, dirty: false, last_frame: None, last_draw: 0,
-        last_poll: 0, last_watch: 0, last_top: 0, burst: 0, timer_end: 0, priv_seen: (false, false), drag: None, seek_drag: false, vol: None, out: String::new(), ac: None, bright: None,
+        last_poll: 0, last_watch: 0, last_top: 0, burst: 0, timer_end: 0, priv_seen: (false, false), drag: None, seek_drag: false, wheel_until: 0, vol: None, out: String::new(), ac: None, bright: None,
         last_bright: 0, out_until: 0,
     }) };
 }
@@ -254,12 +257,14 @@ mod tests {
     #[test]
     fn over_a_fullscreen_app_only_the_answer_to_a_key_shows() {
         // nothing has the screen: whatever it has to say shows
-        assert!(!stays_away(Screen::Free, false) && !stays_away(Screen::Free, true));
-        // a video or a borderless game: the volume, the brightness and the lock keys still answer, the rest waits
-        assert!(stays_away(Screen::Full, false));
-        assert!(!stays_away(Screen::Full, true));
+        assert!(!stays_away(Screen::Free, false, false) && !stays_away(Screen::Free, true, false));
+        // a video or a borderless game: the volume, the brightness and the lock keys still answer, and so do
+        // the urgent few (a reminder, a login code); a plain notification waits
+        assert!(stays_away(Screen::Full, false, false));
+        assert!(!stays_away(Screen::Full, true, false));
+        assert!(!stays_away(Screen::Full, false, true));
         // a game that owns the screen: a window raised over it throws it out of full screen and minimizes it (#723)
-        assert!(stays_away(Screen::Exclusive, false) && stays_away(Screen::Exclusive, true));
+        assert!(stays_away(Screen::Exclusive, false, false) && stays_away(Screen::Exclusive, true, true));
     }
 
     #[test]

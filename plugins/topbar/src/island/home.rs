@@ -83,6 +83,12 @@ fn read_peak() -> Option<f32> {
     }
 }
 
+/// How many notifications wait unread in Windows' list (the calendar's list): the clock pill's
+/// bell badge. A busy list lock reads as none rather than waiting on another thread.
+pub(super) fn unread() -> usize {
+    crate::notif::LIST.try_lock().map(|list| list.as_ref().map_or(0, Vec::len)).unwrap_or(0)
+}
+
 /// One summary line of the home panel: (glyph, text). To-dos from the same file as the to-do
 /// widget, notifications from Windows' list the calendar shows, the next reminder
 /// and the last copied text. Empty parts are left out.
@@ -99,8 +105,15 @@ pub(super) fn home_lines() -> Vec<(&'static str, String)> {
     }
     if let Ok(list) = crate::notif::LIST.lock() {
         if let Some(notes) = list.as_ref().filter(|v| !v.is_empty()) {
+            // grouped by app, busiest first: "WeChat x3 · QQ x2" says more than the newest line alone
+            let apps: Vec<String> = notes.iter().map(|n| n.app.clone()).collect();
+            let groups: Vec<String> = pure::group_apps(&apps).into_iter().take(3).map(|(app, k)| if k > 1 { format!("{app} ×{k}") } else { app }).collect();
             let first = &notes[0];
-            let line = if first.text.is_empty() { first.app.clone() } else { format!("{}: {}", first.app, first.text.lines().next().unwrap_or("")) };
+            let line = if groups.is_empty() {
+                if first.text.is_empty() { first.app.clone() } else { format!("{}: {}", first.app, first.text.lines().next().unwrap_or("")) }
+            } else {
+                groups.join(" · ")
+            };
             let n = notes.len();
             out.push((G_BELL, tf!("Уведомления: {n} · {line}", "Notifications: {n} · {line}", tw: "通知 {n} 則 · {line}", zh: "通知 {n} 条 · {line}", es: "Notificaciones: {n} · {line}", uk: "Сповіщення: {n} · {line}")));
         }

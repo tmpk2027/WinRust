@@ -136,13 +136,13 @@ pub(super) unsafe fn screen() -> Screen {
 }
 
 /// Does the island stay away now? Over a fullscreen app it does, but for the answer to a key the user just pressed
-/// (`key`: the volume, the brightness, a lock key), which said nothing at all over a video. Over a game that owns the
-/// screen nothing is shown, whatever it is: a window raised there throws the game out of full screen and minimizes
-/// it (#723).
-pub(super) fn stays_away(screen: Screen, key: bool) -> bool {
+/// (`key`: the volume, the brightness, a lock key) and for the urgent few (`urgent`: a reminder, a finished timer,
+/// a login code) — a video must not swallow those, and everything quieter waits. Over a game that owns the screen
+/// nothing is shown, whatever it is: a window raised there throws the game out of full screen and minimizes it (#723).
+pub(super) fn stays_away(screen: Screen, key: bool, urgent: bool) -> bool {
     match screen {
         Screen::Free => false,
-        Screen::Full => !key,
+        Screen::Full => !(key || urgent),
         Screen::Exclusive => true,
     }
 }
@@ -174,16 +174,18 @@ pub(super) fn target(open: bool, hud: bool, rest: u32, timer: bool, covered: boo
 }
 
 pub(super) fn dims(s: Size, wide: bool, has_media: bool) -> (f32, f32) {
-    dims_note(s, wide, has_media, false)
+    dims_note(s, wide, has_media, false, false)
 }
 
-/// A notification push is wider than a volume readout, like a phone banner.
-pub(super) fn dims_note(s: Size, wide: bool, has_media: bool, note: bool) -> (f32, f32) {
+/// A notification push is wider than a volume readout, like a phone banner. The plain clock pill
+/// grows a bell badge beside the time while notifications wait unread (`badge`).
+pub(super) fn dims_note(s: Size, wide: bool, has_media: bool, note: bool, badge: bool) -> (f32, f32) {
     let (w, h) = match s {
         Size::Hidden => (NUB.0, 2.0),
         Size::Nub => NUB,
         Size::Compact if wide => COMPACT_WIDE,
         Size::Compact if stats() => COMPACT_STATS,
+        Size::Compact if badge => (128.0, COMPACT.1),
         Size::Compact => COMPACT,
         Size::Hud if note => return (340.0 * alert_scale(), (HUD.1 + if notch() { NOTCH_EXTRA } else { 0.0 }) * alert_scale()),
         Size::Hud => return alert_dims(alert_scale(), notch()),
@@ -201,7 +203,7 @@ pub(super) fn dims_note(s: Size, wide: bool, has_media: bool, note: bool) -> (f3
 /// One step of a critically-damped-ish spring toward `to` (Apple's island overshoots a touch: so does this).
 pub(super) fn spring(mut x: f32, mut v: f32, to: f32, dt: f32) -> (f32, f32) {
     const K: f32 = 700.0; // stiffness: open / close in about a quarter second
-    const D: f32 = 48.0; // damping: a hint of overshoot
+    const D: f32 = 50.0; // damping: near-critical (ratio ~0.95), a hint of overshoot and no bounce
     // small fixed sub-steps: a late frame (50 ms) must not make the spring blow up
     let n = (dt / 0.004).ceil().max(1.0) as u32;
     let h = dt / n as f32;

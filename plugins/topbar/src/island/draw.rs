@@ -6,8 +6,8 @@ use super::*;
 pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: bool) {
     let zoom = if alert { alert_scale() } else { 1.0 };
     let scaled = |px: i32| (px as f32 * SCALE.get() * zoom).round() as i32;
-    let (lw, lh, alpha, phase, hot, timer_end) = ST.with_borrow(|s| (s.w, s.h, s.alpha, s.phase, s.hot, s.timer_end));
-    let hud = ST.with_borrow(|s| s.hud.as_ref().map(|h| (h.glyph, h.text.clone(), h.level, matches!(h.action, Some(HudAction::Note(_))))));
+    let (lw, lh, alpha, phase, hot, timer_end, wheel_until) = ST.with_borrow(|s| (s.w, s.h, s.alpha, s.phase, s.hot, s.timer_end, s.wheel_until));
+    let hud = ST.with_borrow(|s| s.hud.as_ref().map(|h| (h.glyph, h.text.clone(), h.level, matches!(h.action, Some(HudAction::Note(_))), s.note_queue.len() + 1)));
     let (w, h) = (sc(lw.round() as i32).max(2), sc(lh.round() as i32).max(2));
     let gap = top_y() - crate::barmon::top();
 
@@ -60,14 +60,18 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
         let y = |v: i32| top_pad + sc(v);
         let btns = buttons(w, h, m.is_some(), timer, DATE_W.get());
         // what the button under the pointer does, in the place of the second line
-        let label: Option<String> = match hot {
+        // the wheel just turned: name the level where the button labels go, for a moment
+        let label: Option<String> = if now() < wheel_until {
+            let (v, muted) = VOL.get();
+            Some(if muted || v == 0 { t!("Без звука", "Muted", tw: "已靜音", zh: "已静音", es: "Silenciado", uk: "Без звуку").to_string() } else { tf!("Громкость {v}%", "Volume {v}%", tw: "音量 {v}%", zh: "音量 {v}%", es: "Volumen {v}%", uk: "Гучність {v}%") })
+        } else { match hot {
             Some(Btn::Seek) => m.filter(|m| m.len > 0).map(|m| format!("{} / {}", mmss(pos_now(m)), mmss(m.len))),
             Some(Btn::Output) => Some(OUTPUT_NAME.with_borrow(|n| if n.is_empty() { t!("Устройство звука", "Sound output", tw: "音效輸出", zh: "声音输出", es: "Salida de sonido", uk: "Пристрій виведення звуку", fr: "Sortie audio", de: "Audioausgabe", tr: "Ses çıkışı").to_string() } else { n.clone() })),
             Some(Btn::Shot) => Some(t!("Снимок экрана", "Screenshot", tw: "截圖", zh: "截图", es: "Captura de pantalla", uk: "Знімок екрана", fr: "Capture d’écran", de: "Bildschirmfoto", tr: "Ekran görüntüsü").to_string()),
             Some(Btn::Timer) if timer => Some(t!("+5 мин, правый клик — стоп", "+5 min, right click stops", tw: "+5 分鐘，按右鍵停止", zh: "增加 5 分钟，右键停止", es: "+5 min, clic derecho detiene", uk: "+5 хв, права кнопка — стоп", fr: "+5 min, clic droit pour arrêter", de: "+5 Min., Rechtsklick beendet", tr: "+5 dk, sağ tık durdurur").to_string()),
             Some(Btn::Timer) => Some(t!("Таймер: 5 мин", "Timer: 5 min", tw: "計時器：5 分鐘", zh: "计时 5 分钟", es: "Temporizador: 5 min", uk: "Таймер: 5 хв", fr: "Minuteur : 5 min", de: "Timer: 5 Min.", tr: "Zamanlayıcı: 5 dk").to_string()),
             _ => None,
-        };
+        } };
         match m {
             Some(m) => {
                 // top row: a tile in the accent's tint, title over artist, the equalizer while it plays
@@ -125,7 +129,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             for (i, (glyph, line)) in lines.iter().enumerate() {
                 let ly = top + sc(20) * i as i32;
                 if ly + sc(18) > bottom { break; }
-                let k = ((phase * 0.35 + i as f32 * 0.22).sin() * 0.5 + 0.5) * 0.10 + 0.05;
+                let k = if winrust_common::motion::enabled() { ((phase * 0.35 + i as f32 * 0.22).sin() * 0.5 + 0.5) * 0.10 + 0.05 } else { 0.10 }; // staggered shimmer, flat with reduced motion
                 round_fill(dc, RECT { left: sc(12), top: ly, right: w - sc(12), bottom: ly + sc(18) }, mix(bg, accent, k), sc(18) as f32);
                 SelectObject(dc, fonts.glyph);
                 text(dc, glyph, RECT { left: sc(16), top: ly, right: sc(38), bottom: ly + sc(18) }, accent, DT_CENTER);
@@ -141,6 +145,12 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             for (r, b) in &btns {
                 let d = (r.bottom - r.top) as f32;
                 let is_hot = hot == Some(*b);
+                if is_hot && *b != Btn::Date && *b != Btn::Seek {
+                    // a clear accent ring round the button under the pointer, not just a lighter wash
+                    let ring = RECT { left: r.left - sc(2), top: r.top - sc(2), right: r.right + sc(2), bottom: r.bottom + sc(2) };
+                    round_fill(dc, ring, accent, d + sc(4) as f32);
+                    round_fill(dc, *r, bg, d);
+                }
                 SelectObject(dc, fonts.glyph);
                 match b {
                     Btn::Date => {} // drawn with the date line above
@@ -180,7 +190,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             }
         }
     } else if h > scaled(16) {
-        if let Some((glyph, line1, level, is_note)) = hud {
+        if let Some((glyph, line1, level, is_note, note_total)) = hud {
             // a change: its icon, then a level or a line of text
             SelectObject(dc, fonts.glyph);
             text(dc, glyph, RECT { left: scaled(9), top: top_pad, right: scaled(33), bottom: h }, white, DT_CENTER);
@@ -194,8 +204,16 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
                 SelectObject(dc, fonts.small);
                 text(dc, &format!("{level}%"), RECT { left: w - scaled(46), top: top_pad, right: w - scaled(12), bottom: h }, dim, DT_RIGHT);
             } else {
+                let badge = if is_note { pure::badge_text(note_total).filter(|_| note_total > 1) } else { None };
                 SelectObject(dc, fonts.semi);
-                text(dc, &line1, RECT { left: scaled(38), top: top_pad, right: w - scaled(if is_note { 44 } else { 14 }), bottom: h }, white, DT_LEFT);
+                text(dc, &line1, RECT { left: scaled(38), top: top_pad, right: w - scaled(if badge.is_some() { 82 } else if is_note { 44 } else { 14 }), bottom: h }, white, DT_LEFT);
+                if let Some(badge) = badge {
+                    // how many pushes wait behind this one, in their own pill before the cross
+                    let pill = RECT { left: w - scaled(80), top: mid - scaled(9), right: w - scaled(46), bottom: mid + scaled(9) };
+                    round_fill(dc, pill, accent, scaled(18) as f32);
+                    SelectObject(dc, fonts.small);
+                    text(dc, &badge, pill, on_accent(), DT_CENTER);
+                }
                 if is_note {
                     // one click clears every notification
                     SelectObject(dc, fonts.glyph);
@@ -232,6 +250,16 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             text(dc, &time, RECT { left: sc(14), top: top_pad, right: sc(70), bottom: h }, white, DT_LEFT);
             SelectObject(dc, fonts.small);
             text(dc, &crate::widgets::island_stats(), RECT { left: sc(70), top: top_pad, right: w - sc(14), bottom: h }, dim, DT_RIGHT);
+        } else if let Some(badge) = pure::badge_text(home::unread()).filter(|_| lw > 110.0) {
+            // unread notifications: a bell badge beside the clock, accent pill with readable text
+            SelectObject(dc, fonts.semi);
+            text(dc, &time, RECT { left: sc(6), top: top_pad, right: w - sc(46), bottom: h }, white, DT_CENTER);
+            let pill = RECT { left: w - sc(44), top: mid - sc(9), right: w - sc(8), bottom: mid + sc(9) };
+            round_fill(dc, pill, accent, sc(18) as f32);
+            SelectObject(dc, fonts.glyph);
+            text(dc, G_BELL, RECT { left: pill.left + sc(2), top: top_pad, right: pill.left + sc(20), bottom: h }, on_accent(), DT_CENTER);
+            SelectObject(dc, fonts.small);
+            text(dc, &badge, RECT { left: pill.left + sc(18), top: top_pad, right: pill.right - sc(2), bottom: h }, on_accent(), DT_CENTER);
         } else {
             SelectObject(dc, fonts.semi);
             text(dc, &time, RECT { left: 0, top: top_pad, right: w, bottom: h }, white, DT_CENTER);

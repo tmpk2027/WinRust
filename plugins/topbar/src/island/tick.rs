@@ -131,14 +131,14 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
         }
         let wide = playing && !timer;
         let note_wide = matches!(s.hud.as_ref().and_then(|h| h.action.as_ref()), Some(HudAction::Note(_)));
-        let (tw, th) = dims_note(size, wide, m.is_some(), note_wide);
+        let (tw, th) = dims_note(size, wide, m.is_some(), note_wide, home::unread() > 0);
         // real elapsed time: a late WM_TIMER must not slow the animation down (clamped after a rest)
         // Instant, not the tick count: that one only moves every 16 ms, and frames come closer than that
         let at = std::time::Instant::now();
         let dt = s.last_frame.replace(at).map_or(0.016, |last| (at - last).as_secs_f32().clamp(0.001, 0.05)) * speed();
         let animate = winrust_common::motion::enabled();
         let ta = match size {
-            _ if stays_away(screen, s.hud.as_ref().is_some_and(|h| h.key)) => 0.0,
+            _ if stays_away(screen, s.hud.as_ref().is_some_and(|h| h.key), s.hud.as_ref().is_some_and(|h| h.prio == Prio::Urgent)) => 0.0,
             Size::Hidden => 0.0,
             Size::Nub => NUB_ALPHA,
             _ => 1.0,

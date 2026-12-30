@@ -91,7 +91,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                     // a game or a video has the screen: shut, and not open again when it ends. The answer to a
                     // key stays up over a video; over a game that owns the screen nothing does
                     (s.hover, s.pinned) = (false, false);
-                    if stays_away(screen, s.hud.as_ref().is_some_and(|h| h.key)) {
+                    if stays_away(screen, s.hud.as_ref().is_some_and(|h| h.key), s.hud.as_ref().is_some_and(|h| h.prio == Prio::Urgent)) {
                         s.hud = None;
                     }
                 }
@@ -221,17 +221,14 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             0
         }
         WM_RBUTTONUP => {
-            agent::answer("", now()); // a card goes to the terminal
             let host = HWND_ISL.load(Relaxed) as HWND;
-            ST.with_borrow_mut(|s| {
-                if s.hot == Some(Btn::Timer) && s.timer_end != 0 {
-                    s.timer_end = 0; // on the running timer: stop it
-                } else {
-                    (s.hover, s.pinned, s.block) = (false, false, true); // anywhere else: close
-                    s.hud = None;
-                }
-                s.dirty = true;
-            });
+            if agent::lock().card.is_some() {
+                agent::answer("", now()); // a card goes to the terminal
+            } else if ST.with_borrow(|s| s.hot == Some(Btn::Timer) && s.timer_end != 0) {
+                ST.with_borrow_mut(|s| (s.timer_end, s.dirty) = (0, true)); // on the running timer: stop it
+            } else {
+                input::menu(h, lp); // keep open, notifications, clear them, settings, hide now
+            }
             winrust_common::frames::next(host, TIMER);
             0
         }
@@ -257,3 +254,4 @@ pub(super) unsafe fn retop(h: HWND) {
         });
     }
 }
+

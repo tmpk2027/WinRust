@@ -137,8 +137,8 @@ pub(crate) fn rx_install() -> Result<(), String> {
             soft(k, run("reg", &["add", &c, "/ve", "/t", "REG_SZ", "/d", &format!("\"{}\" \"%1\"", fm.display()), "/f"]));
             soft(k, run("reg", &["add", &c, "/v", "DelegateExecute", "/t", "REG_SZ", "/d", "", "/f"]));
         }
-        // The overlay races its logon task against its Run value at sign-in
-        // (no_startup_delay removes Explorer's delay); the mutex drops the loser.
+        // The overlay races two starts at sign-in, logon task and Run value (either alone can lag: trigger vs
+        // scheduler service, Run vs Explorer's startup delay, which no_startup_delay removes); the mutex drops the loser. Never elevated.
         let run_key = i18n::reg::for_user(RUN_KEY, sid);
         let switch_key = i18n::reg::for_user(RX_SWITCH, sid);
         let task_ok = crate::task::Task { name: "rs-overlay", exe: &sh, args: "--overlay", user: Some(sid), highest: false, when: crate::task::When::Logon }.register().is_ok();

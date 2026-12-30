@@ -345,7 +345,7 @@ fn secondary_clock_fits_both_lines_at_each_scale() {
             };
             let required = clock_cell_w(text_size(dc, bold, &texts.0).0, text_size(dc, small, &texts.1).0);
             DeleteDC(dc);
-            assert_eq!(width - sc(6), required, "secondary clock at {scale}x");
+            assert_eq!(width - sc(crate::BAR_EDGE), required, "secondary clock at {scale}x");
         }
     }
     SCALE.set(old);
@@ -414,8 +414,9 @@ fn vertical_bar_column_layout_and_hit_testing() {
     assert_eq!(side.width(), CLOCK_H + 3 * CELL);
     // Top-aligned (align_left = true) vs centered buttons along y
     let top_slots = row_slots(H, list.len(), 2, 16, 36, side.width(), true);
-    assert_eq!(top_slots[0], (2, 36));
-    assert_eq!(top_slots[1], (40, 36));
+    let edge = sc(crate::BAR_EDGE).max(2); // the bar-edge air row_slots keeps clear at both ends
+    assert_eq!(top_slots[0], (edge, 36));
+    assert_eq!(top_slots[1], (edge + 38, 36));
     let mid_slots = row_slots(H, list.len(), 2, 16, 36, side.width(), false);
     assert!(mid_slots[0].0 > top_slots[0].0);
     for (&(sy, sh), &id) in mid_slots.iter().zip(&list) {

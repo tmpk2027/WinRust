@@ -48,7 +48,7 @@ pub(crate) const CPU_METER: i32 = -18;
 pub(crate) const WIDGET: i32 = -32; // a built-in widget pill (CPU / RAM / GPU / network): a click opens the task manager
 pub(crate) const KEYB: i32 = -17; // touch keyboard button, in the same pill (#195)
 pub(crate) const DEV_I: i32 = -31;
-pub(crate) const USB_I: i32 = -42; // removable devices: our own Safely Remove icon (Explorer's never registers under our bar)
+pub(crate) const USB_I: i32 = -47; // removable devices: our own Safely Remove icon (Explorer's never registers under our bar); -42 is TF_KEY
 pub(crate) static USB_N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0); // the connected devices' batteries, at the end of the system pill
 pub(crate) const BELL: i32 = -30; // the macOS style's notification bell, left of the clock (clear of WinRust's own ids, which grow downwards)
 // The right group: the language label, then one pill with the wifi, the volume and (on a laptop) the battery with its

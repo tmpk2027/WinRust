@@ -18,7 +18,7 @@ pub(crate) fn reg_delete_gone(args: &[&str]) -> bool {
     let Some(key) = args.get(1) else { return false };
     let name = args.iter().position(|a| a.eq_ignore_ascii_case("/v"))
         .map(|i| args.get(i + 1).copied())
-        .unwrap_or_else(|| args.iter().any(|a| a.eq_ignore_ascii_case("/ve")).then_some(Some("")));
+        .unwrap_or_else(|| args.iter().any(|a| a.eq_ignore_ascii_case("/ve")).then_some(""));
     let Some(name) = name else { return false };
     gone_native(&i18n::reg::user_path(key), name) == Some(true)
 }

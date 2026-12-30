@@ -44,12 +44,14 @@ unsafe fn spi(action: u32, a: u32, b: *mut core::ffi::c_void) -> bool {
 
 // ids of Op::SysOpt: 0 mouse speed, 1 swap buttons, 2 pointer precision, 3 repeat delay,
 // 4 repeat rate, 5..7 camera/microphone/location permission, 8 hidden files, 9 Explorer start,
-// 10 Remote Desktop. The pickers are 0, 3, 4, 9 (see labels/picker.rs).
+// 10 Remote Desktop, 11..=26 the remaining permissions, 27 text size, 28 animation effects
+// (see system_more.rs). The pickers are 0, 3, 4, 9, 27 (see labels/picker.rs).
 pub(crate) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
     match id {
         0 => ((1..=20).map(|n| n.to_string()).collect(), Some((num(MOUSE, "MouseSensitivity", 10, 1, 20) - 1) as usize)),
         3 => ((0..=3).map(|n| n.to_string()).collect(), Some(num(KBD, "KeyboardDelay", 1, 0, 3) as usize)),
         4 => ((0..=31).map(|n| n.to_string()).collect(), Some(num(KBD, "KeyboardSpeed", 31, 0, 31) as usize)),
+        27 => system_more::text_choices(),
         _ => (
             vec![
                 t!("Этот компьютер", "This PC", zh: "此电脑", tw: "本機", uk: "Цей комп'ютер").into(),
@@ -66,16 +68,20 @@ pub(crate) fn apply_choice(id: u8, i: usize) -> Option<String> {
         0 => set_num(MOUSE, "MouseSensitivity", i as u32 + 1) && unsafe { spi(SPI_SETMOUSESPEED, 0, (i + 1) as *mut _) },
         3 => set_num(KBD, "KeyboardDelay", i as u32) && unsafe { spi(SPI_SETKEYBOARDDELAY, i as u32, null_mut()) },
         4 => set_num(KBD, "KeyboardSpeed", i as u32) && unsafe { spi(SPI_SETKEYBOARDSPEED, i as u32, null_mut()) },
+        27 => system_more::apply_text(i),
         _ => sys::set_hkcu_dword(ADV, "LaunchTo", if i == 0 { 1 } else { 2 }),
     };
     (!ok).then(failed)
 }
 
-fn consent(cap: &str) -> Option<bool> {
-    // missing means Allow, the Windows default; only an explicit Deny turns it off
-    Some(sys::string(HKEY_CURRENT_USER, &format!(r"{CONSENT}\{cap}"), "Value").is_none_or(|v| !v.eq_ignore_ascii_case("Deny")))
+/// A ConsentStore "Value": missing means Allow, the Windows default; only Deny turns it off.
+pub(crate) fn consent_on(value: Option<&str>) -> bool {
+    value.is_none_or(|v| !v.eq_ignore_ascii_case("Deny"))
 }
-fn set_consent(cap: &str, on: bool) -> bool {
+pub(crate) fn consent(cap: &str) -> Option<bool> {
+    Some(consent_on(sys::string(HKEY_CURRENT_USER, &format!(r"{CONSENT}\{cap}"), "Value").as_deref()))
+}
+pub(crate) fn set_consent(cap: &str, on: bool) -> bool {
     sys::set_hkcu_string(&format!(r"{CONSENT}\{cap}"), "Value", if on { "Allow" } else { "Deny" })
 }
 fn cap(id: u8) -> &'static str {
@@ -99,6 +105,8 @@ pub(crate) fn toggle(id: u8) -> Option<String> {
                 && unsafe { spi(SPI_SETMOUSE, 0, p.as_mut_ptr() as _) }
         }
         5..=7 => set_consent(cap(id), !consent(cap(id)).unwrap_or(true)),
+        11..=26 => system_more::toggle_cap(id),
+        28 => system_more::toggle_animation(),
         8 => sys::set_hkcu_dword(ADV, "Hidden", if hidden_on().unwrap_or(false) { 2 } else { 1 }),
         10 => {
             let deny = if remote_on().unwrap_or(false) { 1 } else { 0 };
@@ -196,11 +204,17 @@ pub(crate) fn rows() -> Vec<Row> {
         Row::Switch(t!("Камера", "Camera", zh: "相机", tw: "相機", uk: "Камера").into(), cam_on, Op::SysOpt(5)),
         Row::Switch(t!("Микрофон", "Microphone", zh: "麦克风", tw: "麥克風", uk: "Мікрофон").into(), mic_on, Op::SysOpt(6)),
         Row::Switch(t!("Расположение", "Location", zh: "位置", tw: "位置", uk: "Розташування").into(), loc_on, Op::SysOpt(7)),
-        jump(t!("Остальные разрешения…", "More permissions…", zh: "更多权限…", tw: "更多權限…", uk: "Інші дозволи…"), "ms-settings:privacy"),
+    ];
+    rows.extend(system_more::privacy_rows());
+    rows.extend([
+        jump(t!("Разрешения по приложениям…", "Permissions per app…", zh: "按应用查看权限…", tw: "依應用程式查看權限…", uk: "Дозволи за програмами…"), "ms-settings:privacy"),
         head(t!("Игры", "Gaming", zh: "游戏", tw: "遊戲", uk: "Ігри")),
         toggle_row(t!("Игровой режим", "Game Mode", zh: "游戏模式", tw: "遊戲模式", uk: "Ігровий режим"), GAMEBAR, "AllowAutoGameMode", 1, 1),
         toggle_row(t!("Game DVR", "Game DVR", zh: "Game DVR", tw: "Game DVR", uk: "Game DVR"), GAMECFG, "GameDVR_Enabled", 1, 1),
         toggle_row(t!("Запись игр (захват)", "Game recording (capture)", zh: "游戏录制（捕获）", tw: "遊戲錄製（擷取）", uk: "Запис ігор (захоплення)"), GAMEDVR, "AppCaptureEnabled", 1, 1),
+    ]);
+    rows.extend(system_more::accessibility_rows());
+    rows.extend([
         head(t!("Проводник и многозадачность", "Explorer & multitasking", zh: "资源管理器和多任务", tw: "檔案總管與多工", uk: "Провідник і багатозадачність")),
         toggle_row(t!("Макеты привязки окон", "Snap layouts flyout", zh: "贴靠布局浮出菜单", tw: "貼齊版面配置浮出功能表", uk: "Макети прив'язки вікон"), ADV, "EnableSnapAssistFlyout", 1, 1),
         toggle_row(t!("Заполнять место при привязке", "Snap fill", zh: "贴靠时填充空间", tw: "貼齊時填滿空間", uk: "Заповнювати місце під час прив'язки"), ADV, "SnapFill", 1, 1),
@@ -208,7 +222,7 @@ pub(crate) fn rows() -> Vec<Row> {
         Row::Switch(t!("Показывать скрытые файлы", "Show hidden files", zh: "显示隐藏文件", tw: "顯示隱藏檔案", uk: "Показувати приховані файли").into(), hidden_on, Op::SysOpt(8)),
         Row::Cycle(t!("Проводник открывается в", "File Explorer opens to", zh: "文件资源管理器打开位置", tw: "檔案總管開啟位置", uk: "Провідник відкривається у").into(), launch_text, Op::SysOpt(9)),
         head(t!("Автозагрузка", "Startup apps", zh: "开机启动", tw: "開機啟動", uk: "Автозавантаження")),
-    ];
+    ]);
     rows.extend(startup_rows());
     rows.extend([
         head(t!("Удалённый рабочий стол", "Remote Desktop", zh: "远程桌面", tw: "遠端桌面", uk: "Віддалений робочий стіл")),
@@ -228,6 +242,14 @@ mod tests {
         assert!(approved_on(Some(&[2, 0, 0])));
         assert!(!approved_on(Some(&[3, 0, 0])));
         assert!(approved_on(Some(&[])));
+    }
+
+    #[test]
+    fn consent_value_means_allow_unless_deny() {
+        assert!(consent_on(None));
+        assert!(consent_on(Some("Allow")));
+        assert!(!consent_on(Some("Deny")));
+        assert!(!consent_on(Some("deny")));
     }
 
     #[test]

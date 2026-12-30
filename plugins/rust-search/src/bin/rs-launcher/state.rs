@@ -67,6 +67,7 @@ pub(crate) struct St {
     pub(crate) text: Vec<u16>,
     pub(crate) pending_input: Option<u16>,
     pub(crate) results: Vec<String>,
+    pub(crate) previews: HashMap<String, content::Hit>, // content hits by lowercase path, for the preview window beside the card
     pub(crate) recent: bool, // `results` is the search history (empty query), not an answer to a query
     pub(crate) top: usize, // first visible result
     pub(crate) sel: usize,

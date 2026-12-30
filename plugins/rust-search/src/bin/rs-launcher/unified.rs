@@ -36,8 +36,13 @@ pub(crate) fn name_results(q: &str, mods: &[winrust_common::mods::Mod], scripts:
 
 /// Posts `res` as the answer to query `seq`, unless the user has typed past it.
 pub(crate) fn post_answer(hw: isize, seq: u64, res: Vec<String>) {
+    post_hits(hw, seq, res, Vec::new())
+}
+
+/// `post_answer` with the content hits behind the rows, for the preview window.
+pub(crate) fn post_hits(hw: isize, seq: u64, res: Vec<String>, hits: Vec<content::Hit>) {
     if QUERY_SEQ.load(SeqCst) == seq {
-        *ANSWER.lock().unwrap_or_else(|e| e.into_inner()) = Some((seq, res));
+        *ANSWER.lock().unwrap_or_else(|e| e.into_inner()) = Some((seq, res, hits));
         unsafe { PostMessageW(hw as HWND, WM_RESULTS, 0, 0) };
     }
 }
@@ -50,13 +55,22 @@ pub(crate) fn spawn_search(hw: isize, seq: u64, fallback: Vec<String>, work: imp
 }
 
 fn hint(title: &str) -> String {
-    quick::row(title, r"text:words *.rs C:\folder · all:words", "\u{E721}", "")
+    quick::row(title, r"text:words ext:pdf path:C:\folder · all:words · F3 next place", "\u{E721}", "")
 }
 
-/// A content hit as a row: file name, the preview snippet, Enter opens the file.
+/// A content hit as a row: file name, where in the file it is, the snippet, Enter opens it.
+/// The full place list (line/column/paragraph/context) is in the preview window beside the card.
 fn content_row(hit: &content::Hit) -> String {
     let name = hit.path.rsplit('\\').next().unwrap_or(&hit.path);
-    let sub = if hit.snippet.is_empty() { hit.path.clone() } else { format!("{}  ·  {}", hit.snippet, hit.path) };
+    let place = hit.places.first().map(|pl| {
+        winrust_common::tf!("строка {} · совпадений {}", "line {} · {} matches", zh: "第 {} 行 · 共 {} 处", tw: "第 {} 行 · 共 {} 處", uk: "рядок {} · збігів {}", pl.line, hit.total)
+    });
+    let sub = match (place, hit.snippet.is_empty()) {
+        (Some(place), false) => format!("{place}  ·  {}  ·  {}", hit.snippet, hit.path),
+        (Some(place), true) => format!("{place}  ·  {}", hit.path),
+        (None, false) => format!("{}  ·  {}", hit.snippet, hit.path),
+        (None, true) => hit.path.clone(),
+    };
     quick::row(name, &sub, "\u{E721}", &format!("file:{}", hit.path))
 }
 
@@ -79,8 +93,8 @@ pub(crate) unsafe fn search_content(h: HWND, seq: u64, q: String) {
     apply_results(h, vec![hint(reading())]);
     let hw = h as isize;
     spawn_search(hw, seq, vec![hint(no_service())], move || {
-        let res = run_content(&query, hw, seq, &[]);
-        post_answer(hw, seq, res);
+        let (res, hits) = run_content(&query, hw, seq, &[]);
+        post_hits(hw, seq, res, hits);
     });
 }
 
@@ -94,10 +108,10 @@ pub(crate) unsafe fn search_all(h: HWND, seq: u64, plain: String, mods: Vec<winr
             return;
         }
         let Some(query) = content::parse_plain(&plain) else { return };
-        let res = run_content(&query, hw, seq, &base);
+        let (res, hits) = run_content(&query, hw, seq, &base);
         // an empty content answer keeps the name results; only real hits replace the list
         if res.len() > base.len() {
-            post_answer(hw, seq, res);
+            post_hits(hw, seq, res, hits);
         }
     });
 }
@@ -110,16 +124,17 @@ fn no_service() -> &'static str {
     winrust_common::t!("Служба поиска не отвечает", "The search service does not answer", ja: "検索サービスが応答しません", pt: "O serviço de busca não responde", zh: "搜索服务无响应", es: "El servicio de búsqueda no responde", de: "Der Suchdienst antwortet nicht", fr: "Le service de recherche ne répond pas", tr: "Arama hizmeti yanıt vermiyor", tw: "搜尋服務沒有回應", ko: "검색 서비스가 응답하지 않습니다", uk: "Служба пошуку не відповідає")
 }
 
-/// Runs the content engine, streaming merged rows; the final list (or a plain-language row).
-fn run_content(query: &content::Query, hw: isize, seq: u64, base: &[String]) -> Vec<String> {
+/// Runs the content engine, streaming merged rows; the final list (or a plain-language row)
+/// with every hit behind it, duplicates of name rows included (the preview still opens).
+fn run_content(query: &content::Query, hw: isize, seq: u64, base: &[String]) -> (Vec<String>, Vec<content::Hit>) {
     let base_owned = base.to_vec();
-    let found = move |hits: &[content::Hit]| post_answer(hw, seq, merged(&base_owned, hits));
+    let found = move |hits: &[content::Hit]| post_hits(hw, seq, merged(&base_owned, hits), hits.to_vec());
     match content::search_hits(query, || QUERY_SEQ.load(SeqCst) == seq, found) {
-        Some(hits) if !hits.is_empty() => merged(base, &hits),
-        Some(_) if base.is_empty() => vec![hint(winrust_common::t!("Ничего не найдено", "Nothing found", ja: "見つかりません", pt: "Nada encontrado", zh: "未找到任何内容", es: "No se encontró nada", de: "Nichts gefunden", fr: "Aucun résultat", tr: "Hiçbir şey bulunamadı", tw: "找不到任何內容", ko: "결과 없음", uk: "Нічого не знайдено"))],
-        Some(_) => base.to_vec(),
-        None if base.is_empty() => vec![hint(no_service())],
-        None => base.to_vec(),
+        Some(hits) if !hits.is_empty() => (merged(base, &hits), hits),
+        Some(_) if base.is_empty() => (vec![hint(winrust_common::t!("Ничего не найдено", "Nothing found", ja: "見つかりません", pt: "Nada encontrado", zh: "未找到任何内容", es: "No se encontró nada", de: "Nichts gefunden", fr: "Aucun résultat", tr: "Hiçbir şey bulunamadı", tw: "找不到任何內容", ko: "결과 없음", uk: "Нічого не знайдено"))], vec![]),
+        Some(_) => (base.to_vec(), vec![]),
+        None if base.is_empty() => (vec![hint(no_service())], vec![]),
+        None => (base.to_vec(), vec![]),
     }
 }
 
@@ -140,14 +155,19 @@ mod tests {
     fn content_hits_merge_under_names_without_duplicates() {
         let base = vec![r"C:\docs\a.txt".to_string()];
         let hits = vec![
-            content::Hit { path: r"c:\DOCS\a.txt".into(), snippet: "same".into() },
-            content::Hit { path: r"C:\docs\b.txt".into(), snippet: "needle here".into() },
+            content::Hit { path: r"c:\DOCS\a.txt".into(), snippet: "same".into(), places: vec![], total: 1 },
+            content::Hit {
+                path: r"C:\docs\b.txt".into(),
+                snippet: "needle here".into(),
+                places: vec![content::Place { line: 12, col: 3, para: 4, offset: 200, term: "needle".into(), context: vec![(12, "needle here".into())] }],
+                total: 3,
+            },
         ];
         let out = merged(&base, &hits);
         assert_eq!(out.len(), 2);
         let (title, sub, _, act) = quick::split(&out[1]).unwrap();
         assert_eq!(title, "b.txt");
-        assert!(sub.contains("needle here"));
+        assert!(sub.contains("needle here") && sub.contains("12"), "{sub}");
         assert_eq!(act, r"file:C:\docs\b.txt");
     }
 }

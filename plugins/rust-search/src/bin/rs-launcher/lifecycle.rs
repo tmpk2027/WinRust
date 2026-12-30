@@ -188,6 +188,7 @@ pub(crate) unsafe fn step(h: HWND) {
         SetWindowRgn(h, CreateRoundRectRgn(0, 0, w + 1, hgt + 1, r, r), 1);
     }
     InvalidateRect(h, null(), 0);
+    sync_preview(h);
     if gone {
         ShowWindow(h, SW_HIDE);
         KillTimer(h, T_ANIM);
@@ -203,7 +204,7 @@ pub(crate) unsafe fn step(h: HWND) {
 // (Windows killed the launcher once for exactly that). Only the newest query's answer is applied.
 pub(crate) const WM_RESULTS: u32 = WM_APP + 8;
 pub(crate) static QUERY_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-pub(crate) static ANSWER: std::sync::Mutex<Option<(u64, Vec<String>)>> = std::sync::Mutex::new(None);
+pub(crate) static ANSWER: std::sync::Mutex<Option<(u64, Vec<String>, Vec<content::Hit>)>> = std::sync::Mutex::new(None);
 
 pub(crate) unsafe fn refresh(h: HWND) {
     use std::sync::atomic::Ordering::SeqCst;
@@ -228,9 +229,15 @@ pub(crate) unsafe fn refresh(h: HWND) {
 }
 
 pub(crate) unsafe fn apply_results(h: HWND, res: Vec<String>) {
+    apply_results_hits(h, res, Vec::new())
+}
+
+pub(crate) unsafe fn apply_results_hits(h: HWND, res: Vec<String>, hits: Vec<content::Hit>) {
     st(|s| {
         // a content search adds rows under the old ones: the selection must not jump back
         let grown = !s.results.is_empty() && res.starts_with(&s.results);
+        // the preview window reads the hits of the rows on screen; a plain answer clears them
+        s.previews = hits.into_iter().map(|hit| (hit.path.to_lowercase(), hit)).collect();
         s.results = res;
         s.set_stale(false);
         s.recent = false;

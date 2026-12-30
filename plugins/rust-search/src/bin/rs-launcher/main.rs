@@ -75,6 +75,7 @@ mod launch;
 mod lifecycle;
 mod menu;
 mod mods;
+mod preview;
 mod purge;
 mod render;
 mod render_purge;
@@ -89,6 +90,7 @@ use launch::*;
 use lifecycle::*;
 use menu::*;
 use mods::*;
+use preview::*;
 use purge::*;
 use render::*;
 use render_purge::*;
@@ -188,6 +190,7 @@ fn main() {
             return;
         }
 
+        preview_init(hi);
         winrust_common::shortcuts::allow_broadcast(main as _);
         SetTimer(main, T_SHORTCUTS, 30_000, None);
         st(|s| s.scale = scale);

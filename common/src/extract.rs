@@ -25,16 +25,18 @@ mod worksheet;
 
 const MAX_TEXT: usize = 32 << 20;
 
-/// Lowercased text of the file. Some("") = a binary with no text; None = it could not be read this time.
-pub fn text(path: &str) -> Option<String> {
+/// Text of the file in its original case. Some("") = a binary with no text; None = it could not be read this time.
+pub fn text_original(path: &str) -> Option<String> {
     let ext = Path::new(path).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    let t = match ext.as_str() {
-        "docx" | "xlsx" | "pptx" => ooxml(&fs::read(path).ok()?)?,
-        "pdf" | "doc" | "xls" | "ppt" => apart(path)?,
-        _ => plain(&fs::read(path).ok()?),
-    };
-    Some(t.to_lowercase())
+    match ext.as_str() {
+        "docx" | "xlsx" | "pptx" => ooxml(&fs::read(path).ok()?),
+        "pdf" | "doc" | "xls" | "ppt" => apart(path),
+        _ => Some(plain(&fs::read(path).ok()?)),
+    }
 }
+
+/// Lowercased text of the file, for matching; `text_original` keeps the case for display.
+pub fn text(path: &str) -> Option<String> { text_original(path).map(|t| t.to_lowercase()) }
 
 /// The argument that turns a WinRust program into the filter process, see `serve_filter`.
 const FILTER_ARG: &str = "--filter-text";
@@ -128,9 +130,7 @@ fn le(d: &[u8], at: usize, n: usize) -> Option<usize> {
 }
 
 /// The parts of a document that hold its text, out of the zip's central directory.
-fn ooxml(zip: &[u8]) -> Option<String> {
-    ooxml_with_budget(zip, MAX_TEXT)
-}
+fn ooxml(zip: &[u8]) -> Option<String> { ooxml_with_budget(zip, MAX_TEXT) }
 
 fn ooxml_with_budget(zip: &[u8], mut budget: usize) -> Option<String> {
     let end = zip.windows(4).rposition(|w| w == b"PK\x05\x06")?;
@@ -411,5 +411,15 @@ mod tests {
         assert_eq!(plain(b"\xfe\xff\x04\x1c\x04\x38\x04\x40"), "Мир");
         assert_eq!(plain(b"MZ\0text"), "");
         assert!(plain(b"\xcf\xf0\xe8\xe2\xe5\xf2").contains("Привет"));
+    }
+
+    #[test]
+    fn original_case_is_kept_and_text_lowercases_it() {
+        let path = std::env::temp_dir().join(format!("winrust-extract-case-{}.txt", std::process::id()));
+        fs::write(&path, "Hello \u{4e16}\u{754c}").unwrap();
+        let name = path.to_str().unwrap();
+        assert_eq!(text_original(name).as_deref(), Some("Hello \u{4e16}\u{754c}"));
+        assert_eq!(text(name).as_deref(), Some("hello \u{4e16}\u{754c}"));
+        fs::remove_file(path).unwrap();
     }
 }

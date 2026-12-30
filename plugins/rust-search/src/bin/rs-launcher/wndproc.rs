@@ -150,6 +150,7 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
                 VK_RETURN => {
                     if st(|s| s.rename.is_some()) { finish_rename(h) } else if let Some(ctrl) = st(|s| s.press_enter(ctrl, Instant::now())) { open(h, ctrl) }
                 }
+                0x72 if preview_next(GetKeyState(VK_SHIFT as i32) < 0) => {} // F3: next place in the previewed file
                 VK_DOWN => move_sel(1),
                 VK_UP => move_sel(-1),
                 VK_NEXT => move_sel(MAX_ROWS as isize),
@@ -226,10 +227,10 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
         WM_RESULTS => {
             let a = ANSWER.lock().unwrap_or_else(|e| e.into_inner()).take();
             // drop answers to queries the user has typed past, or that arrive after the card closed
-            if let Some((seq, res)) = a {
+            if let Some((seq, res, hits)) = a {
                 if seq == QUERY_SEQ.load(std::sync::atomic::Ordering::SeqCst) && st(|s| s.ta > 0.0 && s.rename.is_none()) {
                     let enter = st(|s| s.waiting_enter(Instant::now()));
-                    apply_results(h, res);
+                    apply_results_hits(h, res, hits);
                     if let Some(ctrl) = enter { open(h, ctrl) }
                 }
             }

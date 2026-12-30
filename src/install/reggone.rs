@@ -2,8 +2,8 @@
 //! for the hardened-ACL write fallback).
 use crate::*;
 use windows_sys::Win32::System::Registry::{
-    HKEY, HKEY_CLASSES_ROOT, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, HKEY_USERS, KEY_QUERY_VALUE,
-    KEY_WOW64_64KEY, RegCloseKey, RegOpenKeyExW, RegQueryValueExW,
+    HKEY, HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE, KEY_WOW64_64KEY, RegCloseKey, RegOpenKeyExW,
+    RegQueryValueExW,
 };
 
 /// True when a failed `reg delete` actually finished the job: the key/value is
@@ -19,7 +19,6 @@ pub(crate) fn reg_delete_gone(args: &[&str]) -> bool {
     let name = args.iter().position(|a| a.eq_ignore_ascii_case("/v"))
         .map(|i| args.get(i + 1).copied())
         .unwrap_or_else(|| args.iter().any(|a| a.eq_ignore_ascii_case("/ve")).then_some(""));
-    let Some(name) = name else { return false };
     gone_native(&i18n::reg::user_path(key), name) == Some(true)
 }
 

@@ -44,6 +44,26 @@ fn ssid_label(b: &[u8]) -> String {
 }
 
 
+pub(in crate::fly) fn wifi_rows() -> (Vec<(i32, i32)>, Option<i32>, i32) {
+    NETS.with_borrow(|n| {
+        let (mut y, mut rows, mut label) = (64, vec![], None);
+        for net in n.iter() {
+            if net.connected {
+                rows.push((y, y + 60));
+                y += 74;
+            } else {
+                if label.is_none() {
+                    label = Some(y);
+                    y += 26;
+                }
+                rows.push((y, y + 46));
+                y += 46;
+            }
+        }
+        (rows, label, y + if n.is_empty() { 70 } else { 10 } + 44)
+    })
+}
+
 mod adapters;
 mod fallback;
 mod brightness;
@@ -52,7 +72,7 @@ mod wlan;
 pub(crate) use brightness::brightness_fast;
 pub(in crate::fly) use adapters::{CTX_WAY, Way, ctx_w, join_with, open_ctx, row_of};
 pub(in crate::fly) use brightness::{read_brightness, set_brightness};
-pub(in crate::fly) use wlan::{with_iface, read_nets, apply_networks, start_connecting, forget, wifi_connect, wifi_join, wifi_rows, wifi_radio, wifi_on};
+pub(in crate::fly) use wlan::{with_iface, read_nets, apply_networks, start_connecting, forget, wifi_connect, wifi_join, wifi_radio, wifi_on};
 #[cfg(test)]
 pub(in crate::fly) use wlan::wifi_is_on;
 #[cfg(test)]

@@ -203,9 +203,9 @@ pub(crate) unsafe fn notice_btn(bar: HWND, b: NoticeBtn) {
     match b {
         NoticeBtn::Folder => {
             let Some(file) = notice_sel_path() else { return };
-            // explorer.exe /select: the folder opens with the new picture highlighted; folder windows are hosted
-            // by the user's own shell, so the bar's elevation does not spread to them
-            ShellExecuteW(null_mut(), wide("open").as_ptr(), wide(&winrust_common::launch::system_program("explorer.exe")).as_ptr(), wide(&format!("/select,\"{}\"", file.to_string_lossy())).as_ptr(), null(), SW_SHOWNORMAL);
+            // Reveal in rust-explorer while it replaces Explorer (else the native window flashes open and is
+            // handed over and closed); reveal() falls back to explorer.exe /select without it.
+            winrust_common::reveal(&file.to_string_lossy());
         }
         NoticeBtn::Copy => {
             if notice_video() {

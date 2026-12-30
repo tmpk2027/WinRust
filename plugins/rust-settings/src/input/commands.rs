@@ -210,6 +210,10 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                     Cmd::NativeSettings(uri) => winrust_common::settings::open_native(uri),
                     Cmd::Startup(key) => { say(rows::system_opts::toggle_startup(&key)); refresh_page(hwnd); }
                     Cmd::RegionSystem => region::open_system(),
+                    Cmd::Net(act) if act.op == netops::Op::Manual && act.manual.is_none() => {
+                        let draft = netops::manual_draft(&act);
+                        open_prompt_prefill(hwnd, Prompt::ManualIp(act, draft.clone()), &draft.ip);
+                    }
                     Cmd::Net(act) => netops::run(act, note),
                     Cmd::Check => {
                         wu::check(ping);

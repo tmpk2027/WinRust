@@ -11,7 +11,9 @@ use crate::{
 };
 
 mod apply;
+mod manual;
 pub(crate) use apply::run_cli;
+pub(crate) use manual::{Bad, Manual, ManualDraft};
 
 /// The public DNS choices offered, (primary, secondary): AliDNS, 114DNS, Google.
 pub(crate) const DNS: [(&str, &str); 3] = [("223.5.5.5", "223.6.6.6"), ("114.114.114.114", "114.114.115.115"), ("8.8.8.8", "8.8.4.4")];
@@ -22,6 +24,7 @@ pub(crate) enum Op {
     Renew,        // ask DHCP for a fresh lease (IpRenewAddress)
     Flush,        // clear the DNS resolver cache
     IpAuto,       // IP address back to automatic (DHCP)
+    Manual,       // IP address by hand (Action::manual; None while the prompt is still asking)
     DnsAuto,      // DNS servers back to automatic (DHCP)
     Dns(usize),   // DNS servers to DNS[i]
     Private(bool), // network category: true private, false public
@@ -35,6 +38,7 @@ pub(crate) struct Action {
     pub(crate) name: String,
     pub(crate) guid: String,
     pub(crate) index: u32,
+    pub(crate) manual: Option<Manual>, // Op::Manual only: the typed setup, validated before it gets here
 }
 
 impl Op {
@@ -46,6 +50,7 @@ impl Op {
             Op::Renew => "renew",
             Op::Flush => "flush",
             Op::IpAuto => "ip-auto",
+            Op::Manual => "ip-manual",
             Op::DnsAuto => "dns-auto",
             Op::Dns(0) => "dns0",
             Op::Dns(1) => "dns1",
@@ -62,6 +67,7 @@ impl Op {
             "renew" => Op::Renew,
             "flush" => Op::Flush,
             "ip-auto" => Op::IpAuto,
+            "ip-manual" => Op::Manual,
             "dns-auto" => Op::DnsAuto,
             "dns0" => Op::Dns(0),
             "dns1" => Op::Dns(1),
@@ -87,18 +93,62 @@ fn valid(guid: &str, name: &str) -> bool {
 
 /// `rust-settings.exe --net <code> <guid> <index> <name>` as the elevated helper receives it.
 pub(crate) fn parse_cli(args: &[String]) -> Option<Action> {
-    let [code, guid, index, name] = args else { return None };
-    let act = Action { op: Op::from_code(code)?, name: name.clone(), guid: guid.clone(), index: index.parse().ok()? };
+    let (code, guid, index, name, rest) = match args {
+        [code, guid, index, name] => (code, guid, index, name, &[][..]),
+        [code, guid, index, name, rest @ ..] => (code, guid, index, name, rest),
+        _ => return None,
+    };
+    let op = Op::from_code(code)?;
+    // the manual setup rides along as five more arguments, revalidated here: the elevated helper
+    // trusts nothing the command line says beyond what manual::build accepts
+    let manual = match (op, rest) {
+        (Op::Manual, [ip, gateway, dns]) => {
+            let none = |v: &String| if v == "-" { String::new() } else { v.clone() };
+            Some(manual::build(ip, &none(gateway), &none(dns).replace(',', " ")).ok()?)
+        }
+        (Op::Manual, _) => return None,
+        (_, []) => None,
+        _ => return None,
+    };
+    let act = Action { op, name: name.clone(), guid: guid.clone(), index: index.parse().ok()?, manual };
     valid(&act.guid, &act.name).then_some(act)
 }
 
 pub(crate) fn encode_cli(act: &Action) -> Vec<String> {
-    vec!["--net".into(), act.op.code().into(), act.guid.clone(), act.index.to_string(), act.name.clone()]
+    let mut out = vec!["--net".into(), act.op.code().into(), act.guid.clone(), act.index.to_string(), act.name.clone()];
+    if let Some(m) = &act.manual {
+        out.push(format!("{}/{}", m.ip, m.prefix));
+        out.push(m.gateway.map(|g| g.to_string()).unwrap_or_else(|| "-".into()));
+        out.push(if m.dns.is_empty() { "-".into() } else { m.dns.iter().map(|d| d.to_string()).collect::<Vec<_>>().join(",") });
+    }
+    out
+}
+
+/// The manual-IP prompt, prefilled with what the adapter has now (its address, gateway and DNS),
+/// so keeping the current numbers and changing one field is the easy path.
+pub(crate) fn manual_draft(act: &Action) -> ManualDraft {
+    let cur = fresh(act);
+    let ip = cur.as_ref().and_then(|a| a.ipv4.iter().find(|(ip, _)| ip.octets()[..2] != [169, 254]).map(|(ip, p)| format!("{ip}/{p}"))).unwrap_or_default();
+    let gateway = cur.as_ref().and_then(|a| a.gateway.first().cloned()).unwrap_or_default();
+    let dns = cur.map(|a| a.dns.join(", ")).unwrap_or_default();
+    ManualDraft { step: 0, ip, gateway, dns }
+}
+
+/// Validates one prompt field and builds the setup on the last one: Ok(Some) is ready to run.
+pub(crate) fn manual_step(draft: &ManualDraft, text: &str) -> Result<Option<Manual>, Bad> {
+    match draft.step {
+        0 => manual::parse_ip(text).map(|_| None),
+        1 => {
+            let (ip, prefix) = manual::parse_ip(&draft.ip)?;
+            manual::parse_gateway(text, ip, prefix).map(|_| None)
+        }
+        _ => manual::build(&draft.ip, &draft.gateway, text).map(Some),
+    }
 }
 
 /// The action rows under an expanded adapter.
 pub(crate) fn rows(a: &net::Adapter) -> Vec<Row> {
-    let act = |op: Op| Cmd::Net(Action { op, name: a.name.clone(), guid: a.guid.clone(), index: a.index });
+    let act = |op: Op| Cmd::Net(Action { op, name: a.name.clone(), guid: a.guid.clone(), index: a.index, manual: None });
     let current = |on: bool| if on { t!("текущий", "current", ja: "現在", pt: "atual", zh: "当前", es: "actual", de: "aktuell", fr: "actuel", tr: "geçerli", tw: "目前", uk: "поточний").into() } else { String::new() };
     let mut out = vec![
         Row::Item(
@@ -113,6 +163,7 @@ pub(crate) fn rows(a: &net::Adapter) -> Vec<Row> {
         ),
         Row::Item(t!("Сбросить кэш DNS", "Clear the DNS cache", ja: "DNS キャッシュを消去", pt: "Limpar o cache DNS", zh: "清除 DNS 缓存", es: "Borrar la caché DNS", de: "DNS-Cache leeren", fr: "Vider le cache DNS", tr: "DNS önbelleğini temizle", tw: "清除 DNS 快取", uk: "Очистити кеш DNS").into(), String::new(), act(Op::Flush)),
         Row::Item(t!("IP-адрес: автоматически (DHCP)", "IP address: automatic (DHCP)", ja: "IP アドレス: 自動 (DHCP)", pt: "Endereço IP: automático (DHCP)", zh: "IP 改回自动获取 (DHCP)", es: "Dirección IP: automática (DHCP)", de: "IP-Adresse: automatisch (DHCP)", fr: "Adresse IP : automatique (DHCP)", tr: "IP adresi: otomatik (DHCP)", tw: "IP 改回自動取得 (DHCP)", uk: "IP-адреса: автоматично (DHCP)").into(), current(a.dhcp), act(Op::IpAuto)),
+        Row::Item(t!("IP-адрес: вручную…", "IP address: manual…", ja: "IP アドレス: 手動…", pt: "Endereço IP: manual…", zh: "IP 地址：手动设置…", es: "Dirección IP: manual…", de: "IP-Adresse: manuell…", fr: "Adresse IP : manuelle…", tr: "IP adresi: elle…", tw: "IP 位址：手動設定…", uk: "IP-адреса: вручну…").into(), if a.dhcp { String::new() } else { current(true) }, act(Op::Manual)),
         Row::Item(t!("DNS: автоматически (DHCP)", "DNS: automatic (DHCP)", ja: "DNS: 自動 (DHCP)", pt: "DNS: automático (DHCP)", zh: "DNS 改为自动获取 (DHCP)", es: "DNS: automático (DHCP)", de: "DNS: automatisch (DHCP)", fr: "DNS : automatique (DHCP)", tr: "DNS: otomatik (DHCP)", tw: "DNS 改為自動取得 (DHCP)", uk: "DNS: автоматично (DHCP)").into(), current(!a.dns_static), act(Op::DnsAuto)),
     ];
     for (i, (primary, secondary)) in DNS.iter().enumerate() {
@@ -141,6 +192,15 @@ pub(crate) fn run(act: Action, note: fn(String)) {
         netdata::read(); // the list shows the new state (net_arrived rebuilds the page)
         note(msg);
     });
+}
+
+/// What the manual-IP prompt says when a field is refused.
+pub(crate) fn manual_bad_text(bad: Bad) -> &'static str {
+    match bad {
+        Bad::Ip => t!("Не IP/префикс: пишите как 192.168.1.10/24", "Not an IP/prefix: write it like 192.168.1.10/24", zh: "IP 格式不对：照 192.168.1.10/24 这样填", tw: "IP 格式不對：照 192.168.1.10/24 這樣填", uk: "Не IP/префікс: пишіть як 192.168.1.10/24"),
+        Bad::Gateway => t!("Шлюз должен быть в той же подсети, что и IP, или пустым", "Gateway must be in the same subnet as the IP, or empty", zh: "网关不对：要和 IP 同一网段，或留空", tw: "閘道不對：要和 IP 同一網段，或留空", uk: "Шлюз має бути в тій самій підмережі, що й IP, або порожній"),
+        Bad::Dns => t!("DNS: не больше двух, через запятую, или пусто для автоматического", "DNS: at most two, comma separated, or empty for automatic", zh: "DNS 不对：最多两个，逗号隔开，或留空自动", tw: "DNS 不對：最多兩個，逗號隔開，或留空自動", uk: "DNS: щонайбільше два, через кому, або порожньо для автоматичного"),
+    }
 }
 
 /// The adapter as it is right now, by GUID.
@@ -198,6 +258,7 @@ fn done_text(act: &Action) -> String {
         },
         Op::Flush => t!("Кэш DNS сброшен", "DNS cache cleared", ja: "DNS キャッシュを消去しました", pt: "Cache DNS limpo", zh: "DNS 缓存已清除", es: "Caché DNS borrada", de: "DNS-Cache geleert", fr: "Cache DNS vidé", tr: "DNS önbelleği temizlendi", tw: "DNS 快取已清除", uk: "Кеш DNS очищено").into(),
         Op::IpAuto => tf!("«{}»: IP-адрес снова автоматический (DHCP)", "\"{}\": the IP address is automatic again (DHCP)", ja: "「{}」: IP アドレスが自動に戻りました (DHCP)", pt: "\"{}\": o IP voltou a ser automático (DHCP)", zh: "“{}”已改回自动获取 IP (DHCP)", es: "«{}»: la IP vuelve a ser automática (DHCP)", de: "„{}“: Die IP-Adresse ist wieder automatisch (DHCP)", fr: "« {} » : l’adresse IP est de nouveau automatique (DHCP)", tr: "\"{}\": IP adresi yeniden otomatik (DHCP)", tw: "「{}」已改回自動取得 IP (DHCP)", uk: "«{}»: IP-адреса знову автоматична (DHCP)", name),
+        Op::Manual => tf!("«{}»: IP-адрес задан вручную: {}", "\"{}\": the IP address is manual now: {}", ja: "「{}」: IP アドレスを手動にしました: {}", pt: "\"{}\": o IP agora é manual: {}", zh: "“{}”已手动设置 IP：{}", es: "«{}»: la IP ahora es manual: {}", de: "„{}“: Die IP-Adresse ist jetzt manuell: {}", fr: "« {} » : l’adresse IP est maintenant manuelle : {}", tr: "\"{}\": IP adresi artık elle ayarlı: {}", tw: "「{}」已手動設定 IP：{}", uk: "«{}»: IP-адресу задано вручну: {}", name, act.manual.as_ref().map(|m| format!("{}/{}", m.ip, m.prefix)).unwrap_or_default()),
         Op::DnsAuto => tf!("«{}»: DNS снова автоматический (DHCP)", "\"{}\": DNS is automatic again (DHCP)", ja: "「{}」: DNS が自動に戻りました (DHCP)", pt: "\"{}\": o DNS voltou a ser automático (DHCP)", zh: "“{}”的 DNS 已改回自动获取 (DHCP)", es: "«{}»: el DNS vuelve a ser automático (DHCP)", de: "„{}“: DNS ist wieder automatisch (DHCP)", fr: "« {} » : le DNS est de nouveau automatique (DHCP)", tr: "\"{}\": DNS yeniden otomatik (DHCP)", tw: "「{}」的 DNS 已改回自動取得 (DHCP)", uk: "«{}»: DNS знову автоматичний (DHCP)", name),
         Op::Dns(i) => tf!("«{}»: DNS теперь {}", "\"{}\": DNS is now {}", ja: "「{}」: DNS は {} になりました", pt: "\"{}\": o DNS agora é {}", zh: "“{}”的 DNS 已改为 {}", es: "«{}»: el DNS ahora es {}", de: "„{}“: DNS ist jetzt {}", fr: "« {} » : le DNS est maintenant {}", tr: "\"{}\": DNS artık {}", tw: "「{}」的 DNS 已改為 {}", uk: "«{}»: DNS тепер {}", name, DNS[i].0),
         Op::Private(true) => tf!("«{}»: сеть теперь частная", "\"{}\": the network is now private", ja: "「{}」: ネットワークがプライベートになりました", pt: "\"{}\": a rede agora é privada", zh: "“{}”已改为专用网络", es: "«{}»: la red ahora es privada", de: "„{}“: Das Netzwerk ist jetzt privat", fr: "« {} » : le réseau est maintenant privé", tr: "\"{}\": ağ artık özel", tw: "「{}」已改為私人網路", uk: "«{}»: мережа тепер приватна", name),
@@ -210,7 +271,7 @@ mod tests {
     use super::*;
 
     fn act(op: Op) -> Action {
-        Action { op, name: "Wi-Fi 2".into(), guid: "{12345678-9ABC-DEF0-1234-56789ABCDEF0}".into(), index: 7 }
+        Action { op, name: "Wi-Fi 2".into(), guid: "{12345678-9ABC-DEF0-1234-56789ABCDEF0}".into(), index: 7, manual: None }
     }
 
     #[test]
@@ -221,6 +282,20 @@ mod tests {
             assert_eq!(parse_cli(&encoded[1..]), Some(act(op)));
             assert_eq!(op.needs_admin(), !matches!(op, Op::Renew | Op::Flush));
         }
+    }
+
+    #[test]
+    fn manual_ip_round_trips_and_revalidates() {
+        let mut a = act(Op::Manual);
+        a.manual = Some(manual::build("192.168.1.10/24", "192.168.1.1", "223.5.5.5, 223.6.6.6").unwrap());
+        assert_eq!(parse_cli(&encode_cli(&a)[1..]), Some(a.clone()));
+        a.manual = Some(manual::build("10.0.0.5/24", "", "").unwrap());
+        assert_eq!(parse_cli(&encode_cli(&a)[1..]), Some(a));
+        // a hand-edited command line with a gateway outside the subnet is refused, not applied
+        let s = |xs: &[&str]| xs.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(parse_cli(&s(&["ip-manual", "{12345678-9ABC-DEF0-1234-56789ABCDEF0}", "7", "Ethernet", "192.168.1.10/24", "10.0.0.1", "-"])), None);
+        assert_eq!(parse_cli(&s(&["ip-manual", "{12345678-9ABC-DEF0-1234-56789ABCDEF0}", "7", "Ethernet"])), None);
+        assert!(done_text(&act(Op::Manual)).contains("Wi-Fi 2"));
     }
 
     #[test]
@@ -270,10 +345,10 @@ mod tests {
     #[test]
     fn expanded_adapter_offers_every_action_in_order() {
         let got = rows(&adapter(false, true, Some(true)));
-        assert_eq!(ops(&got), vec![Op::Enable(false), Op::Renew, Op::Flush, Op::IpAuto, Op::DnsAuto, Op::Dns(0), Op::Dns(1), Op::Dns(2), Op::Private(false)]);
+        assert_eq!(ops(&got), vec![Op::Enable(false), Op::Renew, Op::Flush, Op::IpAuto, Op::Manual, Op::DnsAuto, Op::Dns(0), Op::Dns(1), Op::Dns(2), Op::Private(false)]);
         // a disabled card offers enabling, and no category row while no network is attached to it
         let got = rows(&adapter(true, true, None));
-        assert_eq!(ops(&got), vec![Op::Enable(true), Op::Renew, Op::Flush, Op::IpAuto, Op::DnsAuto, Op::Dns(0), Op::Dns(1), Op::Dns(2)]);
+        assert_eq!(ops(&got), vec![Op::Enable(true), Op::Renew, Op::Flush, Op::IpAuto, Op::Manual, Op::DnsAuto, Op::Dns(0), Op::Dns(1), Op::Dns(2)]);
         // a public network offers making it private
         assert_eq!(ops(&rows(&adapter(false, false, Some(false)))).last(), Some(&Op::Private(true)));
     }

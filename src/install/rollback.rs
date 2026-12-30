@@ -156,6 +156,7 @@ pub(crate) fn rollback() -> Result<String, String> {
     }
     updater_sync(); // nothing left: the update task, the ARP entry and the installer copy go too
     errs.extend(sweep_orphans(&PLUGINS.iter().map(|p| p.name).collect::<Vec<_>>()));
+    errs.extend(sweep_registry(&PLUGINS.iter().map(|p| p.name).collect::<Vec<_>>()));
     let left_all = sweep_dirs(&component_dirs());
     let (left, legacy_left): (Vec<String>, Vec<String>) = left_all.into_iter()
         .partition(|p| elevated() || !Path::new(p).starts_with(legacy_base()));
@@ -190,14 +191,12 @@ pub(crate) fn rollback() -> Result<String, String> {
 
 /// Before installing: the differences that make the same package install on one PC and fail on
 /// another, checked up front and logged, so a failure names its cause instead of a bare os error.
-/// Nothing here stops the install: an old Windows build or a tight disk is a
-/// plain warning and the install still tries (early versions installed on
-/// such PCs; refusing outright was another "later versions will not install").
+/// Hard stops only where installing cannot work; the rest become warnings in install.log.
 pub(crate) fn preflight() -> Result<(), String> {
     let build = i18n::windows_build();
     log(&format!("preflight: windows build {build}, arch {}, elevated {}", std::env::consts::ARCH, i18n::proc::elevated()));
     if build != 0 && build < 19045 {
-        WARN.lock().unwrap().push(tf!("Windows слишком старая (сборка {build}): WinRust нужен Windows 10 22H2 (19045) или Windows 11. Обновите Windows и попробуйте снова",
+        return Err(tf!("Windows слишком старая (сборка {build}): WinRust нужен Windows 10 22H2 (19045) или Windows 11. Обновите Windows и попробуйте снова",
             "Windows is too old (build {build}): WinRust needs Windows 10 22H2 (19045) or Windows 11. Update Windows and try again",
             ja: "Windows が古すぎます (ビルド {build}): WinRust には Windows 10 22H2 (19045) 以降か Windows 11 が必要です。Windows を更新してください",
             pt: "O Windows é antigo demais (build {build}): o WinRust precisa do Windows 10 22H2 (19045) ou Windows 11. Atualize o Windows e tente de novo",
@@ -212,26 +211,7 @@ pub(crate) fn preflight() -> Result<(), String> {
     if !i18n::install::RELEASES_FIT_CPU {
         WARN.lock().unwrap().push(i18n::install::no_release_for_cpu());
     }
-    // unpacking + staging + the installed copies need roughly the payload
-    // twice over; say so up front instead of dying mid-copy on a full disk
-    let need: u64 = PAYLOAD.iter().map(|(_, b)| b.len() as u64).sum::<u64>() * 2 + 64 * 1024 * 1024;
-    if let Some(free) = free_space(&install_base()) {
-        log(&format!("preflight: free {free}, payload needs about {need}"));
-        if free < need {
-            WARN.lock().unwrap().push(tf!("на диске мало места (свободно {} МБ, нужно около {} МБ): освободите место, если установка не пройдёт", "little disk space left ({} MB free, about {} MB needed): free some space if the install fails", zh: "磁盘空间不足（剩余 {} MB，约需 {} MB）：如果装不上，请先清理空间", tw: "磁碟空間不足（剩餘 {} MB，約需 {} MB）：如果裝不上，請先清理空間", free / 1048576, need / 1048576));
-        }
-    }
     Ok(())
-}
-
-fn free_space(dir: &Path) -> Option<u64> {
-    #[link(name = "kernel32")]
-    unsafe extern "system" { fn GetDiskFreeSpaceExW(dir: *const u16, free: *mut u64, total: *mut u64, all: *mut u64) -> i32; }
-    let mut probe = dir.to_path_buf();
-    while !probe.exists() { probe.pop(); }
-    let w = i18n::utf16::wide(&probe.display().to_string());
-    let mut free = 0u64;
-    (unsafe { GetDiskFreeSpaceExW(w.as_ptr(), &mut free, null_mut(), null_mut()) } != 0).then_some(free)
 }
 
 /// A raw install failure in plain words: what probably caused it on this PC and what to do.
@@ -262,10 +242,6 @@ pub(crate) fn explain(e: &str) -> String {
             tr: "dosya çalışan bir program tarafından kullanılıyor: bileşeni kapatın (veya bilgisayarı yeniden başlatın) ve tekrar deneyin",
             tw: "檔案被正在執行的程式占用：請關掉那個元件（或重新啟動電腦）後再安裝",
             uk: "файл зайнятий програмою, що працює: закрийте компонент (або перезавантажте комп'ютер) і спробуйте ще раз"))
-    } else if low.contains("os error 112") || low.contains("os error 39") || low.contains("not enough space") || low.contains("disk full") {
-        Some(t!("на диске не хватило места: освободите место и запустите обновление ещё раз, старая версия не пострадала", "the disk ran out of space: free some space and run the update again; the old version is untouched", zh: "磁盘空间不够了：清理出空间后再运行一次更新，旧版没有受影响", tw: "磁碟空間不夠了：清理出空間後再執行一次更新，舊版沒有受影響"))
-    } else if low.contains("did not answer") || low.contains("не ответил") || low.contains("没反应") || low.contains("沒反應") {
-        Some(t!("помощник завис и был остановлен: разрешите WinRust в антивирусе, перезагрузите компьютер и запустите обновление ещё раз", "a helper hung and was stopped: allow WinRust in your antivirus, restart the PC and run the update again", zh: "有个辅助程序卡住被停掉了：请在杀毒软件里放行 WinRust、重启电脑后再运行一次更新", tw: "有個輔助程式卡住被停掉了：請在防毒軟體裡放行 WinRust、重新啟動電腦後再執行一次更新"))
     } else if low.contains("task ") || low.contains("0x8007") {
         Some(t!("не удалось создать задачу планировщика: на этом компьютере это может запрещать политика безопасности или антивирус. Компонент может работать без автозапуска; проверьте политику и антивирус",
             "could not create the scheduled task: a security policy or an antivirus may forbid it on this PC. The component may run without autostart; check the policy and the antivirus",

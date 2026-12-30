@@ -89,11 +89,38 @@ pub(super) fn unread() -> usize {
     crate::notif::LIST.try_lock().map(|list| list.as_ref().map_or(0, Vec::len)).unwrap_or(0)
 }
 
-/// One summary line of the home panel: (glyph, text). To-dos from the same file as the to-do
-/// widget, notifications from Windows' list the calendar shows, the next reminder
-/// and the last copied text. Empty parts are left out.
-pub(super) fn home_lines() -> Vec<(&'static str, String)> {
+/// One line of the home panel. A notification line carries its note: clicking it opens
+/// that notification's app (and, for WeChat/QQ, its conversation when it can be found).
+pub(super) struct HomeLine {
+    pub glyph: &'static str,
+    pub text: String,
+    pub note: Option<crate::notif::Note>,
+}
+
+fn line(glyph: &'static str, text: String) -> HomeLine {
+    HomeLine { glyph, text, note: None }
+}
+
+/// The home panel lines: every notification on its own line (newest first, never grouped
+/// into an "app ×N" summary), then to-dos, the next reminder and the last copied text
+/// in whatever room is left. Three lines fit the open island; the calendar's list
+/// (right click the island, Notifications) scrolls through all of them.
+pub(super) fn home_lines() -> Vec<HomeLine> {
     let mut out = Vec::new();
+    if let Ok(list) = crate::notif::LIST.lock() {
+        if let Some(notes) = list.as_ref() {
+            for n in notes.iter().take(3) {
+                let text = if n.text.is_empty() {
+                    n.app.clone()
+                } else if n.app.is_empty() {
+                    n.text.lines().next().unwrap_or("").to_string()
+                } else {
+                    format!("{}: {}", n.app, n.text.lines().next().unwrap_or(""))
+                };
+                out.push(HomeLine { glyph: G_BELL, text, note: Some(n.clone()) });
+            }
+        }
+    }
     let todo = std::fs::read_to_string(crate::appdata_file("topbar-todo.txt")).unwrap_or_default();
     let open: Vec<&str> = todo.lines().map(str::trim).filter(|l| {
         !l.is_empty() && !l.starts_with('#') && !l.starts_with("[x]") && !l.starts_with("[X]")
@@ -101,30 +128,15 @@ pub(super) fn home_lines() -> Vec<(&'static str, String)> {
     }).collect();
     if !open.is_empty() {
         let (n, first) = (open.len(), open[0]);
-        out.push(("\u{E73A}", tf!("Задачи: {n} · {first}", "To-dos: {n} · {first}", tw: "待辦 {n} 項 · {first}", zh: "待办 {n} 项 · {first}", es: "Tareas: {n} · {first}", uk: "Завдання: {n} · {first}")));
-    }
-    if let Ok(list) = crate::notif::LIST.lock() {
-        if let Some(notes) = list.as_ref().filter(|v| !v.is_empty()) {
-            // grouped by app, busiest first: "WeChat x3 · QQ x2" says more than the newest line alone
-            let apps: Vec<String> = notes.iter().map(|n| n.app.clone()).collect();
-            let groups: Vec<String> = pure::group_apps(&apps).into_iter().take(3).map(|(app, k)| if k > 1 { format!("{app} ×{k}") } else { app }).collect();
-            let first = &notes[0];
-            let line = if groups.is_empty() {
-                if first.text.is_empty() { first.app.clone() } else { format!("{}: {}", first.app, first.text.lines().next().unwrap_or("")) }
-            } else {
-                groups.join(" · ")
-            };
-            let n = notes.len();
-            out.push((G_BELL, tf!("Уведомления: {n} · {line}", "Notifications: {n} · {line}", tw: "通知 {n} 則 · {line}", zh: "通知 {n} 条 · {line}", es: "Notificaciones: {n} · {line}", uk: "Сповіщення: {n} · {line}")));
-        }
+        out.push(line("\u{E73A}", tf!("Задачи: {n} · {first}", "To-dos: {n} · {first}", tw: "待辦 {n} 項 · {first}", zh: "待办 {n} 项 · {first}", es: "Tareas: {n} · {first}", uk: "Завдання: {n} · {first}")));
     }
     if let Some(r) = next_reminder() {
-        out.push(("\u{E787}", r));
+        out.push(line("\u{E787}", r));
     }
     if let Some(text) = crate::hist::recent_text() {
         let one = text.lines().next().unwrap_or("").trim().to_string();
         if !one.is_empty() {
-            out.push(("\u{E8C8}", tf!("Скопировано: {one}", "Copied: {one}", tw: "最近複製：{one}", zh: "最近复制：{one}", es: "Copiado: {one}", uk: "Скопійовано: {one}")));
+            out.push(line("\u{E8C8}", tf!("Скопировано: {one}", "Copied: {one}", tw: "最近複製：{one}", zh: "最近复制：{one}", es: "Copiado: {one}", uk: "Скопійовано: {one}")));
         }
     }
     out.truncate(3);

@@ -14,7 +14,7 @@ pub(crate) fn layout_with_inset(w: i32, inset: i32) -> Layout {
         let power = (clock.0 - g - bell - sc(32) * power_keys().len() as i32, clock.0 - g - bell);
         let sys = (power.0 - sys_w(), power.0);
         let wid = (sys.0 - g - widgets::width() - argus::width(), sys.0 - g);
-        let apps = (wid.0 - sc(24) * tray_count() as i32, wid.0);
+        let apps = (wid.0 - sc(TRAY_SLOT) * tray_count() as i32, wid.0);
         let start_w = mac::start_w();
         let n = primary_n() as i32;
         let a0 = mac::apps_x0();
@@ -37,7 +37,7 @@ pub(crate) fn layout_with_inset(w: i32, inset: i32) -> Layout {
     };
     let sys = (power.0 - sc(4) - sys_w(), power.0 - sc(4));
     let wid = (sys.0 - widgets::width() - argus::width(), sys.0);
-    let apps = (wid.0 - sc(24) * tray_count() as i32, wid.0);
+    let apps = (wid.0 - sc(TRAY_SLOT) * tray_count() as i32, wid.0);
     let sl = i18n::style::start_left();
     let btns_len = primary_n() as i32;
     let lead = lead_keys().len() as i32;
@@ -196,7 +196,7 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
     }
     if x >= l.apps.0 {
         // no chevron when nothing is hidden: the first kept icon then sits in its slot
-        return TAPP + (x - l.apps.0) / sc(24).max(1) + i32::from(!tray::chevron_shown());
+        return TAPP + (x - l.apps.0) / sc(TRAY_SLOT).max(1) + i32::from(!tray::chevron_shown());
     }
     if !l.btn_x.is_empty() {
         let lead_n = l.lead + i32::from(!sl);

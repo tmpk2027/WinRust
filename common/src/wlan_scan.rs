@@ -72,26 +72,51 @@ fn run_netsh(args: &[&str]) -> String {
 /// value is localized, so it is matched by its connected/disconnected words (disconnected first: several
 /// locales spell it with the connected word inside); the `SSID` key itself is never localized.
 pub fn parse_interfaces(text: &str) -> Vec<String> {
-    const OFF: &[&str] = &["DISCONNECTED", "已断开", "已中斷", "未连接", "未連線", "ОТКЛЮЧЕНО", "DÉCONNECTÉ", "DESCONECTADO", "GETRENNT", "BAĞLI DEĞİL", "ВІДКЛЮЧЕНО", "切断", "연결 끊김", "ODPOJENO"];
+    // The state value alone, matched whole: other lines ("connection mode: auto-connect", a description
+    // naming a connected-something) must not flip an interface to connected, and "connecting" /
+    // "authenticating" is not connected yet. Disconnected spellings are checked first: several locales
+    // spell them with the connected word inside.
+    const OFF: &[&str] = &["DISCONNECTED", "CONNECTING", "AUTHENTICATING", "已断开连接", "已断开", "已中斷連線", "已中斷", "未连接", "未連線", "正在连接", "正在連線", "连接中", "連線中", "身份验证中", "驗證中", "ОТКЛЮЧЕНО", "ПОДКЛЮЧЕНИЕ", "DÉCONNECTÉ", "CONNEXION EN COURS", "DESCONECTADO", "CONECTANDO", "GETRENNT", "VERBINDUNG WIRD HERGESTELLT", "BAĞLI DEĞİL", "BAĞLANILIYOR", "ВІДКЛЮЧЕНО", "ПІДКЛЮЧЕННЯ", "切断", "接続中", "연결 끊김", "연결 중", "ODPOJENO", "PŘIPOJOVÁNÍ"];
     const ON: &[&str] = &["CONNECTED", "已连接", "已連線", "ПОДКЛЮЧЕНО", "CONNECTÉ", "CONECTADO", "VERBUNDEN", "BAĞLI", "ПІДКЛЮЧЕНО", "接続済み", "연결됨", "PŘIPOJENO"];
-    let mut out = vec![];
-    let mut on = false;
+    // Profile labels, for a connected interface whose SSID line is empty (a hidden network): the profile
+    // name is what the saved row carries, so the row can still be marked.
+    const PROFILE: &[&str] = &["PROFILE", "配置文件", "設定檔", "ПРОФИЛЬ", "PROFIL", "PERFIL", "PROFİL", "ПРОФІЛЬ", "プロファイル", "프로필"];
+    let mut out: Vec<String> = vec![];
+    // One interface block at a time (blank-line separated), so the SSID counts wherever in the block it
+    // sits and a state never leaks into the next adapter.
+    let (mut on, mut ssid, mut profile) = (false, String::new(), String::new());
+    let flush = |on: &mut bool, ssid: &mut String, profile: &mut String, out: &mut Vec<String>| {
+        let name = if ssid.is_empty() { std::mem::take(profile) } else { std::mem::take(ssid) };
+        profile.clear();
+        if *on && !name.is_empty() && !out.iter().any(|s| s == &name) {
+            out.push(name);
+        }
+        *on = false;
+    };
     for line in text.lines() {
-        let Some((key, value)) = line.split_once(':').or_else(|| line.split_once('：')) else { continue };
+        if line.trim().is_empty() {
+            flush(&mut on, &mut ssid, &mut profile, &mut out);
+            continue;
+        }
+        // The separator is the first " : " (the SSID itself may contain colons); a fullwidth one too.
+        let Some((key, value)) = line.split_once(" : ").or_else(|| line.split_once(':')).or_else(|| line.split_once('：')) else { continue };
         let (key, value) = (key.trim(), value.trim());
         if key == "SSID" {
-            if on && !value.is_empty() && !out.iter().any(|s| s == value) {
-                out.push(value.to_string());
-            }
+            ssid = value.to_string();
+            continue;
+        }
+        if PROFILE.iter().any(|p| key.eq_ignore_ascii_case(p)) {
+            profile = value.to_string();
             continue;
         }
         let up = value.to_ascii_uppercase();
-        if OFF.iter().any(|w| up.contains(w)) {
+        if OFF.iter().any(|w| up == *w) {
             on = false;
-        } else if ON.iter().any(|w| up.contains(w)) {
+        } else if ON.iter().any(|w| up == *w) {
             on = true;
         }
     }
+    flush(&mut on, &mut ssid, &mut profile, &mut out);
     out
 }
 
@@ -351,5 +376,17 @@ SSID 3 : 新路由器
         let zh = "名称 : WLAN\n 状态 : 已连接\n SSID : 家里\n BSSID : aa:bb\n 信号 : 88%\n名称 : WLAN 2\n 状态 : 已断开连接\n SSID : 旧网\n";
         assert_eq!(parse_interfaces(zh), ["家里"]);
         assert!(parse_interfaces("").is_empty());
+    }
+
+    #[test]
+    fn interfaces_need_the_whole_state_and_keep_blocks_apart() {
+        // a full Chinese block: the connection-mode line must not read as a state, the SSID keeps its colon
+        let zh = "名称 : WLAN\n 描述 : 某网卡\n 状态 : 已连接\n SSID : 家里:5G\n BSSID : aa:bb\n 连接模式 : 自动连接\n 配置文件 : 家里:5G\n\n名称 : WLAN 2\n 状态 : 正在连接\n SSID : 邻居\n\n名称 : WLAN 3\n 状态 : 已断开连接\n SSID : 旧网\n";
+        assert_eq!(parse_interfaces(zh), ["家里:5G"]);
+        // SSID before the state, and a hidden network named only by its profile
+        let odd = "SSID : Early\n State : connected\n\nName : Wi-Fi\n State : connected\n SSID :\n Profile : HiddenHome\n";
+        assert_eq!(parse_interfaces(odd), ["Early", "HiddenHome"]);
+        // authenticating is not connected, however far it got
+        assert!(parse_interfaces("Name : Wi-Fi\n State : authenticating\n SSID : Almost\n").is_empty());
     }
 }

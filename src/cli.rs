@@ -134,10 +134,21 @@ pub(crate) fn cli(args: &[String]) -> i32 {
                 }
                 return { say(t!("Ничего не изменено. Повторите с --yes, чтобы установить.", "Nothing changed. Repeat with --yes to install.", ja: "何も変更していません。--yes を付けてやり直してください。", pt: "Nada foi alterado. Repita com --yes para instalar.", zh: "没有任何更改。请加上 --yes 重新执行以安装。", es: "No se cambió nada. Repite con --yes para instalar.", de: "Nichts geändert. Zum Installieren mit --yes wiederholen.", fr: "Aucune modification. Relancez avec --yes pour installer.", tr: "Hiçbirşey değişikliğe uğramadı Lütfen indirmeyi --yes yazarak tekrar deneyin.", tw: "沒有任何變更。請加上 --yes 重新執行以安裝。", uk: "Нічого не змінено. Повторіть із --yes, щоб встановити.")); 2 };
             }
-            // one that fails or is already there does not stop the rest
+            // Every install is a fresh install: a bulk component's old copy and residue
+            // (folders, tasks, registry) are removed whole first, settings and personal
+            // files kept, even when it is already installed. Extras (debloat/purge) keep
+            // the old rule: installing them applies them, so an installed one is skipped.
+            let bulk: Vec<usize> = idx.iter().copied().filter(|&i| PLUGINS[i].bulk).collect();
+            if !bulk.is_empty() {
+                if let Err(e) = clean_old(&bulk, wipe) {
+                    say(&tf!("ошибка: {e}", "error: {e}", ja: "エラー: {e}", pt: "erro: {e}", zh: "错误：{e}", es: "error: {e}", de: "Fehler: {e}", fr: "erreur : {e}", tr: "hata: {e}", tw: "錯誤：{e}", uk: "помилка: {e}"));
+                    return 1;
+                }
+            }
+            // one that fails does not stop the rest
             let mut failed = false;
             for i in idx {
-                if (PLUGINS[i].installed)() {
+                if !PLUGINS[i].bulk && (PLUGINS[i].installed)() {
                     say(&tf!("{} уже установлен", "{} is already installed", ja: "{} はインストール済みです", pt: "{} já está instalado", zh: "{} 已经安装", es: "{} ya está instalado", de: "{} ist bereits installiert", fr: "{} est déjà installé", tr: "{} zaten inik aslanım", tw: "{} 已經安裝", uk: "{} уже встановлено", PLUGINS[i].name));
                     continue;
                 }
@@ -178,8 +189,10 @@ pub(crate) fn cli(args: &[String]) -> i32 {
                     say(&format!("{}: {}", PLUGINS[i].name, PLUGINS[i].warn.get()));
                     return { say(t!("Ничего не изменено. Повторите с --yes, чтобы обновить.", "Nothing changed. Repeat with --yes to update.", ja: "何も変更していません。--yes を付けてやり直してください。", pt: "Nada foi alterado. Repita com --yes para atualizar.", zh: "没有任何更改。请加上 --yes 重新执行以更新。", es: "No se cambió nada. Repite con --yes para actualizar.", de: "Nichts geändert. Zum Aktualisieren mit --yes wiederholen.", fr: "Aucune modification. Relancez avec --yes pour mettre à jour.", tr: "Hiçbir şey değiştirilmedi. Güncellemek için --yes ile tekrar deneyin.", tw: "沒有任何變更。請加上 --yes 重新執行以更新。", uk: "Нічого не змінено. Повторіть із --yes, щоб оновити.")); 2 };
                 }
-                UpdateAction::RefreshPurge => tool_install("purge.exe", &pu_dir(), None).map(|_| n.to_string()),
-                UpdateAction::RefreshDebloat => tool_install("debloat.exe", &db_dir(), None).map(|_| n.to_string()),
+                // a refresh only replaces the exe (never re-applies), but its orphan
+                // tasks/shortcuts/registry residue still go first, like every update
+                UpdateAction::RefreshPurge => { sweep_orphans(&[n]).into_iter().chain(sweep_registry(&[n])).for_each(|e| say(&e)); tool_install("purge.exe", &pu_dir(), None).map(|_| n.to_string()) }
+                UpdateAction::RefreshDebloat => { sweep_orphans(&[n]).into_iter().chain(sweep_registry(&[n])).for_each(|e| say(&e)); tool_install("debloat.exe", &db_dir(), None).map(|_| n.to_string()) }
                 UpdateAction::Install => clean_old(&[i], wipe).and_then(|()| install_plugin(i)),
             },
         },

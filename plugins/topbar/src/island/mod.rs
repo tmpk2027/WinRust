@@ -112,6 +112,7 @@ enum Btn {
     Shot,
     Timer,
     Date, // the date under the clock: opens the month
+    Note(u32), // one notification line of the home panel: opens that notification's app
     Deny,
     Term,
     Allow,

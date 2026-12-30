@@ -40,7 +40,9 @@ pub(in crate::fly::draw) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: H
             Some((t!("Включите геолокацию для приложений", "Turn on location for desktop apps", ja: "デスクトップ アプリの位置情報をオンにしてください", pt: "Ative a localização para apps de área de trabalho", zh: "请为桌面应用开启定位", cs: "Zapněte polohu pro desktopové aplikace", es: "Activa la ubicación para apps de escritorio", de: "Standort für Desktop-Apps aktivieren", fr: "Activez la localisation pour les applications de bureau", tr: "Masaüstü uygulamaları için konumu açın", tw: "請為桌面應用程式開啟位置權限", ko: "데스크톱 앱의 위치 권한을 켜세요", uk: "Увімкніть геолокацію для програм").into(), pal().dim))
         } else {
             match state {
-                Link::Wifi(_) => None,
+                // the connected row says it itself; only when no row is marked does the header have to
+                Link::Wifi(_) if NETS.with_borrow(|n| n.iter().any(|x| x.connected)) => None,
+                Link::Wifi(_) => Some((t!("Подключено", "Connected", ja: "接続済み", pt: "Conectado", zh: "已连接", es: "Conectado", de: "Verbunden", fr: "Connecté", tr: "Bağlı", tw: "已連線", uk: "Підключено").into(), pal().dim)),
                 Link::NoInternet(_) => Some((t!("Подключено, но интернета нет", "Connected, no internet", ja: "接続済み、インターネットなし", pt: "Conectado, sem internet", zh: "已连接，无 Internet", es: "Conectado, sin internet", de: "Verbunden, kein Internet", fr: "Connecté, sans accès à Internet", tr: "Bağlı, internet yok", tw: "已連線，沒有網際網路", uk: "Підключено, але інтернету немає").to_string(), WARN)),
                 Link::Cable => Some((t!("Интернет по кабелю", "Online over a cable", ja: "有線でオンライン", pt: "Online por cabo", zh: "有线联网", es: "En línea por cable", de: "Online über Kabel", fr: "Connecté par câble", tr: "Kablolu bağlantı çevrimiçi", tw: "有線網路連線", uk: "Інтернет через кабель").into(), pal().dim)),
                 Link::Offline if on => Some((t!("Не подключено", "Not connected", ja: "未接続", pt: "Não conectado", zh: "未连接", es: "No conectado", de: "Nicht verbunden", fr: "Non connecté", tr: "Bağlı değil", tw: "未連線", uk: "Не підключено").into(), pal().dim)),
@@ -225,13 +227,13 @@ pub(in crate::fly::draw) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: H
         // the right-click menu unfolds downward from where it was opened (drawn whole with animation effects off)
         if let Some((ssid, ag, mx, my, t0)) = CTX.with_borrow(|c| c.clone()) {
             let items = ctx_items(&ssid, &ag);
-            let t = if winrust_common::motion::enabled() { ease((now_ms().saturating_sub(t0) as f32 / 150.0).min(1.0)) } else { 1.0 };
-            if t < 1.0 {
+            let t = if winrust_common::motion::enabled() { winrust_common::ui_anim::pop_t(now_ms().saturating_sub(t0) as f32) } else { 1.0 };
+            if (now_ms().saturating_sub(t0) as f32) < winrust_common::ui_anim::DUR_POP_MS {
                 BUSY.set(true);
             }
             winrust_common::dwrite::flush_text_frame();
             let full = sc(12 + CTX_ROW * items.len() as i32);
-            let mr = RECT { left: mx, top: my, right: mx + sc(ctx_w(&items)), bottom: my + (full as f32 * (0.4 + 0.6 * t)) as i32 };
+            let mr = RECT { left: mx, top: my, right: mx + sc(ctx_w(&items)), bottom: my + (full as f32 * (0.55 + 0.45 * t)) as i32 };
             fill(dc, RECT { left: mr.left - 1, top: mr.top + sc(2), right: mr.right + 1, bottom: mr.bottom + sc(4) }, mix(pal().bg, 0, if style().light() { 0.12 } else { 0.5 }), sc(14));
             surface(dc, mr, card, sc(12));
             for ((ir, a), (label, what)) in ctx_rects().iter().zip(&items) {

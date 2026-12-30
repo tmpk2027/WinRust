@@ -193,8 +193,8 @@ pub(super) unsafe fn tray_rect(hwnd: HWND, index: usize) -> Option<RECT> {
     as_dock(hwnd, |_| {
         let k = crate::tray::bar_idx().iter().position(|&i| i == index)?;
         let size = sc(crate::tray::tray_px());
-        let x = crate::layout(c.right).apps.0 + crate::tray::tray_slot(k, crate::tray::chevron_shown()) as i32 * sc(24);
-        let (left, top) = (x + (sc(24) - size) / 2, c.bottom / 2 - size / 2);
+        let x = crate::layout(c.right).apps.0 + crate::tray::tray_slot(k, crate::tray::chevron_shown()) as i32 * sc(TRAY_SLOT);
+        let (left, top) = (x + (sc(TRAY_SLOT) - size) / 2, c.bottom / 2 - size / 2);
         Some(RECT { left, top, right: left + size, bottom: top + size })
     })
 }
@@ -209,7 +209,7 @@ pub(super) unsafe fn tray_cell(hwnd: HWND, h: i32) -> Option<(Option<usize>, REC
             0 => (None, 0),
             k => (Some(*crate::tray::bar_idx().get(k - 1)?), crate::tray::tray_slot(k - 1, chevron)),
         };
-        let left = crate::layout(c.right).apps.0 + slot as i32 * sc(24);
+        let left = crate::layout(c.right).apps.0 + slot as i32 * sc(TRAY_SLOT);
         Some((index, RECT { left, right: left + sc(24), ..c }))
     })
 }

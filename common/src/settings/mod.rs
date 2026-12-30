@@ -5,7 +5,7 @@
 mod explorer;
 
 pub use explorer::{
-    ensure_explorer_shell, explorer_comes, explorer_lent, explorer_ready, explorer_shell,
+    ensure_explorer_shell, explorer_comes, explorer_lent, explorer_ready, explorer_shell, settings_showing,
     mark_autostart_done, wait_for_explorer,
 };
 

@@ -113,20 +113,20 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     let has_chevron = tray::chevron_shown();
     if has_chevron {
         let open_tf = IsWindowVisible(TRAYFLY.get()) != 0;
-        wash(dc, cell(l.apps.0, sc(24)), lit(TAPP, hot == TAPP || open_tf), sc(8));
+        wash(dc, cell(l.apps.0, sc(TRAY_SLOT)), lit(TAPP, hot == TAPP || open_tf), sc(8));
         let turn = ease(hv(TF_KEY, open_tf));
-        let cc = cell(l.apps.0, sc(24));
+        let cc = cell(l.apps.0, sc(TRAY_SLOT));
         chevron(dc, (cc.left + cc.right) / 2, mid, icon_sc(5), 180.0 + 180.0 * turn, mix(ink, pal().accent, turn));
     }
     let bar = bar_idx();
     TAPPS.with_borrow(|t| {
         for (k, &ix) in bar.iter().enumerate() {
             let (i, ti) = (k + 1, &t[ix]);
-            let x = l.apps.0 + tray::tray_slot(k, has_chevron) as i32 * sc(24);
+            let x = l.apps.0 + tray::tray_slot(k, has_chevron) as i32 * sc(TRAY_SLOT);
             wash(dc, cell(x, sc(24)), lit(TAPP + i as i32, hot == TAPP + i as i32), sc(8));
             if !ti.icon.is_null() {
                 let size = sc(tray::tray_px());
-                let (dx, dy) = (x + (sc(24) - size) / 2, mid - size / 2);
+                let (dx, dy) = (x + (sc(TRAY_SLOT) - size) / 2, mid - size / 2);
                 if !draw_tray_icon(dc, ti.icon, dx as f32, dy as f32, size as f32) {
                     DrawIconEx(dc, dx, dy, ti.icon, size, size, 0, null_mut(), DI_NORMAL);
                 }

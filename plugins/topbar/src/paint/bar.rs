@@ -172,11 +172,11 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     // tray apps
     let has_chevron = tray::chevron_shown();
     if has_chevron {
-        glow(dc, TAPP, hot == TAPP, cell(l.apps.0, sc(24)), pal().bg, pal().hover, sc(8));
+        glow(dc, TAPP, hot == TAPP, cell(l.apps.0, sc(TRAY_SLOT)), pal().bg, pal().hover, sc(8));
         SelectObject(dc, f_glyph);
         let open_tf = IsWindowVisible(TRAYFLY.get()) != 0;
         let turn = hv(TF_KEY, open_tf); // the chevron turns over as the flyout opens, and back
-        let cc = cell(l.apps.0, sc(24));
+        let cc = cell(l.apps.0, sc(TRAY_SLOT));
         chevron(dc, (cc.left + cc.right) / 2, mid, icon_sc(5), if at_top() { 180.0 } else { 0.0 } + 180.0 * turn, mix(pal().text, pal().accent, turn));
     }
     SelectObject(dc, f_txt);
@@ -184,7 +184,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     TAPPS.with_borrow(|t| {
         for (k, &ix) in bar.iter().enumerate() {
             let (id, ti) = (k + 1, &t[ix]);
-            let x = l.apps.0 + tray::tray_slot(k, has_chevron) as i32 * sc(24);
+            let x = l.apps.0 + tray::tray_slot(k, has_chevron) as i32 * sc(TRAY_SLOT);
             glow(dc, TAPP + id as i32, hot == TAPP + id as i32, cell(x, sc(24)), pal().bg, pal().hover, sc(8));
             if !ti.icon.is_null() {
                 let r = tray::main_icon_bounds(cr, x);

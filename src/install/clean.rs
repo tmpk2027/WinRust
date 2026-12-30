@@ -52,7 +52,7 @@ pub(crate) fn sweep_orphans(names: &[&str]) -> Vec<String> {
         }
         // self-made leftovers the table cannot name one by one: per-drive search tasks and Run-key entries
         let run_names: &[&str] = match *name {
-            "rust-search" => { crate::task::stop_delete_prefix("rs-search-"); &["rs-launcher"] }
+            "rust-search" => { crate::task::stop_delete_prefix("rs-search-"); &["rs-launcher", "rs-search"] }
             "topbar" => &["topbar", "reshell"],
             "rust-explorer" => &["rs-overlay"],
             "rust-settings" => &["WinRustNightLight", "WinRustWallpaper"],
@@ -90,6 +90,80 @@ pub(crate) fn sweep_orphans(names: &[&str]) -> Vec<String> {
                     let _ = run("reg", &["delete", &key, "/v", "Debugger", "/f"]);
                 }
             }
+        }
+    }
+    errs
+}
+
+/// Registry residue of the named components, after their own uninstall has restored the
+/// system values it borrowed (so the backups in the state keys are no longer needed and
+/// the reinstall captures fresh ones): state keys, folder verbs and shell values still
+/// pointing at us, App Paths and Open-with registrations. Shared keys are only touched
+/// when the value still points at a WinRust component. User settings are NOT residue and
+/// stay: the rs-shell switches (ReplaceExplorer/NativeDesktop), KeepWindowsSearch, the
+/// Night Light level and everything under %APPDATA%\\WinRust (wipe_settings clears those
+/// separately). Personal files are never touched here. HKLM parts need the optional
+/// administrator run; without it they are a plain note, not a failure of the update.
+pub(crate) fn sweep_registry(names: &[&str]) -> Vec<String> {
+    let mut errs = Vec::new();
+    let del = |key: &str, value: Option<&str>, errs: &mut Vec<String>| {
+        if key.to_ascii_uppercase().starts_with(r"HKLM\") && !elevated() {
+            let _ = optional_admin(key);
+            return;
+        }
+        let mut a = vec!["delete", key];
+        if let Some(v) = value { a.extend(["/v", v]); }
+        a.push("/f");
+        if run("reg", &a).is_err() && winrust_common::reg::get_text(key, value.unwrap_or("")).is_some() {
+            errs.push(tf!("没能清掉注册表残留 {key}", "could not clear the registry leftover {key}", zh: "没能清掉注册表残留 {key}", tw: "沒能清掉登錄檔殘留 {key}"));
+        }
+    };
+    let ours = |key: &str, value: &str, needle: &str| {
+        winrust_common::reg::get_text(key, value).is_some_and(|d| d.to_lowercase().contains(needle))
+    };
+    for name in names {
+        match *name {
+            "rust-explorer" => {
+                del(RX_STATE, None, &mut errs);
+                del(RX_STATE_LEGACY, None, &mut errs);
+                for verb in RX_FOLDERS {
+                    let cmd = format!(r"{verb}\command");
+                    if ours(&cmd, "", "rust-explorer.exe") { del(verb, None, &mut errs); }
+                }
+                for root in [r"HKCU\Software\Microsoft\Windows NT\CurrentVersion\Winlogon", WINLOGON_KEY] {
+                    if ours(root, "Shell", "rs-shell") { del(root, Some("Shell"), &mut errs); }
+                }
+            }
+            "rust-search" => del(STATE, None, &mut errs),
+            "rtaskmgr-win32" => del(TM_STATE, None, &mut errs),
+            "wintools" => {
+                del(r"HKCU\Software\WinRust\wintools", None, &mut errs);
+                del(r"HKLM\SOFTWARE\WinRust\wintools", None, &mut errs);
+                for exe in winrust_common::assoc::WT_REPLACES {
+                    let key = format!(r"HKCU\Software\Microsoft\Windows\CurrentVersion\App Paths\{exe}");
+                    if ours(&key, "", "wintools") { del(&key, None, &mut errs); }
+                }
+                for (prog, app, _, _, exts) in winrust_common::assoc::WT_TYPES {
+                    for root in [r"HKCU\Software", r"HKLM\SOFTWARE"] {
+                        for e in exts {
+                            del(&format!(r"{root}\Classes\.{e}\OpenWithProgids"), Some(prog), &mut errs);
+                        }
+                        del(&format!(r"{root}\RegisteredApplications"), Some(app), &mut errs);
+                        del(&format!(r"{root}\Classes\{prog}"), None, &mut errs);
+                    }
+                }
+            }
+            "photoview" => {
+                for root in [r"HKCU\Software", r"HKLM\SOFTWARE"] {
+                    for e in winrust_common::assoc::PV_EXTS {
+                        del(&format!(r"{root}\Classes\.{e}\OpenWithProgids"), Some(winrust_common::assoc::PV_PROG), &mut errs);
+                    }
+                    del(&format!(r"{root}\RegisteredApplications"), Some(winrust_common::assoc::PV_APP), &mut errs);
+                    del(&format!(r"{root}\Classes\{}", winrust_common::assoc::PV_PROG), None, &mut errs);
+                    del(&format!(r"{root}\WinRust\PhotoView"), None, &mut errs);
+                }
+            }
+            _ => {}
         }
     }
     errs
@@ -169,6 +243,12 @@ pub(crate) fn clean_old(picked: &[usize], wipe_settings: bool) -> Result<(), Str
     }
     let names: Vec<&str> = picked.iter().map(|&i| PLUGINS[i].name).collect();
     for e in sweep_orphans(&names) {
+        WARN.lock().unwrap().push(e);
+    }
+    // registry residue too, but only where the uninstall succeeded: a kept component's
+    // state keys hold the backups its next uninstall still needs to restore system values
+    let swept: Vec<&str> = names.iter().copied().filter(|n| !kept.contains(n)).collect();
+    for e in sweep_registry(&swept) {
         WARN.lock().unwrap().push(e);
     }
     let mut dirs: Vec<PathBuf> = names.iter().filter(|n| !kept.contains(n)).filter_map(|n| component_dir(n)).collect();

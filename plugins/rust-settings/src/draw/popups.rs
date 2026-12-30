@@ -29,6 +29,11 @@ pub(super) unsafe fn paint_bar(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32) {
                 Prompt::EapUser(n) => tf!("Имя пользователя для «{}» (домен\\имя)", "User name for \"{}\" (domain\\name)", ja: "「{}」のユーザー名 (ドメイン\\名前)", pt: "Nome de usuário para \"{}\" (domínio\\nome)", zh: "“{}”的用户名（域\\用户名）", es: "Nombre de usuario para «{}» (dominio\\nombre)", de: "Benutzername für „{}“ (Domäne\\Name)", fr: "Nom d’utilisateur pour « {} » (domain\\name)", tr: "\"{}\" için kullanıcı adı (etki alanı\\ad)", tw: "「{}」的使用者名稱（網域\\名稱）", uk: "Ім'я користувача для «{}» (домен\\ім'я)", n.ssid),
                 Prompt::EapPass(n, _) => tf!("Пароль «{}»", "Password for \"{}\"", ja: "「{}」のパスワード", pt: "Senha de \"{}\"", zh: "“{}”的密码", es: "Contraseña para «{}»", de: "Kennwort für „{}“", fr: "Mot de passe pour « {} »", tr: "\"{}\" için parola", tw: "「{}」的密碼", uk: "Пароль «{}»", n.ssid),
                 Prompt::Key(n, true) => tf!("Пароль «{}» (пусто: открытая)", "Password for \"{}\" (empty: open)", ja: "「{}」のパスワード (空欄: オープン)", pt: "Senha de \"{}\" (vazio: aberta)", zh: "“{}”的密码（留空：开放网络）", es: "Contraseña para «{}» (vacía: red abierta)", de: "Kennwort für „{}“ (leer: offen)", fr: "Mot de passe pour « {} » (vide : réseau ouvert)", tr: "\"{}\" için parola (boş bırakın: açık ağ)", tw: "「{}」的密碼（留空：開放式網路）", uk: "Пароль «{}» (порожньо: відкрита)", n.ssid),
+                Prompt::ManualIp(_, d) => match d.step {
+                    0 => t!("IP-адрес вручную/префикс (как 192.168.1.10/24)", "Manual IP address/prefix (like 192.168.1.10/24)", zh: "手动 IP 地址/前缀（如 192.168.1.10/24）", tw: "手動 IP 位址/前綴（如 192.168.1.10/24）", uk: "IP-адреса вручну/префікс (як 192.168.1.10/24)").into(),
+                    1 => t!("Шлюз (пусто: без шлюза)", "Gateway (empty: none)", zh: "网关（留空：不设网关）", tw: "閘道（留空：不設閘道）", uk: "Шлюз (порожньо: без шлюзу)").into(),
+                    _ => t!("DNS-серверы (до двух, через запятую; пусто: автоматически)", "DNS servers (up to two, comma separated; empty: automatic)", zh: "DNS 服务器（最多两个，逗号隔开；留空自动）", tw: "DNS 伺服器（最多兩個，逗號隔開；留空自動）", uk: "DNS-сервери (до двох, через кому; порожньо: автоматично)").into(),
+                },
                 Prompt::Key(n, false) => tf!("Пароль «{}»", "Password for \"{}\"", ja: "「{}」のパスワード", pt: "Senha de \"{}\"", zh: "“{}”的密码", es: "Contraseña para «{}»", de: "Kennwort für „{}“", fr: "Mot de passe pour « {} »", tr: "\"{}\" için parola", tw: "「{}」的密碼", uk: "Пароль «{}»", n.ssid),
             };
             let label = a.msg.clone().unwrap_or(ask);
@@ -50,13 +55,14 @@ pub(super) unsafe fn paint_pick(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32) 
         let p = |v: i32| v * a.dpi / 96;
         let rd = |v: i32| if t.square { 0 } else { p(v) };
         if let (Some((pr, n, down)), Some(pk)) = (pick_geom(a, cw, ch), a.pick.as_ref()) {
+            // the shared popup spring: grows out of its row with one small overshoot, then settles
             let k = if winrust_common::motion::enabled() {
-                let k = (pk.t0.elapsed().as_secs_f32() / 0.18).min(1.0);
-                k * k * (3.0 - 2.0 * k)
+                winrust_common::ui_anim::pop_t(pk.t0.elapsed().as_secs_f32() * 1000.0)
             } else {
                 1.0 // animation effects off: the list is open whole from its first frame
             };
-            let hh = ((pr.bottom - pr.top) as f32 * (0.35 + 0.65 * k)) as i32;
+            let hh = ((pr.bottom - pr.top) as f32 * (0.45 + 0.55 * k)) as i32;
+            let k = k.min(1.0); // colours fade to the mark, never past it
             let r = if down { RECT { bottom: pr.top + hh, ..pr } } else { RECT { top: pr.bottom - hh, ..pr } };
             let rad = rd(12) * 2;
             glass::with_canvas(mem, |g| {

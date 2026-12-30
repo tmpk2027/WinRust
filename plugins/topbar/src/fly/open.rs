@@ -158,7 +158,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
                 let bx = map_coord(crate::bar_x(), sys_mon[0], sys_mon[2], ml, mr);
                 if x >= bx { (-1, 0) } else { (1, 0) }
             } else if crate::pop_down() { (0, -1) } else { (0, 1) };
-            let tuck = if animate { crate::curves::panel_offset(resume, sc(14) as f32) as i32 } else { 0 };
+            let tuck = if animate { crate::curves::panel_offset(resume, sc(18) as f32) as i32 } else { 0 };
             let hw = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | if glass { 0 } else { WS_EX_LAYERED }, class.as_ptr(), null(), WS_POPUP, x + dir.0 * tuck, fy + dir.1 * tuck, w, h, null_mut(), null_mut(), GetModuleHandleW(null()), null());
             if hw.is_null() { return null_mut(); }
             if quiet {

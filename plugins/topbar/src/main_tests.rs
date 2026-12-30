@@ -750,6 +750,10 @@ mod smart_hide_tests {
         assert!(super::in_the_way("RustExplorer", false, [0, 0, 1920, 1080], bar)); // a folder window (desktop is Progman)
         assert!(super::in_the_way("RustExplorer", true, [0, 0, 1920, 1080], bar)); // a maximized file manager
         assert!(!super::in_the_way("Progman", false, [0, 0, 1920, 1080], bar));
+        // our own settings keep the bar on screen: the look is adjusted there and previewed on it
+        assert!(!super::in_the_way("WinRustSettings", false, [400, 200, 1500, 900], bar));
+        assert!(!super::in_the_way("WinRustSettings", true, [0, 0, 1920, 1080], bar));
+        assert!(!super::in_the_way("WinRustBarSettings", false, [400, 200, 1500, 900], bar));
     }
 }
 

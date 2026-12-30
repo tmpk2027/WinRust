@@ -42,7 +42,32 @@ pub(super) fn fallback_nets(scan: &[winrust_common::wlan_scan::ScanNet], profile
         // the saved profile is what connects, so the row only has to carry it
         out.push(Net { ssid: p.clone(), raw: p.as_bytes().to_vec(), q: 0, secure: true, profile: Some(p.clone()), connected: connected.iter().any(|c| c == p), auth: 0, g: *g, adapter: String::new(), ways: vec![], conn: None });
     }
+    // The connected network itself, when neither the scan nor the profiles named it (a hidden SSID, a
+    // profile renamed away from its SSID): without a row of its own nothing in the list says what the
+    // machine is on, which is the one thing the panel must always show. The merge puts it first.
+    for c in connected {
+        if existing.iter().any(|n| n.ssid == *c || n.profile.as_deref() == Some(c.as_str())) || out.iter().any(|n| n.ssid == *c || n.profile.as_deref() == Some(c.as_str())) {
+            continue;
+        }
+        out.push(Net { ssid: c.clone(), raw: c.as_bytes().to_vec(), q: 0, secure: true, profile: Some(c.clone()), connected: true, auth: 0, g: *g, adapter: String::new(), ways: vec![], conn: None });
+    }
     out
+}
+
+/// Windows says an adapter is connected but no row is marked (the current-connection query and the
+/// first netsh read both came back empty): ask netsh once more and mark/add the row, so the panel
+/// never shows a plain saved list while the machine is on a network.
+pub(super) fn mark_connected(lists: &mut [(windows_sys::core::GUID, Vec<Net>, Vec<String>, bool)]) {
+    let connected = winrust_common::wlan_scan::connected();
+    if connected.is_empty() {
+        return;
+    }
+    for (i, (g, o, profiles, _)) in lists.iter_mut().enumerate() {
+        o.iter_mut().for_each(|n| n.connected |= connected.iter().any(|c| c == &n.ssid || n.profile.as_deref() == Some(c.as_str())));
+        if i == 0 {
+            o.extend(fallback_nets(&[], profiles, o, &connected, g));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -71,5 +96,9 @@ mod tests {
         let rows = fallback_nets(&[], &profiles, &[], &[], &g);
         assert_eq!(rows.iter().map(|n| n.ssid.as_str()).collect::<Vec<_>>(), ["Home", "FarAway"]);
         assert!(rows.iter().all(|n| n.profile.is_some()));
+        // connected to a network neither the scan nor the profiles name: it still gets its own marked row
+        let rows = fallback_nets(&[], &profiles, &[], &["Hidden".to_string()], &g);
+        let hidden = rows.iter().find(|n| n.ssid == "Hidden").expect("the connected network is listed");
+        assert!(hidden.connected && hidden.profile.as_deref() == Some("Hidden"));
     }
 }

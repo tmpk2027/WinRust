@@ -55,6 +55,15 @@ pub(super) fn fallback_nets(scan: &[winrust_common::wlan_scan::ScanNet], profile
         // connects, so the row only has to carry it
         out.push(Net { ssid: p.clone(), raw: p.as_bytes().to_vec(), quality: 0, connected: connected.iter().any(|c| c == p), profile: Some(p.clone()), sec: None, eap: None, iface: *guid });
     }
+    // The connected network itself, when neither the scan nor the profiles named it (a hidden SSID, a
+    // profile renamed away from its SSID): without a row of its own nothing in the list says what the
+    // machine is on. `tidy` puts it first.
+    for c in connected {
+        if existing.iter().any(|n| n.ssid == *c || n.profile.as_deref() == Some(c.as_str())) || out.iter().any(|n| n.ssid == *c || n.profile.as_deref() == Some(c.as_str())) {
+            continue;
+        }
+        out.push(Net { ssid: c.clone(), raw: c.as_bytes().to_vec(), quality: 0, connected: true, profile: Some(c.clone()), sec: None, eap: None, iface: *guid });
+    }
     out
 }
 
@@ -94,6 +103,10 @@ mod tests {
         let rows = fallback_nets(&[], &profiles, &[], &[], &g);
         assert_eq!(rows.iter().map(|n| n.ssid.as_str()).collect::<Vec<_>>(), ["Home", "FarAway"]);
         assert!(rows.iter().all(|n| n.profile.is_some()));
+        // connected to a network neither the scan nor the profiles name: it still gets its own marked row
+        let rows = fallback_nets(&[], &profiles, &[], &["Hidden".to_string()], &g);
+        let hidden = rows.iter().find(|n| n.ssid == "Hidden").expect("the connected network is listed");
+        assert!(hidden.connected && hidden.profile.as_deref() == Some("Hidden"));
     }
 
 }

@@ -18,7 +18,10 @@ pub(super) unsafe fn close_prompt(hwnd: HWND) {
 }
 
 /// Shows the prompt with an empty text field (hidden characters for a password).
-pub(super) unsafe fn open_prompt(hwnd: HWND, pr: Prompt) {
+pub(super) unsafe fn open_prompt(hwnd: HWND, pr: Prompt) { unsafe { open_prompt_prefill(hwnd, pr, "") } }
+
+/// The same prompt with the field already filled (and selected, so typing replaces it).
+pub(super) unsafe fn open_prompt_prefill(hwnd: HWND, pr: Prompt, prefill: &str) {
     unsafe {
         close_prompt(hwnd);
         let key = matches!(pr, Prompt::Key(..) | Prompt::EapPass(..) | Prompt::HotPass);
@@ -40,6 +43,10 @@ pub(super) unsafe fn open_prompt(hwnd: HWND, pr: Prompt) {
             return;
         }
         SendMessageW(ed, WM_SETFONT, font as usize, 0);
+        if !prefill.is_empty() {
+            SetWindowTextW(ed, wide(prefill).as_ptr());
+            SendMessageW(ed, EM_SETSEL, 0, -1);
+        }
         SendMessageW(ed, EM_LIMITTEXT, limit, 0);
         SendMessageW(ed, EM_SETMARGINS, 3, (6 * dpi / 96 * 0x10001) as isize); // left and right
         EDIT_PROC.store(SetWindowLongPtrW(ed, GWLP_WNDPROC, edit_proc as *const () as isize), std::sync::atomic::Ordering::Relaxed);
@@ -163,6 +170,19 @@ pub(super) unsafe fn submit_prompt(hwnd: HWND) {
                 }
             }
             Some(Prompt::NightSchedule) => match ext::submit_schedule(&s) { Ok(()) => { close_prompt(hwnd); refresh_page(hwnd); } Err(m) => APP.with_borrow_mut(|a| (a.prompt, a.msg) = (Some(Prompt::NightSchedule), Some(m))) },
+            Some(Prompt::ManualIp(mut act, mut draft)) => match netops::manual_step(&draft, &s) {
+                Ok(Some(manual)) => { close_prompt(hwnd); act.manual = Some(manual); netops::run(act, note); }
+                Ok(None) => {
+                    if draft.step == 0 { draft.ip = s.trim().to_string() } else { draft.gateway = s.trim().to_string() }
+                    draft.step += 1;
+                    let prefill = if draft.step == 1 { draft.gateway.clone() } else { draft.dns.clone() };
+                    open_prompt_prefill(hwnd, Prompt::ManualIp(act, draft), &prefill);
+                }
+                Err(bad) => {
+                    APP.with_borrow_mut(|a| (a.prompt, a.msg) = (Some(Prompt::ManualIp(act, draft)), Some(netops::manual_bad_text(bad).into())));
+                    SendMessageW(ed as HWND, EM_SETSEL, 0, -1);
+                }
+            },
             None => {}
         }
         s.as_bytes_mut().fill(0);

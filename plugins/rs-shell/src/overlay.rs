@@ -4,7 +4,7 @@ use crate::autostart::{
     startup_folder_ran, startup_run,
 };
 use crate::overlay_boot::{Handoff, Respawn, claim_overlay_singleton, raise_priority, start_topbar_fast};
-use crate::restarts::{PAUSE, Restarts};
+use crate::restarts::{PAUSE, Restarts, StrayGuard};
 use crate::schedule;
 use crate::shell::{bar_up, dir, find_exe, find_explorer_exe, hotkey_loop, log, watch_stray_windows, wide};
 use crate::{NO_WINDOW, quiet};
@@ -127,7 +127,7 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
     let (mut handoff, mut bar_gate, mut desk_gate) = (Handoff::default(), Respawn::new(0), Respawn::new(0));
     let mut runtime_check: Option<Instant> = None;
     let began = Instant::now();
-    let (mut bar, mut desk, mut desk_rest) = (Restarts::new(began), Restarts::new(began), began); // desk_rest: no desktop is started before
+    let (mut bar, mut desk, mut desk_rest, mut stray) = (Restarts::new(began), Restarts::new(began), began, StrayGuard::new(began));
     let (list, expected) = if replace {
         let list = autostart();
         let (expected, untracked) = expected_autostart(&list);
@@ -221,14 +221,17 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
                 log(&format!("desktop respawn (user token) -> {ok}"));
             }
         }
-        // After we ended the shell Explorer, a stray one may come back (Settings, an app, or a restart). End it again,
-        // unless it is only lent by Settings. Kill promptly (no long cooldown) so a stray never stays visible for more
-        // than one 1 s poll tick; the tick itself bounds how often we act.
-        if replace && killed && !winrust_common::settings::explorer_lent() {
+        // A stray shell Explorer back after we ended it: end it again, unless Settings is showing (lent, marker
+        // or not). One that keeps coming back at once is respawned by something (Winlogon AutoRestartShell a
+        // per-user install could not clear): StrayGuard leaves it alone for a pause instead of flashing.
+        if replace && killed && !winrust_common::settings::explorer_lent() && !winrust_common::settings::settings_showing() {
             let explorers = winrust_common::proc::shell_explorers();
-            if !explorers.is_empty() {
-                log(&format!("stray shell explorer detected: {}", explorers.len()));
-                kill_shell_explorer();
+            if explorers.is_empty() { stray.absent(Instant::now()); } else {
+                let mut log_once = false;
+                if stray.may_kill(Instant::now(), &mut log_once) {
+                    log(&format!("stray shell explorer detected: {}", explorers.len()));
+                    kill_shell_explorer();
+                } else if log_once { log("stray shell explorer keeps coming back: left alone for 15 minutes instead of flashing"); }
             }
         }
         if !bar_gate.due(now_ms, bar_up()) { continue; }

@@ -40,7 +40,7 @@ pub(crate) unsafe fn register_bar_msgs(hwnd: HWND) {
     ChangeWindowMessageFilterEx(hwnd, OPEN_BAR_SETTINGS_MSG.get(), MSGFLT_ALLOW, null_mut());
     ChangeWindowMessageFilterEx(hwnd, RELOAD_OPTS_MSG.get(), MSGFLT_ALLOW, null_mut());
 }
-pub(crate) const BAR_EDGE: i32 = 14; pub(crate) const GEAR_X: (i32, i32) = (BAR_EDGE, 36); // edge air; gear left/width // its left edge and width, before scaling (sc() is applied where used)
+pub(crate) const BAR_EDGE: i32 = 22; pub(crate) const TRAY_SLOT: i32 = 30; pub(crate) const GEAR_X: (i32, i32) = (BAR_EDGE, 36); // bar-end air / tray slot (16px icon + 7px a side) / gear left+width, before sc()
 pub(crate) const POW_R: i32 = -15; // Restart button next to the clock (#173)
 pub(crate) const POW_S: i32 = -16; // Shut down button
 pub(crate) const POW_H: i32 = -19; // Hibernate button, next to them where the PC can hibernate
@@ -54,13 +54,13 @@ pub(crate) const BELL: i32 = -30; // the macOS style's notification bell, left o
 // The right group: the language label, then one pill with the wifi, the volume and (on a laptop) the battery with its
 // percentage. layout() adds these up and paint() draws them at the same offsets, so the group is as wide as it draws.
 pub(crate) const SYS_LANG: i32 = 42; // the language label's slot
-pub(crate) const SYS_WIFI: i32 = 32; // the wifi icon's slot
-pub(crate) const SYS_VOL: i32 = 22; // the volume glyph
+pub(crate) const SYS_WIFI: i32 = 36; // the wifi icon's slot
+pub(crate) const SYS_VOL: i32 = 28; // the volume glyph
 pub(crate) const SYS_BAT_W: i32 = 22; // the battery itself
 pub(crate) const SYS_BAT_PCT: i32 = 40; // the percentage next to it
 pub(crate) const SYS_BAT: i32 = SYS_BAT_W + 8 + SYS_BAT_PCT; // 70: the battery and the percentage
-pub(crate) const SYS_DEV: i32 = 58; pub(crate) const SYS_USB: i32 = 28; // device battery / removable-device slots // one connected device: its glyph and percentage
-pub(crate) const SYS_END: i32 = 2; // air after the last icon, inside the pill
+pub(crate) const SYS_DEV: i32 = 58; pub(crate) const SYS_USB: i32 = 32; // device battery / removable-device slots // one connected device: its glyph and percentage
+pub(crate) const SYS_END: i32 = 10; // air after the last icon, inside the pill (2px sat on the border)
 pub(crate) const CLOCK_PAD: i32 = 10; // air on each side of the clock block
 pub(crate) const CLOCK_MIN: i32 = 72; // a short date ("1/1/2026") must not make the block hug its edges
 pub(crate) const SYS_GRP: i32 = -11; // hover key of the one pill around wifi + volume + battery (they open the same panel)

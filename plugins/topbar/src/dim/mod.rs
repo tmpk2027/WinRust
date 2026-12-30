@@ -54,14 +54,18 @@ unsafe fn own_ui_foreground() -> bool {
     if fg.is_null() {
         return false;
     }
+    let mut cls = [0u16; 64];
+    let n = GetClassNameW(fg, cls.as_mut_ptr(), cls.len() as i32).max(0) as usize;
+    // WinRust Settings is its own process: the bar stays lit while its look is adjusted there.
+    if String::from_utf16_lossy(&cls[..n]) == "WinRustSettings" {
+        return true;
+    }
     let mut pid = 0u32;
     GetWindowThreadProcessId(fg, &mut pid);
     if pid != std::process::id() {
         return false;
     }
     // Bar Settings: the dimming stays visible while it is adjusted. A pinned snip can keep the focus for hours.
-    let mut cls = [0u16; 64];
-    let n = GetClassNameW(fg, cls.as_mut_ptr(), cls.len() as i32).max(0) as usize;
     !matches!(String::from_utf16_lossy(&cls[..n]).as_str(), "WinRustBarSettings" | "WinRustSnipPin")
 }
 

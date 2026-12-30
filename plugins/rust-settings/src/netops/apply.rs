@@ -23,7 +23,7 @@ pub(crate) fn apply(act: &Action) -> bool {
     if cur.name != act.name {
         return false;
     }
-    let plan = netsh_plan(act.op, &act.name);
+    let plan = netsh_plan(act, &act.name);
     if !plan.is_empty() {
         for (args, must) in &plan {
             let argv: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -43,7 +43,8 @@ pub(crate) fn apply(act: &Action) -> bool {
 
 /// The netsh commands of an action as (argument array, must succeed) steps, in order: pure, so the exact
 /// commands are unit-tested. Empty for the actions that are not netsh (renew, flush, category).
-fn netsh_plan(op: Op, adapter: &str) -> Vec<(Vec<String>, bool)> {
+fn netsh_plan(act: &Action, adapter: &str) -> Vec<(Vec<String>, bool)> {
+    let op = act.op;
     let name = format!("name={adapter}");
     let step = |args: &[&str], must: bool| (args.iter().map(|a| a.to_string()).collect::<Vec<_>>(), must);
     match op {
@@ -61,6 +62,26 @@ fn netsh_plan(op: Op, adapter: &str) -> Vec<(Vec<String>, bool)> {
                 step(&["interface", "ipv4", "add", "dnsservers", &name, &format!("address={secondary}"), "index=2", "validate=no"], false),
             ]
         }
+        Op::Manual => {
+            let Some(m) = &act.manual else { return vec![] };
+            let mut steps = vec![];
+            let mut addr = vec!["interface".into(), "ipv4".into(), "set".into(), "address".into(), name.clone(), "source=static".into(), format!("address={}", m.ip), format!("mask={}", m.mask())];
+            if let Some(gw) = m.gateway {
+                addr.push(format!("gateway={gw}"));
+                addr.push("gwmetric=1".into());
+            }
+            steps.push((addr, true));
+            if m.dns.is_empty() {
+                // no DNS typed: back to automatic, so a stale manual DNS does not outlive the setup
+                steps.push((vec!["interface".into(), "ipv4".into(), "set".into(), "dnsservers".into(), name.clone(), "source=dhcp".into()], true));
+            } else {
+                steps.push((vec!["interface".into(), "ipv4".into(), "set".into(), "dnsservers".into(), name.clone(), "source=static".into(), format!("address={}", m.dns[0]), "register=primary".into(), "validate=no".into()], true));
+                if let Some(second) = m.dns.get(1) {
+                    steps.push((vec!["interface".into(), "ipv4".into(), "add".into(), "dnsservers".into(), name, format!("address={second}"), "index=2".into(), "validate=no".into()], false));
+                }
+            }
+            steps
+        }
         Op::Renew | Op::Flush | Op::Private(_) => vec![],
     }
 }
@@ -72,6 +93,17 @@ fn verify(act: &Action) -> bool {
         Op::IpAuto => wait_until(|| card(act).is_some_and(|a| a.dhcp)),
         Op::DnsAuto => wait_until(|| dns_configured(act).is_empty()),
         Op::Dns(i) => wait_until(|| dns_configured(act).split([',', ' ']).any(|d| d == DNS[i].0)),
+        Op::Manual => match &act.manual {
+            Some(m) => wait_until(|| {
+                card(act).is_some_and(|a| {
+                    !a.dhcp
+                        && a.ipv4.iter().any(|(ip, p)| *ip == m.ip && *p == m.prefix)
+                        && m.gateway.is_none_or(|gw| a.gateway.iter().any(|g| g == &gw.to_string()))
+                        && (m.dns.is_empty() || dns_configured(act).split([',', ' ']).any(|d| d == m.dns[0].to_string()))
+                })
+            }),
+            None => false,
+        },
         Op::Renew | Op::Flush | Op::Private(_) => false,
     }
 }
@@ -256,7 +288,8 @@ fn quote_win_arg(arg: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Op, netsh_plan, quote_win_arg};
+    use super::super::{Action, Op, manual};
+    use super::{netsh_plan, quote_win_arg};
 
     #[test]
     fn quote_win_arg_handles_spaces_quotes_and_trailing_backslashes() {
@@ -267,7 +300,8 @@ mod tests {
     }
 
     fn plan(op: Op) -> Vec<(Vec<String>, bool)> {
-        netsh_plan(op, "Wi-Fi 2")
+        let act = Action { op, name: "Wi-Fi 2".into(), guid: "{12345678-9ABC-DEF0-1234-56789ABCDEF0}".into(), index: 7, manual: None };
+        netsh_plan(&act, "Wi-Fi 2")
     }
 
     fn args(xs: &[&str]) -> Vec<String> {
@@ -304,6 +338,24 @@ mod tests {
                 "{op:?}"
             );
         }
+    }
+
+    #[test]
+    fn manual_ip_sets_address_gateway_and_dns() {
+        let mut act = Action { op: Op::Manual, name: "Wi-Fi 2".into(), guid: "{12345678-9ABC-DEF0-1234-56789ABCDEF0}".into(), index: 7, manual: Some(manual::build("192.168.1.10/24", "192.168.1.1", "223.5.5.5, 223.6.6.6").unwrap()) };
+        assert_eq!(
+            netsh_plan(&act, "Wi-Fi 2"),
+            vec![
+                (args(&["interface", "ipv4", "set", "address", "name=Wi-Fi 2", "source=static", "address=192.168.1.10", "mask=255.255.255.0", "gateway=192.168.1.1", "gwmetric=1"]), true),
+                (args(&["interface", "ipv4", "set", "dnsservers", "name=Wi-Fi 2", "source=static", "address=223.5.5.5", "register=primary", "validate=no"]), true),
+                (args(&["interface", "ipv4", "add", "dnsservers", "name=Wi-Fi 2", "address=223.6.6.6", "index=2", "validate=no"]), false),
+            ]
+        );
+        // no gateway typed and no DNS: local-only address, DNS back to automatic
+        act.manual = Some(manual::build("10.0.0.5/24", "", "").unwrap());
+        let plan = netsh_plan(&act, "Wi-Fi 2");
+        assert_eq!(plan[0].0.last().map(String::as_str), Some("mask=255.255.255.0"));
+        assert_eq!(plan[1].0.last().map(String::as_str), Some("source=dhcp"));
     }
 
     #[test]

@@ -30,10 +30,14 @@ pub(super) fn box_rect() -> Option<RECT> { BOX.with_borrow(|b| *b) }
 pub(super) fn blink_on() -> bool { BLINK_ON.get() }
 pub(super) fn blink_toggle() { BLINK_ON.set(!BLINK_ON.get()); }
 pub(crate) fn reset_blink() { BLINK_ON.set(true); }
+/// Only the live (layered) desktop draws the rename caret itself; on a static wallpaper the native
+/// EDIT paints the box, so its own caret must stay visible there.
+pub(super) fn draw_caret(live: bool, edit_visible: bool) -> bool { live && edit_visible }
 /// Hides the native EDIT caret once, after it has focus (before focus the EDIT shows it again on
 /// WM_SETFOCUS, so hiding then would be undone and leave a second caret beside the drawn one).
+/// Live mode only: hiding it on a static wallpaper left no caret at all, as nothing draws one there.
 pub(crate) unsafe fn hide_native_caret(edit: HWND) {
-    if !edit.is_null() && GetFocus() == edit && !NATIVE_CARET_HIDDEN.replace(true) { HideCaret(edit); }
+    if LIVE_MODE.get() && !edit.is_null() && GetFocus() == edit && !NATIVE_CARET_HIDDEN.replace(true) { HideCaret(edit); }
 }
 /// Balances `hide_native_caret` when the rename ends, while the EDIT still owns the caret.
 pub(crate) unsafe fn show_native_caret(edit: HWND) {
@@ -49,6 +53,12 @@ pub(super) unsafe fn blink_stop(list: HWND) {
     if BLINK_TIMER.replace(false) { KillTimer(list, BLINK_TIMER_ID); }
     BOX.with_borrow_mut(|b| *b = None);
     ANCHOR.with_borrow_mut(|a| *a = None);
+}
+/// The rename is still open but the native EDIT paints it (static wallpaper): stop blinking the
+/// drawn caret without forgetting the box, so switching back to live mid-rename keeps its place.
+pub(super) unsafe fn blink_pause(list: HWND) {
+    if BLINK_TIMER.replace(false) { KillTimer(list, BLINK_TIMER_ID); }
+    BLINK_ON.set(true);
 }
 
 unsafe fn box_for(lines: i32, line_h: i32) -> Option<RECT> {
@@ -119,4 +129,18 @@ pub(super) unsafe fn blink_tick(list: HWND) {
     blink_toggle();
     let dirty = box_rect().map(|r| RECT { left: r.left - 2, top: r.top - 2, right: r.right + 2, bottom: r.bottom + 2 });
     super::render::render_core(list, dirty, None);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::draw_caret;
+
+    #[test]
+    fn only_the_live_desktop_draws_the_rename_caret() {
+        assert!(draw_caret(true, true));
+        // static wallpaper: the native EDIT paints the box, its caret stays visible
+        assert!(!draw_caret(false, true));
+        assert!(!draw_caret(true, false));
+        assert!(!draw_caret(false, false));
+    }
 }

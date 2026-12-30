@@ -23,6 +23,9 @@ pub const DUR_CLOSE_MS: f32 = 170.0;
 pub const DUR_PANEL_MS: f32 = 220.0;
 pub const DUR_OPEN_MS: f32 = 240.0;
 pub const DUR_PRESS_MS: f32 = 320.0;
+/// A popup springing out of its anchor (the Apple feel: response about a third of a second,
+/// damping just under critical, so it settles with one small overshoot and no bounce).
+pub const DUR_POP_MS: f32 = 340.0;
 pub const DUR_DIGIT_MS: f32 = 360.0;
 /// Row stagger step (React Bits) and the tighter per-digit step (NumberFlow, from the right).
 pub const STAGGER_STEP_MS: f32 = 40.0;
@@ -46,6 +49,9 @@ impl Bezier {
     pub const GLIDE: Self = Self { x1: 0.42, y1: 0.0, x2: 0.58, y2: 1.0 };
     /// A touch of overshoot for knobs and presses (Animate UI's elastic feel, kept small).
     pub const PRESS: Self = Self { x1: 0.34, y1: 1.35, x2: 0.64, y2: 1.0 };
+    /// The popup spring: fast out of the anchor, one gentle overshoot past the resting place,
+    /// then settle. For positions and scale, never opacity (alpha clamps at opaque).
+    pub const POP: Self = Self { x1: 0.30, y1: 1.24, x2: 0.46, y2: 1.0 };
 
     fn axis(u: f32, a: f32, b: f32) -> f32 {
         let v = 1.0 - u;
@@ -71,6 +77,19 @@ impl Bezier {
         }
         Self::axis(u, self.y1, self.y2)
     }
+}
+
+/// Popup progress `elapsed_ms` into the spring: 0 at the anchor, a touch past 1 near the end,
+/// exactly 1 when settled. Every popup (flyout panel, context menu, drop-down) reads this one
+/// curve, so they all spring with the same hand.
+pub fn pop_t(elapsed_ms: f32) -> f32 { Bezier::POP.eval(elapsed_ms / DUR_POP_MS) }
+
+/// One popup frame: (opacity, scale, rise) — fade on the plain snap curve, grow from 96% with
+/// the spring's overshoot, and rise the last stretch into place (rise is the part still to go,
+/// in units of the caller's travel; negative for the overshoot past home).
+pub fn popup_frame(elapsed_ms: f32) -> (f32, f32, f32) {
+    let t = pop_t(elapsed_ms);
+    (Bezier::SNAP.eval(elapsed_ms / DUR_POP_MS), 0.96 + 0.04 * t, 1.0 - t)
 }
 
 /// Magic UI press flash: 1 at the click, gone quickly and smoothly (t is elapsed / duration).
@@ -227,6 +246,18 @@ mod tests {
         assert!((Bezier::GLIDE.eval(0.5) - 0.5).abs() < 0.001, "symmetric");
         assert!(Bezier::SNAP.eval(0.5) > 0.8, "arriving decelerates");
         assert!(Bezier::PRESS.eval(0.7) > 1.0, "the knob overshoots a touch");
+        // the popup spring: quick out, one small overshoot, settled exactly on the mark
+        assert_eq!(pop_t(0.0), 0.0);
+        assert_eq!(pop_t(DUR_POP_MS), 1.0);
+        assert_eq!(pop_t(DUR_POP_MS * 3.0), 1.0);
+        let top = (0..=100).map(|i| pop_t(DUR_POP_MS * i as f32 / 100.0)).fold(0.0f32, f32::max);
+        assert!(top > 1.01 && top < 1.08, "one gentle overshoot, no bounce: {top}");
+        assert!(pop_t(DUR_POP_MS * 0.4) > 0.85, "most of the way early, like a spring");
+        let (alpha, scale, rise) = popup_frame(DUR_POP_MS);
+        assert_eq!((alpha, scale, rise), (1.0, 1.0, 0.0));
+        let (alpha, scale, rise) = popup_frame(0.0);
+        assert_eq!((alpha, rise), (0.0, 1.0));
+        assert!((scale - 0.96).abs() < 0.001);
         // flat control points (the Newton-hostile case) still solve by bisection
         let flat = Bezier { x1: 0.0, y1: 0.9, x2: 1.0, y2: 0.1 };
         assert!((flat.eval(0.5) - 0.5).abs() < 0.01);

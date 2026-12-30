@@ -176,8 +176,8 @@ pub fn list() -> Vec<Net> {
         denied = merge_denied(denied, err);
         if err == ERROR_ACCESS_DENIED {
             blocked.push((guid, saved_profiles(&c, &guid)));
-            out.extend(current(&c, &guid));
         }
+        out.extend(current(&c, &guid)); // every adapter: the scan can miss the network in use (hidden, not rescanned)
         if err != 0 || nl.is_null() {
             continue;
         }

@@ -206,11 +206,11 @@ pub(crate) fn divider_room() -> i32 {
 
 /// The air between the pieces of the right group (tray, status, clock).
 pub(crate) fn group_gap() -> i32 {
-    sc(10)
+    sc(14)
 }
 
 pub(crate) fn pad() -> i32 {
-    sc(18)
+    sc(24)
 }
 
 /// A small button of the bar (search as an icon, Task View).

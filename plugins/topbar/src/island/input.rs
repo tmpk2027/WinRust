@@ -3,6 +3,21 @@
 
 use super::*;
 
+/// A WeChat/QQ click that only reached the app says so, instead of pretending the
+/// conversation was found. Returns whether the notification was opened at all.
+fn opened_note(s: &mut State, n: &crate::notif::Note, opened: crate::notif::Opened) -> bool {
+    use crate::notif::Opened;
+    match opened {
+        Opened::Located => true,
+        Opened::App if crate::notif::chat_app(n) => {
+            s.flash_prio(G_BELL, t!("Открыто приложение, диалог не найден", "App opened; conversation not located", tw: "已開啟應用，未能定位到會話", zh: "已打开应用，未能定位到会话", es: "App abierta; conversación no localizada", uk: "Програму відкрито, діалог не знайдено").to_string(), -1, 2500, Prio::Note);
+            true
+        }
+        Opened::App => true,
+        Opened::Failed => false,
+    }
+}
+
 /// Handles the message when it is one of ours; None lets the window procedure carry on.
 pub(super) unsafe fn handle(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
     Some(match msg {
@@ -83,16 +98,27 @@ pub(super) unsafe fn handle(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option
                             s.flash_prio(G_BELL, t!("Все уведомления очищены", "All notifications cleared", tw: "通知已全部清除", zh: "通知已全部清除", es: "Avisos borrados", uk: "Сповіщення очищено").to_string(), -1, 1500, Prio::Note);
                             s.dirty = true;
                         });
-                    } else if crate::notif::open_note(&n) {
+                    } else {
+                        let opened = crate::notif::open_note(&n);
+                        let ok = ST.with_borrow_mut(|s| {
+                            let ok = opened_note(s, &n, opened);
+                            if ok && s.hud.as_ref().is_some_and(|hud| matches!(hud.action, Some(HudAction::Note(_)))) {
+                                s.hud = None; // located or plain app: the push folds, the next takes its turn
+                                feed::next_note(s);
+                            }
+                            s.dirty = true;
+                            ok
+                        });
+                        if ok {
                         if n.id != 0 {
                             crate::notif::dismiss(n.id);
                         }
-                        ST.with_borrow_mut(|s| { s.hud = None; feed::next_note(s); s.dirty = true; });
-                    } else {
+                        } else {
                         ST.with_borrow_mut(|s| {
                             s.flash_prio(G_BELL, t!("Не удалось открыть приложение, уведомление сохранено", "Could not open the app; notification kept", tw: "打不開對應應用，通知已保留", zh: "打不开对应应用，通知已保留", es: "No se pudo abrir la app; aviso guardado", uk: "Не вдалося відкрити програму; сповіщення збережено").to_string(), -1, 2500, Prio::Note);
                             s.dirty = true;
                         });
+                        }
                     }
                     SetTimer(host, TIMER, FRAME_MS, None);
                     return Some(0);
@@ -116,6 +142,30 @@ pub(super) unsafe fn handle(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option
                     crate::quick::seek(((x - r.left) as f32 / (r.right - r.left).max(1) as f32).clamp(0.0, 1.0));
                     ST.with_borrow_mut(|s| s.seek_drag = true); // and scrubbing by dragging along it
                     SetCapture(h);
+                }
+                Some((_, Btn::Note(id))) => {
+                    // one notification line: open that notification's app/conversation
+                    let note = crate::notif::LIST.lock().unwrap().iter().flatten().find(|n| n.id == id).cloned();
+                    if let Some(n) = note {
+                        crate::notif::mark_seen(id);
+                        let opened = crate::notif::open_note(&n);
+                        let ok = ST.with_borrow_mut(|s| {
+                            let ok = opened_note(s, &n, opened);
+                            if ok && s.hud.as_ref().is_none_or(|hud| matches!(hud.action, Some(HudAction::Note(_)))) {
+                                s.hud = None;
+                            }
+                            (s.hover, s.pinned, s.block, s.dirty) = (false, false, true, true);
+                            ok
+                        });
+                        if ok {
+                            crate::notif::dismiss(id);
+                        } else {
+                            ST.with_borrow_mut(|s| {
+                                s.flash_prio(G_BELL, t!("Не удалось открыть приложение, уведомление сохранено", "Could not open the app; notification kept", tw: "打不開對應應用，通知已保留", zh: "打不开对应应用，通知已保留", es: "No se pudo abrir la app; aviso guardado", uk: "Не вдалося відкрити програму; сповіщення збережено").to_string(), -1, 2500, Prio::Note);
+                                s.dirty = true;
+                            });
+                        }
+                    }
                 }
                 Some((_, Btn::Output)) => next_output(),
                 Some((_, Btn::Shot)) => {

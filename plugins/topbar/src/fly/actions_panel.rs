@@ -15,12 +15,21 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
             crate::notif::mark_seen(id);
             if READING.get() == Some(id) {
                 READING.set(None);
-            } else if crate::notif::activate(id) {
-                crate::notif::dismiss(id);
-                close();
             } else {
-                NOTE_SCROLL.set(0);
-                READING.set(Some(id));
+                let note = crate::notif::LIST.lock().unwrap().iter().flatten().find(|n| n.id == id).cloned();
+                match crate::notif::activate(id) {
+                    crate::notif::Opened::Failed => {
+                        NOTE_SCROLL.set(0);
+                        READING.set(Some(id)); // read it here instead
+                    }
+                    opened => {
+                        crate::notif::dismiss(id);
+                        close();
+                        if opened == crate::notif::Opened::App && note.as_ref().is_some_and(crate::notif::chat_app) {
+                            crate::island::toast(t!("Открыто приложение, диалог не найден", "App opened; conversation not located", tw: "已開啟應用，未能定位到會話", zh: "已打开应用，未能定位到会话", es: "App abierta; conversación no localizada", uk: "Програму відкрито, діалог не знайдено"));
+                        }
+                    }
+                }
             }
         }
         Act::NoteClear => crate::notif::clear(),

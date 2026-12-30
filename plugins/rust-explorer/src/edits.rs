@@ -50,7 +50,11 @@ pub(super) unsafe extern "system" fn label_proc(h: HWND, m: u32, wp: WPARAM, lp:
         }
         if m == WM_CHAR && wp == CTRL_BACKSPACE {
             delete_word(h);
-            if desk() { desk_alpha::request_render(ST.with_borrow(|st| st.list)); }
+            if desk() {
+                desk_alpha::hide_native_caret(h);
+                desk_alpha::reset_blink();
+                desk_alpha::request_render(ST.with_borrow(|st| st.list));
+            }
             return 0;
         }
         if m == WM_LABEL_FULL {
@@ -58,6 +62,13 @@ pub(super) unsafe extern "system" fn label_proc(h: HWND, m: u32, wp: WPARAM, lp:
             let (name, sel) = wm::LABEL_FULL.take(wp);
             SetWindowTextW(h, name.as_ptr());
             SendMessageW(h, EM_SETSEL, 0, sel as isize);
+            if desk() {
+                // live desktop draws selection/caret itself: refresh at once, caret lit;
+                // static wallpaper keeps the native caret (hide_native_caret is live-only)
+                desk_alpha::hide_native_caret(h);
+                desk_alpha::reset_blink();
+                desk_alpha::request_render(ST.with_borrow(|st| st.list));
+            }
             return 1;
         }
         let r = CallWindowProcW(std::mem::transmute::<isize, WNDPROC>(LABEL_OLD.load(std::sync::atomic::Ordering::Relaxed)), h, m, wp, lp);

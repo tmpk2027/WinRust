@@ -88,7 +88,7 @@ pub(crate) unsafe fn primary(hwnd: HWND, key: i32) {
     if (TAPP+1..TAPP+100).contains(&key) {
         let n = (key - TAPP - 1) as usize;
         if let Some(&index) = bar_idx().get(n) {
-            let along = layout.apps.0 + sc(24) * tray_slot(n, chevron_shown()) as i32;
+            let along = layout.apps.0 + sc(TRAY_SLOT) * tray_slot(n, chevron_shown()) as i32;
             start(hwnd, Some(index), NONE, main_icon_bounds(client, along));
         }
     } else {

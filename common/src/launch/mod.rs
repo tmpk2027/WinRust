@@ -91,6 +91,10 @@ fn plan_program(target: &str, is_elevated: bool) -> Option<ProgramAction> {
 /// `control.exe appwiz.cpl` finds the applet in System32 and hosts it the way the Run box does; a bare `.cpl` file
 /// handed to ShellExecuteW has no "open" verb on Windows 11 (SE_ERR_NOASSOC, returns 31), so it is mapped to `control.exe`.
 pub fn program(target: &str) -> bool {
+    // A folder handed to explorer.exe flashes the native window open before the desktop hands it over and
+    // closes it: while rust-explorer replaces Explorer, open folders in it directly.
+    let clean = target.trim().trim_matches('"').trim();
+    if Path::new(clean).is_dir() && let Some(rx) = crate::replacement_file_manager() { return executable_args(&rx, &[clean]); }
     match plan_program(target, elevated()) {
         None => false,
         Some(ProgramAction::DeElevate { cmdline, cwd }) => as_session_user(&cmdline, cwd.as_deref()) || runas_basic(&cmdline, cwd.as_deref()),
@@ -118,6 +122,8 @@ pub fn executable_args(exe: &Path, args: &[&str]) -> bool {
 
 /// Opens `path` selected in Windows Explorer using the desktop user's normal token.
 pub fn explorer_select(path: &str) -> bool {
+    // Same flash as a folder open: while rust-explorer replaces Explorer, select in it, not in the native window.
+    if let Some(rx) = crate::replacement_file_manager() { return executable_args(&rx, &["--select", path.trim().trim_matches('"').trim()]); }
     let Some(arg) = explorer_select_arg(path) else { return false; };
     let explorer = system_program("explorer.exe");
     executable_cmdline(Path::new(&explorer), &arg)

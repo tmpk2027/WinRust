@@ -82,7 +82,7 @@ pub(super) fn cur_offset() -> (i32, i32) {
     if crate::mac() || !winrust_common::motion::enabled() {
         return (0, 0);
     }
-    let off = crate::curves::panel_offset(opening_opacity(unsafe { now_ms() }), sc(14) as f32) as i32;
+    let off = crate::curves::panel_offset(opening_opacity(unsafe { now_ms() }), sc(18) as f32) as i32;
     let (dx, dy) = FIN_DIR.get();
     (dx * off, dy * off)
 }
@@ -136,7 +136,7 @@ pub(super) unsafe fn anim_step(hw: HWND) {
         SetLayeredWindowAttributes(hw, 0, (p * 255.0) as u8, LWA_ALPHA);
         // sink back into the bar along the same offset curve it rose on: at the progress the
         // close began, the offset is exactly where the opening had it, so reversing never jumps
-        let off = crate::curves::panel_offset(p, sc(14) as f32) as i32;
+        let off = crate::curves::panel_offset(p, sc(18) as f32) as i32;
         let (dx, dy) = GHOST_DIR.get();
         SetWindowPos(hw, null_mut(), gpos.0 + dx * off, gpos.1 + dy * off, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         if t >= 1.0 {

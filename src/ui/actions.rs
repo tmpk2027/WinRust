@@ -39,7 +39,6 @@ pub(crate) fn start(hwnd: HWND, which: usize, job: impl FnOnce() -> Result<Strin
     BUSY.store(true, Relaxed);
     REMOVING_ALL.set(which == PLUGINS.len());
     RESULTS.lock().unwrap().clear();
-    WARN.lock().unwrap().clear(); // a previous job's warnings must not leak into this one
     SHOW_DEFAULT.set(None);
     MSG.lock().unwrap().0.clear();
     HOVER.set(None);
@@ -87,6 +86,14 @@ pub(crate) unsafe fn finished(hwnd: HWND) {
 /// stop the others; the failures are listed at the end. `h` = window to repaint between steps.
 pub(crate) fn apply(h: isize) -> Result<String, String> {
     let (rm, add) = diff();
+    // Every install is a fresh install: residue of the components about to be installed
+    // (half-removed folders, tasks, registry takeovers) is cleaned whole first, settings
+    // and personal files kept. Extras (debloat/purge) are not cleaned this way: installing
+    // them means applying them, and a clean would undo/re-apply them.
+    let bulk_add: Vec<usize> = add.iter().copied().filter(|&i| PLUGINS[i].bulk).collect();
+    if !bulk_add.is_empty() {
+        clean_old(&bulk_add, false)?;
+    }
     // diff() lists removals in reverse install order already: rust-explorer before topbar, else rs-shell restarts the bar or starts an Explorer that never becomes the shell (#324)
     apply_steps(h, rm.iter().map(|&i| (i, false)).chain(add.iter().map(|&i| (i, true))).collect(), false)
 }

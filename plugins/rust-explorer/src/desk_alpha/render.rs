@@ -3,7 +3,7 @@ use std::result::Result::Ok;
 use super::font::label_font_px;
 use super::label::{alpha_attrs, draw_crisp_marquee, ensure_label, gp_surface, request_render, surface_extent};
 use super::edit_box::draw_edit_text;
-use super::rename::{blink_on, blink_start, blink_stop, box_for_text};
+use super::rename::{blink_on, blink_pause, blink_start, blink_stop, box_for_text, draw_caret, show_native_caret};
 use std::{mem::size_of, ptr};
 use crate::{ST, WALL, desk, put, shown_name, ui, desk_icons::{self, argb, draw_rounded_rect}};
 // ---------- Dirty-Rect Compositor ----------
@@ -134,8 +134,12 @@ pub(super) unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: 
     let need_full = dirty_opt.is_none() || SURFACE_DIRTY.get() || items_stale || !SURFACE.with(|s| s.try_borrow().is_ok_and(|s| s.ready && s.w == cw && s.h == ch)) || STATE.with_borrow(|s| s.cw != cw || s.ch != ch);
     if need_full { refresh_layout(list, cw, ch); }
 
-    let edit_hwnd = if live { SendMessageW(list, LVM_GETEDITCONTROL, 0, 0) as HWND } else { ptr::null_mut() };
-    let edit_live = !edit_hwnd.is_null() && IsWindowVisible(edit_hwnd) != 0; if edit_live { blink_start(list); } else { blink_stop(list); }
+    let edit_hwnd = SendMessageW(list, LVM_GETEDITCONTROL, 0, 0) as HWND;
+    let edit_visible = !edit_hwnd.is_null() && IsWindowVisible(edit_hwnd) != 0;
+    let edit_live = draw_caret(live, edit_visible);
+    if edit_live { blink_start(list); }
+    else if edit_visible { blink_pause(list); show_native_caret(edit_hwnd); } // static wallpaper: native caret, not hidden
+    else { blink_stop(list); }
     let edit_snap = edit_live.then(|| {
         let n = GetWindowTextLengthW(edit_hwnd).max(0) as usize;
         let mut tb = vec![0u16; n + 1];

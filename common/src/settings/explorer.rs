@@ -143,6 +143,12 @@ fn stale(pid: u32) -> bool {
     hung(pid) || !showing(pid)
 }
 
+/// A Settings (or PIN/Hello enrollment) window is on screen: Explorer may be lent to it even when the lent marker
+/// is not visible to the caller, so rs-shell must not end the shell Explorer under it.
+pub fn settings_showing() -> bool {
+    !proc::pids(ENROLL).is_empty() || proc::pids(SETTINGS).into_iter().any(showing)
+}
+
 pub(super) fn any_hung() -> bool {
     proc::pids(SETTINGS).into_iter().any(hung)
 }

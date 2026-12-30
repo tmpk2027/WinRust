@@ -144,6 +144,12 @@ pub(super) unsafe fn draw_edit_text(g: *mut GpGraphics, s: &str, r: RECT, sel_st
             let caret_x = (x_line + pref).min(x_line + layout.widths[li]);
             let bar_w = ((layout.line_h as f32 * 0.12).round() as i32).max(crate::ui::sc(2).max(2));
             let y = text_top + li as i32 * layout.line_h;
+            // dark halo under the white bar, so the caret stays visible over a light selection tint too
+            let mut halo_br: *mut GpSolidFill = ptr::null_mut();
+            if GdipCreateSolidFill(0xFF00_0000, &mut halo_br) == 0 && !halo_br.is_null() {
+                GdipFillRectangleI(g, halo_br as *mut GpBrush, caret_x - 1, y + 1, bar_w + 2, (layout.line_h - 2).max(1));
+                GdipDeleteBrush(halo_br as *mut GpBrush);
+            }
             let mut caret_br: *mut GpSolidFill = ptr::null_mut();
             if GdipCreateSolidFill(0xFFFF_FFFF, &mut caret_br) == 0 && !caret_br.is_null() {
                 GdipFillRectangleI(g, caret_br as *mut GpBrush, caret_x, y + 2, bar_w, (layout.line_h - 4).max(1));

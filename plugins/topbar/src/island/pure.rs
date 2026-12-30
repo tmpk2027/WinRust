@@ -207,20 +207,6 @@ pub(super) fn badge_text(n: usize) -> Option<String> {
     match n { 0 => None, 1..=99 => Some(n.to_string()), _ => Some("99+".into()) }
 }
 
-/// Notifications grouped by app, busiest first (ties keep first-seen order): the home panel
-/// says "WeChat x3, QQ x2" instead of naming only the newest one. Empty app names are skipped.
-pub(super) fn group_apps(apps: &[String]) -> Vec<(String, usize)> {
-    let mut out: Vec<(String, usize)> = Vec::new();
-    for app in apps.iter().map(|a| a.trim()).filter(|a| !a.is_empty()) {
-        match out.iter_mut().find(|(name, _)| name == app) {
-            Some((_, n)) => *n += 1,
-            None => out.push((app.to_string(), 1)),
-        }
-    }
-    out.sort_by_key(|(_, n)| std::cmp::Reverse(*n)); // stable: ties keep first-seen order
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -251,13 +237,10 @@ mod tests {
         assert_eq!(natural_event("明天牙医", today), None); // no time said
     }
     #[test]
-    fn badge_counts_are_capped_and_apps_group_busiest_first() {
+    fn badge_counts_are_capped() {
         assert_eq!(badge_text(0), None);
         assert_eq!(badge_text(3).as_deref(), Some("3"));
         assert_eq!(badge_text(120).as_deref(), Some("99+"));
-        let apps: Vec<String> = ["QQ", "WeChat", "QQ", "", "WeChat", "QQ", "Mail"].iter().map(|s| s.to_string()).collect();
-        assert_eq!(group_apps(&apps), vec![("QQ".into(), 3), ("WeChat".into(), 2), ("Mail".into(), 1)]);
-        assert!(group_apps(&[]).is_empty());
     }
     #[test]
     fn privacy_and_wave() {

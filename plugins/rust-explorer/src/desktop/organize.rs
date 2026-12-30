@@ -227,8 +227,35 @@ pub(crate) fn undo_last(h: HWND) {
 pub(crate) fn open_root() {
     if let Some(root) = organizer_root() {
         let _ = fs::create_dir_all(&root);
-        let _ = std::process::Command::new(winrust_common::launch::system_program("explorer.exe")).arg(&root).spawn();
+        // Our own file manager, not explorer.exe: the native window only flashed open before being handed over.
+        let own = std::env::current_exe().ok().filter(|e| std::process::Command::new(e).arg(&root).spawn().is_ok());
+        if own.is_none() {
+            let _ = std::process::Command::new(winrust_common::launch::system_program("explorer.exe")).arg(&root).spawn();
+        }
     }
+}
+
+/// DeskBox-style auto-archive, off by default (desktop right-click View toggle):
+/// every minute or so, settled loose files are routed exactly like the manual
+/// preview would, on a background thread, and recorded as a batch so the usual
+/// "undo last organization" brings them back. Unsettled files wait for a later
+/// pass; the desktop watcher refreshes the icons after the moves.
+pub(crate) fn auto_tick() {
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    if now.saturating_sub(LAST.load(Ordering::Relaxed)) < 60 || BUSY.swap(true, Ordering::Relaxed) { return; }
+    LAST.store(now, Ordering::Relaxed);
+    std::thread::spawn(move || {
+        if groups::load_cfg().auto_organize {
+            if let Some((moves, _)) = plan() {
+                let done: Vec<Move> = moves.iter().filter(|m| move_file(&m.src, &m.dst).is_ok()).cloned().collect();
+                record_batch(&done);
+            }
+        }
+        BUSY.store(false, Ordering::Relaxed);
+    });
 }
 
 #[cfg(test)]

@@ -50,7 +50,13 @@ pub(crate) unsafe fn launch_instance(button: DragButton) {
             if let Some(rx) = file_manager::replacement().filter(|_| file_manager::window(w, &exe)) {
                 open_file_manager(&rx, true);
             } else if std::path::Path::new(&exe).file_name().is_some_and(|n| n.eq_ignore_ascii_case("explorer.exe")) {
-                i18n::launch::program("explorer.exe"); // Explorer's windows have no app id to activate (#880)
+                // A bare explorer.exe is the shell itself: while rust-explorer replaces it, starting it only
+                // flashes the native desktop open before rs-shell ends it again. Open our file manager instead.
+                if let Some(rx) = file_manager::replacement() {
+                    open_file_manager(&rx, true);
+                } else {
+                    i18n::launch::program("explorer.exe"); // Explorer's windows have no app id to activate (#880)
+                }
             } else if direct_app(&exe) && !is_host(&exe) {
                 i18n::launch::new_instance(&exe, "", "");
             } else {

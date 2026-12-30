@@ -14,7 +14,7 @@ pub(crate) unsafe fn tray_in_use() -> bool {
 /// sends the bar back, maximized or not, overlapping the bar or not. Only the desktop, the
 /// shell's own taskbars, our bar/settings and the snip overlay keep it on screen.
 pub(crate) fn in_the_way(class: &str, _zoomed: bool, _win: [i32; 4], _bar: [i32; 4]) -> bool {
-    !matches!(class, "" | "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "WinRustClip" | "WinRustBarSettings" | "topbar")
+    !matches!(class, "" | "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "WinRustClip" | "WinRustBarSettings" | "WinRustSettings" | "topbar")
 }
 
 /// What smart auto-hide asks of a window.

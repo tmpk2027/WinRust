@@ -190,6 +190,32 @@ pub(super) fn path_name(s: &str) -> String {
     t.rsplit(['\\', '/']).next().unwrap_or_default().to_string()
 }
 
+/// DeskBox-style sensitive masking for the card preview only: the entry itself is
+/// kept verbatim and pastes the original; the preview just never shows a credential,
+/// a long digit run (card / phone / id number) or a private key in the clear.
+/// Returns the masked preview, or None for ordinary text. Pure.
+pub(super) fn mask_preview(s: &str) -> Option<String> {
+    let t = s.trim();
+    let lower = t.to_lowercase();
+    let labelled = ["password", "passwd", "密码", "密碼", "验证码", "驗證碼", "otp", "secret", "api key", "api_key", "access token", "private key", "begin rsa", "begin openssh", "begin ec", "begin pgp"]
+        .iter().any(|k| lower.contains(k));
+    let bearer = lower.starts_with("bearer ") && t.len() > 16;
+    // longest run of digits allowing single spaces/dashes between groups
+    let (mut run, mut best, mut last4) = (0usize, 0usize, String::new());
+    for c in t.chars() {
+        if c.is_ascii_digit() { run += 1; best = best.max(run); last4.push(c); if last4.len() > 4 { last4.remove(0); } }
+        else if (c == ' ' || c == '-') && run > 0 { /* group separator: run continues */ }
+        else { run = 0; }
+    }
+    if labelled || bearer {
+        return Some("\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}".into());
+    }
+    if best >= 11 {
+        return Some(format!("\u{2022}\u{2022}\u{2022}\u{2022} \u{2022}\u{2022}\u{2022}\u{2022} {last4}"));
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -248,5 +274,17 @@ mod tests {
             assert_eq!(classify(s), Kind::Text, "{s:?}");
         }
         assert_eq!(classify(&"x".repeat(MAX_BYTES + 1)), Kind::Text);
+    }
+    #[test]
+    fn sensitive_previews_are_masked() {
+        assert!(mask_preview("password: hunter2").is_some());
+        assert!(mask_preview("验证码 123456").is_some());
+        assert!(mask_preview("-----BEGIN RSA PRIVATE KEY-----").is_some());
+        assert!(mask_preview("Bearer abcdefghijklmnop").is_some());
+        let card = mask_preview("6222 0202 0011 2233").unwrap();
+        assert!(card.ends_with("2233") && !card.contains("6222"));
+        assert!(mask_preview("call me at noon").is_none());
+        assert!(mask_preview("order 12345 shipped").is_none());
+        assert!(mask_preview("#1a2b3c").is_none());
     }
 }

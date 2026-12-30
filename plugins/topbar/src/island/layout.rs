@@ -256,6 +256,13 @@ pub(super) fn buttons(w: i32, h: i32, has_media: bool, timer: bool, date_w: i32)
     v
 }
 
+/// The rect of home-panel line `i` in the open island, window px: drawing and hit-testing share it.
+pub(super) fn home_line_rect(w: i32, has_media: bool, i: usize) -> RECT {
+    let top_pad = if notch() { sc(NOTCH_EXTRA as i32) } else { 0 };
+    let top = top_pad + sc(if has_media { 56 } else { 50 }) + sc(20) * i as i32;
+    RECT { left: sc(12), top, right: w - sc(12), bottom: top + sc(18) }
+}
+
 /// How far below the island's top the month from its date starts, logical px: clear of the clock pill at rest.
 pub(super) fn month_gap() -> i32 {
     (COMPACT.1 + if notch() { NOTCH_EXTRA } else { 0.0 }) as i32 + 10

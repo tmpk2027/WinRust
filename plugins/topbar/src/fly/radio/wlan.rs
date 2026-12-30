@@ -2,7 +2,7 @@ use super::*;
 use super::adapters::{adapter_name, merge};
 use super::fallback::{fallback_nets, saved_profiles};
 
-unsafe fn for_each_wlan(mut f: impl FnMut(HANDLE, &windows_sys::core::GUID)) {
+unsafe fn for_each_wlan(mut f: impl FnMut(HANDLE, &windows_sys::core::GUID, bool)) {
     let (mut h, mut ver) = (null_mut(), 0u32);
     if !winrust_common::wlan_api() || WlanOpenHandle(2, null(), &mut ver, &mut h) != 0 {
         return;
@@ -11,7 +11,8 @@ unsafe fn for_each_wlan(mut f: impl FnMut(HANDLE, &windows_sys::core::GUID)) {
     if WlanEnumInterfaces(h, null(), &mut list) == 0 {
         let l = &*list;
         for i in 0..l.dwNumberOfItems as usize {
-            f(h, &(*l.InterfaceInfo.as_ptr().add(i)).InterfaceGuid);
+            let ifc = &*l.InterfaceInfo.as_ptr().add(i);
+            f(h, &ifc.InterfaceGuid, ifc.isState == wlan_interface_state_connected);
         }
         WlanFreeMemory(list as *const _);
     }
@@ -113,7 +114,9 @@ pub(in crate::fly) unsafe fn read_nets(scan: bool) -> NetworkSnapshot {
     let mut lists: Vec<(windows_sys::core::GUID, Vec<Net>, Vec<String>, bool)> = vec![];
     let mut denied = false;
     let mut radio: Option<bool> = None;
-    for_each_wlan(|h, g| {
+    let mut state_on = false; // an adapter Windows itself calls connected, whatever the lists say
+    for_each_wlan(|h, g, st| {
+        state_on |= st;
         if let Some(on) = wlan_iface_radio_on(h, g) {
             radio = Some(radio.unwrap_or(false) || on);
         }
@@ -136,6 +139,9 @@ pub(in crate::fly) unsafe fn read_nets(scan: bool) -> NetworkSnapshot {
                 }
             }
         }
+    }
+    if state_on && !lists.iter().any(|(_, o, _, _)| o.iter().any(|n| n.connected)) {
+        super::fallback::mark_connected(&mut lists); // connected per Windows, but no row marked: ask netsh again
     }
     let several = lists.len() > 1;
     let mut nets = merge(lists.into_iter().map(|(g, o, _, _)| (if several { adapter_name(&g) } else { String::new() }, o)).collect());
@@ -173,7 +179,7 @@ pub(in crate::fly) unsafe fn forget(ssid: &str) {
     let Some(p) = NETS.with_borrow(|n| n.iter().find(|n| n.ssid == ssid).and_then(|n| n.profile.clone())) else { return };
     let w = wide(&p);
     let mut ok = false;
-    for_each_wlan(|h, g| ok |= WlanDeleteProfile(h, g, w.as_ptr(), null()) == 0);
+    for_each_wlan(|h, g, _| ok |= WlanDeleteProfile(h, g, w.as_ptr(), null()) == 0);
     if CONNECTING.with_borrow(|c| c.as_ref().is_some_and(|c| c.0 == ssid)) { CONNECTING.set(None); }
     NOTE.set(if ok { tf!("Сеть «{ssid}» забыта", "Forgot “{ssid}”", ja: "「{ssid}」を削除しました", pt: "“{ssid}” esquecida", zh: "已忘记“{ssid}”", es: "Se olvidó «{ssid}»", de: "„{ssid}“ vergessen", fr: "Réseau « {ssid} » oublié", tr: "\"{ssid}\" unutuldu", tw: "已忘記「{ssid}」", uk: "Мережу «{ssid}» забуто") } else { tf!("Не удалось забыть «{ssid}»", "Could not forget “{ssid}”", ja: "「{ssid}」を削除できませんでした", pt: "Não foi possível esquecer “{ssid}”", zh: "无法忘记“{ssid}”", es: "No se pudo olvidar «{ssid}»", de: "„{ssid}“ konnte nicht vergessen werden", fr: "Impossible d’oublier le réseau « {ssid} »", tr: "\"{ssid}\" unutulamadı", tw: "無法忘記「{ssid}」", uk: "Не вдалося забути «{ssid}»") });
     networks_changed();
@@ -259,25 +265,6 @@ unsafe fn connected_to(g: &windows_sys::core::GUID, ssid: &str) -> bool {
     .unwrap_or(false)
 }
 
-pub(in crate::fly) fn wifi_rows() -> (Vec<(i32, i32)>, Option<i32>, i32) {
-    NETS.with_borrow(|n| {
-        let (mut y, mut rows, mut label) = (64, vec![], None);
-        for net in n.iter() {
-            if net.connected {
-                rows.push((y, y + 60));
-                y += 74;
-            } else {
-                if label.is_none() {
-                    label = Some(y);
-                    y += 26;
-                }
-                rows.push((y, y + 46));
-                y += 46;
-            }
-        }
-        (rows, label, y + if n.is_empty() { 70 } else { 10 } + 44)
-    })
-}
 
 /// Wi-Fi radio on/off (the Wi-Fi tile), software radio of every adapter (first PHY of each).
 pub(in crate::fly) unsafe fn wifi_radio(on: bool) {
@@ -291,7 +278,7 @@ pub(in crate::fly) unsafe fn wifi_radio(on: bool) {
 
 /// The adapter's own software radio switch (the fallback): it cannot undo what Windows' radio manager switched off.
 unsafe fn wifi_radio_wlan(on: bool) {
-    for_each_wlan(|h, g| {
+    for_each_wlan(|h, g, _| {
         let s = WLAN_PHY_RADIO_STATE { dwPhyIndex: 0, dot11SoftwareRadioState: if on { dot11_radio_state_on } else { dot11_radio_state_off }, dot11HardwareRadioState: dot11_radio_state_on };
         WlanSetInterface(h, g, wlan_intf_opcode_radio_state, size_of::<WLAN_PHY_RADIO_STATE>() as u32, &s as *const _ as *const _, null());
     });

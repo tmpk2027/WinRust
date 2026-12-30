@@ -241,6 +241,8 @@ pub(crate) enum Prompt {
     HotPass,
     /// The Night Light schedule: "HH:MM-HH:MM", empty turns it off.
     NightSchedule,
+    /// A manual IP setup being typed, one field per Enter (address/prefix, gateway, DNS).
+    ManualIp(netops::Action, netops::ManualDraft),
 }
 /// The colours of the shared WinRust style, derived once per paint.
 #[derive(Clone, Copy)]

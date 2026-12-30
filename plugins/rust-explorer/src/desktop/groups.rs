@@ -20,6 +20,7 @@ pub(crate) struct GroupDef {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct GroupsCfg {
     pub enabled: bool,
+    pub auto_organize: bool,
     pub custom: Vec<GroupDef>,
     pub collapsed: Vec<String>,
     pub manual: HashMap<String, String>, // icon name (lower) -> group name
@@ -49,6 +50,7 @@ pub(crate) fn load_cfg() -> GroupsCfg {
         let mut p = line.splitn(2, '\t');
         match (p.next(), p.next()) {
             (Some("enabled"), Some(v)) => cfg.enabled = v.trim() == "1",
+            (Some("auto"), Some(v)) => cfg.auto_organize = v.trim() == "1",
             (Some("group"), Some(v)) => {
                 let f: Vec<&str> = v.split('|').collect();
                 if f.len() >= 3 && !f[0].trim().is_empty() {
@@ -80,7 +82,7 @@ pub(crate) fn load_cfg() -> GroupsCfg {
 }
 
 pub(crate) fn save_cfg(cfg: &GroupsCfg) {
-    let mut out = format!("enabled\t{}\n", u8::from(cfg.enabled));
+    let mut out = format!("enabled\t{}\nauto\t{}\n", u8::from(cfg.enabled), u8::from(cfg.auto_organize));
     for g in &cfg.custom {
         out += &format!("group\t{}|{}|{}\n", g.name, g.exts.join(","), g.keys.join(","));
     }
@@ -196,6 +198,7 @@ pub(crate) unsafe fn menu_append(view: HMENU) {
     let cfg = load_cfg();
     unsafe { crate::menu::sep(view); }
     unsafe { crate::menu::item(view, 88, "\u{E8B7}", t!("Умная группировка рабочего стола", "Desktop smart grouping", zh: "桌面智能分组", tw: "桌面智慧分組"), cfg.enabled); }
+    unsafe { crate::menu::item(view, 326, "\u{E8B7}", t!("Автосортировка новых файлов", "Auto-organize new desktop files", zh: "自动归档新落桌面文件", tw: "自動歸檔新落桌面檔案"), cfg.auto_organize); }
     unsafe { crate::menu::item(view, 323, "\u{E8B7}", t!("Сортировка рабочего стола (предпросмотр)…", "Organize desktop (preview)…", zh: "整理桌面（先预览）…", tw: "整理桌面（先預覽）…"), false); }
     if super::organize::has_history() {
         unsafe { crate::menu::item(view, 324, "\u{E7A7}", t!("Отменить последнюю сортировку", "Undo last organization", zh: "撤销上次整理", tw: "復原上次整理"), false); }
@@ -222,6 +225,7 @@ pub(crate) fn menu_pick(h: HWND, id: i32) {
             save_cfg(&cfg);
             desk::relayout(ST.with_borrow(|st| st.list));
         }
+        326 => { let mut cfg = load_cfg(); cfg.auto_organize = !cfg.auto_organize; save_cfg(&cfg); }
         323 => super::organize::preview_and_apply(h),
         324 => super::organize::undo_last(h),
         325 => super::organize::open_root(),

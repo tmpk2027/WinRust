@@ -126,15 +126,17 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             let lines = home::home_lines();
             let top = if m.is_some() { y(56) } else { y(50) };
             let bottom = if m.is_some() { h - sc(58) } else { h - sc(42) };
-            for (i, (glyph, line)) in lines.iter().enumerate() {
-                let ly = top + sc(20) * i as i32;
+            for (i, line) in lines.iter().enumerate() {
+                let rect = home_line_rect(w, m.is_some(), i);
+                let ly = rect.top;
                 if ly + sc(18) > bottom { break; }
                 let k = if winrust_common::motion::enabled() { ((phase * 0.35 + i as f32 * 0.22).sin() * 0.5 + 0.5) * 0.10 + 0.05 } else { 0.10 }; // staggered shimmer, flat with reduced motion
-                round_fill(dc, RECT { left: sc(12), top: ly, right: w - sc(12), bottom: ly + sc(18) }, mix(bg, accent, k), sc(18) as f32);
+                let k = if line.note.as_ref().is_some_and(|n| hot == Some(Btn::Note(n.id))) { 0.32 } else { k }; // a notification line lights up: it opens its app
+                round_fill(dc, rect, mix(bg, accent, k), sc(18) as f32);
                 SelectObject(dc, fonts.glyph);
-                text(dc, glyph, RECT { left: sc(16), top: ly, right: sc(38), bottom: ly + sc(18) }, accent, DT_CENTER);
+                text(dc, line.glyph, RECT { left: sc(16), top: ly, right: sc(38), bottom: ly + sc(18) }, accent, DT_CENTER);
                 SelectObject(dc, fonts.small);
-                text(dc, line, RECT { left: sc(40), top: ly, right: w - sc(16), bottom: ly + sc(18) }, white, DT_LEFT);
+                text(dc, &line.text, RECT { left: sc(40), top: ly, right: w - sc(16), bottom: ly + sc(18) }, white, DT_LEFT);
             }
             if lines.is_empty() {
                 SelectObject(dc, fonts.small);

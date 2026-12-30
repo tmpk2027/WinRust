@@ -60,7 +60,19 @@ pub(super) unsafe fn button_at(x: i32, y: i32) -> Option<(RECT, Btn)> {
     if !has_controls(hh) {
         return None;
     }
-    buttons(w, hh, media().is_some(), timer, DATE_W.get()).into_iter().find(|(r, _)| hit(r, x, y))
+    let has_media = media().is_some();
+    if home_on() {
+        // each notification is its own line and opens its own app
+        for (i, line) in home::home_lines().iter().enumerate() {
+            if let Some(n) = &line.note {
+                let r = home_line_rect(w, has_media, i);
+                if hit(&r, x, y) {
+                    return Some((r, Btn::Note(n.id)));
+                }
+            }
+        }
+    }
+    buttons(w, hh, has_media, timer, DATE_W.get()).into_iter().find(|(r, _)| hit(r, x, y))
 }
 
 pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {

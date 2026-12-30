@@ -30,10 +30,13 @@ pub fn start(owner: HWND) {
         return;
     }
     OWNER.store(owner as isize, Relaxed);
-    unsafe { SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, std::ptr::null_mut(), Some(shown), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS) };
+    // CREATE..SHOW: a folder window is hidden the moment it is created, before its first frame, so the native
+    // window does not flash open and then closed while it is handed over. Only SHOW queues it for the handover,
+    // so a window that is never shown is never given back either.
+    unsafe { SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_SHOW, std::ptr::null_mut(), Some(shown), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS) };
 }
 
-unsafe extern "system" fn shown(_: HWINEVENTHOOK, _: u32, hwnd: HWND, obj: i32, child: i32, _: u32, _: u32) {
+unsafe extern "system" fn shown(_: HWINEVENTHOOK, event: u32, hwnd: HWND, obj: i32, child: i32, _: u32, _: u32) {
     if obj != OBJID_WINDOW || child != 0 || !is_explorer_window(hwnd) {
         return;
     }
@@ -43,6 +46,9 @@ unsafe extern "system" fn shown(_: HWINEVENTHOOK, _: u32, hwnd: HWND, obj: i32, 
     }
     unsafe {
         ShowWindow(hwnd, SW_HIDE);
+        if event != EVENT_OBJECT_SHOW {
+            return; // created (or destroyed): hidden before its first frame, queued only once it shows
+        }
         PENDING.with_borrow_mut(|p| if !p.iter().any(|&(w, _)| w == h) { p.push((h, Instant::now())) });
         SetTimer(OWNER.load(Relaxed) as HWND, TIMER, 50, None);
     }

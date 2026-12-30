@@ -39,6 +39,7 @@ pub(crate) fn start(hwnd: HWND, which: usize, job: impl FnOnce() -> Result<Strin
     BUSY.store(true, Relaxed);
     REMOVING_ALL.set(which == PLUGINS.len());
     RESULTS.lock().unwrap().clear();
+    WARN.lock().unwrap().clear(); // a previous job's warnings must not leak into this one
     SHOW_DEFAULT.set(None);
     MSG.lock().unwrap().0.clear();
     HOVER.set(None);

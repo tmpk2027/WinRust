@@ -1,6 +1,6 @@
 //! Scheduled tasks through the Task Scheduler COM API (ITaskService): no hidden PowerShell or schtasks.exe children,
 //! which antivirus heuristics read as malware persistence (#519, #546, #603).
-use std::{path::Path, sync::atomic::{AtomicBool, Ordering::Relaxed}, time::Duration};
+use std::{path::Path, sync::atomic::{AtomicU64, Ordering::Relaxed}, time::Duration};
 use winrust_common::tf;
 use windows::Win32::Foundation::VARIANT_TRUE;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
@@ -32,15 +32,12 @@ fn esc(s: &str) -> String {
 }
 
 impl Task<'_> {
-    /// The task definition. A logon task is part of the shell takeover, so it runs above normal priority (2) with an
-    /// explicit zero trigger delay: the default priority 7 gives every child Low I/O priority (#486), and a logon
-    /// trigger left to the scheduler's own timing can lag the sign-in by tens of seconds, which is exactly the
-    /// native-taskbar flash at boot. On-demand tasks keep normal priority (4).
+    /// The task definition. Normal priority (4): the default 7 gives every child Low I/O priority (#486).
     pub fn xml(&self) -> String {
         let user = self.user.map(esc);
         let triggers = match (self.when, &user) {
-            (When::Logon, Some(u)) => format!("<LogonTrigger><Enabled>true</Enabled><Delay>PT0S</Delay><UserId>{u}</UserId></LogonTrigger>"),
-            (When::Logon, None) => "<LogonTrigger><Enabled>true</Enabled><Delay>PT0S</Delay></LogonTrigger>".into(),
+            (When::Logon, Some(u)) => format!("<LogonTrigger><UserId>{u}</UserId></LogonTrigger>"),
+            (When::Logon, None) => "<LogonTrigger/>".into(),
             (When::OnDemand, _) => String::new(),
         };
         let principal = match &user {
@@ -49,15 +46,13 @@ impl Task<'_> {
             None => "<UserId>S-1-5-18</UserId>".into(),
         };
         let level = if self.highest { "HighestAvailable" } else { "LeastPrivilege" };
-        // StartWhenAvailable: a logon trigger the scheduler missed (service still starting) runs as soon as it can
-        // instead of never; the Run key the installer also writes is the other half of that race.
-        let (instances, limit, extra, priority) = match self.when {
-            When::OnDemand => ("Parallel", "PT0S", "", 4),
-            When::Logon => ("IgnoreNew", "PT0S", "<StartWhenAvailable>true</StartWhenAvailable>", 2),
+        let (instances, limit, extra) = match self.when {
+            When::OnDemand => ("Parallel", "PT0S", ""),
+            When::Logon => ("IgnoreNew", "PT0S", ""),
         };
         let args = if self.args.is_empty() { String::new() } else { format!("<Arguments>{}</Arguments>", esc(self.args)) };
         format!(
-            r#"<?xml version="1.0" encoding="UTF-16"?><Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><Triggers>{triggers}</Triggers><Principals><Principal id="Author">{principal}<RunLevel>{level}</RunLevel></Principal></Principals><Settings><MultipleInstancesPolicy>{instances}</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>{extra}<ExecutionTimeLimit>{limit}</ExecutionTimeLimit><Priority>{priority}</Priority></Settings><Actions Context="Author"><Exec><Command>{}</Command>{args}</Exec></Actions></Task>"#,
+            r#"<?xml version="1.0" encoding="UTF-16"?><Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><Triggers>{triggers}</Triggers><Principals><Principal id="Author">{principal}<RunLevel>{level}</RunLevel></Principal></Principals><Settings><MultipleInstancesPolicy>{instances}</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>{limit}</ExecutionTimeLimit><Priority>4</Priority>{extra}</Settings><Actions Context="Author"><Exec><Command>{}</Command>{args}</Exec></Actions></Task>"#,
             esc(&self.exe.to_string_lossy())
         )
     }
@@ -89,32 +84,41 @@ fn root() -> Result<ITaskFolder, String> {
 
 /// Task Scheduler COM calls have no timeout of their own: a hung Schedule service
 /// froze the whole install (clean update stops/deletes many tasks) with no message.
-/// Each call runs on its own thread with a limit; after one timeout the service is
-/// treated as stuck and later calls fail at once instead of queueing up behind it.
-static COM_STUCK: AtomicBool = AtomicBool::new(false);
+/// Each call runs on its own thread with a limit. One slow answer (a busy PC, an
+/// antivirus scan) must not poison every later task for the whole run, though:
+/// after a timeout the service is rested for a while, then probed again, and a
+/// success clears the mark. Callers fall back to the Run key meanwhile.
+static COM_STUCK_UNTIL: AtomicU64 = AtomicU64::new(0);
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
 
 fn bounded<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
-    if COM_STUCK.load(Relaxed) {
+    if now_secs() < COM_STUCK_UNTIL.load(Relaxed) {
         return None;
     }
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let _ = tx.send(f());
     });
-    match rx.recv_timeout(Duration::from_secs(10)) {
-        Ok(v) => Some(v),
+    match rx.recv_timeout(Duration::from_secs(30)) {
+        Ok(v) => {
+            COM_STUCK_UNTIL.store(0, Relaxed);
+            Some(v)
+        }
         Err(_) => {
-            COM_STUCK.store(true, Relaxed);
+            COM_STUCK_UNTIL.store(now_secs() + 30, Relaxed);
             None
         }
     }
 }
 
 fn stuck(name: &str) -> String {
-    tf!("задача {name}: планировщик заданий не ответил за 10 с (служба зависла). Перезагрузите компьютер и попробуйте снова",
-        "task {name}: Task Scheduler did not answer within 10 s (its service is stuck). Restart the PC and try again",
-        zh: "计划任务 {name}：任务计划服务超过 10 秒没反应（服务卡住了）。请重启电脑后再试",
-        tw: "排程工作 {name}：工作排程器服務超過 10 秒沒反應（服務卡住了）。請重新啟動電腦後再試")
+    tf!("задача {name}: планировщик заданий не ответил за 30 с (служба зависла). Перезагрузите компьютер и попробуйте снова",
+        "task {name}: Task Scheduler did not answer within 30 s (its service is stuck). Restart the PC and try again",
+        zh: "计划任务 {name}：任务计划服务超过 30 秒没反应（服务卡住了）。请重启电脑后再试",
+        tw: "排程工作 {name}：工作排程器服務超過 30 秒沒反應（服務卡住了）。請重新啟動電腦後再試")
 }
 
 /// Starts a registered task now.
@@ -239,7 +243,7 @@ mod tests {
             _ => Ok(()),
         };
         assert_eq!(check(&x), Ok(()));
-        assert!(check(&x.replace("<Delay>PT0S</Delay>", "<Delay>")).is_err(), "a broken definition is refused");
+        assert!(check(&x.replace("<LogonTrigger/>", "<LogonTrigger>")).is_err(), "a broken definition is refused");
     }
 
     #[test]
@@ -247,13 +251,12 @@ mod tests {
         let t = Task { name: "x", exe: Path::new(r"C:\A & B\x.exe"), args: "--overlay", user: Some("S-1-5-21-1"), highest: false, when: When::Logon };
         let x = t.xml();
         assert!(x.contains(r"<Command>C:\A &amp; B\x.exe</Command><Arguments>--overlay</Arguments>"));
-        assert!(x.contains("<LogonTrigger><Enabled>true</Enabled><Delay>PT0S</Delay><UserId>S-1-5-21-1</UserId></LogonTrigger>"), "zero-delay logon trigger");
+        assert!(x.contains("<LogonTrigger><UserId>S-1-5-21-1</UserId></LogonTrigger>"));
         assert!(x.contains("<LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel>"));
-        assert!(x.contains("<Priority>2</Priority>") && x.contains("<StartWhenAvailable>true</StartWhenAvailable>"), "logon tasks take over at once");
+        assert!(x.contains("<Priority>4</Priority>"));
         let u = Task { name: "u", exe: Path::new(r"C:\u.exe"), args: "", user: None, highest: true, when: When::OnDemand }.xml();
         assert!(u.contains("<UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel>"));
         assert!(!u.contains("<Arguments>") && !u.contains("PT1H"), "no hourly repetition anywhere");
-        assert!(u.contains("<Priority>4</Priority>") && !u.contains("<Delay>"), "on-demand tasks stay normal");
         let d = Task { name: "d", exe: Path::new(r"C:\d.exe"), args: "", user: Some("S-1-5-21-1"), highest: true, when: When::OnDemand }.xml();
         assert!(d.contains("<Triggers></Triggers>") && d.contains("<MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy>"));
     }

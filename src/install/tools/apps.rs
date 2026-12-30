@@ -2,7 +2,8 @@ use super::*;
 use winrust_common::assoc::{PV_APP, PV_EXTS, PV_PROG};
 
 pub(crate) fn st_install() -> Result<(), String> {
-    let r = tool_install("rust-settings.exe", &st_dir(), Some("WinRust Settings")).and_then(|_| tool_install("rs-wallpaper.exe", &st_dir(), None));
+    let r = tool_install("rust-settings.exe", &st_dir(), Some("WinRust Settings"));
+    if r.is_ok() { soft("rs-wallpaper", tool_install("rs-wallpaper.exe", &st_dir(), None)); } // auxiliary player
     // the update ended a playing video wallpaper: start it again (it exits at once when none is chosen)
     let player = st_dir().join("rs-wallpaper.exe");
     if player.is_file() {
@@ -97,10 +98,14 @@ pub(crate) fn pv_install() -> Result<(), String> {
     }
     // the .reg lives next to the per-user exe, not %TEMP%
     let f = pv_dir().join("register.reg");
-    fs::write(&f, reg).map_err(|e| format!("{}: {e}", f.display()))?;
+    // .reg files with non-ASCII paths (a Chinese user name) must be UTF-16LE
+    // with a BOM, or reg import reads the path as noise and registers nothing
+    let bytes: Vec<u8> = [0xFF, 0xFE].into_iter().chain(reg.encode_utf16().flat_map(|u| u.to_le_bytes())).collect();
+    fs::write(&f, bytes).map_err(|e| format!("{}: {e}", f.display()))?;
     let r = run("reg", &["import", &f.display().to_string()]);
     let _ = fs::remove_file(&f);
-    r
+    soft("Photo viewer registration", r); // the exe and shortcut are in; associations can be redone by updating
+    Ok(())
 }
 
 pub(crate) fn pv_uninstall() -> Result<(), String> {

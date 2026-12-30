@@ -24,7 +24,7 @@ pub(crate) fn tm_dir() -> PathBuf {
 pub(crate) fn tm_install() -> Result<(), String> {
     if elevated() {
       if let Some(old) = i18n::reg::get_text(TM_KEY, "Debugger").filter(|_| !tm_ifeo_ours() && reg_str(TM_STATE, "Debugger").is_none()) {
-        run("reg", &["add", TM_STATE, "/v", "Debugger", "/t", "REG_SZ", "/d", &old, "/f"])?;
+        soft("Task Manager previous Debugger", run("reg", &["add", TM_STATE, "/v", "Debugger", "/t", "REG_SZ", "/d", &old, "/f"]));
       }
     }
     with_payload(&["Task manager.exe", "rs-du.exe", "debloat.exe"], |d| {
@@ -32,8 +32,8 @@ pub(crate) fn tm_install() -> Result<(), String> {
         let _ = run("taskkill", &["/f", "/im", "rtaskmgr-win32.exe"]); // an update: a running exe cannot be overwritten
         fs::create_dir_all(tm_dir()).map_err(|e| e.to_string())?;
         put(&d.join("Task manager.exe"), &dst)?;
-        put(&d.join("rs-du.exe"), &tm_dir().join("rs-du.exe"))?;
-        put(&d.join("debloat.exe"), &tm_dir().join("debloat.exe"))?; // the Speed page's optional groups (updaters, Defender, NTFS, hosts)
+        soft("rs-du", put(&d.join("rs-du.exe"), &tm_dir().join("rs-du.exe")));
+        soft("debloat", put(&d.join("debloat.exe"), &tm_dir().join("debloat.exe"))); // Speed page optional groups
         // the search (and the bar's Start panel) lists Start Menu shortcuts only, so without one the task manager is invisible to them
         soft(t!("ярлык в меню Пуск не создан, поиск не увидит диспетчер", "Start menu shortcut was not created, search will not find the task manager", ja: "スタート メニューのショートカットを作成できませんでした。検索でタスク マネージャーが見つかりません", pt: "O atalho do menu Iniciar não foi criado; a pesquisa não encontrará o gerenciador de tarefas", zh: "开始菜单快捷方式未创建，搜索将找不到任务管理器", es: "no se creó el acceso directo del menú Inicio; la búsqueda no encontrará el administrador de tareas", de: "Die Startmenü-Verknüpfung wurde nicht erstellt, die Suche findet den Task-Manager nicht", fr: "le raccourci du menu Démarrer n’a pas été créé ; le Gestionnaire des tâches ne sera pas trouvé par la recherche", tr: "Başlat menüsü kısayolu oluşturulamadı; arama Görev Yöneticisi'ni bulamayacak", tw: "未建立「開始」功能表捷徑，搜尋將找不到工作管理員", uk: "ярлик у меню «Пуск» не створено, пошук не побачить диспетчер завдань"), shortcut(&start_lnk("Task manager"), &dst, ""));
         // LeastPrivilege on-demand task (a per-user exe must not run highest);
@@ -66,7 +66,7 @@ pub(crate) fn tm_uninstall() -> Result<(), String> {
     let exe = tm_dir().join("rtaskmgr-win32.exe");
     if exe.is_file() {
         let _ = run("taskkill", &["/f", "/im", "rtaskmgr-win32.exe"]);
-        out(&exe.display().to_string(), &["--undo-speed"])?;
+        soft("undo-speed", out(&exe.display().to_string(), &["--undo-speed"]).map(|_| ())); // a refused undo must not strand the removal
     }
     let _ = fs::remove_file(tm_dir().join("debloat.exe"));
     let _ = fs::remove_file(start_lnk("Task manager"));

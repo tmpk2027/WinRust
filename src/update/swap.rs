@@ -39,9 +39,15 @@ pub(crate) fn recover(t: &Path) {
 
 pub(crate) fn swap_all(new: &Path, targets: &[PathBuf]) -> Result<(), String> {
     let err = |p: &Path, e: std::io::Error| format!("{}: {e}", p.display());
+    let want = fs::metadata(new).map(|m| m.len()).unwrap_or(0);
     for t in targets {
+        if let Some(parent) = t.parent() { let _ = fs::create_dir_all(parent); }
         let stage = with_ext(t, "new");
-        if let Err(e) = fs::copy(new, &stage) {
+        let staged = fs::copy(new, &stage).and_then(|_| {
+            if fs::metadata(&stage).map(|m| m.len()).unwrap_or(u64::MAX) == want { Ok(()) }
+            else { Err(std::io::Error::new(std::io::ErrorKind::WriteZero, "staged copy is incomplete")) }
+        });
+        if let Err(e) = staged {
             targets.iter().for_each(|t| drop(fs::remove_file(with_ext(t, "new"))));
             return Err(err(t, e));
         }
@@ -58,7 +64,11 @@ pub(crate) fn swap_all(new: &Path, targets: &[PathBuf]) -> Result<(), String> {
         match moved {
             Ok(()) => done.push((t, old)),
             Err(e) => {
+                // put the old copies back: the new one at d must move away
+                // first, a rename over an existing file fails on Windows and
+                // the rollback silently left the half-updated set in place
                 for (d, o) in done.iter().rev() {
+                    let _ = fs::remove_file(d);
                     let _ = fs::rename(o, d);
                 }
                 targets.iter().for_each(|t| drop(fs::remove_file(with_ext(t, "new"))));

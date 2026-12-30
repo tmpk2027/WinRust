@@ -123,7 +123,7 @@ pub(crate) fn bar_install() -> Result<(), String> {
     with_payload(&["topbar.exe", "rs-du.exe", "reshell.exe", "oxid-settings.exe", "view-bar-spotify.exe", "rusty-lyrics.exe"], |d| {
         fs::create_dir_all(bar_dir()).map_err(|e| e.to_string())?;
         let _ = run("taskkill", &["/f", "/im", "oxid-settings.exe"]);
-        put(&d.join("oxid-settings.exe"), &bar_dir().join("oxid-settings.exe"))?;
+        soft("oxid-settings", put(&d.join("oxid-settings.exe"), &bar_dir().join("oxid-settings.exe"))); // auxiliary: never blocks the bar
         // View Bar Spotify: installed into the signed-in user's profile (its settings.ini lives next to the exe).
         if let Some(vbs) = vbs_dir() {
             let _ = fs::create_dir_all(&vbs);
@@ -134,7 +134,7 @@ pub(crate) fn bar_install() -> Result<(), String> {
                 let _ = fs::create_dir_all(&mods);
                 let _ = fs::write(mods.join("view-bar-spotify.txt"), include_str!("../../mods/view-bar-spotify.txt"));
             }
-            let wa = user_local_appdata().unwrap().join(r"Microsoft\WindowsApps");
+            let wa = user_local_appdata().unwrap_or_default().join(r"Microsoft\WindowsApps");
             let _ = fs::create_dir_all(&wa);
             let _ = fs::write(wa.join("viewbar.cmd"), format!("@echo off\r\nrem View Bar Spotify\r\nset \"how=\"\r\nif /i \"%~1\"==\"off\" set \"how=--close\"\r\nstart \"\" \"{}\" %how%\r\n", vbs.join("view-bar-spotify.exe").display()));
             let _ = winrust_common::launch::program(&vbs.join("view-bar-spotify.exe").to_string_lossy());
@@ -145,29 +145,31 @@ pub(crate) fn bar_install() -> Result<(), String> {
         }
         put(&d.join("topbar.exe"), &dst)?;
         fs::create_dir_all(tm_dir()).map_err(|e| e.to_string())?;
-        put(&d.join("rs-du.exe"), &tm_dir().join("rs-du.exe"))?; // topbar menu "Чистильщик диска"
+        soft("rs-du", put(&d.join("rs-du.exe"), &tm_dir().join("rs-du.exe"))); // topbar menu cleaner, auxiliary
         let rsh = bar_dir().join("reshell.exe"); // Win+1/2/3 desktop hotkeys, no args = hotkeys
         let _ = run("taskkill", &["/f", "/im", "reshell.exe"]);
         put(&d.join("reshell.exe"), &rsh)?;
-        // Task and Run value both: they race at sign-in and the single-instance guards drop the loser, so the
-        // bar and its watchdog are up at whichever start the system gets to first (see rs-overlay).
-        let _ = logon_task("reshell", &rsh);
-        no_startup_delay();
-        run("reg", &["add", RUN_KEY, "/v", "reshell", "/t", "REG_SZ", "/d", &format!("\"{}\"", rsh.display()), "/f"])?;
+        if logon_task("reshell", &rsh) {
+            let _ = run("reg", &["delete", RUN_KEY, "/v", "reshell", "/f"]);
+        } else {
+            soft("reshell autostart", run("reg", &["add", RUN_KEY, "/v", "reshell", "/t", "REG_SZ", "/d", &format!("\"{}\"", rsh.display()), "/f"])); // fallback
+        }
         let _ = winrust_common::launch::program(&rsh.to_string_lossy());
-        run(dst.to_str().unwrap(), &["--restore", "--no-shell"])?; // clean state, no Explorer rebound: the new bar starts next in case a killed instance left the taskbar hidden
+        soft("topbar --restore", run(&dst.to_string_lossy(), &["--restore", "--no-shell"])); // clean state; a refused restore must not fail the install
         // The bar runs as the normal user (LeastPrivilege logon task): a per-user
         // exe must never be started with the highest run level. Trade-off, said
         // plainly in the docs: it cannot close elevated windows or click an
-        // elevated app's tray icon. The Run value races the task (see reshell).
+        // elevated app's tray icon. Fallback: the plain Run key.
         // A guardian may have respawned a bar while the files were being put in place; that copy
         // can be the old binary with the old settings, so it goes too and exactly one new bar starts.
         if !winrust_common::proc::pids("topbar.exe").is_empty() && !kill_bar() {
             return Err(t!("старая панель не закрылась, установка остановлена: перезагрузите компьютер и попробуйте снова", "the old bar would not close, so the install stopped: restart the PC and try again", zh: "旧任务栏没能关掉，安装已停止：请重启电脑后再试", tw: "舊工作列沒能關掉，安裝已停止：請重新啟動電腦後再試").into());
         }
-        run("reg", &["add", RUN_KEY, "/v", "topbar", "/t", "REG_SZ", "/d", &format!("\"{}\"", dst.display()), "/f"])?;
-        if !(user_task("topbar", &dst, "", false, crate::task::When::Logon).is_ok() && crate::task::run("topbar").is_ok()) {
+        if user_task("topbar", &dst, "", false, crate::task::When::Logon).is_ok() && crate::task::run("topbar").is_ok() {
+            let _ = run("reg", &["delete", RUN_KEY, "/v", "topbar", "/f"]);
+        } else {
             WARN.lock().unwrap().push(t!("задача topbar не создана: запуск через Run, без прав администратора", "topbar task was not created: it starts via Run instead", ja: "topbar タスクを作成できませんでした: 管理者権限なしで Run 経由で起動します", pt: "a tarefa topbar não foi criada: ela inicia pelo Run, sem direitos de administrador", zh: "topbar 计划任务未创建：它将通过 Run 启动", es: "no se creó la tarea topbar: se inicia mediante Run, sin permisos de administrador", de: "Aufgabe topbar wurde nicht erstellt: Sie startet über Run, ohne Administratorrechte", fr: "la tâche topbar n’a pas été créée : elle démarre via Run, sans droits d’administrateur", tr: "topbar görevi oluşturulamadı: yönetici izni olmadan Çalıştır üzerinden başlayacak", tw: "未建立 topbar 排程工作：它將透過 Run 機碼啟動", uk: "завдання topbar не створено: запуск через Run, без прав адміністратора").into());
+            soft("topbar autostart", run("reg", &["add", RUN_KEY, "/v", "topbar", "/t", "REG_SZ", "/d", &format!("\"{}\"", dst.display()), "/f"]));
             let _ = winrust_common::launch::program(&dst.to_string_lossy()); // normal user token, like rs-launcher
         }
         restart_overlay(); // the guardian kill_bar stopped, back on duty over the new bar
@@ -195,7 +197,6 @@ pub(crate) fn bar_uninstall() -> Result<(), String> {
     let _ = crate::task::delete("topbar");
     let _ = run("reg", &["delete", RUN_KEY, "/v", "reshell", "/f"]);
     let _ = crate::task::delete("reshell");
-    restore_startup_delay(); // no-op while rs-overlay still races its Run value
     // guardians stopped and the bar really gone before its files go: a respawned old copy
     // would keep its island on screen through the reinstall, beside the new one
     let bar_gone = kill_bar();
@@ -224,7 +225,7 @@ pub(crate) fn bar_uninstall() -> Result<(), String> {
         std::thread::sleep(std::time::Duration::from_millis(1500)); // shortcut: not awaited, see that it ran if hooks stay behind
     }
     let exe = bar_dir().join("topbar.exe"); // a killed bar cannot restore the taskbar itself
-    let r = if exe.is_file() { run(exe.to_str().unwrap(), &["--restore"]) } else { Ok(()) };
+    let r = if exe.is_file() { run(&exe.to_string_lossy(), &["--restore"]) } else { Ok(()) };
     if !rx_dir().join("rust-explorer.exe").is_file() {
         winrust_common::settings::ensure_explorer_shell(); // with rust-explorer still there, rs-shell keeps the session
     }

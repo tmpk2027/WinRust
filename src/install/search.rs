@@ -108,18 +108,28 @@ pub(crate) fn install() -> Result<(), String> {
     let j = journal()?; // before anything changes: a failed install is rolled back from it
     let keep = keep_windows_search();
     if keep {
-        give_back_windows_search(&j)?; // an update; before the launcher starts, which ends SearchHost while the block is there
+        soft("Windows Search restore", give_back_windows_search(&j)); // an update; a refused restore must not block the reinstall
     }
     with_payload(&["rs.exe", "rs-launcher.exe"], |src| {
-        run(src.join("rs.exe").to_str().unwrap(), &["--install"])?; // per-user: copies to %LOCALAPPDATA%\Programs\rs-search, user logon task
+        // rs.exe --install copies itself and makes its logon task; if that
+        // self-install is refused or times out (antivirus, task policy), put
+        // the exe in place ourselves so the component still lands
+        if let Err(e) = run(&src.join("rs.exe").to_string_lossy(), &["--install"]) {
+            soft("rs.exe --install", Err(e));
+            let _ = run("taskkill", &["/f", "/im", "rs.exe"]);
+            put(&src.join("rs.exe"), &prog_dir().join("rs.exe"))?;
+            if !logon_task("rs-search", &prog_dir().join("rs.exe")) {
+                soft("rs-search autostart", run("reg", &["add", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "rs-search", "/t", "REG_SZ", "/d", &format!("\"{}\"", prog_dir().join("rs.exe").display()), "/f"]));
+            }
+        }
         let dst = prog_dir().join("rs-launcher.exe"); // must live somewhere stable: --autostart registers its own path
         let _ = run("taskkill", &["/f", "/im", "rs-launcher.exe"]);
         put(&src.join("rs-launcher.exe"), &dst)?;
-        // Task and Run value both, racing at sign-in like the shell parts: the launcher's single-instance
-        // mutex drops the loser, so Win+S is ours at whichever start the system gets to first.
-        let _ = logon_task("rs-launcher", &dst);
-        no_startup_delay();
-        run(dst.to_str().unwrap(), &["--autostart"])?; // the Run value
+        if logon_task("rs-launcher", &dst) {
+            let _ = run("reg", &["delete", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "rs-launcher", "/f"]);
+        } else {
+            soft("rs-launcher autostart", run(&dst.to_string_lossy(), &["--autostart"])); // fallback: Run key
+        }
         // Before the launcher starts: it looks for the SearchHost block only then. Started first, a first install left it
         // without its guard, and Windows' search ran on until the next sign-in.
         let blocked = if keep { Ok(()) } else { block_windows_search(&j) };
@@ -133,15 +143,16 @@ pub(crate) fn install() -> Result<(), String> {
 }
 
 pub(crate) fn uninstall() -> Result<(), String> {
-    // Restore Windows Search before removing the launcher. An error leaves the plugin available for a retry.
-    journal()?.undo()?;
+    // Restore Windows Search before removing the launcher; a refused
+    // restore is a warning (the journal stays for a retry), not a reason
+    // to keep the whole component installed forever.
+    match journal() { Ok(j) => soft("Windows Search restore", j.undo()), Err(e) => soft("journal", Err(e)) }
     let _ = run("taskkill", &["/f", "/im", "rs-launcher.exe"]);
     let _ = run("reg", &["delete", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "rs-launcher", "/f"]);
     let _ = crate::task::delete("rs-launcher");
-    restore_startup_delay(); // no-op while a shell part still races its Run value
     start_wsearch();
     // run the unpacked copy: an exe cannot delete itself, so the installed one would leave its folder behind
-    let files = with_payload(&["rs.exe"], |src| run(src.join("rs.exe").to_str().unwrap(), &["--uninstall"]));
+    let files = with_payload(&["rs.exe"], |src| run(&src.join("rs.exe").to_string_lossy(), &["--uninstall"]));
     let _ = fs::remove_dir_all(prog_dir());
     if let Some(local) = winrust_common::install::local_app_data() {
         let _ = fs::remove_file(local.join(r"rs-search\content.bin"));
@@ -150,5 +161,8 @@ pub(crate) fn uninstall() -> Result<(), String> {
     if legacy.is_dir() && fs::remove_dir_all(&legacy).is_err() && legacy.is_dir() {
         let _ = optional_admin(&legacy.display().to_string());
     }
-    files
+    // the folder is already gone above: a refused self-uninstall is a
+    // warning, not a failed removal that can never be retried
+    soft("rs.exe --uninstall", files);
+    Ok(())
 }

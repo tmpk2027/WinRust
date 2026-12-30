@@ -92,6 +92,14 @@ pub(crate) fn place_own(me: &Path, dst: &Path, place_missing: &impl Fn(&Path, &P
     apply_targets(me, &[dst.to_path_buf()], place_missing)
 }
 
+/// version.txt via a sibling temp + rename: a cut-short write never leaves a
+/// half version that the next check would misread.
+fn write_marker(path: &Path, text: &str) -> Result<(), String> {
+    let tmp = path.with_extension("txt.new");
+    fs::write(&tmp, text).map_err(|e| e.to_string())?;
+    fs::rename(&tmp, path).map_err(|e| { let _ = fs::remove_file(&tmp); e.to_string() })
+}
+
 fn fetch_manifest(base: &str, work: &Path, key: &str, transport: &impl ReleaseTransport) -> Result<Manifest, String> {
     let (mt, ms) = (work.join("manifest.txt"), work.join("manifest.sig"));
     transport.fetch(&format!("{base}/latest/download/manifest.txt"), &mt)?;
@@ -159,9 +167,10 @@ pub(crate) fn check_release(
                 }
             }
         }
-        if read_err || stale.is_empty() {
-            continue; // failed to read an installed target, not installed, or already this version
+        if stale.is_empty() {
+            continue; // not installed, already this version, or unreadable (retried next run)
         }
+        let _ = read_err; // one unreadable target must not skip the others
         let tmp = cfg.work.join(name);
         // GitHub turns spaces in asset names into dots
         let got = transport.fetch(&format!("{}/download/{}/{}", cfg.base, m.version, name.replace(' ', ".")), &tmp).and_then(|_| {
@@ -175,7 +184,11 @@ pub(crate) fn check_release(
     }
     let msg = if done.is_empty() { winrust_common::install::up_to_date(&m.version) } else { tf!("{}: обновлено {}", "{}: updated {}", ja: "{}: {} を更新しました", pt: "{}: atualizado {}", zh: "{}：已更新 {}", es: "{}: actualizado {}", de: "{}: {} aktualisiert", fr: "{} : {} mis à jour", tr: "{}: {} güncellendi", tw: "{}：已更新 {}", uk: "{}: оновлено {}", m.version, done.join(", ")) };
     if errs.is_empty() {
-        fs::write(&vfile, &m.version).map_err(|e| format!("{msg}; version.txt: {e}"))?; // failed files are retried: the version is recorded only when all went through
+        // recorded only when all went through; a refused marker write (read-only
+        // file, antivirus) must not turn a finished update into a failure
+        if let Err(e) = write_marker(&vfile, &m.version) {
+            return Ok(format!("{msg}; version.txt: {e}"));
+        }
         Ok(msg)
     } else {
         Err(format!("{msg}; {}", errs.join("; ")))

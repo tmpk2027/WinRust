@@ -195,9 +195,10 @@ pub(super) fn from_self(work: &Path) -> Result<String, String> {
                 }
             }
         }
-        if read_err || stale.is_empty() {
+        if stale.is_empty() {
             continue;
         }
+        let _ = read_err; // one unreadable copy must not skip the others
         let tmp = work.join(name);
         match fs::write(&tmp, bytes).map_err(|e| format!("{name}: {e}")).and_then(|_| apply_targets(&tmp, &stale, &put)) {
             Ok(()) => done.push(*name),

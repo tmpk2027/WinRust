@@ -3,10 +3,12 @@
 //! replay), then a sweep of its folder, Start Menu shortcuts, guardian tasks and any IFEO
 //! Debugger still pointing at us. Settings (%APPDATA%\WinRust) stay unless the user
 //! ticked "also clear settings". Keys a PC refuses an elevated admin on (Winlogon/IFEO) are
-//! taken over first (regfix.rs) and writability is probed before anything is touched; a
-//! system value that still refuses restoring is a plain warning, not a stop, because the
-//! reinstall rewrites it (aborting on it was the regression that made later versions fail
-//! to install on such PCs). Other removal failures stop whole before folders are deleted.
+//! taken over first (regfix.rs) and writability is probed before anything is touched.
+//! Removal is preparation, not the goal: every removal failure is a plain warning and
+//! the reinstall goes ahead and rewrites files, tasks and registry values in place.
+//! Aborting here was the regression that made later versions fail to install on some
+//! PCs while the old copy was already half-removed and nothing new was installed.
+//! Only the user's own Cancel stops a clean update.
 //! Full removal
 //! (`rollback`) shares the same sweep for whatever its uninstalls left behind.
 use crate::*;
@@ -126,7 +128,7 @@ pub(crate) fn clean_old(picked: &[usize], wipe_settings: bool) -> Result<(), Str
             }
         }
     }
-    let mut errs: Vec<String> = Vec::new();
+    let mut kept: Vec<&str> = Vec::new(); // folders of these stay until the reinstall overwrites them
     // guardians down before anything is removed, or they respawn the old copy mid-clean and
     // it stands beside the new one afterwards (two bars, two islands)
     for &i in picked {
@@ -154,38 +156,28 @@ pub(crate) fn clean_old(picked: &[usize], wipe_settings: bool) -> Result<(), Str
         if (p.installed)() || leftovers(p.name) {
             if let Some((_, uninst)) = p.actions {
                 if let Err(e) = uninst() {
-                    // Access denied while restoring a system value must not strand the
-                    // update: the old files/tasks still go, and the reinstall rewrites
-                    // that value. Anything else still stops whole before folders go.
-                    if access_denied(&e) {
-                        WARN.lock().unwrap().push(format!("{}: {e}", p.name));
-                    } else {
-                        errs.push(format!("{}: {e}", p.name));
-                    }
+                    // Never strand the update on a removal failure of any kind
+                    // (registry refused, journal corrupt, helper timed out, file
+                    // still held): the reinstall rewrites this component in
+                    // place, and its folder is kept until then so a takeover
+                    // never points at a deleted exe in between.
+                    WARN.lock().unwrap().push(format!("{}: {e}", p.name));
+                    kept.push(p.name);
                 }
             }
         }
     }
     let names: Vec<&str> = picked.iter().map(|&i| PLUGINS[i].name).collect();
     for e in sweep_orphans(&names) {
-        if access_denied(&e) {
-            WARN.lock().unwrap().push(e);
-        } else {
-            errs.push(e);
-        }
+        WARN.lock().unwrap().push(e);
     }
-    if !errs.is_empty() {
-        // Stop before deleting folders/settings: a takeover that could not be removed must
-        // never point at a deleted exe, and the old copy stays retryable as a whole.
-        return Err(not_removed(&errs));
-    }
-    let mut dirs: Vec<PathBuf> = names.iter().filter_map(|n| component_dir(n)).collect();
-    dirs.extend(names.iter().filter_map(|n| legacy_component_dir(n)));
+    let mut dirs: Vec<PathBuf> = names.iter().filter(|n| !kept.contains(n)).filter_map(|n| component_dir(n)).collect();
+    dirs.extend(names.iter().filter(|n| !kept.contains(n)).filter_map(|n| legacy_component_dir(n)));
     for left in sweep_dirs(&dirs) {
         if !elevated() && Path::new(&left).starts_with(legacy_base()) {
             let _ = optional_admin(&left);
         } else {
-            errs.push(tf!("не удалось удалить папку {left}: перезагрузите компьютер и попробуйте снова", "could not delete the folder {left}: restart the PC and try again", ja: "フォルダー {left} を削除できませんでした。PC を再起動して再試行してください", pt: "não foi possível excluir a pasta {left}: reinicie o PC e tente de novo", zh: "没能删掉文件夹 {left}：请重启电脑后再试", es: "no se pudo eliminar la carpeta {left}: reinicia el PC e inténtalo de nuevo", de: "Ordner {left} konnte nicht gelöscht werden: PC neu starten und erneut versuchen", fr: "impossible de supprimer le dossier {left} : redémarrez le PC et réessayez", tr: "{left} klasörü silinemedi: bilgisayarı yeniden başlatıp tekrar deneyin", tw: "沒能刪掉資料夾 {left}：請重新啟動電腦後再試", uk: "не вдалося видалити папку {left}: перезавантажте комп'ютер і спробуйте ще раз"));
+            WARN.lock().unwrap().push(tf!("папка {left} не удалена, новая установка перезапишет её на месте", "the folder {left} was not deleted; the new installation overwrites it in place", zh: "文件夹 {left} 没删掉，新版会直接覆盖它", tw: "資料夾 {left} 沒刪掉，新版會直接覆寫它"));
         }
     }
     if wipe_settings {
@@ -197,7 +189,7 @@ pub(crate) fn clean_old(picked: &[usize], wipe_settings: bool) -> Result<(), Str
                 for e in entries.flatten() {
                     let name = e.file_name().to_string_lossy().to_lowercase();
                     if (name.starts_with("topbar-") || name == "side.txt") && name.ends_with(".txt") && fs::remove_file(e.path()).is_err() && e.path().exists() {
-                        errs.push(tf!("не удалось очистить настройки в {}", "could not clear the settings in {}", zh: "没能清除 {} 里的设置", tw: "沒能清除 {} 裡的設定", ra.display()));
+                        WARN.lock().unwrap().push(tf!("не удалось очистить настройки в {}", "could not clear the settings in {}", zh: "没能清除 {} 里的设置", tw: "沒能清除 {} 裡的設定", ra.display()));
                     }
                 }
             }
@@ -208,31 +200,11 @@ pub(crate) fn clean_old(picked: &[usize], wipe_settings: bool) -> Result<(), Str
                 let _ = optional_admin(&settings.display().to_string());
                 continue;
             }
-            errs.push(tf!("не удалось очистить настройки в {}", "could not clear the settings in {}", ja: "{} の設定を消去できませんでした", pt: "não foi possível limpar as configurações em {}", zh: "没能清除 {} 里的设置", es: "no se pudo borrar la configuración en {}", de: "Einstellungen in {} konnten nicht gelöscht werden", fr: "impossible d’effacer les réglages dans {}", tr: "{} içindeki ayarlar temizlenemedi", tw: "沒能清除 {} 裡的設定", uk: "не вдалося очистити налаштування у {}", settings.display()));
+            WARN.lock().unwrap().push(tf!("не удалось очистить настройки в {}", "could not clear the settings in {}", ja: "{} の設定を消去できませんでした", pt: "não foi possível limpar as configurações em {}", zh: "没能清除 {} 里的设置", es: "no se pudo borrar la configuración en {}", de: "Einstellungen in {} konnten nicht gelöscht werden", fr: "impossible d’effacer les réglages dans {}", tr: "{} içindeki ayarlar temizlenemedi", tw: "沒能清除 {} 裡的設定", uk: "не вдалося очистити налаштування у {}", settings.display()));
         }
         }
     }
-    if errs.is_empty() {
-        log(&format!("clean update: removed {} first{}", names.join(", "), if wipe_settings { ", settings cleared" } else { "" }));
-        Ok(())
-    } else {
-        Err(not_removed(&errs))
-    }
+    log(&format!("clean update: removed {} first{}", names.join(", "), if wipe_settings { ", settings cleared" } else { "" }));
+    Ok(())
 }
-
-/// The plain reason a clean update stopped: the old installation was not removed completely.
-fn not_removed(errs: &[String]) -> String {
-    let errs = errs.join("; ");
-    log(&format!("clean update stopped, old installation not fully removed: {errs}"));
-    tf!("старую установку не удалось убрать полностью, обновление остановлено, ничего нового не установлено: {errs}. Запустите установщик от имени администратора, разрешите WinRust в антивирусе, перезагрузите компьютер и попробуйте снова",
-        "the old installation could not be removed completely, so the update stopped and nothing new was installed: {errs}. Run the installer as administrator, allow WinRust in your antivirus, restart the PC and try again",
-        ja: "旧インストールを完全に削除できなかったため、更新を停止し、新しいものは何もインストールされていません: {errs}。管理者として実行し、ウイルス対策で WinRust を許可し、PC を再起動して再試行してください",
-        pt: "a instalação antiga não pôde ser removida por completo, a atualização parou e nada novo foi instalado: {errs}. Execute como administrador, permita o WinRust no antivírus, reinicie o PC e tente de novo",
-        zh: "旧安装没能完全移除，更新已停止，没有安装任何新东西：{errs}。请右键以管理员身份运行、在杀毒软件里放行 WinRust、重启电脑后再更新",
-        es: "la instalación antigua no se pudo quitar por completo, la actualización se detuvo y no se instaló nada nuevo: {errs}. Ejecuta como administrador, permite WinRust en el antivirus, reinicia el PC e inténtalo de nuevo",
-        de: "die alte Installation konnte nicht vollständig entfernt werden, das Update wurde gestoppt und nichts Neues installiert: {errs}. Als Administrator ausführen, WinRust im Antivirenprogramm erlauben, PC neu starten und erneut versuchen",
-        fr: "l’ancienne installation n’a pas pu être entièrement supprimée, la mise à jour s’est arrêtée et rien de nouveau n’a été installé : {errs}. Lancez en administrateur, autorisez WinRust dans l’antivirus, redémarrez le PC et réessayez",
-        tr: "eski kurulum tamamen kaldırılamadı, güncelleme durduruldu ve yeni bir şey kurulmadı: {errs}. Yönetici olarak çalıştırın, antivirüste WinRust'a izin verin, bilgisayarı yeniden başlatıp tekrar deneyin",
-        tw: "舊安裝沒能完全移除，更新已停止，沒有安裝任何新東西：{errs}。請右鍵以系統管理員身分執行、在防毒軟體裡放行 WinRust、重新啟動電腦後再更新",
-        uk: "стару установку не вдалося прибрати повністю, оновлення зупинено і нічого нового не встановлено: {errs}. Запустіть від імені адміністратора, дозвольте WinRust в антивірусі, перезавантажте комп'ютер і спробуйте ще раз")
 }

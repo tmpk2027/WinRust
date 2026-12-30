@@ -8,7 +8,7 @@ const SPLIT_KEY: &str = r"HKLM\SYSTEM\CurrentControlSet\Control";
 const SPLIT_VALUE: &str = "SvcHostSplitThresholdInKB";
 
 pub(super) fn trim_subkey(key: &str) -> Vec<u16> {
-    wide(key.strip_prefix(r"HKLM\").expect("service settings live under HKLM"))
+    wide(key.strip_prefix(r"HKLM\").unwrap_or(key))
 }
 
 pub(super) fn trim_registry_error(key: &str, name: &str, code: u32) -> String {

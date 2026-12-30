@@ -17,16 +17,21 @@ use winrust_common::tf;
 /// healthy PC, so a long silence there is a hang, not work.
 pub(crate) fn limit_for(prog: &str, args: &[&str]) -> u64 {
     let base = prog.rsplit(['\\', '/']).next().unwrap_or(prog).to_lowercase();
-    if args.iter().any(|a| *a == "--install" || *a == "--uninstall") {
-        90
+    // A limit that is too tight is its own regression: on a slow or antivirus-scanned
+    // PC the same helper that answered in a second here needs minutes there, and
+    // killing it turned a slow-but-working install into a failed one. Generous
+    // limits still bound a real hang, and every caller treats a timeout as one
+    // step's failure, never as a reason to abandon the rest.
+    if args.iter().any(|a| matches!(*a, "--install" | "--uninstall" | "--apply" | "--undo" | "--undo-speed")) {
+        300 // component self-install / apply: tasks, services, app removal
     } else if base.starts_with("powershell") || base.starts_with("pwsh") {
-        45
+        120 // first PowerShell start under an antivirus is slow
     } else if base.starts_with("takeown") || base.starts_with("icacls") {
-        45 // recursive over a component folder
+        180 // recursive over a component folder
     } else if base.starts_with("reg") || base.starts_with("taskkill") || base.starts_with("sc.") {
-        15
+        60 // a stuck service stop / registry import on a busy PC
     } else {
-        30 // --restore, --autostart and the rest
+        90 // --restore, --autostart and the rest
     }
 }
 
@@ -34,6 +39,7 @@ pub(crate) fn limit_for(prog: &str, args: &[&str]) -> u64 {
 /// their own threads (a recursive takeown prints more than a pipe holds) and are
 /// never waited on past a short grace after the child ends: a grandchild holding
 /// the pipe open must not hang the install either.
+#[allow(dead_code)] // the standalone test target exercises only limit_for/decode
 pub(crate) fn out_bounded(prog: &str, args: &[String], secs: u64) -> Result<String, String> {
     let mut child = Command::new(winrust_common::launch::system_program(prog))
         .args(args)
@@ -61,6 +67,7 @@ pub(crate) fn out_bounded(prog: &str, args: &[String], secs: u64) -> Result<Stri
         match child.try_wait() {
             Ok(Some(s)) => break s,
             Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(25)),
+            Err(e) => return Err(format!("{prog}: {e}")),
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -81,8 +88,47 @@ pub(crate) fn out_bounded(prog: &str, args: &[String], secs: u64) -> Result<Stri
         }
     }
     if status.success() {
-        Ok(String::from_utf8_lossy(&stdout).into_owned())
+        Ok(decode(&stdout))
     } else {
-        Err(format!("{prog} {}: {}{}", args.join(" "), String::from_utf8_lossy(&stdout).trim(), String::from_utf8_lossy(&stderr).trim()))
+        Err(format!("{prog} {}: {}{}", args.join(" "), decode(&stdout).trim(), decode(&stderr).trim()))
+    }
+}
+
+/// Helper output as text. reg.exe / sc.exe / taskkill print in the OEM code page
+/// (936 on a Chinese Windows), so a plain UTF-8 lossy decode turned "拒绝访问"
+/// into noise and the access-denied fallbacks never recognised it there.
+fn decode(bytes: &[u8]) -> String {
+    if let Ok(s) = std::str::from_utf8(bytes) {
+        return s.to_string();
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" { fn MultiByteToWideChar(cp: u32, flags: u32, src: *const u8, len: i32, dst: *mut u16, cap: i32) -> i32; }
+    let mut wide = vec![0u16; bytes.len()];
+    let n = unsafe { MultiByteToWideChar(1, 0, bytes.as_ptr(), bytes.len() as i32, wide.as_mut_ptr(), wide.len() as i32) }; // CP_OEMCP
+    if n > 0 {
+        String::from_utf16_lossy(&wide[..n as usize])
+    } else {
+        String::from_utf8_lossy(bytes).into_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slow_helpers_get_a_long_leash() {
+        assert!(limit_for("rs.exe", &["--install"]) >= 300);
+        assert!(limit_for("debloat.exe", &["--apply"]) >= 300);
+        assert!(limit_for("debloat.exe", &["--undo"]) >= 300);
+        assert!(limit_for("powershell", &["-Command", "x"]) >= 120);
+        assert!(limit_for(r"C:\Windows\System32\reg.exe", &["add", r"HKLM\X"]) >= 60);
+        assert!(limit_for("topbar.exe", &["--restore"]) >= 90);
+    }
+
+    #[test]
+    fn utf8_output_is_kept_as_is() {
+        assert_eq!(decode("拒绝访问".as_bytes()), "拒绝访问");
+        assert_eq!(decode(b"plain"), "plain");
     }
 }

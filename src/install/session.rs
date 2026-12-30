@@ -128,13 +128,22 @@ fn detect() -> Result<Session, String> {
         ProcessIdToSessionId(GetCurrentProcessId(), &mut session);
         // The session table first: it is a query about the session, not an enumeration, so it answers even where
         // walking the process list does not (a restricted token, an unreachable WMI, an unknown shell executable).
-        let sid = wts_user(session).and_then(|a| name_sid(&a)).or_else(|| shell_sid(session));
+        let sid = wts_user(session).and_then(|a| name_sid(&a)).or_else(|| shell_sid(session))
+            .filter(|s| !matches!(s.as_str(), "S-1-5-18" | "S-1-5-19" | "S-1-5-20"));
         let token = process_sid(GetCurrentProcessId()).ok_or_else(|| t!("не удалось прочитать SID учётной записи установщика", "could not read the installer's own account SID", ja: "インストーラーのアカウント SID を読み取れませんでした", pt: "não foi possível ler o SID da conta do instalador", zh: "无法读取安装程序自身账户的 SID", es: "no se pudo leer el SID de la cuenta del propio instalador", de: "Die SID des Installationskontos konnte nicht gelesen werden", fr: "impossible de lire le SID du compte de l’installeur", tr: "Yükleyicinin kendi hesap SID’sini okuyamadı", tw: "無法讀取安裝程式自身帳戶的 SID", uk: "не вдалося прочитати SID облікового запису інсталятора").to_string())?;
-        // Neither way worked: change nothing, since the elevated account may be another admin's (init_soft lets uninstall go on).
-        let sid = sid.ok_or_else(|| t!("не удалось определить пользователя сеанса", "could not determine the signed-in user", ja: "サインイン中のユーザーを特定できませんでした", pt: "não foi possível identificar o usuário conectado", zh: "无法确定登录用户", es: "no se pudo determinar el usuario que inició sesión", de: "Der angemeldete Benutzer konnte nicht ermittelt werden", fr: "impossible de déterminer l’utilisateur connecté", tr: "Oturum açmış kullanıcı belirlenemedi", tw: "無法判斷已登入的使用者", uk: "не вдалося визначити користувача сеансу").to_string())?;
-        if matches!(sid.as_str(), "S-1-5-18" | "S-1-5-19" | "S-1-5-20") {
-            return Err(t!("оболочка сеанса запущена не от обычного пользователя (SYSTEM или служба)", "the session shell does not run as a normal user (SYSTEM or a service)", ja: "セッションのシェルが通常のユーザーとして実行されていません (SYSTEM またはサービス)", pt: "o shell da sessão não roda como um usuário comum (SYSTEM ou um serviço)", zh: "会话外壳未以普通用户身份运行（SYSTEM 或服务）", es: "el shell de la sesión no se ejecuta como un usuario normal (SYSTEM o un servicio)", de: "Die Sitzungs-Shell läuft nicht als normaler Benutzer (SYSTEM oder ein Dienst)", fr: "l’interpréteur de commandes de la session ne s’exécute pas sous un compte utilisateur normal (SYSTEM ou service)", tr: "Oturum kabuğu normal kullanıcı olarak çalışmıyor (SYSTEM veya bir hizmet)", tw: "工作階段殼層並非以一般使用者身分執行（而是 SYSTEM 或服務）", uk: "оболонка сеансу запущена не від звичайного користувача (SYSTEM або служба)").into());
-        }
+        // No shell/WTS answer (shell crashed, disconnected session, restricted
+        // token) used to abort the whole install before anything was written.
+        // A normal account installs for itself, which is right in the usual
+        // case and still installs in the cross-account one; only a service
+        // account (SYSTEM) has no per-user home to install into at all.
+        let sid = match sid {
+            Some(s) => s,
+            None if !matches!(token.as_str(), "S-1-5-18" | "S-1-5-19" | "S-1-5-20") => {
+                log("signed-in user not determined; installing for the current account");
+                token.clone()
+            }
+            None => return Err(t!("не удалось определить пользователя сеанса", "could not determine the signed-in user", ja: "サインイン中のユーザーを特定できませんでした", pt: "não foi possível identificar o usuário conectado", zh: "无法确定登录用户", es: "no se pudo determinar el usuario que inició sesión", de: "Der angemeldete Benutzer konnte nicht ermittelt werden", fr: "impossible de déterminer l’utilisateur connecté", tr: "Oturum açmış kullanıcı belirlenemedi", tw: "無法判斷已登入的使用者", uk: "не вдалося визначити користувача сеансу").into()),
+        };
         Ok(Session { other: sid != token, sid })
     }
 }
@@ -173,45 +182,6 @@ pub(crate) fn logon_task(name: &str, exe: &Path) -> bool {
 pub(crate) fn user_task(name: &str, exe: &Path, args: &str, highest: bool, when: crate::task::When) -> Result<(), String> {
     let sid = task_sid();
     crate::task::Task { name, exe, args, user: Some(&sid), highest, when }.register()
-}
-
-/// Explorer waits `StartupDelayInMSec` (10 s by default) after sign-in before it runs the Run keys and the Startup
-/// folder. The shell parts race their logon task against their Run value (whichever the system starts first wins,
-/// the single-instance guards drop the other), so that wait is pure native-taskbar flash: set it to 0 while a
-/// shell part is installed. The old value is backed up once, in the desktop user's hive, and put back by
-/// [`restore_startup_delay`] when the last shell part goes. Best effort: a refused write only costs the race.
-const SERIALIZE_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize";
-const DELAY_STATE: &str = r"HKCU\Software\plugin-launcher";
-
-pub(crate) fn no_startup_delay() {
-    let sid = task_sid();
-    let (key, state) = (i18n::reg::for_user(SERIALIZE_KEY, &sid), i18n::reg::for_user(DELAY_STATE, &sid));
-    if winrust_common::reg::get_dword(&state, "StartupDelaySaved").is_none()
-        && winrust_common::reg::get_dword(&state, "StartupDelayAbsent").is_none()
-    {
-        let _ = match winrust_common::reg::get_dword(&key, "StartupDelayInMSec") {
-            Some(v) => run("reg", &["add", &state, "/v", "StartupDelaySaved", "/t", "REG_DWORD", "/d", &v.to_string(), "/f"]),
-            None => run("reg", &["add", &state, "/v", "StartupDelayAbsent", "/t", "REG_DWORD", "/d", "1", "/f"]),
-        };
-    }
-    let _ = run("reg", &["add", &key, "/v", "StartupDelayInMSec", "/t", "REG_DWORD", "/d", "0", "/f"]);
-}
-
-/// Puts `StartupDelayInMSec` back, but only once no shell part is left to race its Run value: the caller has
-/// already deleted its own logon task, so a remaining rs-overlay/topbar task means the other part still needs it.
-pub(crate) fn restore_startup_delay() {
-    if crate::task::exists("rs-overlay") || crate::task::exists("topbar") {
-        return;
-    }
-    let sid = task_sid();
-    let (key, state) = (i18n::reg::for_user(SERIALIZE_KEY, &sid), i18n::reg::for_user(DELAY_STATE, &sid));
-    if let Some(v) = winrust_common::reg::get_dword(&state, "StartupDelaySaved") {
-        let _ = run("reg", &["add", &key, "/v", "StartupDelayInMSec", "/t", "REG_DWORD", "/d", &v.to_string(), "/f"]);
-        let _ = run("reg", &["delete", &state, "/v", "StartupDelaySaved", "/f"]);
-    } else if winrust_common::reg::get_dword(&state, "StartupDelayAbsent").is_some() {
-        let _ = run("reg", &["delete", &key, "/v", "StartupDelayInMSec", "/f"]);
-        let _ = run("reg", &["delete", &state, "/v", "StartupDelayAbsent", "/f"]);
-    }
 }
 
 pub(crate) fn profile_path() -> String {

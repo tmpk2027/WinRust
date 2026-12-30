@@ -45,6 +45,10 @@ name = "update-stage2"
 path = "src/update/stage2.rs"
 
 [[test]]
+name = "install-bounded"
+path = "src/install/bounded.rs"
+
+[[test]]
 name = "install-put"
 path = "src/install/put.rs"
 

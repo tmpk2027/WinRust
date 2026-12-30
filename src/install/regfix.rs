@@ -21,41 +21,8 @@ use windows_sys::Win32::System::Registry::{
 /// True for an "access denied" failure, in whichever language Windows or reg.exe printed it.
 pub(crate) fn access_denied(e: &str) -> bool {
     let e = e.to_lowercase();
-    ["os error 5", "access is denied", "access denied", "отказано в доступе", "拒绝访问", "拒絕存取", "zugriff verweigert", "accès refusé", "acceso denegado", "erişim engellendi", "acesso negado", "アクセスが拒否"]
+    ["os error 5", "0x80070005", "access is denied", "access denied", "отказано в доступе", "拒绝访问", "拒絕存取", "zugriff verweigert", "accès refusé", "acceso denegado", "erişim engellendi", "acesso negado", "アクセスが拒否"]
         .iter().any(|s| e.contains(s))
-}
-
-/// The `reg query` that checks whether a `reg delete` target is still there; None for
-/// anything that is not a delete of a named key (so adds/queries keep their errors).
-fn reg_delete_query(args: &[&str]) -> Option<Vec<String>> {
-    if !args.first().is_some_and(|a| a.eq_ignore_ascii_case("delete")) {
-        return None;
-    }
-    let key = args.get(1)?;
-    let mut q = vec!["query".to_string(), key.to_string()];
-    if let Some(i) = args.iter().position(|a| a.eq_ignore_ascii_case("/v")) {
-        q.push("/v".to_string());
-        q.push(args.get(i + 1)?.to_string());
-    } else if args.iter().any(|a| a.eq_ignore_ascii_case("/ve")) {
-        q.push("/ve".to_string());
-    }
-    Some(q)
-}
-
-/// True when a failed `reg delete` actually finished the job: the key/value is already
-/// gone (never written, or removed by an earlier step), so reg.exe's "unable to find the
-/// specified registry key or value" must not stop the install/update. Checked by querying
-/// the target instead of matching that message, which Windows prints in its own language.
-/// A target that still exists, cannot be read (access denied), or whose check timed out
-/// is not "gone": the caller keeps the original error.
-pub(crate) fn reg_delete_gone(args: &[&str]) -> bool {
-    let Some(q) = reg_delete_query(args) else { return false };
-    let refs: Vec<&str> = q.iter().map(String::as_str).collect();
-    match super::out("reg", &refs) {
-        Ok(_) => false,
-        Err(e) => !access_denied(&e)
-            && !["did not answer", "не ответил", "没反应", "沒反應"].iter().any(|s| e.contains(s)),
-    }
 }
 
 fn enable_privileges() {
@@ -253,6 +220,12 @@ pub(crate) fn delete_key_hklm(key: &str) -> Result<(), String> {
     }
 }
 
+fn num(data: &str) -> Option<u32> {
+    let d = data.trim();
+    d.strip_prefix("0x").or_else(|| d.strip_prefix("0X"))
+        .map_or_else(|| d.parse().ok(), |h| u32::from_str_radix(h, 16).ok())
+}
+
 fn typed_bytes(ty: &str, data: &str) -> Option<(u32, Vec<u8>)> {
     let text = |s: &str| -> Vec<u8> {
         s.encode_utf16().chain([0]).flat_map(|u| u.to_le_bytes()).collect()
@@ -260,8 +233,8 @@ fn typed_bytes(ty: &str, data: &str) -> Option<(u32, Vec<u8>)> {
     Some(match ty.to_ascii_uppercase().as_str() {
         "REG_SZ" => (REG_SZ, text(data)),
         "REG_EXPAND_SZ" => (REG_EXPAND_SZ, text(data)),
-        "REG_DWORD" => (REG_DWORD, data.trim().parse::<u32>().ok()?.to_le_bytes().to_vec()),
-        "REG_QWORD" => (REG_QWORD, data.trim().parse::<u64>().ok()?.to_le_bytes().to_vec()),
+        "REG_DWORD" => (REG_DWORD, num(data)?.to_le_bytes().to_vec()),
+        "REG_QWORD" => (REG_QWORD, (num(data)? as u64).to_le_bytes().to_vec()),
         // reg.exe takes binary as hex and multi-string as \0-separated text
         "REG_BINARY" => (REG_BINARY, (0..data.len()).step_by(2)
             .map(|i| u8::from_str_radix(data.get(i..i + 2)?, 16).ok()).collect::<Option<Vec<u8>>>()?),

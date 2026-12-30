@@ -61,8 +61,11 @@ pub fn roaming_app_data() -> Option<PathBuf> {
 
 /// `%LOCALAPPDATA%\Programs`: where a normal user installs and updates WinRust.
 pub fn user_base() -> PathBuf {
+    // never Program Files as a fallback: a per-user install cannot write
+    // there, so a broken LOCALAPPDATA turned into an access-denied failure
     local_app_data().map(|d| d.join("Programs"))
-        .unwrap_or_else(|| PathBuf::from(crate::launch::program_files_dir()))
+        .or_else(|| user_profile_dir().map(|p| p.join(r"AppData\Local\Programs")))
+        .unwrap_or_else(|| std::env::temp_dir().join("WinRust-Programs"))
 }
 
 /// The old administrator install base, still recognised for migration/cleanup.

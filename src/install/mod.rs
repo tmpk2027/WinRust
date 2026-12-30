@@ -9,6 +9,7 @@ mod peruser;
 mod lyrics;
 mod put;
 mod regfix;
+mod reggone;
 mod rollback;
 mod search;
 mod session;
@@ -19,7 +20,7 @@ mod topbar;
 mod trial;
 mod wintools_links;
 pub(crate) use peruser::*;
-pub(crate) use {bounded::*, clean::*, explorer::*, journal::*, put::*, regfix::*, rollback::*, search::*, session::*, sid::*, taskmgr::*, tools::*, topbar::*, trial::*};
+pub(crate) use {bounded::*, clean::*, explorer::*, journal::*, put::*, regfix::*, reggone::*, rollback::*, search::*, session::*, sid::*, taskmgr::*, tools::*, topbar::*, trial::*};
 
 pub(crate) fn out(prog: &str, args: &[&str]) -> Result<String, String> {
     // reg.exe: HKCU means the signed-in user's, not the elevated account's (see session.rs)
@@ -58,6 +59,9 @@ pub(crate) fn run(prog: &str, args: &[&str]) -> Result<(), String> {
 // Non-fatal failures of one install: shown as a count in the status line, spelled out in install.log.
 pub(crate) static WARN: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
+/// Takes the warnings so far: each step reports its own, none leak into the next.
+pub(crate) fn take_warnings() -> Vec<String> { std::mem::take(&mut *WARN.lock().unwrap()) }
+
 pub(crate) fn soft(what: &str, r: Result<(), String>) {
     if let Err(e) = r {
         WARN.lock().unwrap().push(format!("{what}: {e}"));
@@ -69,7 +73,17 @@ pub(crate) fn shortcut(lnk: &Path, target: &Path, args: &str) -> Result<(), Stri
         fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
     }
     let q = |p: &Path| p.display().to_string().replace('\'', "''");
-    run("powershell", &["-NoProfile", "-Command", &format!("$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{}'); $s.TargetPath='{}'; $s.Arguments='{}'; $s.Save()", q(lnk), q(target), args.replace('\'', "''"))])
+    let script = format!("$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{}'); $s.TargetPath='{}'; $s.Arguments='{}'; $s.Save()", q(lnk), q(target), args.replace('\'', "''"));
+    // one retry: a first PowerShell start under an antivirus can fail once
+    match run("powershell", &["-NoProfile", "-NonInteractive", "-Command", &script]) {
+        Ok(()) if lnk.is_file() => Ok(()),
+        first => {
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            run("powershell", &["-NoProfile", "-NonInteractive", "-Command", &script])
+                .and_then(|()| lnk.is_file().then_some(()).ok_or_else(|| format!("{}: shortcut was not created", lnk.display())))
+                .map_err(|e| first.err().unwrap_or(e))
+        }
+    }
 }
 
 pub(crate) fn log(s: &str) {
@@ -116,9 +130,12 @@ pub(crate) fn disk_payload() -> Option<PathBuf> {
 fn payload_dir() -> Result<PathBuf, String> {
     use std::sync::atomic::AtomicU32;
     static NEXT: AtomicU32 = AtomicU32::new(0);
-    let bases = [winrust_common::install::home(), install_base()];
+    // per-user runs may fall back to %TEMP% (their tasks run as the same user);
+    // an elevated run never does, a user process must not swap its exes
+    let mut bases = vec![winrust_common::install::home(), install_base()];
+    if !elevated() { bases.push(env::temp_dir()); }
     let mut last = String::new();
-    for try_no in 0..8 {
+    for try_no in 0..9 {
         let base = &bases[try_no % bases.len()];
         let _ = fs::create_dir_all(base);
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
@@ -237,9 +254,9 @@ pub(crate) fn install_plugin(i: usize) -> Result<String, String> {
     }
     if let Err(e) = inst().map_err(|e| explain(&e)) {
         log(&tf!("{}: ОШИБКА {e}", "{}: ERROR {e}", ja: "{}: エラー {e}", pt: "{}: ERRO {e}", zh: "{}：错误 {e}", es: "{}: ERROR {e}", de: "{}: FEHLER {e}", fr: "{} : ERREUR {e}", tr: "{}: HATA {e}", tw: "{}：錯誤 {e}", uk: "{}: ПОМИЛКА {e}", p.name));
-        if was {
-            return Err(e);
-        }
+        let w = take_warnings();
+        if !w.is_empty() { log(&format!("{}: {}", p.name, w.join(" | "))); }
+        if was { return Err(e); } // old copy stays intact; run the update again
         let rollback = match uninst() {
             Ok(()) => t!("автоматический откат завершён", "automatic rollback completed", ja: "自動ロールバックが完了しました", pt: "reversão automática concluída", zh: "自动回滚已完成", es: "reversión automática completada", de: "automatisches Zurücksetzen abgeschlossen", fr: "la restauration automatique est terminée", tr: "otomatik geri yüklersin diye halletik", tw: "自動復原已完成", uk: "автоматичний відкат завершено").to_string(),
             Err(u) => tf!("ошибка автоматического отката: {u}", "automatic rollback failed: {u}", ja: "自動ロールバックに失敗しました: {u}", pt: "a reversão automática falhou: {u}", zh: "自动回滚失败：{u}", es: "falló la reversión automática: {u}", de: "automatisches Zurücksetzen fehlgeschlagen: {u}", fr: "échec de la restauration automatique : {u}", tr: "otomatik yüklersin diye yapacaktık hata aldık: {u}", tw: "自動復原失敗：{u}", uk: "помилка автоматичного відкату: {u}"),
@@ -251,7 +268,7 @@ pub(crate) fn install_plugin(i: usize) -> Result<String, String> {
     sync_version_markers();
     ensure_user_access(&install_base());
     if let Some(d) = winrust_common::install::data_dir() { ensure_user_access(&d); } // all payload files current -> About/taskbar show this build, not the old one
-    let w = WARN.lock().unwrap().clone();
+    let w = take_warnings();
     log(&format!("{}: {} {}", p.name, if was { t!("обновлён", "updated", ja: "更新済み", pt: "atualizado", zh: "已更新", es: "actualizado", de: "aktualisiert", fr: "mis à jour", tr: "güncellendi", tw: "已更新", uk: "оновлено") } else { t!("установлен", "installed", ja: "インストール済み", pt: "instalado", zh: "已安装", es: "instalado", de: "installiert", fr: "installé", tr: "yüklendi", tw: "已安裝", uk: "установлено") }, w.join(" | ")));
     let note = if w.is_empty() { String::new() } else { tf!(" Предупреждений: {} (см. %LOCALAPPDATA%\\WinRust\\install.log).", " Warnings: {} (see %LOCALAPPDATA%\\WinRust\\install.log).", ja: " 警告: {} 件 (%LOCALAPPDATA%\\WinRust\\install.log を参照)。", pt: " Avisos: {} (veja %LOCALAPPDATA%\\WinRust\\install.log).", zh: " 警告：{}（见 %LOCALAPPDATA%\\WinRust\\install.log）。", es: " Advertencias: {} (consulta %LOCALAPPDATA%\\WinRust\\install.log).", de: " Warnungen: {} (siehe %LOCALAPPDATA%\\WinRust\\install.log).", fr: " Avertissements : {} (voir %LOCALAPPDATA%\\WinRust\\install.log).", tr: " Uyarılar: {} (bkz. %LOCALAPPDATA%\\WinRust\\install.log).", tw: " 警告：{}（請參閱 %LOCALAPPDATA%\\WinRust\\install.log）。", uk: " Попереджень: {} (див. %LOCALAPPDATA%\\WinRust\\install.log).", w.len()) };
     Ok(format!("{} {}.{note}", p.name, if was { t!("обновлён", "updated", ja: "更新済み", pt: "atualizado", zh: "已更新", es: "actualizado", de: "aktualisiert", fr: "mis à jour", tr: "güncellendi", tw: "已更新", uk: "оновлено") } else { t!("установлен", "installed", ja: "インストール済み", pt: "instalado", zh: "已安装", es: "instalado", de: "installiert", fr: "installé", tr: "yüklendi", tw: "已安裝", uk: "установлено") }))
@@ -272,7 +289,7 @@ pub(crate) fn uninstall_plugin(i: usize) -> Result<String, String> {
     }
     updater_sync();
     sync_version_markers(); // removing the last stale component lets the version advance too
-    let w = WARN.lock().unwrap().clone();
+    let w = take_warnings();
     log(&format!("{}: {} {}", p.name, t!("удалён", "removed", ja: "削除済み", pt: "removido", zh: "已移除", es: "quitado", de: "entfernt", fr: "supprimé", tr: "kaldırıldı", tw: "已移除", uk: "видалено"), w.join(" | ")));
     let note = if w.is_empty() { String::new() } else { tf!(" Предупреждений: {} (см. %LOCALAPPDATA%\\WinRust\\install.log).", " Warnings: {} (see %LOCALAPPDATA%\\WinRust\\install.log).", ja: " 警告: {} 件 (%LOCALAPPDATA%\\WinRust\\install.log を参照)。", pt: " Avisos: {} (veja %LOCALAPPDATA%\\WinRust\\install.log).", zh: " 警告：{}（见 %LOCALAPPDATA%\\WinRust\\install.log）。", es: " Advertencias: {} (consulta %LOCALAPPDATA%\\WinRust\\install.log).", de: " Warnungen: {} (siehe %LOCALAPPDATA%\\WinRust\\install.log).", fr: " Avertissements : {} (voir %LOCALAPPDATA%\\WinRust\\install.log).", tr: " Uyarılar: {} (bkz. %LOCALAPPDATA%\\WinRust\\install.log).", tw: " 警告：{}（請參閱 %LOCALAPPDATA%\\WinRust\\install.log）。", uk: " Попереджень: {} (див. %LOCALAPPDATA%\\WinRust\\install.log).", w.len()) };
     Ok(tf!("{} удалён.{note}", "{} removed.{note}", ja: "{} を削除しました。{note}", pt: "{} removido.{note}", zh: "{} 已移除。{note}", es: "{} quitado.{note}", de: "{} entfernt.{note}", fr: "{} supprimé.{note}", tr: "{} kaldırıldı.{note}", tw: "{} 已移除。{note}", uk: "{} видалено.{note}", p.name))

@@ -5,7 +5,9 @@ Settings app: Win+I and the bar menus open it instead of Windows Settings (so it
 It changes real system state (display mode, volume, Wi-Fi, services): run it only for a safe look, not to try risky pages.
 
 The window is `main.rs` (module wiring and entry) plus `types.rs`, `state.rs`, `wndproc.rs`, and feature modules that use
-documented Win32 or WinRT calls only: no `reg.exe`, no shell, no strings run as commands.
+documented Win32 or WinRT calls only: no `reg.exe`, no shell, no strings run as commands. The one exception, like
+Defender's MpCmdRun on the Security page, is `netops/apply.rs`: `netsh.exe` by its full System32 path with fixed
+argument arrays (adapter enable/disable, IP/DNS), inside the elevated `--net` helper, verified by reading back.
 
 | File or directory under `src/` | What |
 |---|---|
@@ -23,7 +25,7 @@ documented Win32 or WinRT calls only: no `reg.exe`, no shell, no strings run as 
 | `display/` (`mod`, `config`, `arrange`) | resolution, refresh rate, orientation, DisplayConfig topology/DPI/HDR, and monitor arrangement |
 | `audio.rs` | volume, mute, device lists (uses `winrust-common` feature `audio`) |
 | `netdata.rs` | the Network page's data, read in a thread (`WM_NET`) |
-| `net.rs`, `wifi/` (`mod`, `profile`), `hotspot.rs`, `bt/` (`mod`, `device`) | adapters, WLAN API and XML profiles, mobile hotspot, Bluetooth radios/pairing/audio |
+| `net.rs`, `netops.rs` + `netops/apply.rs`, `wifi/` (`mod`, `profile`), `hotspot.rs`, `bt/` (`mod`, `device`) | adapters (incl. disabled, category, static-DNS), adapter actions (enable/disable, DHCP renew, DNS flush, IP/DNS reset or public DNS, private/public; `--net` elevated helper), WLAN API and XML profiles, mobile hotspot, Bluetooth radios/pairing/audio |
 | `power.rs`, `power_mode.rs`, `disk.rs` | battery, power plan, lid/timeout actions; power mode row; drive info and free space |
 | `security/` (`mod`, `ops`, `wmi`, `defender`, `status`, `cards`, `icons`, `paint`, `rows`), `wu.rs` | Security Center, WMI/Defender CLI, security page cards/painting/rows; Windows Update Agent |
 | `wall/` (`mod`, `link`, `address`, `download`, `image`) | a solid color as the wallpaper and keeping a picture as the wallpaper; the rows for wallpaper sites and a copied link; which addresses may be opened; the download (WinINet); whether the picture is complete |

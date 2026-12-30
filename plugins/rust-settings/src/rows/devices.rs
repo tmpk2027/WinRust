@@ -46,8 +46,10 @@ pub(crate) fn network_rows() -> Vec<Row> {
     for a in adapters {
         let open = EXPANDED.with_borrow(|e| e.as_deref() == Some(a.name.as_str()));
         let details = if open { a.details() } else { vec![] };
+        let actions = if open { netops::rows(&a) } else { vec![] }; // enable/disable, renew, DNS/IP, category
         rows.push(Row::Adapter(a, open));
         rows.extend(details.into_iter().map(|(l, v)| Row::Info(l, v)));
+        rows.extend(actions);
     }
     let radio = data.radio;
     RADIO.set(radio);

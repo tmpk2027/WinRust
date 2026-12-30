@@ -5,7 +5,7 @@
 // radio, connect with a password or 802.1X user name/password, hidden networks, disconnect/forget on right click; mobile hotspot; VPN; proxy), Bluetooth (radio,
 // airplane mode, paired and nearby devices), Apps (installed programs, uninstall), Default apps (WinRust Notepad, WinRust
 // Player, Photo Viewer and the wintools redirects: which file types and programs already open with them, links to Windows'
-// Default apps page), Windows Update (check, install), Personalization, Right-click menu, Security, Shortcuts, About.
+// Default apps page), Windows Update (check, install), Personalization, Right-click menu, Security, Shortcuts, Devices & printers (spooler list, default printer, queue, add printer, Device Manager and other device tools), About.
 // Without `page` (or with a bare ms-settings:, Win+I) it opens the overview (overview.rs). `page` is a name or an ms-settings: address;
 // anything unknown opens the first page. Esc goes back to the overview and closes from it, Up/Down change the page, Ctrl+K searches,
 // Tab goes through what is on the page (keys.rs).
@@ -47,6 +47,7 @@ mod netdata;
 mod overview;
 mod power;
 mod power_mode;
+mod printers;
 mod region;
 mod desk_icons;
 mod window_state;
@@ -352,6 +353,7 @@ mod tests {
         assert_eq!(page_for("ms-settings:windowsupdate"), WU_PAGE);
         assert_eq!(page_for("ms-settings:windowsdefender"), SECURITY_PAGE);
         assert_eq!(page_for("ms-settings:shortcuts"), SHORTCUTS_PAGE);
+        assert_eq!((page_for("ms-settings:printers"), page_for("ms-settings:connecteddevices"), page_for("devices")), (DEVICES_PAGE, DEVICES_PAGE, DEVICES_PAGE));
         assert_eq!(page_for("ms-settings:personalization-background"), WALL_PAGE);
         assert_eq!(page_for("ms-settings:defaultapps"), DEFAULT_APPS_PAGE);
         assert_eq!((page_for("ms-settings:sound"), page_for("ms-settings:personalization-colors")), (1, 8));

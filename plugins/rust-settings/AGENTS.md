@@ -30,6 +30,7 @@ documented Win32 or WinRT calls only: no `reg.exe`, no shell, no strings run as 
 | `backdrop.rs` | the desktop picture, on every display or on one |
 | `live/` (`mod`, `engine`, `grid`, `remove`) | local video wallpapers and Wallpaper Engine Workshop integration (played by `plugins/rs-wallpaper`) |
 | `ext/` (`mod`, `proxy_vpn`, `cleanup`, `night`, `apps`, `app_sizes`), `menu.rs` | proxy, VPN, disk cleanup, night light, installed apps and sizes; right-click menu extensions |
+| `printers.rs` | Devices & printers page: spooler printer list, default printer, queue/properties/preferences and add-printer via printui, device tools (wintools when installed), input-device and more-system entries into Windows Settings |
 
 A frame draws its shapes first and all its texts in one pass at the end (`Ink`): every Direct2D pass copies the whole window, so
 do not call `text()` per row. Values of the rows on screen are cached between frames; `stale()` drops them after every message

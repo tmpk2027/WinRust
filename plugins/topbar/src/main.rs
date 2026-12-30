@@ -189,13 +189,14 @@ use windows_sys::Win32::{
 
 /// Right click on Start: the Win+X menu (Explorer's own is gone with the bar).
 /// Win+X: (label in ru/en/ja/pt/zh, target); "!" targets are actions of ours, the rest goes through `open`.
-const WINX_TOOLS: [(&str, &str, &str, &str, &str, &str); 16] = [
+const WINX_TOOLS: [(&str, &str, &str, &str, &str, &str); 17] = [
     ("Центр мобильности", "Mobility Center", "モビリティ センター", "Central de Mobilidade", "移动中心", "mblctr.exe"),
     ("Приложения и возможности", "Apps and Features", "アプリと機能", "Aplicativos e Recursos", "应用和功能", "ms-settings:appsfeatures"),
     ("Электропитание", "Power Options", "電源オプション", "Opções de Energia", "电源选项", "powercfg.cpl"),
     ("Просмотр событий", "Event Viewer", "イベント ビューアー", "Visualizador de Eventos", "事件查看器", "eventvwr.msc"),
     ("Система", "System", "システム", "Sistema", "系统", "ms-settings:about"),
     ("Диспетчер устройств", "Device Manager", "デバイス マネージャー", "Gerenciador de Dispositivos", "设备管理器", "devmgmt.msc"),
+    ("Устройства и принтеры", "Devices and Printers", "デバイスとプリンター", "Dispositivos e Impressoras", "设备和打印机", "ms-settings:printers"),
     ("Сетевые подключения", "Network Connections", "ネットワーク接続", "Conexões de Rede", "网络连接", "ms-settings:network"),
     ("Управление дисками", "Disk Management", "ディスクの管理", "Gerenciamento de Disco", "磁盘管理", "diskmgmt.msc"),
     ("Управление компьютером", "Computer Management", "コンピューターの管理", "Gerenciamento do Computador", "计算机管理", "compmgmt.msc"),
@@ -216,7 +217,7 @@ const WINX_POWER: [(&str, &str, &str, &str, &str, &str); 5] = [
 ];
 /// The letters of each Win+X item in order, Windows' own (#321): Win+X, U, U shuts down; U, R restarts. The test below
 /// keeps them on their items: one item added on top once shifted them all, and U, U hibernated.
-const WINX_KEYS: [&str; 21] = ["b", "f", "o", "v", "y", "m", "w", "k", "g", "i", "t", "n", "e", "r", "d", "", "", "us", "uh", "ur", "uu"];
+const WINX_KEYS: [&str; 22] = ["b", "f", "o", "v", "y", "m", "p", "w", "k", "g", "i", "t", "n", "e", "r", "d", "", "", "us", "uh", "ur", "uu"];
 
 fn main() {
     winrust_common::crash::log_panics("topbar");

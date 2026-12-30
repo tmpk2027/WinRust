@@ -160,6 +160,7 @@ pub(crate) fn dynamic(page: usize, apps: &mut Option<Vec<ext::App>>) -> Option<V
         MENU_PAGE => Some(menu_rows()),
         SECURITY_PAGE => Some(security::rows()),
         SHORTCUTS_PAGE => Some(shortcuts_rows()),
+        DEVICES_PAGE => Some(printers::rows()),
         _ => None,
     }
 }

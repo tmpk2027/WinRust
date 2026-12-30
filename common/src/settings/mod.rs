@@ -114,6 +114,7 @@ fn own_page(uri: &str) -> Option<Own> {
         "ms-settings:windowsupdate" => Some(Own::Page("update")),
         "ms-settings:about" => Some(Own::Page("about")),
         "ms-settings:shortcuts" | "ms-settings:keyboardshortcuts" => Some(Own::Page("shortcuts")),
+        "ms-settings:printers" | "ms-settings:devices" | "ms-settings:connecteddevices" => Some(Own::Page("devices")),
         _ => None,
     }
 }
@@ -152,6 +153,7 @@ pub fn native_uri(page: &str) -> &'static str {
         "apps" => "ms-settings:appsfeatures",
         "update" => "ms-settings:windowsupdate",
         "personalization" => "ms-settings:personalization",
+        "devices" => "ms-settings:printers",
         "about" => "ms-settings:about",
         _ => "ms-settings:",
     }
@@ -282,13 +284,15 @@ mod tests {
         assert_eq!(own_page("ms-settings:network-mobilehotspot"), Some(Own::Page("network")));
         assert_eq!(own_page("ms-settings:windowsupdate"), Some(Own::Page("update")));
         assert_eq!(own_page("ms-settings:shortcuts"), Some(Own::Page("shortcuts")));
+        assert_eq!(own_page("ms-settings:printers"), Some(Own::Page("devices")));
+        assert_eq!(own_page("ms-settings:connecteddevices"), Some(Own::Page("devices")));
         assert_eq!(own_page("ms-settings:easeofaccess"), None);
         assert_eq!(own_page("ms-settings:sound; calc"), None);
     }
 
     #[test]
     fn every_own_page_has_a_windows_address_that_comes_back_to_it() {
-        for page in ["display", "sound", "power", "network", "bluetooth", "apps", "update", "personalization", "about"] {
+        for page in ["display", "sound", "power", "network", "bluetooth", "apps", "update", "personalization", "devices", "about"] {
             assert_eq!(own_page(super::native_uri(page)), Some(Own::Page(page)), "{page}");
         }
         assert_eq!(super::native_uri("nope"), "ms-settings:");

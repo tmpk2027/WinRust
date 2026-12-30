@@ -195,6 +195,10 @@ pub(crate) enum Cmd {
     AddExclusion,
     /// Removes a Defender path exclusion after a second click.
     RemoveExclusion(String),
+    /// A printer (a click makes it the default), its queue / properties / preferences, the add-printer wizard,
+    /// a device tool by key (printers::open_tool), and Windows Settings > Printers for the rest.
+    Printer(String), PrinterQueue(String), PrinterProps(String), PrinterPrefs(String), AddPrinter,
+    SysTool(&'static str), NativeSettings(&'static str),
 }
 pub(crate) struct Page {
     pub(crate) title: String,

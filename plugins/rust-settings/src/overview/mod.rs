@@ -17,7 +17,7 @@ const TOP: i32 = HEAD + 20;
 const GAP: i32 = 14;
 const PAD: i32 = 16;
 /// The tiles of the last card: the pages they open.
-const TILES: [usize; 4] = [SECURITY_PAGE, APPS_PAGE, MENU_PAGE, SHORTCUTS_PAGE];
+const TILES: [usize; 5] = [SECURITY_PAGE, APPS_PAGE, DEVICES_PAGE, MENU_PAGE, SHORTCUTS_PAGE];
 
 /// A clickable thing of the overview.
 #[derive(Clone, Copy, PartialEq, Debug)]

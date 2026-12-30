@@ -52,7 +52,7 @@ pub(super) fn layout(w: i32, rates: usize, bright: bool) -> Layout {
     // Security & settings
     let y = y + 86 + GAP;
     let cols = if w >= 600 { 4 } else { 2 };
-    let lines = TILES.len() as i32 / cols;
+    let lines = (TILES.len() as i32 + cols - 1) / cols;
     cards.push(at(0, y, w, 44 + lines * 58));
     let tw = (iw - 10 * (cols - 1)) / cols;
     for k in 0..TILES.len() as i32 {

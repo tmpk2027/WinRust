@@ -194,6 +194,20 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                             say(t!("Мастер передачи файлов Bluetooth (fsquirt.exe) не найден", "The Bluetooth file transfer wizard (fsquirt.exe) was not found", ja: "Bluetooth ファイル転送ウィザード (fsquirt.exe) が見つかりません", pt: "O assistente de transferência de arquivos Bluetooth (fsquirt.exe) não foi encontrado", zh: "找不到蓝牙文件传输向导（fsquirt.exe）", es: "No se encontró el asistente de transferencia de archivos Bluetooth (fsquirt.exe)", de: "Der Bluetooth-Dateiübertragungs-Assistent (fsquirt.exe) wurde nicht gefunden", fr: "L’assistant de transfert de fichiers Bluetooth (fsquirt.exe) est introuvable", tr: "Bluetooth dosya aktarım sihirbazı (fsquirt.exe) bulunamadı", tw: "找不到藍牙檔案傳輸精靈（fsquirt.exe）", uk: "Майстер передавання файлів Bluetooth (fsquirt.exe) не знайдено").into());
                         }
                     }
+                    Cmd::Printer(name) => {
+                        if printers::set_default(&name) {
+                            printers::forget();
+                            say(tf!("Принтер по умолчанию: {}", "Default printer: {}", zh: "默认打印机：{}", tw: "預設印表機：{}", uk: "Принтер за замовчуванням: {}", es: "Impresora predeterminada: {}", de: "Standarddrucker: {}", fr: "Imprimante par défaut : {}", tr: "Varsayılan yazıcı: {}", name));
+                        } else {
+                            say(tf!("Не удалось сделать «{}» принтером по умолчанию", "Could not make \"{}\" the default printer", zh: "无法把“{}”设为默认打印机", tw: "無法把「{}」設為預設印表機", uk: "Не вдалося зробити «{}» принтером за замовчуванням", name));
+                        }
+                    }
+                    Cmd::PrinterQueue(name) => { if !printers::printui("/o", Some(&name)) { say(t!("Не удалось открыть очередь печати", "Could not open the print queue", zh: "无法打开打印队列", tw: "無法開啟列印佇列", uk: "Не вдалося відкрити чергу друку").into()); } }
+                    Cmd::PrinterProps(name) => { if !printers::printui("/p", Some(&name)) { say(t!("Не удалось открыть свойства принтера", "Could not open printer properties", zh: "无法打开打印机属性", tw: "無法開啟印表機內容", uk: "Не вдалося відкрити властивості принтера").into()); } }
+                    Cmd::PrinterPrefs(name) => { if !printers::printui("/e", Some(&name)) { say(t!("Не удалось открыть настройки печати", "Could not open printing preferences", zh: "无法打开打印首选项", tw: "無法開啟列印喜好設定", uk: "Не вдалося відкрити параметри друку").into()); } }
+                    Cmd::AddPrinter => { if !printers::printui("/il", None) { say(t!("Не удалось открыть мастер добавления принтера", "Could not open the add-printer wizard", zh: "无法打开添加打印机向导", tw: "無法開啟新增印表機精靈", uk: "Не вдалося відкрити майстер додавання принтера").into()); } }
+                    Cmd::SysTool(key) => { if !printers::open_tool(key) { say(tf!("Не удалось открыть «{}»", "Could not open \"{}\"", zh: "无法打开“{}”", tw: "無法開啟「{}」", uk: "Не вдалося відкрити «{}»", label)); } }
+                    Cmd::NativeSettings(uri) => winrust_common::settings::open_native(uri),
                     Cmd::RegionSystem => region::open_system(),
                     Cmd::Check => {
                         wu::check(ping);

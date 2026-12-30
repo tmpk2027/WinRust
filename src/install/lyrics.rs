@@ -69,6 +69,6 @@ mod tests {
     #[test]
     fn the_mod_starts_the_program_where_the_bar_is_installed() {
         let text = include_str!("../../mods/rusty-lyrics.txt");
-        assert!(text.contains("\nstartup Rusty lyrics = \"%ProgramFiles%\\topbar\\rusty-lyrics.exe\"\n"));
+        assert!(text.contains("\nstartup Rusty lyrics = \"%LOCALAPPDATA%\\Programs\\topbar\\rusty-lyrics.exe\"\n"));
     }
 }

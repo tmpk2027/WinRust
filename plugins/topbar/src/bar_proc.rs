@@ -226,8 +226,8 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             place(hwnd);
         }
         WM_DISPLAYCHANGE => {
-            fly::close_now();
-            liquid::refresh(hwnd);
+            wake_settle(); fly::close_now(); // display back: decorative work waits, the pointer goes first
+            SetTimer(hwnd, 43, 700, None); // glass re-capture deferred/coalesced, not per display change
             reset_drift_gate();
             DISPLAY_AT.set(now_ms());
             barmon::apply(); // the chosen monitor may have come, gone or moved
@@ -247,7 +247,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         WM_SETTINGCHANGE if wp == SPI_SETWORKAREA as usize => {
             if work_area_drifted() && may_fix_drift() { fix_work_area_drift(hwnd); }
         }
-        WM_WTSSESSION_CHANGE => session_changed(hwnd, wp as u32),
+        WM_WTSSESSION_CHANGE => session_changed(hwnd, wp as u32), WM_POWERBROADCAST => { power_broadcast(hwnd, wp, lp); }
         WM_DESTROY => {
             tiler::close(); dim::shutdown(hwnd); // the tiled windows go back where they were
             lang::stop();

@@ -201,7 +201,7 @@ mod fit;
 mod unlock;
 
 use fit::fit_maximized;
-pub(crate) use unlock::{UNLOCK_TIMER, listen_unlock, session_changed, unlock_look};
+pub(crate) use unlock::{UNLOCK_TIMER, display_on, listen_unlock, power_broadcast, session_changed, settling, unlock_look, wake_settle};
 pub(crate) use fit::{clamp_rect, fit_normal, fit_restored, keep_maximized_clear_of_bar, workspace};
 #[cfg(test)]
 pub(crate) use fit::{frame_overhang, maximized_rect, trim_reserved_edges};

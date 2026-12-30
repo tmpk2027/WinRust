@@ -22,7 +22,7 @@ thread_local! {
     pub(crate) static FLASH_AT: Cell<u64> = const { Cell::new(0) }; // when the last app asked for attention
 }
 
-pub(crate) const META_TTL: u64 = 4000;
+pub(crate) fn meta_ttl(w: usize) -> u64 { 30_000 + (w as u64 % 30) * 1000 } // icon trust, staggered: a flat 4 s re-read every icon in one refresh (idle hitch)
 
 // ---------- layout / hit-testing ----------
 

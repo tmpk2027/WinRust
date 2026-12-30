@@ -33,15 +33,26 @@ pub unsafe fn next(h: HWND, id: usize) {
     }
 }
 
+/// How long to wait before the next frame when there is no composition to wait for. A fixed 4 ms
+/// here meant every running animation repainted ~250 times a second all the while the display
+/// was off, so the machine (and the pointer, once the display came back) stayed busy with work
+/// nobody could see. Back off to a calm 20 fps instead; a real composed frame resets it.
+fn idle_backoff(prev_ms: u64, composed: bool) -> u64 {
+    if composed { 4 } else { (prev_ms * 2).clamp(4, 50) }
+}
+
 fn pace() {
+    let mut backoff_ms = 4;
     loop {
         let q = WAITING.lock().unwrap_or_else(|e| e.into_inner());
         drop(WAKE.wait_while(q, |q| q.is_empty()));
         let t = Instant::now();
         // no composition to wait for (display off, remote session): it returns at once, do not spin
-        if unsafe { DwmFlush() } < 0 || t.elapsed() < Duration::from_millis(1) {
-            std::thread::sleep(Duration::from_millis(4));
+        let composed = unsafe { DwmFlush() } >= 0 && t.elapsed() >= Duration::from_millis(1);
+        if !composed {
+            std::thread::sleep(Duration::from_millis(backoff_ms));
         }
+        backoff_ms = idle_backoff(backoff_ms, composed);
         let due = std::mem::take(&mut *WAITING.lock().unwrap_or_else(|e| e.into_inner()));
         for (h, id) in due {
             unsafe { PostMessageW(h as HWND, WM_TIMER, id, 0) };
@@ -53,6 +64,16 @@ fn pace() {
 mod tests {
     use super::*;
     use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, HWND_MESSAGE, MSG, PM_REMOVE, PeekMessageW};
+
+    #[test]
+    fn no_composition_backs_off_instead_of_spinning() {
+        let mut ms = 4;
+        for want in [8, 16, 32, 50, 50] {
+            ms = idle_backoff(ms, false);
+            assert_eq!(ms, want);
+        }
+        assert_eq!(idle_backoff(ms, true), 4, "the display is back: full frame rate again");
+    }
 
     #[test]
     fn next_posts_one_timer_message() {

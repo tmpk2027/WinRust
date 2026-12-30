@@ -81,7 +81,8 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             WM_SETTINGCHANGE | WM_DISPLAYCHANGE if desk() => {
                 desk::work_area_changed();
                 if m == WM_DISPLAYCHANGE {
-                    reload_wall(); // monitors came, went or changed resolution: each one gets its picture again
+                    // wallpaper reload deferred/coalesced (timer 12): decoding it per display change stutters the pointer after wake
+                    SetTimer(h, 12, 700, None);
                     let (vx, vy, vw, vh) = virt();
                     SetWindowPos(h, HWND_BOTTOM, vx, vy, vw, vh, SWP_NOACTIVATE); // WM_SIZE lays out
                     desk_alpha::invalidate_wallpaper(ST.with_borrow(|st| st.list));
@@ -382,7 +383,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 0
             }
             desk::SPAWN_WORKERW if desk() => { desk::spawn_workerw(h); 0 }
-            WM_TIMER if desk() && wp == 9 => { KillTimer(h, 9); desk::check_live(h, ST.with_borrow(|st| st.list)); 0 }
+            WM_TIMER if desk() && wp == 9 => { KillTimer(h, 9); desk::check_live(h, ST.with_borrow(|st| st.list)); 0 } WM_TIMER if desk() && wp == 12 => { KillTimer(h, 12); reload_wall(); desk_alpha::invalidate_wallpaper(ST.with_borrow(|st| st.list)); InvalidateRect(h, ptr::null(), 1); 0 }
             WM_TIMER if desk() && wp == classic::TIMER => {
                 if !classic::tick() {
                     KillTimer(h, classic::TIMER);

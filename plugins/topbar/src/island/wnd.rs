@@ -168,6 +168,15 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 }
                 WATCH_MS
             };
+            // display off: nothing to watch at frame rate; just after wake the equalizer and the
+            // spring wait out the settle (hover and an asking card stay at full rate: input first)
+            let ms = if !crate::display_on() {
+                1000
+            } else if crate::settling() && !hover && !asking {
+                ms.max(50)
+            } else {
+                ms
+            };
             // the media is read on time whatever moves: the equalizer's 50 ms ticks used to skip the poll for good
             if (on() || hud_on()) && ST.with_borrow(|s| t.saturating_sub(s.last_poll) >= if s.hover || s.pinned { POLL_MS } else { POLL_REST_MS }) {
                 ST.with_borrow_mut(|s| s.last_poll = t);

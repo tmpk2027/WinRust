@@ -44,7 +44,7 @@ pub(super) unsafe fn islands(dc: HDC, l: &Layout, w: i32, h: i32) {
 /// Whether the rim light should be moving now: Colour glow, horizontal bar, animations on, bar shown
 /// and no fullscreen app in front. Otherwise the rim is a still coloured line and no timer runs.
 pub(crate) unsafe fn flowing(hwnd: HWND) -> bool {
-    glow_style() && !vert() && winrust_common::motion::enabled() && IsWindowVisible(hwnd) != 0 && !FULLSCREEN.load(Relaxed)
+    glow_style() && !vert() && winrust_common::motion::enabled() && IsWindowVisible(hwnd) != 0 && !FULLSCREEN.load(Relaxed) && crate::display_on() && !crate::settling()
 }
 
 /// The card's rim: a faint iridescent line all round, plus (while flowing) a brighter head with a fading

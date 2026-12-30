@@ -152,6 +152,16 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             repaint_if_changed(hwnd, false);
         }
         _ => {
+            // Long idle / sleep / timer throttling: the first tick back must be light, or the
+            // safety nets below all land on the user's first mouse move. Decorative work also
+            // waits out the settle; the heavy nets run on their next (staggered) tick instead.
+            thread_local!(static LAST_TICK: Cell<u64> = const { Cell::new(0) });
+            let now = now_ms();
+            let prev = LAST_TICK.replace(now);
+            let idle_gap = prev != 0 && now.saturating_sub(prev) > 3000;
+            if idle_gap {
+                wake_settle();
+            }
             hotcorner::sync(hwnd); // a corner switched on or off (here or in rust-settings) starts or stops its poll
             second::follow_hidden(); // a display taken off or put back on the list in rust-settings
             outside_click::sweep(); // expire a swallowed outside-click whose button-up was lost
@@ -172,10 +182,10 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
                 invalidate_widgets(BAR.load(Relaxed) as HWND); // this tick may run on another window
                 second::invalidate_widgets();
             }
-            if TICK.get().is_multiple_of(5) {
-                refresh_windows(); // safety net for a window event the hook did not report
+            if !idle_gap && TICK.get() % 5 == 2 {
+                refresh_windows(); // safety net for a window event the hook did not report (staggered off the other nets)
             }
-            if TICK.get().is_multiple_of(30) {
+            if !idle_gap && TICK.get() % 30 == 17 {
                 i18n::shortcuts::reload(); crate::assist::sync(); // a safety net for a missed broadcast, kept off the hook thread
                 quiet::reload(); // the same
             }

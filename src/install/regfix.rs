@@ -25,6 +25,39 @@ pub(crate) fn access_denied(e: &str) -> bool {
         .iter().any(|s| e.contains(s))
 }
 
+/// The `reg query` that checks whether a `reg delete` target is still there; None for
+/// anything that is not a delete of a named key (so adds/queries keep their errors).
+fn reg_delete_query(args: &[&str]) -> Option<Vec<String>> {
+    if !args.first().is_some_and(|a| a.eq_ignore_ascii_case("delete")) {
+        return None;
+    }
+    let key = args.get(1)?;
+    let mut q = vec!["query".to_string(), key.to_string()];
+    if let Some(i) = args.iter().position(|a| a.eq_ignore_ascii_case("/v")) {
+        q.push("/v".to_string());
+        q.push(args.get(i + 1)?.to_string());
+    } else if args.iter().any(|a| a.eq_ignore_ascii_case("/ve")) {
+        q.push("/ve".to_string());
+    }
+    Some(q)
+}
+
+/// True when a failed `reg delete` actually finished the job: the key/value is already
+/// gone (never written, or removed by an earlier step), so reg.exe's "unable to find the
+/// specified registry key or value" must not stop the install/update. Checked by querying
+/// the target instead of matching that message, which Windows prints in its own language.
+/// A target that still exists, cannot be read (access denied), or whose check timed out
+/// is not "gone": the caller keeps the original error.
+pub(crate) fn reg_delete_gone(args: &[&str]) -> bool {
+    let Some(q) = reg_delete_query(args) else { return false };
+    let refs: Vec<&str> = q.iter().map(String::as_str).collect();
+    match super::out("reg", &refs) {
+        Ok(_) => false,
+        Err(e) => !access_denied(&e)
+            && !["did not answer", "не ответил", "没反应", "沒反應"].iter().any(|s| e.contains(s)),
+    }
+}
+
 fn enable_privileges() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
@@ -198,13 +231,22 @@ pub(crate) fn delete_key_hklm(key: &str) -> Result<(), String> {
             delete_key_hklm(&format!(r"{key}\{kid}"))?;
         }
     }
-    let h = if parent.is_empty() { HKEY_LOCAL_MACHINE } else { open_hklm(&parent, KEY_SET_VALUE).map_err(|c| err(key, &leaf, c))? };
+    // a missing parent means the key itself is already gone: that is success, not a failure
+    let h = if parent.is_empty() {
+        HKEY_LOCAL_MACHINE
+    } else {
+        match open_hklm(&parent, KEY_SET_VALUE) {
+            Ok(h) => h,
+            Err(ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND) => return Ok(()),
+            Err(c) => return Err(err(key, &leaf, c)),
+        }
+    };
     let w = i18n::utf16::wide(&leaf);
     let code = unsafe { RegDeleteKeyExW(h, w.as_ptr(), KEY_WOW64_64KEY, 0) };
     if !parent.is_empty() {
         unsafe { RegCloseKey(h) };
     }
-    if code == 0 || code == ERROR_FILE_NOT_FOUND {
+    if code == 0 || code == ERROR_FILE_NOT_FOUND || code == ERROR_PATH_NOT_FOUND {
         Ok(())
     } else {
         Err(err(key, &leaf, code))

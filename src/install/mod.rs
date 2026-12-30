@@ -30,6 +30,13 @@ pub(crate) fn out(prog: &str, args: &[&str]) -> Result<String, String> {
 pub(crate) fn run(prog: &str, args: &[&str]) -> Result<(), String> {
     match out(prog, args) {
         Ok(_) => Ok(()),
+        // Deleting a registry key/value that is already gone is done, not a failure: reg.exe
+        // exits non-zero ("unable to find the specified registry key or value"), which used
+        // to stop a whole update over an old state key that was never written. Verified by
+        // querying the target, so it holds in every Windows language; a target that still
+        // exists (or cannot be read) keeps the original error. Covers every reg delete in
+        // the installer: explorer state, folder bindings, taskmgr/wintools IFEO, clean sweep.
+        Err(_) if prog == "reg" && reg_delete_gone(args) => Ok(()),
         // Some PCs refuse even an elevated admin on the Winlogon/IFEO keys (os error 5) while
         // the same package installs fine elsewhere: retry once (an antivirus scan lets go),
         // then redo an HKLM reg add/delete natively past the hardened ACL (see regfix.rs).
@@ -37,7 +44,11 @@ pub(crate) fn run(prog: &str, args: &[&str]) -> Result<(), String> {
             std::thread::sleep(std::time::Duration::from_millis(400));
             match out(prog, args) {
                 Ok(_) => Ok(()),
-                Err(e2) => reg_fallback(args).unwrap_or(Err(e2)),
+                Err(_) if reg_delete_gone(args) => Ok(()),
+                Err(e2) => match reg_fallback(args) {
+                    Some(Err(_)) if reg_delete_gone(args) => Ok(()),
+                    other => other.unwrap_or(Err(e2)),
+                },
             }
         }
         Err(e) => Err(e),

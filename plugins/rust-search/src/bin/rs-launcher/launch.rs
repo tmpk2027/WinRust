@@ -9,7 +9,7 @@ pub(crate) unsafe fn open(h: HWND, reveal: bool) {
     AllowSetForegroundWindow(u32::MAX); // while we are still in front: what opens may come to the front (#272)
     hide(h);
     if let Some((.., act)) = quick::split(&p) {
-        return quick_act(h, act);
+        return quick_act(h, act, reveal);
     }
     if !reveal && let Some(name) = winrust_common::apps::usage_name(&p, winrust_common::apps::name_of) {
         // an app started from here counts like one started from Start: both rank by it

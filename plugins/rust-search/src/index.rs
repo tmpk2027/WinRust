@@ -236,7 +236,7 @@ impl Index {
             jobs.extend(self.links.chunks(chunk).enumerate().map(|(ci, c)| {
                 s.spawn(move || c.iter().enumerate().filter_map(|(i, l)| f(LINKS + (ci * chunk + i) as u32, self.name(&{ l.name }))).collect())
             }));
-            jobs.into_iter().flat_map(|j| j.join().unwrap()).collect()
+            jobs.into_iter().flat_map(|j| j.join().unwrap_or_default()).collect() // a panicked scan chunk loses its rows, never the service
         })
     }
 
@@ -246,7 +246,12 @@ impl Index {
         for e in self.ents.iter_mut().filter(|e| e.len > 0).chain(self.links.iter_mut().map(|l| &mut l.name)) {
             let s = e.off as usize;
             let off = u32::try_from(arena.len()).expect("live arena fits in u32");
-            arena.extend_from_slice(&self.arena[s..s + e.len as usize]);
+            // a corrupt slot must not crash the service: keep the name empty instead of slicing blind
+            if let Some(name) = self.arena.get(s..s + e.len as usize) {
+                arena.extend_from_slice(name);
+            } else {
+                e.len = 0;
+            }
             e.off = off;
         }
         self.arena = arena;

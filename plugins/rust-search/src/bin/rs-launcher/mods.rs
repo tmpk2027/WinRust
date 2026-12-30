@@ -135,7 +135,7 @@ pub(crate) unsafe fn run_mod_cmd(cmd: &str) {
 }
 
 /// What Enter does on an instant row (quick.rs).
-pub(crate) unsafe fn quick_act(h: HWND, act: &str) {
+pub(crate) unsafe fn quick_act(h: HWND, act: &str, reveal: bool) {
     if let Some((add, checked, file)) = quick::store_act(act) {
         let file = file.to_string();
         if add {
@@ -160,7 +160,11 @@ pub(crate) unsafe fn quick_act(h: HWND, act: &str) {
         }
         return;
     }
-    if let Some(text) = act.strip_prefix("copy:") {
+    if let Some(path) = act.strip_prefix("file:") {
+        // a content hit: Enter opens it, Ctrl+Enter shows it in its folder, like a name result
+        recent::remember(path);
+        if reveal { winrust_common::reveal(path); } else { open_path(path.to_string()); }
+    } else if let Some(text) = act.strip_prefix("copy:") {
         let equation = if GetKeyState(VK_SHIFT as i32) < 0 {
             let q = st(|s| String::from_utf16_lossy(&s.text));
             quick::expression(&q).filter(|_| quick::calc(&q).is_some()).map(|(e, _)| format!("{e}={text}"))

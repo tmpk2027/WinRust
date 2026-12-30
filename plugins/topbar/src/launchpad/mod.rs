@@ -23,6 +23,7 @@ thread_local! {
     static SIZE: Cell<(i32, i32)> = const { Cell::new((0, 0)) }; // client size, unscaled px
     static OPEN_AT: Cell<u64> = const { Cell::new(0) }; // for the opening fade
     static TICKS: Cell<u32> = const { Cell::new(0) };
+    static DEACT_PENDING: Cell<bool> = const { Cell::new(false) }; // lost activation inside the open grace: re-check, do not flash-close
 }
 
 /// Open the grid, or close it if it is open (the shortcut, the settings row).
@@ -90,6 +91,7 @@ unsafe fn show() {
     let scale = display_scale().max(0.5);
     SIZE.set((((r.right - r.left) as f32 / scale) as i32, ((r.bottom - r.top) as f32 / scale) as i32));
     OPEN_AT.set(now_ms());
+    DEACT_PENDING.set(false);
     let fade = winrust_common::motion::enabled();
     SetLayeredWindowAttributes(hw, 0, if fade { 0 } else { 255 }, LWA_ALPHA);
     SetWindowPos(hw, HWND_TOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_SHOWWINDOW);
@@ -139,7 +141,18 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
         WM_MOUSEMOVE => on_move(hw, lp),
         WM_LBUTTONDOWN => on_click(hw, lp),
         WM_MOUSEWHEEL => on_wheel(hw, wp),
-        WM_ACTIVATE if wp & 0xFFFF == 0 => close(), // WA_INACTIVE: clicked away
+        WM_ACTIVATE if wp & 0xFFFF == 0 => {
+            // WA_INACTIVE: clicked away — unless the grid only just opened and the foreground is
+            // still settling (the shortcut / bar click that opened it): reclaim and let the timer
+            // close it after the grace if it is still not in front, instead of flashing shut
+            if now_ms().saturating_sub(OPEN_AT.get()) < 1200 {
+                DEACT_PENDING.set(true);
+                force_fg(hw);
+                SetFocus(hw);
+            } else {
+                close();
+            }
+        }
         WM_DESTROY => HW.set(null_mut()),
         _ => return DefWindowProcW(hw, msg, wp, lp),
     }
@@ -151,6 +164,13 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
 /// Windows animations off there is no fade and no flow; the timer then only waits for icons
 /// and stops once they are in.
 unsafe fn on_timer(hw: HWND) {
+    if DEACT_PENDING.get() && now_ms().saturating_sub(OPEN_AT.get()) >= 1200 {
+        DEACT_PENDING.set(false);
+        if GetForegroundWindow() != hw {
+            close();
+            return;
+        }
+    }
     let ticks = TICKS.get() + 1;
     TICKS.set(ticks);
     let motion = winrust_common::motion::enabled();

@@ -1,4 +1,5 @@
-//! Search inside files without an index: `text:<phrase> [*.ext ...] [C:\folder]`. The rust-search service names the
+//! Search inside files (AnyTXT-style, own code): `text:<words> [*.ext ...] [C:\folder]`, words are ANDed,
+//! `"a phrase"` is exact, `a|b` is OR, `!word`/`-word` excludes. The rust-search service names the
 //! candidate files from its MFT index; this process reads them itself, with the user's own rights (the service runs as
 //! SYSTEM and must never read a file on a user's behalf).
 mod cache;
@@ -23,18 +24,49 @@ const LIMIT: usize = 100;
 const MAX_SIZE: u64 = 16 << 20;
 // OFFLINE | RECALL_ON_OPEN | RECALL_ON_DATA_ACCESS: reading a cloud placeholder would download it
 const IN_CLOUD: u32 = 0x1000 | 0x40000 | 0x400000;
-const EXTS: &str = "txt,md,log,csv,tsv,json,xml,yaml,yml,toml,ini,cfg,conf,env,html,htm,css,scss,js,mjs,ts,jsx,tsx,vue,svelte,rs,c,h,cpp,hpp,cc,cs,java,kt,py,go,rb,php,swift,lua,sql,sh,ps1,psm1,bat,cmd,reg,rhai,tex,srt,gradle,properties,pdf,doc,docx,xls,xlsx,ppt,pptx";
+const EXTS: &str = "txt,text,md,rst,org,adoc,wiki,log,csv,tsv,json,jsonc,xml,yaml,yml,toml,ini,cfg,conf,env,html,htm,mht,eml,rtf,css,scss,less,js,mjs,cjs,ts,jsx,tsx,vue,svelte,rs,c,h,cpp,hpp,cc,cs,csproj,sln,java,kt,kts,py,go,rb,php,swift,lua,sql,sh,bash,zsh,ps1,psm1,bat,cmd,reg,rhai,tex,srt,ass,vtt,gradle,properties,diff,patch,ipynb,r,jl,dart,ex,exs,erl,hs,clj,scala,groovy,pl,pm,lock,pdf,doc,docx,xls,xlsx,ppt,pptx";
 
 #[derive(Debug, PartialEq)]
 pub struct Query {
-    pub phrase: String, // lowercase
-    pub exts: String,   // lowercase, comma separated
+    pub phrase: String, // lowercase, as typed (for display / the snippet anchor)
+    pub groups: Vec<Vec<String>>, // each group: one alternative must be in the text (AND of ORs)
+    pub nots: Vec<String>,        // none of these may be in the text
+    pub exts: String,             // lowercase, comma separated
     pub folder: Option<String>,
 }
 
-/// None: not a content search, or no phrase yet. A folder (`C:\...`) takes the rest of the line, so it may hold spaces.
+/// One content hit: the file and the text around the first match (AnyTXT-style preview line).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Hit {
+    pub path: String,
+    pub snippet: String,
+}
+
+/// Prefixes that mean "search inside files": the original `text:` plus the names people type from
+/// AnyTXT / Everything habits. `all:`/`both:` are the launcher's unified mode, parsed there.
+pub fn strip_prefix(q: &str) -> Option<&str> {
+    let t = q.trim_start();
+    ["text:", "content:", "full:", "\u{5168}\u{6587}:", "anytxt:"].iter().find_map(|p| {
+        t.get(..p.len()).filter(|h| h.eq_ignore_ascii_case(p)).map(|_| &t[p.len()..])
+    })
+}
+
+pub fn is_content_query(q: &str) -> bool {
+    strip_prefix(q).is_some()
+}
+
+/// None: not a content search, or no words yet. A folder (`C:\...`) takes the rest of the line, so it may hold spaces.
 pub fn parse(q: &str) -> Option<Query> {
-    let mut rest = q.trim().strip_prefix(PREFIX)?.trim();
+    parse_body(strip_prefix(q)?)
+}
+
+/// The same grammar without a prefix: the unified (filename + content) mode hands its words here.
+pub fn parse_plain(q: &str) -> Option<Query> {
+    parse_body(q)
+}
+
+fn parse_body(body: &str) -> Option<Query> {
+    let mut rest = body.trim();
     let mut folder = None;
     if let Some(i) = rest.match_indices(":\\").map(|(i, _)| i).find_map(|i| {
         let start = i.checked_sub(1)?;
@@ -48,7 +80,72 @@ pub fn parse(q: &str) -> Option<Query> {
         exts.push(e.to_lowercase());
         rest = rest[..rest.len() - e.len() - 2].trim_end();
     }
-    (!rest.is_empty()).then(|| Query { phrase: rest.to_lowercase(), exts: if exts.is_empty() { EXTS.into() } else { exts.join(",") }, folder })
+    let (groups, nots) = terms(rest);
+    (!groups.is_empty()).then(|| Query {
+        phrase: rest.to_lowercase(),
+        groups,
+        nots,
+        exts: if exts.is_empty() { EXTS.into() } else { exts.join(",") },
+        folder,
+    })
+}
+
+/// Words of a content query: whitespace ANDs, `a|b` ORs, `!x`/`-x` excludes, `"two words"` is one exact phrase.
+/// An unterminated quote takes the rest of the line as the phrase instead of failing the whole search.
+fn terms(rest: &str) -> (Vec<Vec<String>>, Vec<String>) {
+    let (mut groups, mut nots) = (Vec::new(), Vec::new());
+    let mut chars = rest.chars().peekable();
+    while let Some(&c) = chars.peek() {
+        if c.is_whitespace() {
+            chars.next();
+            continue;
+        }
+        let neg = matches!(c, '!' | '-') && chars.clone().nth(1).is_some_and(|n| !n.is_whitespace());
+        if neg {
+            chars.next();
+        }
+        let word: String = if chars.peek() == Some(&'"') {
+            chars.next();
+            chars.by_ref().take_while(|&c| c != '"').collect()
+        } else {
+            chars.by_ref().take_while(|c| !c.is_whitespace()).collect()
+        };
+        let word = word.trim().to_lowercase();
+        if word.is_empty() {
+            continue;
+        }
+        if neg {
+            nots.extend(word.split('|').filter(|a| !a.is_empty()).map(str::to_string));
+        } else {
+            let alts: Vec<String> = word.split('|').filter(|a| !a.is_empty()).map(str::to_string).collect();
+            if !alts.is_empty() {
+                groups.push(alts);
+            }
+        }
+    }
+    (groups, nots)
+}
+
+/// Whether lowercased `text` satisfies every group and no exclusion.
+pub fn matches(text: &str, q: &Query) -> bool {
+    q.groups.iter().all(|g| g.iter().any(|a| text.contains(a.as_str())))
+        && q.nots.iter().all(|n| !text.contains(n.as_str()))
+}
+
+/// The text around the first hit, one line, for the result row's preview. Char-boundary safe on any script.
+pub fn snippet(text: &str, q: &Query) -> String {
+    let at = q.groups.iter().flatten().filter_map(|a| text.find(a.as_str()).map(|i| (i, a.len()))).min();
+    let Some((i, len)) = at else { return String::new() };
+    let start = text[..i].char_indices().rev().nth(39).map_or(0, |(j, _)| j);
+    let end = text[i + len..].char_indices().nth(60).map_or(text.len(), |(j, _)| i + len + j);
+    let mut out: String = text[start..end].split_whitespace().collect::<Vec<_>>().join(" ");
+    if start > 0 {
+        out.insert(0, '\u{2026}');
+    }
+    if end < text.len() {
+        out.push('\u{2026}');
+    }
+    out
 }
 
 /// One copy for the process: loaded by the first search, written by one thread at a time, dropped by `release`.
@@ -66,6 +163,12 @@ pub fn release() {
 /// Up to 100 files holding the phrase, recently changed files first (the list only grows while it runs). None: there is no service to list files (or it is too old).
 /// `alive` turning false (the user typed on) stops the reading; `found` gets the hits so far after each new one.
 pub fn search(query: &Query, alive: impl Fn() -> bool + Sync, found: impl Fn(&[String]) + Sync) -> Option<Vec<String>> {
+    search_hits(query, alive, |hits| found(&hits.iter().map(|h| h.path.clone()).collect::<Vec<_>>()))
+        .map(|hits| hits.into_iter().map(|h| h.path).collect())
+}
+
+/// `search` with a preview snippet per hit; `found` receives the hits so far after each new one.
+pub fn search_hits(query: &Query, alive: impl Fn() -> bool + Sync, found: impl Fn(&[Hit]) + Sync) -> Option<Vec<Hit>> {
     let folder = query.folder.clone().or_else(|| std::env::var("USERPROFILE").ok())?;
     let drive = folder.chars().next()?.to_ascii_uppercase();
     let mut rules = search::excludes();
@@ -92,7 +195,7 @@ pub fn search(query: &Query, alive: impl Fn() -> bool + Sync, found: impl Fn(&[S
             *c = Cache::load();
         }
     }
-    let hits = grep(&files, &query.phrase, &CACHE, &alive, found);
+    let hits = grep(&files, query, &CACHE, &alive, found);
     if alive() {
         CACHE.lock().unwrap_or_else(|e| e.into_inner()).save(); // a search that was typed past leaves it to the next one, or to `release`
     }
@@ -137,17 +240,17 @@ fn each_thread(f: impl Fn() + Sync) {
 }
 
 /// A file the cache rules out is not even opened.
-fn grep(files: &[File], phrase: &str, cache: &Mutex<Cache>, alive: impl Fn() -> bool + Sync, found: impl Fn(&[String]) + Sync) -> Vec<String> {
+fn grep(files: &[File], query: &Query, cache: &Mutex<Cache>, alive: impl Fn() -> bool + Sync, found: impl Fn(&[Hit]) + Sync) -> Vec<Hit> {
     let (next, hit_count) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let ordered = Mutex::new((0, vec![None; files.len()], Vec::new()));
     each_thread(|| {
         while alive() && hit_count.load(Relaxed) < LIMIT {
             let i = next.fetch_add(1, Relaxed);
             let Some(f) = files.get(i) else { break };
-            let matched = file_matches(f, phrase, cache);
+            let matched = file_snippet(f, query, cache);
             // Indices are assigned in order. After LIMIT matches, no unassigned file
             // can rank ahead of all of them, but earlier reads must still finish.
-            if matched {
+            if matched.is_some() {
                 hit_count.fetch_add(1, Relaxed);
             }
             let mut state = ordered.lock().unwrap_or_else(|e| e.into_inner());
@@ -155,9 +258,9 @@ fn grep(files: &[File], phrase: &str, cache: &Mutex<Cache>, alive: impl Fn() -> 
             completed[i] = Some(matched);
             // Publish only the contiguous completed prefix, regardless of read order.
             while hits.len() < LIMIT {
-                let Some(Some(matched)) = completed.get(*cursor) else { break };
-                if *matched {
-                    hits.push(files[*cursor].path.to_string());
+                let Some(Some(done)) = completed.get(*cursor) else { break };
+                if let Some(snippet) = done {
+                    hits.push(Hit { path: files[*cursor].path.to_string(), snippet: snippet.clone() });
                     found(hits);
                 }
                 *cursor += 1;
@@ -167,19 +270,21 @@ fn grep(files: &[File], phrase: &str, cache: &Mutex<Cache>, alive: impl Fn() -> 
     ordered.into_inner().unwrap_or_else(|e| e.into_inner()).2
 }
 
-fn file_matches(f: &File, phrase: &str, cache: &Mutex<Cache>) -> bool {
-    let known = f.stamp.and_then(|s| cache.lock().unwrap_or_else(|e| e.into_inner()).may_hold(f.path, s, phrase));
-    if known == Some(false) {
-        return false;
+fn file_snippet(f: &File, query: &Query, cache: &Mutex<Cache>) -> Option<String> {
+    // the bloom cache rules a file out only when some AND-group has no alternative it may hold
+    let ruled_out = f.stamp.is_some_and(|s| {
+        let c = cache.lock().unwrap_or_else(|e| e.into_inner());
+        query.groups.iter().any(|g| g.iter().all(|a| c.may_hold(f.path, s, a) == Some(false)))
+    });
+    if ruled_out {
+        return None;
     }
-    let Some(text) = extract::text(f.path) else { return false };
-    if known.is_none() {
-        if let Some(s) = f.stamp {
-            let bloom = bloom(&text);
-            cache.lock().unwrap_or_else(|e| e.into_inner()).put(f.path, s, bloom);
-        }
+    let text = extract::text(f.path)?;
+    if let Some(s) = f.stamp {
+        let bloom = bloom(&text);
+        cache.lock().unwrap_or_else(|e| e.into_inner()).put(f.path, s, bloom);
     }
-    text.contains(phrase)
+    matches(&text, query).then(|| snippet(&text, query))
 }
 
 #[cfg(test)]
@@ -219,7 +324,10 @@ mod tests {
     #[test]
     fn query_splits_phrase_extensions_and_folder() {
         let q = parse(r"text:Hello World *.RS *.md C:\My Projects\").unwrap();
-        assert_eq!(q, Query { phrase: "hello world".into(), exts: "md,rs".into(), folder: Some(r"C:\My Projects".into()) });
+        assert_eq!(q.phrase, "hello world");
+        assert_eq!(q.groups, [["hello"], ["world"]]);
+        assert_eq!(q.exts, "md,rs");
+        assert_eq!(q.folder.as_deref(), Some(r"C:\My Projects"));
         assert_eq!(parse("text: todo").unwrap().exts, EXTS);
         assert_eq!(parse("text:"), None);
         assert_eq!(parse("text: *.rs"), None);
@@ -236,8 +344,8 @@ mod tests {
         let files = probe_settled(&[b, a, "C:\\no such file"]);
         assert_eq!(files.len(), 2);
         let cache = Mutex::new(Cache::default());
-        assert_eq!(grep(&files, "needle", &cache, || true, |_| ()), [a]);
-        assert!(grep(&files, "needle", &cache, || false, |_| ()).is_empty());
+        assert_eq!(grep(&files, &parse_plain("needle").unwrap(), &cache, || true, |_| ()).iter().map(|h| h.path.as_str()).collect::<Vec<_>>(), [a]);
+        assert!(grep(&files, &parse_plain("needle").unwrap(), &cache, || false, |_| ()).is_empty());
         let c = cache.into_inner().unwrap();
         let stamp = |p: &str| files.iter().find(|f| f.path == p).unwrap().stamp.unwrap();
         let sa = stamp(a);
@@ -277,7 +385,7 @@ mod tests {
         for count in [LIMIT + 1, LIMIT, 1] {
             for _ in 0..2 {
                 let callbacks = Mutex::new(Vec::new());
-                let hits = grep(&files[..count], "needle", &cache, || true, |h| callbacks.lock().unwrap().push(h.to_vec()));
+                let hits: Vec<String> = grep(&files[..count], &parse_plain("needle").unwrap(), &cache, || true, |h| callbacks.lock().unwrap().push(h.iter().map(|x| x.path.clone()).collect())).into_iter().map(|h| h.path).collect();
                 runs.push((count, hits, callbacks.into_inner().unwrap()));
             }
         }
@@ -303,10 +411,10 @@ mod tests {
         let mut files = probe_settled(&names);
         files.sort_by_key(|f| names.iter().position(|p| *p == f.path).unwrap());
         let cache = Mutex::new(Cache::default());
-        assert_eq!(grep(&files, "needle", &cache, || true, |_| ()), [names[1], names[2]]);
+        assert_eq!(grep(&files, &parse_plain("needle").unwrap(), &cache, || true, |_| ()).iter().map(|h| h.path.as_str()).collect::<Vec<_>>(), [names[1], names[2]]);
         fs::remove_file(&paths[1]).unwrap();
         let callbacks = Mutex::new(Vec::new());
-        let hits = grep(&files, "needle", &cache, || true, |h| callbacks.lock().unwrap().push(h.to_vec()));
+        let hits: Vec<String> = grep(&files, &parse_plain("needle").unwrap(), &cache, || true, |h| callbacks.lock().unwrap().push(h.iter().map(|x| x.path.clone()).collect())).into_iter().map(|h| h.path).collect();
         fs::remove_dir_all(&dir).unwrap();
         assert_eq!(hits, [names[2]]);
         assert_eq!(callbacks.into_inner().unwrap(), vec![hits]);
@@ -339,7 +447,7 @@ mod tests {
         let mut results = Vec::new();
         for _ in 0..2 {
             for (phrase, expected) in [("winrustq729", true), ("rich\u{4e2d}\u{6587}&text", true), ("sharedvalue", true), ("othersheet", true), ("end ", true), ("winrustq729rich", false), ("12345", false), ("formulaonly", false), ("987654", false), ("phonetic", false)] {
-                results.push((phrase, expected, !grep(&files, phrase, &cache, || true, |_| ()).is_empty()));
+                results.push((phrase, expected, !grep(&files, &parse_plain(phrase).unwrap(), &cache, || true, |_| ()).is_empty()));
             }
         }
         fs::remove_dir_all(&dir).unwrap();
@@ -369,10 +477,10 @@ mod tests {
         let s = s.to_str().unwrap();
         let files = probe_settled(&[s]);
         let cache = Mutex::new(Cache::default());
-        assert_eq!(grep(&files, "ab", &cache, || true, |_| ()), [s]);
+        assert_eq!(grep(&files, &parse_plain("ab").unwrap(), &cache, || true, |_| ()).iter().map(|h| h.path.as_str()).collect::<Vec<_>>(), [s]);
         // the cache knows the file now: it must still be read for a phrase it can hold
-        assert_eq!(grep(&files, "ab", &cache, || true, |_| ()), [s], "a two-byte file is not ruled out by its cached bloom");
-        assert!(grep(&files, "abc", &cache, || true, |_| ()).is_empty(), "it cannot hold a three-byte phrase");
+        assert_eq!(grep(&files, &parse_plain("ab").unwrap(), &cache, || true, |_| ()).iter().map(|h| h.path.as_str()).collect::<Vec<_>>(), [s], "a two-byte file is not ruled out by its cached bloom");
+        assert!(grep(&files, &parse_plain("abc").unwrap(), &cache, || true, |_| ()).is_empty(), "it cannot hold a three-byte phrase");
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -389,7 +497,7 @@ mod tests {
         assert_eq!(before.len(), 1);
         let before_stamp = before[0].stamp.unwrap();
         let cache = Mutex::new(Cache::default());
-        assert!(grep(&before, "needle", &cache, || true, |_| ()).is_empty());
+        assert!(grep(&before, &parse_plain("needle").unwrap(), &cache, || true, |_| ()).is_empty());
         assert_eq!(cache.lock().unwrap().may_hold(report_str, before_stamp, "needle"), Some(false));
         let saved = cache.lock().unwrap().to_bytes();
 
@@ -405,14 +513,14 @@ mod tests {
         assert_eq!(after.len(), 1);
         let after_stamp = after[0].stamp.unwrap();
         assert_ne!(after_stamp, before_stamp);
-        assert_eq!(grep(&after, "needle", &cache, || true, |_| ()), [report_str]);
+        assert_eq!(grep(&after, &parse_plain("needle").unwrap(), &cache, || true, |_| ()).iter().map(|h| h.path.as_str()).collect::<Vec<_>>(), [report_str]);
         assert_eq!(cache.lock().unwrap().may_hold(report_str, after_stamp, "orange"), Some(false));
 
         let reloaded = Mutex::new(Cache::from_bytes(&saved));
-        assert_eq!(grep(&after, "needle", &reloaded, || true, |_| ()), [report_str]);
+        assert_eq!(grep(&after, &parse_plain("needle").unwrap(), &reloaded, || true, |_| ()).iter().map(|h| h.path.as_str()).collect::<Vec<_>>(), [report_str]);
 
         let fresh = Mutex::new(Cache::default());
-        assert_eq!(grep(&after, "needle", &fresh, || true, |_| ()), [report_str]);
+        assert_eq!(grep(&after, &parse_plain("needle").unwrap(), &fresh, || true, |_| ()).iter().map(|h| h.path.as_str()).collect::<Vec<_>>(), [report_str]);
 
         fs::remove_dir_all(dir).unwrap();
     }
@@ -430,7 +538,7 @@ mod tests {
         assert_eq!(before.len(), 1);
         let before_stamp = before[0].stamp.unwrap();
         let cache = Mutex::new(Cache::default());
-        assert!(grep(&before, "needle", &cache, || true, |_| ()).is_empty());
+        assert!(grep(&before, &parse_plain("needle").unwrap(), &cache, || true, |_| ()).is_empty());
         assert_eq!(cache.lock().unwrap().may_hold(report_str, before_stamp, "needle"), Some(false));
         let saved = cache.lock().unwrap().to_bytes();
 
@@ -446,18 +554,18 @@ mod tests {
 
         let after = newest_first(&[report_str], &|| true);
         assert_eq!(after.len(), 1);
-        assert_eq!(grep(&after, "needle", &cache, || true, |_| ()), [report_str]);
+        assert_eq!(grep(&after, &parse_plain("needle").unwrap(), &cache, || true, |_| ()).iter().map(|h| h.path.as_str()).collect::<Vec<_>>(), [report_str]);
 
         let reloaded = Mutex::new(Cache::from_bytes(&saved));
-        assert_eq!(grep(&after, "needle", &reloaded, || true, |_| ()), [report_str]);
+        assert_eq!(grep(&after, &parse_plain("needle").unwrap(), &reloaded, || true, |_| ()).iter().map(|h| h.path.as_str()).collect::<Vec<_>>(), [report_str]);
 
         let fresh = Mutex::new(Cache::default());
-        assert_eq!(grep(&after, "needle", &fresh, || true, |_| ()), [report_str]);
+        assert_eq!(grep(&after, &parse_plain("needle").unwrap(), &fresh, || true, |_| ()).iter().map(|h| h.path.as_str()).collect::<Vec<_>>(), [report_str]);
 
         let settled = probe_settled(&[report_str]);
         let settled_stamp = settled[0].stamp.unwrap();
         assert_ne!(settled_stamp, before_stamp);
-        assert_eq!(grep(&settled, "needle", &cache, || true, |_| ()), [report_str]);
+        assert_eq!(grep(&settled, &parse_plain("needle").unwrap(), &cache, || true, |_| ()).iter().map(|h| h.path.as_str()).collect::<Vec<_>>(), [report_str]);
         assert_eq!(cache.lock().unwrap().may_hold(report_str, settled_stamp, "orange"), Some(false));
 
         fs::remove_dir_all(dir).unwrap();
@@ -477,11 +585,32 @@ mod tests {
         let cache = Mutex::new(c);
 
         let files = [File { path: report_str, last_write: 1, stamp: None }];
-        assert_eq!(grep(&files, "needle", &cache, || true, |_| ()), [report_str]);
+        assert_eq!(grep(&files, &parse_plain("needle").unwrap(), &cache, || true, |_| ()).iter().map(|h| h.path.as_str()).collect::<Vec<_>>(), [report_str]);
 
         let empty = Mutex::new(Cache::default());
-        assert_eq!(grep(&files, "needle", &empty, || true, |_| ()), [report_str]);
+        assert_eq!(grep(&files, &parse_plain("needle").unwrap(), &empty, || true, |_| ()).iter().map(|h| h.path.as_str()).collect::<Vec<_>>(), [report_str]);
         assert!(empty.into_inner().unwrap().files.is_empty());
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn content_terms_and_or_not_and_quotes() {
+        let q = parse("content:alpha beta|gamma !delta -epsilon \"two words\"").unwrap();
+        assert_eq!(q.groups, [["alpha"], ["beta", "gamma"], ["two words"]]);
+        assert_eq!(q.nots, ["delta", "epsilon"]);
+        assert!(matches("alpha gamma two words", &q));
+        assert!(!matches("alpha two words", &q), "an OR group with no hit fails");
+        assert!(!matches("alpha beta two words delta", &q), "an excluded word fails");
+        assert!(parse("full:needle").is_some() && parse_plain("needle").is_some());
+        assert!(parse("text:!only-not").is_none(), "exclusions alone search nothing");
+    }
+
+    #[test]
+    fn snippet_is_one_line_and_char_safe() {
+        let q = parse_plain("needle").unwrap();
+        let text = format!("{} needle\nnext {}", "\u{4e2d}".repeat(80), "x".repeat(120));
+        let snip = snippet(&text, &q);
+        assert!(snip.contains("needle next") && !snip.contains('\n'));
+        assert!(snip.starts_with('\u{2026}') && snip.ends_with('\u{2026}'));
     }
 }

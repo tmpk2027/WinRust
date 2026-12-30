@@ -79,6 +79,7 @@ mod purge;
 mod render;
 mod render_purge;
 mod state;
+mod unified;
 mod wndproc;
 use format::*;
 use hotkeys::*;
@@ -127,6 +128,7 @@ fn search_host_guard() {
 }
 
 fn main() {
+    winrust_common::crash::log_panics("rs-launcher");
     if winrust_common::extract::serve_filter() {
         return;
     }

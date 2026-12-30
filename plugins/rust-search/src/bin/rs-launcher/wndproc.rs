@@ -57,9 +57,16 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
                 T_DEACTIVATE => {
                     KillTimer(h, T_DEACTIVATE);
                     // a dialog or a purge in progress holds the card open, exactly as at the WM_ACTIVATE that scheduled this
-                    let (blocked, ta) = st(|s| (s.busy || matches!(s.purge, Some(Purge::Scanning(_) | Purge::Working(_))), s.ta));
-                    if !blocked && close_after_deactivate(IsWindowVisible(h) != 0, ta, GetForegroundWindow() == h) {
+                    let (blocked, ta, age) = st(|s| (s.busy || matches!(s.purge, Some(Purge::Scanning(_) | Purge::Working(_))), s.ta, s.shown_at.map_or(u128::MAX, |t| t.elapsed().as_millis())));
+                    if blocked {
+                        // a dialog holds the card open
+                    } else if close_after_deactivate(IsWindowVisible(h) != 0, ta, GetForegroundWindow() == h, age) {
                         hide(h);
+                    } else if IsWindowVisible(h) != 0 && ta > 0.0 && GetForegroundWindow() != h {
+                        // opened a moment ago and the foreground went elsewhere (the bar click that opened
+                        // us, an app taking it back): reclaim it and re-check, instead of flashing shut
+                        winrust_common::fg::force(h);
+                        SetTimer(h, T_DEACTIVATE, 250, None);
                     }
                 }
                 _ => {}
@@ -207,7 +214,7 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
             handle_pointer(h, m, wp, lp).unwrap_or_else(|| DefWindowProcW(h, m, wp, lp))
         }
         WM_PROGRAMS => {
-            let names = PROGRAMS.lock().unwrap().take();
+            let names = PROGRAMS.lock().unwrap_or_else(|e| e.into_inner()).take();
             if let Some(names) = names {
                 st(|s| s.programs = names);
                 suggest_again(h);
@@ -217,7 +224,7 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
         WM_FOLDER => { folder_read(h); 0 }
         WM_GONE => { drop_gone(h); 0 }
         WM_RESULTS => {
-            let a = ANSWER.lock().unwrap().take();
+            let a = ANSWER.lock().unwrap_or_else(|e| e.into_inner()).take();
             // drop answers to queries the user has typed past, or that arrive after the card closed
             if let Some((seq, res)) = a {
                 if seq == QUERY_SEQ.load(std::sync::atomic::Ordering::SeqCst) && st(|s| s.ta > 0.0 && s.rename.is_none()) {
@@ -245,7 +252,7 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
             if r != 0 { r } else { DefWindowProcW(h, m, wp, lp) }
         }
         WM_ICONS => {
-            let done = std::mem::take(&mut *ICONS_DONE.lock().unwrap());
+            let done = std::mem::take(&mut *ICONS_DONE.lock().unwrap_or_else(|e| e.into_inner()));
             st(|s| {
                 for (p, i) in done {
                     if let Some(old) = s.icons.insert(p, i).filter(|o| *o != 0 && *o != i) {

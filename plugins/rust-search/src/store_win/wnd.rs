@@ -191,10 +191,10 @@ unsafe fn click(h: HWND, hit: Option<Hit>) {
             }
             let v = if ok { "v" } else { "u" };
             if mods::installed(&e.file) {
-                quick_act(main, &format!("moddel:{v}:{}", e.file));
+                quick_act(main, &format!("moddel:{v}:{}", e.file), false);
             } else {
                 ss(|s| s.busy = Some(e.file.clone()));
-                quick_act(main, &format!("modadd:{v}:{}", e.file)); // download on a thread → mod_got → refresh()
+                quick_act(main, &format!("modadd:{v}:{}", e.file), false); // download on a thread → mod_got → refresh()
             }
         }
         Some(Hit::Logs(k)) => {
@@ -208,7 +208,7 @@ unsafe fn click(h: HWND, hit: Option<Hit>) {
             }
         }
         Some(Hit::NewMod) => new_mod(),
-        Some(Hit::Folder) => quick_act(main, "mods"),
+        Some(Hit::Folder) => quick_act(main, "mods", false),
         Some(Hit::Howto) => _ = ShellExecuteW(null_mut(), wide("open").as_ptr(), wide(mods::HOWTO).as_ptr(), null(), null(), SW_SHOWNORMAL),
         Some(Hit::Issue) => {
             let version = winrust_common::install::installed_version().unwrap_or_else(|| "unknown".to_string());

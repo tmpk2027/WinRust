@@ -81,6 +81,7 @@ pub(crate) struct St {
     pub(crate) x: i32,
     pub(crate) y: i32,
     pub(crate) last: Option<Instant>,
+    pub(crate) shown_at: Option<Instant>, // when the card last opened: a deactivation right after must not flash-close it
     pub(crate) caret: bool,
     pub(crate) all: bool, // Ctrl+A: the whole field is selected
     pub(crate) mouse: (i32, i32),
@@ -209,8 +210,9 @@ pub(crate) unsafe fn start_anim(h: HWND) {
 /// foreground must still be somewhere else. The check runs after a short delay, because losing the activation is
 /// often transient: the card's own `fg::force` dance and a window taking the foreground back right after the card
 /// appeared both deactivate it for a few milliseconds, and the foreground returns on its own (#1829).
-pub(crate) fn close_after_deactivate(visible: bool, target_alpha: f32, foreground_is_card: bool) -> bool {
-    visible && target_alpha > 0.0 && !foreground_is_card
+pub(crate) const OPEN_GRACE_MS: u128 = 1200;
+pub(crate) fn close_after_deactivate(visible: bool, target_alpha: f32, foreground_is_card: bool, open_age_ms: u128) -> bool {
+    visible && target_alpha > 0.0 && !foreground_is_card && open_age_ms >= OPEN_GRACE_MS
 }
 
 /// The chips switch lives with the bar's options (topbar-search-chips.txt); off unless set.
@@ -297,18 +299,19 @@ mod tests {
 
     #[test]
     fn an_open_card_closes_when_the_foreground_went_elsewhere_for_good() {
-        assert!(close_after_deactivate(true, 1.0, false));
+        assert!(close_after_deactivate(true, 1.0, false, 5000));
+        assert!(!close_after_deactivate(true, 1.0, false, 200), "just opened: reclaim, never flash-close");
     }
 
     #[test]
     fn a_card_that_regained_the_foreground_stays_open() {
-        assert!(!close_after_deactivate(true, 1.0, true));
+        assert!(!close_after_deactivate(true, 1.0, true, 5000));
     }
 
     #[test]
     fn a_hidden_or_already_closing_card_is_left_alone() {
-        assert!(!close_after_deactivate(false, 1.0, false));
-        assert!(!close_after_deactivate(true, 0.0, false));
+        assert!(!close_after_deactivate(false, 1.0, false, 5000));
+        assert!(!close_after_deactivate(true, 0.0, false, 5000));
     }
     #[test]
     fn glassdrift_prefixes_rewrite_to_existing_syntax() {

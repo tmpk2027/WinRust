@@ -197,6 +197,7 @@ fn serve_log(drive: char) {
 }
 
 fn main() {
+    winrust_common::crash::log_panics("rs-search");
     if winrust_common::extract::serve_filter() {
         return;
     }

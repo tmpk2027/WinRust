@@ -1,0 +1,153 @@
+//! One search box, two engines (own code, after the Everything + AnyTXT split):
+//! plain words search file names instantly through the MFT/USN service (Everything-style syntax
+//! included); `text:`/`content:` searches inside documents (AnyTXT-style: AND/OR/NOT, quoted
+//! phrases, a preview snippet per hit); `all:`/`both:` runs both in one list — names first at
+//! once, content hits appended as they are found, duplicates removed. Every worker is spawned
+//! fallibly and every lock recovers from poison, so a failed thread or a panicked helper can
+//! never take the card (or the process) down with it.
+use crate::*;
+use std::sync::atomic::Ordering::SeqCst;
+
+/// `all:<words>` / `both:<words>`: the unified mode. None for any other query.
+pub(crate) fn strip_all(q: &str) -> Option<String> {
+    let t = q.trim_start();
+    ["all:", "both:"].iter().find_map(|p| {
+        t.get(..p.len()).filter(|h| h.eq_ignore_ascii_case(p)).map(|_| t[p.len()..].trim().to_string())
+    }).filter(|rest| !rest.is_empty())
+}
+
+/// Filename results for `q` (pins, apps, instant rows, mod rows, then files): the Everything half.
+pub(crate) fn name_results(q: &str, mods: &[winrust_common::mods::Mod], scripts: &Vec<Option<std::sync::Arc<script::Script>>>) -> Vec<String> {
+    let mut found = ask(q);
+    let pins = winrust_common::search::pins();
+    let n = found.iter().take_while(|p| winrust_common::search::is_pinned(&pins, p)).count();
+    let mut res: Vec<String> = found.drain(..n).collect();
+    let catalog = winrust_common::apps::catalog();
+    winrust_common::apps::drop_gone(&mut found);
+    let apps = winrust_common::usage::with(|used| winrust_common::apps::app_rows_by(&mut found, &catalog, q, |n| used.get(n).copied().unwrap_or(0)));
+    let (pinned_apps, apps): (Vec<String>, Vec<String>) = apps.into_iter().partition(|p| winrust_common::search::is_pinned(&pins, p));
+    res.extend(pinned_apps);
+    res.extend(apps);
+    res.extend(quick::answers(q, mods, winrust_common::proc::list));
+    res.extend(mods_rt::search_rows(q, scripts));
+    res.extend(found);
+    res
+}
+
+/// Posts `res` as the answer to query `seq`, unless the user has typed past it.
+pub(crate) fn post_answer(hw: isize, seq: u64, res: Vec<String>) {
+    if QUERY_SEQ.load(SeqCst) == seq {
+        *ANSWER.lock().unwrap_or_else(|e| e.into_inner()) = Some((seq, res));
+        unsafe { PostMessageW(hw as HWND, WM_RESULTS, 0, 0) };
+    }
+}
+
+/// Spawns a search worker; a spawn failure answers with `fallback` instead of panicking the card.
+pub(crate) fn spawn_search(hw: isize, seq: u64, fallback: Vec<String>, work: impl FnOnce() + Send + 'static) {
+    if std::thread::Builder::new().name("rs-search".into()).spawn(work).is_err() {
+        post_answer(hw, seq, fallback);
+    }
+}
+
+fn hint(title: &str) -> String {
+    quick::row(title, r"text:words *.rs C:\folder · all:words", "\u{E721}", "")
+}
+
+/// A content hit as a row: file name, the preview snippet, Enter opens the file.
+fn content_row(hit: &content::Hit) -> String {
+    let name = hit.path.rsplit('\\').next().unwrap_or(&hit.path);
+    let sub = if hit.snippet.is_empty() { hit.path.clone() } else { format!("{}  ·  {}", hit.snippet, hit.path) };
+    quick::row(name, &sub, "\u{E721}", &format!("file:{}", hit.path))
+}
+
+/// Content rows appended under `base`, skipping files the name search already listed.
+fn merged(base: &[String], hits: &[content::Hit]) -> Vec<String> {
+    let mut out = base.to_vec();
+    for hit in hits {
+        if !base.iter().any(|p| p.eq_ignore_ascii_case(&hit.path)) {
+            out.push(content_row(hit));
+        }
+    }
+    out
+}
+
+/// `text:<words>`: content only, hits stream in as they are found.
+pub(crate) unsafe fn search_content(h: HWND, seq: u64, q: String) {
+    let Some(query) = content::parse(&q) else {
+        return apply_results(h, vec![hint(winrust_common::t!("Введите текст для поиска в файлах", "Type the text to find inside files", ja: "ファイル内で探すテキストを入力", pt: "Digite o texto a procurar nos arquivos", zh: "输入要在文件中查找的文字", es: "Escribe el texto que buscar en los archivos", de: "Text eingeben, der in Dateien gesucht wird", fr: "Saisissez le texte à chercher dans les fichiers", tr: "Dosyaların içinde aranacak metni yazın", tw: "輸入要在檔案中尋找的文字", ko: "파일에서 찾을 텍스트를 입력하세요", uk: "Введіть текст для пошуку у файлах"))]);
+    };
+    apply_results(h, vec![hint(reading())]);
+    let hw = h as isize;
+    spawn_search(hw, seq, vec![hint(no_service())], move || {
+        let res = run_content(&query, hw, seq, &[]);
+        post_answer(hw, seq, res);
+    });
+}
+
+/// `all:<words>`: names at once, then content hits appended under them.
+pub(crate) unsafe fn search_all(h: HWND, seq: u64, plain: String, mods: Vec<winrust_common::mods::Mod>, scripts: Vec<Option<std::sync::Arc<script::Script>>>) {
+    let hw = h as isize;
+    spawn_search(hw, seq, vec![], move || {
+        let base = name_results(&plain, &mods, &scripts);
+        post_answer(hw, seq, base.clone());
+        if QUERY_SEQ.load(SeqCst) != seq {
+            return;
+        }
+        let Some(query) = content::parse_plain(&plain) else { return };
+        let res = run_content(&query, hw, seq, &base);
+        // an empty content answer keeps the name results; only real hits replace the list
+        if res.len() > base.len() {
+            post_answer(hw, seq, res);
+        }
+    });
+}
+
+fn reading() -> &'static str {
+    winrust_common::t!("Читаю файлы…", "Reading files…", ja: "ファイルを読み取り中…", pt: "Lendo arquivos…", zh: "正在读取文件…", es: "Leyendo archivos…", de: "Dateien werden gelesen…", fr: "Lecture des fichiers…", tr: "Dosyalar okunuyor…", tw: "正在讀取檔案…", ko: "파일을 읽는 중…", uk: "Читаю файли…")
+}
+
+fn no_service() -> &'static str {
+    winrust_common::t!("Служба поиска не отвечает", "The search service does not answer", ja: "検索サービスが応答しません", pt: "O serviço de busca não responde", zh: "搜索服务无响应", es: "El servicio de búsqueda no responde", de: "Der Suchdienst antwortet nicht", fr: "Le service de recherche ne répond pas", tr: "Arama hizmeti yanıt vermiyor", tw: "搜尋服務沒有回應", ko: "검색 서비스가 응답하지 않습니다", uk: "Служба пошуку не відповідає")
+}
+
+/// Runs the content engine, streaming merged rows; the final list (or a plain-language row).
+fn run_content(query: &content::Query, hw: isize, seq: u64, base: &[String]) -> Vec<String> {
+    let base_owned = base.to_vec();
+    let found = move |hits: &[content::Hit]| post_answer(hw, seq, merged(&base_owned, hits));
+    match content::search_hits(query, || QUERY_SEQ.load(SeqCst) == seq, found) {
+        Some(hits) if !hits.is_empty() => merged(base, &hits),
+        Some(_) if base.is_empty() => vec![hint(winrust_common::t!("Ничего не найдено", "Nothing found", ja: "見つかりません", pt: "Nada encontrado", zh: "未找到任何内容", es: "No se encontró nada", de: "Nichts gefunden", fr: "Aucun résultat", tr: "Hiçbir şey bulunamadı", tw: "找不到任何內容", ko: "결과 없음", uk: "Нічого не знайдено"))],
+        Some(_) => base.to_vec(),
+        None if base.is_empty() => vec![hint(no_service())],
+        None => base.to_vec(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_prefix_is_the_unified_mode_only() {
+        assert_eq!(strip_all("all: report").as_deref(), Some("report"));
+        assert_eq!(strip_all("BOTH:report").as_deref(), Some("report"));
+        assert_eq!(strip_all("all:"), None);
+        assert_eq!(strip_all("report"), None);
+        assert_eq!(strip_all("text:report"), None);
+    }
+
+    #[test]
+    fn content_hits_merge_under_names_without_duplicates() {
+        let base = vec![r"C:\docs\a.txt".to_string()];
+        let hits = vec![
+            content::Hit { path: r"c:\DOCS\a.txt".into(), snippet: "same".into() },
+            content::Hit { path: r"C:\docs\b.txt".into(), snippet: "needle here".into() },
+        ];
+        let out = merged(&base, &hits);
+        assert_eq!(out.len(), 2);
+        let (title, sub, _, act) = quick::split(&out[1]).unwrap();
+        assert_eq!(title, "b.txt");
+        assert!(sub.contains("needle here"));
+        assert_eq!(act, r"file:C:\docs\b.txt");
+    }
+}

@@ -35,7 +35,8 @@ pub fn explorer_shell() -> bool {
 }
 
 fn shell_is(exe: &str) -> bool {
-    shell_pid().is_some_and(|p| proc::list().iter().any(|(i, n)| *i == p && n.eq_ignore_ascii_case(exe)))
+    // one process lookup, not a snapshot of all of them: wait_for_explorer asks this every 50 ms at sign-in
+    shell_pid().is_some_and(|p| proc::exe_name(p).is_some_and(|n| n.eq_ignore_ascii_case(exe)))
 }
 
 /// A shell that can show Settings: Explorer, or ShellAppRuntime (since the Windows update of December 2026 it hosts the
@@ -242,7 +243,7 @@ pub fn wait_for_explorer(max: Duration) -> bool {
         if e >= max || (e >= Duration::from_secs(10) && proc::pids("explorer.exe").is_empty()) {
             return false;
         }
-        sleep(Duration::from_millis(250));
+        sleep(Duration::from_millis(50)); // the native bar is on screen until this returns: notice Explorer at once
     }
     true
 }

@@ -126,16 +126,17 @@ pub(crate) fn run_shell() {
     let desktop_up = || unsafe { !FindWindowW(wide("Progman").as_ptr(), wide("rs-desktop").as_ptr()).is_null() };
     log(&format!("desktop exe {} exists={} up={}", desktop.display(), desktop.exists(), desktop_up()));
     if desktop.exists() && !desktop_up() { let ok = winrust_common::launch::executable_args(&desktop, &["--desktop"]); log(&format!("desktop spawn (user token) -> {ok}")); }
+    // The bar next, before the autostart crowd: it used to wait out a 4 s sleep plus every Run entry, which was
+    // 4 s of desktop with no bar at all. Its single-instance guard drops this copy if its own task/Run entry
+    // already started one. Normal rights, like the logon task.
+    if !bar_up() { log(&format!("topbar spawn -> {:?}", quiet(find_exe("topbar.exe")).spawn().map(|_| ()))); }
+    let hotkeys = find_exe("reshell.exe"); // lives in topbar's folder, not ours
+    if hotkeys.exists() { log(&format!("reshell spawn -> {:?}", quiet(&hotkeys).spawn().map(|_| ()))); }
     let list = autostart();
     log(&format!("autostart: {} entries", list.len()));
     list.iter().for_each(|c| launch(c));
     crate::runonce::start_hkcu_run_once(true);
-    thread::sleep(Duration::from_secs(4)); // topbar may already have been started by its own Run entry
-    set_wallpaper();
-    // no bar yet (its logon task is gone in user mode): start it and its hotkey helper from our folder, with our normal rights
-    if !bar_up() { log(&format!("topbar spawn -> {:?}", quiet(find_exe("topbar.exe")).spawn().map(|_| ()))); }
-    let hotkeys = find_exe("reshell.exe"); // lives in topbar's folder, not ours
-    if hotkeys.exists() { log(&format!("reshell spawn -> {:?}", quiet(&hotkeys).spawn().map(|_| ()))); }
+    thread::spawn(set_wallpaper); // again once the session has settled, without holding anything up
     // the supervisor runs on its own thread; this one owns the hotkeys (RegisterHotKey needs the thread's message loop)
     thread::spawn(supervise);
     hotkey_loop();

@@ -115,11 +115,11 @@ pub(crate) fn install() -> Result<(), String> {
         let dst = prog_dir().join("rs-launcher.exe"); // must live somewhere stable: --autostart registers its own path
         let _ = run("taskkill", &["/f", "/im", "rs-launcher.exe"]);
         put(&src.join("rs-launcher.exe"), &dst)?;
-        if logon_task("rs-launcher", &dst) {
-            let _ = run("reg", &["delete", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "rs-launcher", "/f"]);
-        } else {
-            run(dst.to_str().unwrap(), &["--autostart"])?; // fallback: Run key
-        }
+        // Task and Run value both, racing at sign-in like the shell parts: the launcher's single-instance
+        // mutex drops the loser, so Win+S is ours at whichever start the system gets to first.
+        let _ = logon_task("rs-launcher", &dst);
+        no_startup_delay();
+        run(dst.to_str().unwrap(), &["--autostart"])?; // the Run value
         // Before the launcher starts: it looks for the SearchHost block only then. Started first, a first install left it
         // without its guard, and Windows' search ran on until the next sign-in.
         let blocked = if keep { Ok(()) } else { block_windows_search(&j) };
@@ -138,6 +138,7 @@ pub(crate) fn uninstall() -> Result<(), String> {
     let _ = run("taskkill", &["/f", "/im", "rs-launcher.exe"]);
     let _ = run("reg", &["delete", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "rs-launcher", "/f"]);
     let _ = crate::task::delete("rs-launcher");
+    restore_startup_delay(); // no-op while a shell part still races its Run value
     start_wsearch();
     // run the unpacked copy: an exe cannot delete itself, so the installed one would leave its folder behind
     let files = with_payload(&["rs.exe"], |src| run(src.join("rs.exe").to_str().unwrap(), &["--uninstall"]));

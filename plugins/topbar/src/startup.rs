@@ -84,8 +84,7 @@ pub(super) fn run() {
             }
             return;
         }
-        // `topbar --preview quick|wifi|start|menu|lang|month|settings`: one flyout (or the settings window) on its own (no bar, no hooks),
-        // to look at a style change (`month`: the calendar the island's date opens); the process is closed by hand
+        // `topbar --preview quick|wifi|start|menu|lang|month|settings`: one flyout (or the settings window) on its own (no bar, no hooks), to look at a style change; closed by hand
         // `topbar --end-app <window handle> [dry]`: what "End process" does for that window's app, without a bar (to
         // check it on a window made for the test); with `dry` it only lists the processes in the trace file
         if let Some(h) = winrust_common::launch::args().skip_while(|a| a != "--end-app").nth(1).and_then(|h| h.parse::<isize>().ok()) {
@@ -166,11 +165,16 @@ pub(super) fn run() {
         if m.is_null() || GetLastError() == ERROR_ALREADY_EXISTS || (!TRY_MODE.load(Relaxed) && !FindWindowW(wide("topbar").as_ptr(), null()).is_null()) {
             return; // already running
         }
+        // Ahead of the autostart crowd for the CPU: hiding the native bar is the first thing the user sees.
+        use windows_sys::Win32::System::Threading as th;
+        th::SetPriorityClass(th::GetCurrentProcess(), th::ABOVE_NORMAL_PRIORITY_CLASS);
         // our Shell_TrayWnd up before Explorer's kept a sign-in Explorer from becoming the shell (no Settings, no Win+I)
         winrust_common::settings::wait_for_explorer(std::time::Duration::from_secs(45));
+        // Hide the native taskbar NOW, before GDI+/fonts/pins/window creation (that setup was native bar on screen); the user's mode is remembered first.
+        OLD_STATE.set(remember_taskbar_state());
+        if !TRY_MODE.load(Relaxed) { hide_taskbar(); }
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        // Without explorer nobody hides minimized windows: they sit as small caption stubs at the bottom left of the screen.
-        // ARW_HIDE moves them off screen (this session only: fWinIni 0 does not touch the saved setting).
+        // Without explorer nobody hides minimized windows (caption stubs bottom-left): ARW_HIDE moves them off screen, this session only.
         let mut mm: MINIMIZEDMETRICS = zeroed();
         mm.cbSize = size_of::<MINIMIZEDMETRICS>() as u32;
         if SystemParametersInfoW(SPI_GETMINIMIZEDMETRICS, mm.cbSize, &mut mm as *mut _ as *mut _, 0) != 0 {
@@ -219,11 +223,8 @@ pub(super) fn run() {
         let pvc = wide("topbar_preview");
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(thumbs::pv_proc), hInstance: hi, hCursor: LoadCursorW(null_mut(), IDC_ARROW), lpszClassName: pvc.as_ptr(), ..zeroed() });
         thumbs::PVWND.set(CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, pvc.as_ptr(), null(), WS_POPUP, 0, 0, 1, 1, null_mut(), null_mut(), hi, null()));
-        OLD_STATE.set(remember_taskbar_state());
         if !TRY_MODE.load(Relaxed) { appbar_new(hwnd); }
-        // Without explorer nobody is the "taskman" window, so Windows treats minimized windows as loose icons and leaves
-        // them as caption stubs on the desktop. Becoming that window (what explorer's taskbar does) makes them hide properly
-        // and gets us HSHELL_GETMINRECT. Only when explorer's taskbar is absent: with it running its own registration stays.
+        // Without explorer nobody is the "taskman" window, so minimized windows stay caption stubs: becoming it (what explorer's taskbar does) hides them properly and gets us HSHELL_GETMINRECT. Only when explorer's taskbar is absent.
         if !TRY_MODE.load(Relaxed) && find_other("Shell_TrayWnd").is_null() {
             if let Some(f) = GetProcAddress(GetModuleHandleW(wide("user32.dll").as_ptr()), b"SetTaskmanWindow\0".as_ptr()) {
                 std::mem::transmute::<_, unsafe extern "system" fn(HWND) -> i32>(f)(hwnd);
@@ -253,8 +254,7 @@ pub(super) fn run() {
         windows_sys::Win32::UI::Accessibility::SetWinEventHook(0x000A, 0x000B, null_mut(), Some(snap_proc), 0, 0, 0); // EVENT_SYSTEM_MOVESIZESTART..END
         // Foreground includes our own popups, so opening Start or another panel dismisses the tray.
         windows_sys::Win32::UI::Accessibility::SetWinEventHook(0x0003, 0x0003, null_mut(), Some(win_event), 0, 0, 0);
-        // Minimize start/end, create..hide, name, cloaked/uncloaked (2 = WINEVENT_SKIPOWNPROCESS). Not
-        // LOCATIONCHANGE: it fires for every caret and cursor move; a fullscreen switch comes as ABN_FULLSCREENAPP and the 1 s tick
+        // Minimize start/end, create..hide, name, cloaked/uncloaked (2 = SKIPOWNPROCESS); not LOCATIONCHANGE (every caret move)
         for (a, b) in [(0x0016, 0x0017), (0x8000, 0x8003), (0x800C, 0x800C), (0x8017, 0x8018)] {
             windows_sys::Win32::UI::Accessibility::SetWinEventHook(a, b, null_mut(), Some(win_event), 0, 0, 2);
         }

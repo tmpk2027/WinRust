@@ -147,6 +147,16 @@ fn main() {
     if winrust_common::launch::leave_job() {
         return;
     }
+    // One launcher per session: the logon task and the Run value race at sign-in (whichever starts first wins),
+    // and the loser must leave quietly instead of failing the hotkey registration with a message box.
+    unsafe {
+        use windows_sys::Win32::{Foundation::{ERROR_ALREADY_EXISTS, GetLastError}, System::Threading::CreateMutexW};
+        let name: Vec<u16> = "Local\\WinRustRsLauncher\0".encode_utf16().collect();
+        let mutex = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
+        if mutex.is_null() || GetLastError() == ERROR_ALREADY_EXISTS {
+            return;
+        }
+    }
     unsafe {
         SetProcessDPIAware();
         let dc = GetDC(null_mut());

@@ -26,9 +26,9 @@ pub(super) fn zip_menu(h: HWND, paths: &[PathBuf], at: Option<POINT>) {
         let m = CreatePopupMenu();
         let items = [
             (1usize, "\u{E8E5}", t!("Открыть", "Open", ja: "開く", pt: "Abrir", zh: "打开", es: "Abrir", de: "Öffnen", fr: "Ouvrir", tr: "Aç", tw: "開啟", ko: "열기", uk: "Відкрити")),
+            (4, "\u{E749}", t!("Печать", "Print", ja: "印刷", pt: "Imprimir", zh: "打印", es: "Imprimir", de: "Drucken", fr: "Imprimer", tr: "Yazdır", tw: "列印", ko: "인쇄", uk: "Друк")),
             (2, "\u{E8C8}", t!("Копировать", "Copy", ja: "コピー", pt: "Copiar", zh: "复制", es: "Copiar", de: "Kopieren", fr: "Copier", tr: "Kopyala", tw: "複製", uk: "Копіювати")),
             (3, "\u{E896}", t!("Извлечь сюда", "Extract here", ja: "ここに展開", pt: "Extrair aqui", zh: "解压到此处", es: "Extraer aquí", de: "Hier entpacken", fr: "Extraire ici", tr: "Buraya çıkar", tw: "解壓縮至此處", uk: "Розпакувати сюди")),
-            (4, "\u{E749}", t!("Печать", "Print", ja: "印刷", pt: "Imprimir", zh: "打印", es: "Imprimir", de: "Drucken", fr: "Imprimer", tr: "Yazdır", tw: "列印", ko: "인쇄", uk: "Друк")),
         ];
         for (i, glyph, label) in items { menu::item(m, i, glyph, label, false); }
         menu::track_at(h, m, at)
@@ -85,6 +85,7 @@ pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], shor
         if single && paths[0].is_file() {
             add(MENU_OPEN_WITH, "\u{E7AC}", t!("Открыть с помощью…", "Open with…", pt: "Abrir com…", zh: "打开方式…", es: "Abrir con…", de: "Öffnen mit…", fr: "Ouvrir avec…", tw: "開啟檔案…", uk: "Відкрити за допомогою…"));
         }
+        reuse(MENU_PRINT, "\u{E749}"); // near the top, right after Open / Open with
         reuse(MENU_WALLPAPER, "\u{E7F4}");
         for i in 0..WALLPAPER_SCREENS as u32 { reuse(MENU_WALLPAPER_SCREEN + i, "\u{E7F4}"); }
         if single && link_target(&paths[0]).is_some() {
@@ -117,6 +118,8 @@ pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], shor
         (menu::track_at(h, m, at) as u32, share_entries)
     }
 }
+
+pub(super) fn print_label() -> &'static str { t!("Печать", "Print", ja: "印刷", pt: "Imprimir", zh: "打印", es: "Imprimir", de: "Drucken", fr: "Imprimer", tr: "Yazdır", tw: "列印", ko: "인쇄", uk: "Друк") }
 
 pub(super) fn rename_label() -> &'static str { t!("Переименовать", "Rename", ja: "名前の変更", pt: "Renomear", zh: "重命名", es: "Cambiar nombre", de: "Umbenennen", fr: "Renommer", tr: "Yeniden adlandır", tw: "重新命名", ko: "이름 바꾸기", uk: "Перейменувати") }
 
@@ -183,6 +186,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
     // forced the slow shell menu (it waits for every extension) for the whole copy, which
     // read as "right-click does not work while transferring". Our quick menu opens at once;
     // the few actions that would start a second job say so plainly instead (begin/warn_busy).
+    if sh::is_printable_selection(paths) { extra.insert(0, (MENU_PRINT, print_label())); } // first row of the long menu too
     let extra = if paths.iter().any(sh::is_portable) { &[][..] } else { &extra[..] };
     // where the click was: the long menu opens at the same spot as the short one
     let at = at.or_else(|| unsafe {
@@ -210,6 +214,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
         Ok(sh::MenuChoice::Custom(MENU_OPEN)) => for p in paths { unsafe { activate(h, p.clone(), p.is_dir()) } },
         Ok(sh::MenuChoice::Custom(MENU_OPEN_TAB)) => if let [p] = paths { tab_open(p.clone()); },
         Ok(sh::MenuChoice::Custom(MENU_OPEN_WITH)) => openwith::open_with(h, &paths[0]),
+        Ok(sh::MenuChoice::Custom(MENU_PRINT)) => sh::print_selection(windows::Win32::Foundation::HWND(h), paths),
         Ok(sh::MenuChoice::Custom(MENU_RUNAS)) => run_verb(h, &paths[0], "runas"),
         Ok(sh::MenuChoice::Custom(MENU_EDIT)) => run_verb(h, &paths[0], "edit"),
         Ok(sh::MenuChoice::Custom(MENU_PS_RUN)) => run_verb(h, &paths[0], "Windows.PowerShell.Run"),

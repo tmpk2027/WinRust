@@ -53,10 +53,53 @@ fn print_portable(hwnd: HWND, paths: &[PathBuf], verb: &str) {
     }
 }
 
+/// File types with a real print handler on a stock Windows: pictures, documents, text, web and mail.
+/// Anything else keeps the Shell's own Print row in the long menu, where its handler (if any) lives.
+pub(crate) fn is_printable(path: &std::path::Path) -> bool {
+    path.extension().is_some_and(|e| {
+        let e = e.to_string_lossy().to_ascii_lowercase();
+        matches!(e.as_str(),
+            "jpg" | "jpeg" | "jfif" | "png" | "bmp" | "dib" | "gif" | "tif" | "tiff" | "webp" | "heic" | "heif" | "avif" | "ico" | "svg" |
+            "pdf" | "xps" | "oxps" | "txt" | "log" | "md" | "rtf" | "doc" | "docx" | "docm" | "odt" | "xls" | "xlsx" | "xlsm" | "ods" | "csv" | "tsv" |
+            "ppt" | "pptx" | "pptm" | "odp" | "htm" | "html" | "mht" | "eml" | "msg" | "epub" | "dwg" | "dxf" | "psd" | "ai" | "eps" | "tex")
+    })
+}
+
+/// Our Print row shows when at least one selected real file can print (folders and phone files do not count).
+pub(crate) fn is_printable_selection(paths: &[PathBuf]) -> bool {
+    paths.iter().any(|p| !is_portable(p) && p.is_file() && is_printable(p))
+}
+
+/// Every selected file is one we print ourselves: then the Shell's duplicate Print row can hide.
+/// A mixed selection keeps it, for types whose print handler only the Shell knows.
+pub(super) fn all_printable(paths: &[PathBuf]) -> bool {
+    !paths.is_empty() && paths.iter().all(|p| !is_portable(p) && p.is_file() && is_printable(p))
+}
+
+/// Print the selection file by file on the main thread (the Shell's one-shot multi-select print verb
+/// dropped files from the menu worker). Non-printable picks are named, never silently skipped.
+pub(crate) fn print_selection(hwnd: HWND, paths: &[PathBuf]) {
+    let (ready, skipped): (Vec<PathBuf>, Vec<String>) = paths.iter().fold((vec![], vec![]), |(mut r, mut sk), p| {
+        if !is_portable(p) && p.is_file() && is_printable(p) { r.push(p.clone()); }
+        else { sk.push(p.file_name().map_or_else(|| p.to_string_lossy().into_owned(), |n| n.to_string_lossy().into_owned())); }
+        (r, sk)
+    });
+    if let Err(name) = print_files(hwnd, &ready) {
+        crate::warn(hwnd.0, &winrust_common::tf!("Не удалось напечатать «{name}». Проверьте, что принтер включён, и попробуйте ещё раз.", "Couldn't print \"{name}\". Check that the printer is on and try again.", ja: "「{name}」を印刷できませんでした。プリンターの電源が入っているか確認して、もう一度お試しください。", pt: "Não foi possível imprimir \"{name}\". Verifique se a impressora está ligada e tente de novo.", zh: "没能打印「{name}」。请检查打印机是否开机，再试一次。", es: "No se pudo imprimir «{name}». Comprueba que la impresora esté encendida e inténtalo de nuevo.", de: "„{name}“ konnte nicht gedruckt werden. Prüfen Sie, ob der Drucker eingeschaltet ist, und versuchen Sie es erneut.", fr: "Impossible d’imprimer « {name} ». Vérifiez que l’imprimante est allumée et réessayez.", tr: "\"{name}\" yazdırılamadı. Yazıcının açık olduğunu kontrol edip tekrar deneyin.", tw: "沒能列印「{name}」。請檢查印表機是否開機，再試一次。", ko: "\"{name}\"을(를) 인쇄하지 못했습니다. 프린터가 켜져 있는지 확인하고 다시 시도하세요.", uk: "Не вдалося надрукувати «{name}». Перевірте, чи принтер увімкнено, і спробуйте ще раз."));
+    }
+    if !skipped.is_empty() {
+        let names = skipped.join(", ");
+        crate::warn(hwnd.0, &winrust_common::tf!("Эти файлы нельзя напечатать, они пропущены: {names}.", "These files cannot be printed and were skipped: {names}.", ja: "これらのファイルは印刷できないため、スキップされました: {names}。", pt: "Estes arquivos não podem ser impressos e foram ignorados: {names}.", zh: "这些文件不能打印，已跳过：{names}。", es: "Estos archivos no se pueden imprimir y se omitieron: {names}.", de: "Diese Dateien können nicht gedruckt werden und wurden übersprungen: {names}.", fr: "Ces fichiers ne peuvent pas être imprimés et ont été ignorés : {names}.", tr: "Bu dosyalar yazdırılamaz ve atlandı: {names}.", tw: "這些檔案不能列印，已跳過：{names}。", ko: "이 파일은 인쇄할 수 없어 건너뛰었습니다: {names}.", uk: "Ці файли не можна надрукувати, їх пропущено: {names}."));
+    }
+}
+
 /// Verbs answered by WinRust itself on the main thread instead of `InvokeCommand` from the
 /// menu's worker/host window: "properties" failed from there, and "runas" needs its UAC prompt
 /// owned by the foreground window, not by a thread that is about to exit. One selected file only.
 pub(super) fn intercepted_verb(target: &MenuTarget, verb: Option<&str>) -> Option<u32> {
+    // Print (one or many real files) is ours: file by file on the main thread, so multi-select
+    // really prints instead of vanishing through the menu worker. Phone files keep preflight.
+    if verb == Some("print") && !target.paths().iter().any(is_portable) && is_printable_selection(target.paths()) { return Some(crate::MENU_PRINT); }
     if target.paths().len() != 1 { return None; }
     // A folder's open/explore verbs belong to Explorer's handler: invoking them rebounds to a native
     // window whenever the folder binding is not ours. Open it ourselves instead; files pass through.
@@ -71,3 +114,18 @@ pub(super) fn intercepted_verb(target: &MenuTarget, verb: Option<&str>) -> Optio
     }
 }
 
+
+#[cfg(test)]
+mod print_selection_tests {
+    use super::*;
+
+    #[test]
+    fn printable_types_cover_pictures_and_documents_only() {
+        for name in ["a.JPG", "b.png", "c.pdf", "d.docx", "e.txt", "f.xlsx"] {
+            assert!(is_printable(std::path::Path::new(name)), "{name}");
+        }
+        for name in ["a.exe", "b.zip", "c.mp4", "noext"] {
+            assert!(!is_printable(std::path::Path::new(name)), "{name}");
+        }
+    }
+}

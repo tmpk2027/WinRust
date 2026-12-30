@@ -18,12 +18,8 @@ pub(super) static SHELL_MENU_BUSY: std::sync::atomic::AtomicBool = std::sync::at
 pub(super) static MENU_HOST_REG: std::sync::Once = std::sync::Once::new();
 
 pub(super) struct MenuMessagesGuard;
-impl MenuMessagesGuard {
-    pub(super) fn set(msg: Option<MenuMessages>) -> Self { MENU_MESSAGES.set(msg); Self }
-}
-impl Drop for MenuMessagesGuard {
-    fn drop(&mut self) { MENU_MESSAGES.set(None); }
-}
+impl MenuMessagesGuard { pub(super) fn set(msg: Option<MenuMessages>) -> Self { MENU_MESSAGES.set(msg); Self } }
+impl Drop for MenuMessagesGuard { fn drop(&mut self) { MENU_MESSAGES.set(None); } }
 
 /// Forward popup initialization and drawing back to the Shell, including dynamic submenus.
 /// Clones the COM interface out of TLS before invoking it so nested Shell callbacks cannot re-enter RefCell.
@@ -84,8 +80,8 @@ pub(super) fn is_plain_command(ftype: u32, has_submenu: bool, id: u32) -> bool {
     (1..=0x7FFF).contains(&id) && !has_submenu && (ftype & (MFT_SEPARATOR.0 | MFT_OWNERDRAW.0)) == 0
 }
 
-/// Replace the Shell's Home pin verbs without probing submenus, separators, or third-party owner-draw entries.
-pub(super) fn hide_shell_pins(cm: &IContextMenu, menu: HMENU) {
+/// Hide Shell verbs WinRust replaces with its own rows, without probing submenus or owner-draw entries.
+pub(super) fn hide_shell_verbs(cm: &IContextMenu, menu: HMENU, verbs: &[&str]) {
     unsafe {
         for pos in (0..GetMenuItemCount(Some(menu)).max(0)).rev() {
             let mut mi = MENUITEMINFOW { cbSize: size_of::<MENUITEMINFOW>() as u32, fMask: MIIM_FTYPE | MIIM_ID | MIIM_SUBMENU, ..Default::default() };
@@ -95,7 +91,7 @@ pub(super) fn hide_shell_pins(cm: &IContextMenu, menu: HMENU) {
             if cm.GetCommandString((mi.wID - 1) as usize, GCS_VERBW, None, PSTR(verb.as_mut_ptr().cast()), verb.len() as u32).is_err() { continue; }
             let end = verb.iter().position(|&c| c == 0).unwrap_or(verb.len());
             let verb = String::from_utf16_lossy(&verb[..end]);
-            if verb.eq_ignore_ascii_case("pintohome") || verb.eq_ignore_ascii_case("unpinfromhome") {
+            if verbs.iter().any(|v| verb.eq_ignore_ascii_case(v)) {
                 let _ = DeleteMenu(menu, pos as u32, MF_BYPOSITION);
             }
         }
@@ -253,19 +249,20 @@ pub(crate) fn missing_paths(paths: &[PathBuf], base: &Path, exists: impl Fn(&Pat
         .filter(|p| is_fs_path(p) && !exists(p)).collect()
 }
 
-/// Prints real files one by one through the Shell's "print" verb, each started in its own folder
-/// (wide paths throughout, so Chinese names and spaces pass through untouched). For files the
-/// context menu cannot print as they are: a phone's copy in a temp folder, a picture in a zip.
+/// Prints real files one by one through the Shell's "print" verb, each in its own folder (wide paths,
+/// so Chinese names pass through). For a phone's temp copy, a picture in a zip, a multi-select.
 pub(crate) fn print_files(hwnd: HWND, paths: &[PathBuf]) -> std::result::Result<(), String> {
     let base = std::env::current_dir().unwrap_or_default();
-    for p in paths {
+    let mut failed: Vec<String> = vec![];
+    for (i, p) in paths.iter().enumerate() {
+        if i > 0 { std::thread::sleep(std::time::Duration::from_millis(250)); } // staggered: firing all at once drops files
         let file = normalize_shell_path(p, &base);
         let dir = file.parent().map(Path::to_path_buf).unwrap_or_else(|| base.clone());
         let (f, d, v) = (wide_path(&file), wide_path(&dir), wide_path(Path::new("print")));
         let r = unsafe { ShellExecuteW(Some(hwnd), PCWSTR(v.as_ptr()), PCWSTR(f.as_ptr()), PCWSTR::null(), PCWSTR(d.as_ptr()), SW_SHOWNORMAL) };
-        if r.0 as isize <= 32 { return Err(file.to_string_lossy().into_owned()); }
+        if r.0 as isize <= 32 { failed.push(file.file_name().map_or_else(|| file.to_string_lossy().into_owned(), |n| n.to_string_lossy().into_owned())); } // keep going: one bad file must not stop the rest
     }
-    Ok(())
+    if failed.is_empty() { Ok(()) } else { Err(failed.join(", ")) }
 }
 
 fn wide_path(p: &Path) -> Vec<u16> { p.as_os_str().encode_wide().chain([0]).collect() }

@@ -1,6 +1,6 @@
 use std::{ffi::c_void, path::PathBuf};
 use windows::{core::*, Win32::{Foundation::*, System::Ole::*, UI::{Shell::*, WindowsAndMessaging::*}}};
-use super::{is_portable, verb_guard::{intercepted_verb, preflight}, bg_menu::folder_bg_context_menu, clip::selection_ui, menu_util::{CMIC_MASK_ASYNCOK, CMIC_MASK_NOASYNC, QUERY_TIMEOUT_MS, MenuMessages, SHELL_MENU_BUSY, MENU_HOST_REG, MenuMessagesGuard, strip_system_zip, hide_shell_pins, insert_extra_items, MenuChoice, command_verb, shell_verb_is_read_only, invoke_shell_verb, menu_host_proc, normalize_shell_path, selection_dir}};
+use super::{is_portable, verb_guard::{all_printable, intercepted_verb, preflight}, bg_menu::folder_bg_context_menu, clip::selection_ui, menu_util::{CMIC_MASK_ASYNCOK, CMIC_MASK_NOASYNC, QUERY_TIMEOUT_MS, MenuMessages, SHELL_MENU_BUSY, MENU_HOST_REG, MenuMessagesGuard, strip_system_zip, hide_shell_verbs, insert_extra_items, MenuChoice, command_verb, shell_verb_is_read_only, invoke_shell_verb, menu_host_proc, normalize_shell_path, selection_dir}};
 #[cfg(test)]
 use super::{clip::ui, menu_util::is_plain_command};
 
@@ -9,10 +9,7 @@ pub(super) enum MenuTarget { Selection(Vec<PathBuf>), FolderBg(PathBuf) }
 impl MenuTarget {
     fn is_portable(&self) -> bool { matches!(self, Self::Selection(paths) if paths.iter().any(is_portable)) }
     unsafe fn context_menu(&self, hwnd: HWND, desktop: bool) -> Result<IContextMenu> {
-        match self {
-            Self::Selection(paths) => selection_ui(hwnd, paths, desktop),
-            Self::FolderBg(dir) => unsafe { folder_bg_context_menu(hwnd, dir) },
-        }
+        match self { Self::Selection(paths) => selection_ui(hwnd, paths, desktop), Self::FolderBg(dir) => unsafe { folder_bg_context_menu(hwnd, dir) } }
     }
     fn query_flags(&self, shift: bool) -> u32 {
         let base = match self { Self::Selection(_) => CMF_NORMAL, Self::FolderBg(_) => CMF_NORMAL | CMF_EXPLORE };
@@ -31,6 +28,12 @@ impl MenuTarget {
     pub(super) fn paths(&self) -> &[PathBuf] { match self { Self::Selection(p) => p, Self::FolderBg(_) => &[] } }
 }
 
+/// Shell verbs our own extra rows replace (pin, print): the Shell's duplicates are hidden.
+fn hidden_shell_verbs(ids: impl Iterator<Item = u32>, paths: &[PathBuf]) -> Vec<&'static str> {
+    let (mut verbs, print) = (vec![], all_printable(paths));
+    for id in ids { if id == crate::MENU_PIN { verbs.extend(["pintohome", "unpinfromhome"]); } else if id == crate::MENU_PRINT && print { verbs.push("print"); } } verbs
+}
+
 /// Runs the shell menu synchronously on the current thread (used for MTP portable items whose IShellItem lives in main TLS, or fallback).
 unsafe fn show_inline(hwnd: HWND, target: &MenuTarget, extra: &[(u32, &str)], pt: POINT, shift: bool, desktop: bool, themed: bool, undoable: bool) -> Result<MenuChoice> {
     unsafe {
@@ -39,7 +42,7 @@ unsafe fn show_inline(hwnd: HWND, target: &MenuTarget, extra: &[(u32, &str)], pt
         let mut popup = crate::menu::Popup::new(menu.0);
         cm.QueryContextMenu(menu, 0, 1, 0x7FFF, target.query_flags(shift)).ok()?;
         strip_system_zip(menu);
-        if extra.iter().any(|&(id, _)| id == crate::MENU_PIN) { hide_shell_pins(&cm, menu); }
+        hide_shell_verbs(&cm, menu, &hidden_shell_verbs(extra.iter().map(|e| e.0), target.paths()));
         insert_extra_items(menu, extra, target.extra_at_bottom());
         if themed { popup.apply_shell_theme(); }
         let msg = if crate::menu::themed_shell_active() { cm.cast::<IContextMenu3>().ok().map(MenuMessages::Themed) } else { None };
@@ -204,7 +207,7 @@ pub(super) fn show_target(h: *mut c_void, target: MenuTarget, extra: &[(u32, &st
             if cancel_w.load(Relaxed) { return; }
 
             strip_system_zip(menu);
-            if extra_owned.iter().any(|&(id, _)| id == crate::MENU_PIN) { hide_shell_pins(&cm, menu); }
+            hide_shell_verbs(&cm, menu, &hidden_shell_verbs(extra_owned.iter().map(|e| e.0), target.paths()));
             insert_extra_items(menu, &extra_owned, target.extra_at_bottom());
             if themed { popup.apply_shell_theme(); }
             let msg = if crate::menu::themed_shell_active() { cm.cast::<IContextMenu3>().ok().map(MenuMessages::Themed) } else { None };

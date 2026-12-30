@@ -36,6 +36,7 @@ pub(crate) use menu_util::system_zip_name;
 pub(crate) use menu_util::{strip_system_zip, top_windows, keep_on_screen};
 
 pub use menu::{show, is_busy};
+pub(crate) use verb_guard::{is_printable_selection, print_selection};
 pub use bg_menu::show_folder_bg;
 #[cfg(test)]
 pub use menu::menu_dump;

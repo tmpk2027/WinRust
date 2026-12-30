@@ -186,7 +186,15 @@ pub(super) unsafe fn switch(g: *mut GpGraphics, right: i32, cy: i32, at: Option<
         };
         fill_rounded_on(g, r, t.fg, 0.2 * (1.0 - at), rd(h));
         let end = if warm { rgb(255, 205, 140) } else { blue(t).1 };
-        gradient(g, r, argb(t.accent, at), argb(mix(t.accent, end, if warm { 0.75 } else { 0.35 }), at), rd(h), true);
+        // the on track is a pastel iridescent capsule (cyan into pink, the reference video's
+        // top switch), tinted with the accent so it still belongs to the theme; warm stays amber
+        let (from, to) = if warm || t.square {
+            (t.accent, mix(t.accent, end, if warm { 0.75 } else { 0.35 }))
+        } else {
+            let (a, b) = (winrust_common::ui_anim::pastel_glass(0.0), winrust_common::ui_anim::pastel_glass(0.30));
+            (mix(t.accent, rgb(a.0, a.1, a.2), 0.55), mix(t.accent, rgb(b.0, b.1, b.2), 0.55))
+        };
+        gradient(g, r, argb(from, at), argb(to, at), rd(h), true);
         // Animate UI elastic knob: it stretches wider mid-travel and arrives with a small snap,
         // its centre on the eased position and never poking out of the track.
         let pos = winrust_common::ui_anim::switch_pos(at);

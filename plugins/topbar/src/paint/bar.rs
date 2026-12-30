@@ -66,7 +66,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     let mid = (top + bot) / 2;
     let cell = |x: i32, w: i32| RECT { left: x, top, right: x + w, bottom: bot };
     // a button being dragged follows the pointer (drawn last, on top); the others glide to their slots
-    let dragging = BUTTON_DRAG.with_borrow(|d| d.as_ref().filter(|d| d.moved).map(|d| (d.button.clone(), d.cur_x - d.grab)));
+    let dragging = BUTTON_DRAG.with_borrow(|d| d.as_ref().filter(|d| d.moved).map(|d| (d.button.clone(), d.cur_x - d.grab, d.cur_x)));
     let hot = if dragging.is_some() { -1 } else { HOT.get() };
     let active_bg = mix(pal().active, pal().accent, 0.22); // the focused app's button: a hint of the accent, not plain grey
     let rad = bar_btn_rad();
@@ -85,10 +85,10 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         let keys: Vec<Option<DragButton>> = if settled { Vec::new() } else {
             glide_frame(); (0..n).map(|i| if i == 0 { None } else { key_for_button(&btns[i]) }).collect()
         };
-        let last = dragging.as_ref().and_then(|(d, _)| keys.iter().position(|k| k.as_ref() == Some(d)));
+        let last = dragging.as_ref().and_then(|(d, ..)| keys.iter().position(|k| k.as_ref() == Some(d)));
         for i in (0..n).filter(|&i| Some(i) != last).chain(last) {
             let b = &btns[i];
-            let lifted = dragging.as_ref().is_some_and(|(d, _)| keys[i].as_ref() == Some(d));
+            let lifted = dragging.as_ref().is_some_and(|(d, ..)| keys[i].as_ref() == Some(d));
             if lifted { winrust_common::dwrite::flush_text_frame(); }
             let x = if lifted {
                 let x = dragging.as_ref().map_or(0, |d| d.1).clamp(l.x0, (l.apps.0 - l.bw).max(l.x0));
@@ -163,8 +163,8 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         }
     });
 
-    // a hairline between the app buttons and the tray side
-    fill(dc, RECT { left: l.apps.0 - sc(5), top: mid - sc(9), right: l.apps.0 - sc(5) + 1, bottom: mid + sc(9) }, pal().line, 0);
+    if let Some((button, _, cur_x)) = &dragging { super::smooth::drop_line(dc, &l, button, *cur_x, top, bot); } // dnd landing line
+    fill(dc, RECT { left: l.apps.0 - sc(5), top: mid - sc(9), right: l.apps.0 - sc(5) + 1, bottom: mid + sc(9) }, pal().line, 0); // hairline to the tray
 
     if win98 { // the notification area is one sunken field
         fill(dc, RECT { left: l.apps.0 - sc(2), top, right: l.clock.1, bottom: bot }, mix(pal().bg, 0, 0.06), rad);

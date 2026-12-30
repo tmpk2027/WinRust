@@ -119,6 +119,9 @@ pub(in crate::fly::draw) unsafe fn paint_quick(dc: HDC, k: Kind, w: i32, h: i32,
             }
             None => text(dc, t!("Ничего не воспроизводится", "Nothing playing", ja: "再生中のメディアはありません", pt: "Nada em reprodução", zh: "没有正在播放的内容", es: "Nada en reproducción", de: "Keine Wiedergabe", fr: "Aucune lecture en cours", tr: "Bir şey çalmıyor", tw: "目前沒有播放任何內容", uk: "Нічого не відтворюється"), RECT { bottom: mc.bottom - sc(9), ..tr }, pal().dim, DT_LEFT | DT_VCENTER | DT_SINGLELINE),
         }
+        if let Some(m) = &m {
+            media_wave(dc, RECT { left: tr.left, top: mc.bottom - sc(14), right: tr.right, bottom: mc.bottom - sc(4) }, m);
+        }
         SelectObject(dc, f_glyph);
         let playing = m.as_ref().is_some_and(|m| m.playing);
         // with a track playing, the play / pause button is the one lit control of the card

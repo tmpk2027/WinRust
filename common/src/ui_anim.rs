@@ -136,7 +136,7 @@ pub fn dnd_shift(index: usize, from: usize, to: usize, t: f32) -> f32 {
 /// Animate UI switch knob: position along the track (elastic arrival, clamped to the track so
 /// the knob never pokes out) and how much wider it stretches mid-travel (1 at rest).
 pub fn switch_pos(at: f32) -> f32 { Bezier::PRESS.eval(at).clamp(0.0, 1.0) }
-pub fn switch_stretch(at: f32) -> f32 { 1.0 + 0.38 * (std::f32::consts::PI * clamp01(at)).sin().max(0.0) }
+pub fn switch_stretch(at: f32) -> f32 { 1.0 + 0.46 * (std::f32::consts::PI * clamp01(at)).sin().max(0.0) }
 
 /// Animate UI loading sweep: where the busy piece sits on its track at `step` of `steps`,
 /// eased in and out instead of jumping in equal hops; 0 first, 1 last, always moving forward.
@@ -154,8 +154,31 @@ pub fn glass_edge(behind: f32, topness: f32) -> (f32, f32, f32) {
         let k = 1.0 - behind.max(0.0) / 0.20;
         k * k
     } else { 0.0 };
-    let alpha = (0.16 + 0.72 * glow + 0.06 * clamp01(topness) * (1.0 - glow)).min(0.92);
-    (alpha, 1.0 + 0.9 * glow, 1.5 * glow)
+    let alpha = (0.20 + 0.72 * glow + 0.10 * clamp01(topness) * (1.0 - glow)).min(0.94);
+    (alpha, 1.0 + 1.3 * glow, 2.2 * glow)
+}
+
+/// Pastel liquid-glass iridescence (the reference video's cyan / pink / violet / mint), softened
+/// so it can sit on WinRust's deep-black cards as a glow head, a switch track or a pill halo
+/// without turning the theme light or glaring. Wraps seamlessly; hostile input lands on cyan.
+pub fn pastel_glass(t: f32) -> (u8, u8, u8) {
+    const STOPS: [(u8, u8, u8); 4] = [(125, 211, 252), (249, 168, 212), (196, 181, 253), (167, 243, 208)];
+    let t = if t.is_finite() { t.rem_euclid(1.0) } else { 0.0 } * STOPS.len() as f32;
+    let (i, f) = ((t as usize) % STOPS.len(), t.fract());
+    let (a, b) = (STOPS[i], STOPS[(i + 1) % STOPS.len()]);
+    let ch = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * f).round() as u8;
+    (ch(a.0, b.0), ch(a.1, b.1), ch(a.2, b.2))
+}
+
+/// One bar of the media card's progress waveform: a fixed, uneven silhouette (it encodes the
+/// real played fraction by which bars are lit, never fake audio levels) that breathes gently
+/// while playing and sits low and still when paused. `phase` is turns of the breathing cycle.
+pub fn wave_height(i: usize, phase: f32, playing: bool) -> f32 {
+    let base = 0.45 + 0.30 * (i as f32 * 1.7).sin().abs() + 0.20 * (i as f32 * 0.6 + 1.3).sin().abs();
+    if !playing || !phase.is_finite() {
+        return (base * 0.55).clamp(0.15, 1.0);
+    }
+    (base * (0.82 + 0.18 * (std::f32::consts::TAU * (phase + i as f32 * 0.07)).sin())).clamp(0.15, 1.0)
 }
 
 #[cfg(test)]
@@ -239,6 +262,14 @@ mod tests {
         let (a, w, r) = glass_edge(1.0, 0.0);
         assert_eq!((w, r), (1.0, 0.0), "at rest it is a plain faint line");
         assert!(glass_edge(1.0, 1.0).0 > a, "the top edge catches more light");
+        assert_eq!(pastel_glass(0.0), (125, 211, 252), "pastel cyan");
+        assert_eq!(pastel_glass(0.25), (249, 168, 212), "pastel pink");
+        assert_eq!(pastel_glass(1.0), pastel_glass(0.0), "wraps");
+        assert_eq!(pastel_glass(f32::NAN), pastel_glass(0.0), "hostile input is safe");
+        assert!((0..24).all(|i| (0.15..=1.0).contains(&wave_height(i, 0.3, true))));
+        assert!(wave_height(3, 0.0, false) < wave_height(3, 0.0, true) || wave_height(3, 0.25, false) <= wave_height(3, 0.25, true));
+        assert_eq!(wave_height(3, 0.0, false), wave_height(3, 9.0, false), "paused bars do not move");
+        assert_ne!(wave_height(3, 0.0, true), wave_height(3, 0.25, true), "playing bars breathe");
         assert_eq!(stagger_t(2, 80.0, 40.0, 220.0), 0.0, "not started yet");
         assert_eq!(stagger_t(0, 220.0, 40.0, 220.0), 1.0);
     }

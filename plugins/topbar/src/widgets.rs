@@ -345,7 +345,7 @@ pub(crate) unsafe fn paint_for(dc: HDC, x0: i32, top: i32, bot: i32, glass: bool
         let w = ws.get(i).copied().unwrap_or(0);
         let r = RECT { left: x, top: pt, right: x + w, bottom: pb };
         let pill = mix(pal().bg, pal().hover, 0.8);
-        if glass { crate::mac::wash(dc, r, 0.1, sc(8)); } else if alpha == 255 { fill(dc, r, pill, sc(8)); }
+        numflow::pill_ground(dc, r, pill, glass, alpha); // NumberFlow pill ground (iridescent halo in Colour glow)
         SelectObject(dc, f_small);
         if let Some(p) = winrust_common::mods::parts::decode(s) {
             draw::pill(dc, f_small, &p, RECT { left: x + sc(PAD), top: pt, right: x + w - sc(PAD), bottom: pb }, pill);

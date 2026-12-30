@@ -26,6 +26,25 @@ fn split_number(s: &str) -> Option<(&str, i64, &str)> {
     Some((prefix, num.parse().ok()?, suffix))
 }
 
+/// The ground under a widget pill. In Colour glow the NumberFlow pill gets a pastel iridescent
+/// halo and a brighter top edge (the reference video's 68% in its iridescent ring), still on the
+/// deep-black card; other styles keep exactly the ground they had.
+pub(super) unsafe fn pill_ground(dc: HDC, r: RECT, pill: u32, glass: bool, alpha: u8) {
+    unsafe {
+        if glow_style() {
+            let (pr, pg, pb) = winrust_common::ui_anim::pastel_glass(winrust_common::style::flow_phase());
+            let halo = mix(pal().bg, rgb(pr, pg, pb), 0.45);
+            fill(dc, RECT { left: r.left - 1, top: r.top - 1, right: r.right + 1, bottom: r.bottom + 1 }, halo, sc(10));
+            fill(dc, r, pill, sc(8));
+            fill(dc, RECT { left: r.left + sc(6), top: r.top, right: r.right - sc(6), bottom: r.top + 1 }, mix(pill, rgb(pr, pg, pb), 0.8), 0);
+        } else if glass {
+            crate::mac::wash(dc, r, 0.1, sc(8));
+        } else if alpha == 255 {
+            fill(dc, r, pill, sc(8));
+        }
+    }
+}
+
 /// Paints one widget pill's text in `r`; `pill` is the colour under it, for fading glyphs.
 pub(super) unsafe fn paint(dc: HDC, f: HFONT, s: &str, r: RECT, pill: u32) {
     let plain = |dc: HDC| unsafe { text(dc, s, r, pal().text, DT_CENTER) };

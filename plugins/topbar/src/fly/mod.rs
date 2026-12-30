@@ -8,6 +8,8 @@ mod bt;
 mod calendar;
 mod quick_time;
 mod tiles;
+mod wave;
+use wave::media_wave;
 pub(crate) mod menus; // the bar's right-click menu; its labels are shown in the settings' Bar menu page too
 mod admin;
 mod uninstall;

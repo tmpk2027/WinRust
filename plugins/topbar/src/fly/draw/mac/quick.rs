@@ -152,6 +152,9 @@ pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn 
             text(dc, t!("Ничего не воспроизводится", "Nothing playing", ja: "再生中のメディアはありません", pt: "Nada em reprodução", zh: "没有正在播放的内容", es: "Nada en reproducción", tw: "目前沒有播放任何內容", uk: "Нічого не відтворюється", fr: "Aucune lecture en cours", de: "Keine Wiedergabe", tr: "Çalan bir şey yok"), RECT { top: mc.top, bottom: mc.bottom, ..tr }, pal().dim, DT_LEFT);
         }
     }
+    if let Some(m) = &m {
+        media_wave(dc, RECT { left: tr.left, top: mc.bottom - sc(14), right: tr.right, bottom: mc.bottom - sc(4) }, m);
+    }
     SelectObject(dc, f_glyph);
     for (rc, a) in rs.iter().filter(|(_, a)| matches!(a, Act::Media(_))) {
         let Act::Media(j) = *a else { continue };

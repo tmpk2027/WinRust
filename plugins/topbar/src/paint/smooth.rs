@@ -59,12 +59,14 @@ unsafe fn flow_rim(dc: HDC, r: RECT, rad: f32) {
     if g.is_null() {
         return;
     }
-    let phase = if winrust_common::motion::enabled() {
+    // hidden bars get no timer (flowing()) and a fullscreen app freezes the phase outright,
+    // so the rim never animates where nobody can see it or over a game
+    let phase = if winrust_common::motion::enabled() && !FULLSCREEN.load(Relaxed) {
         (GetTickCount64() % FLOW_MS) as f32 / FLOW_MS as f32
     } else {
         -1.0 // animations off: the still coloured line only
     };
-    const N: usize = 96; // rim segments; only the lit tail (about a fifth) is stroked bright
+    const N: usize = 80; // rim segments; only the lit tail (about a fifth) is stroked bright, with a pastel halo under it
     let pts: Vec<(f32, f32)> = (0..=N).map(|i| rim_point(x, y, w, h, rad, i as f32 / N as f32)).collect();
     for i in 0..N {
         let t = (i as f32 + 0.5) / N as f32;
@@ -81,6 +83,19 @@ unsafe fn flow_rim(dc: HDC, r: RECT, rad: f32) {
             (p.0 + dx / len * refract * 0.4, p.1 + dy / len * refract * 0.4)
         };
         let (p0, p1) = (pull(pts[i]), pull(pts[i + 1]));
+        if behind < 0.20 {
+            // pastel liquid-glass halo under the travelling head: wider and softer than the rim
+            // itself, so the edge refracts like the reference video without glaring on black
+            let (pr, pg, pb) = winrust_common::ui_anim::pastel_glass(t - phase.max(0.0));
+            let mut halo = null_mut();
+            GdipCreatePen1(mac_argb(rgb(pr, pg, pb), a * 0.32), width + 3.0, UnitPixel, &mut halo);
+            if !halo.is_null() {
+                GdipSetPenStartCap(halo, LineCapRound);
+                GdipSetPenEndCap(halo, LineCapRound);
+                GdipDrawLine(g, halo, p0.0, p0.1, p1.0, p1.1);
+                GdipDeletePen(halo);
+            }
+        }
         let mut pen = null_mut();
         GdipCreatePen1(mac_argb(rim_colour(t - phase.max(0.0)), a), width, UnitPixel, &mut pen);
         if pen.is_null() {
@@ -92,6 +107,23 @@ unsafe fn flow_rim(dc: HDC, r: RECT, rad: f32) {
         GdipDeletePen(pen);
     }
     GdipDeleteGraphics(g);
+}
+
+/// The dnd drop indicator: while a button is dragged, a pastel iridescent line marks the slot
+/// edge it would land on (the neighbours already glide apart), so the landing place is visible
+/// before the drop instead of guessed from the gap. Nothing when it would land back home.
+pub(super) unsafe fn drop_line(dc: HDC, l: &Layout, button: &DragButton, cur_x: i32, top: i32, bot: i32) {
+    let n = primary_n() as i32;
+    let from = (1..n).find(|&i| button_key(i).as_ref() == Some(button));
+    let target = (1..n).min_by_key(|&i| (l.btn_pos(i) + l.btn_width(i) / 2 - cur_x).abs());
+    let (Some(from), Some(target)) = (from, target) else { return };
+    if target == from {
+        return;
+    }
+    let x = if target > from { l.btn_pos(target) + l.btn_width(target) + l.gap / 2 } else { l.btn_pos(target) - l.gap / 2 };
+    let (pr, pg, pb) = winrust_common::ui_anim::pastel_glass(winrust_common::style::flow_phase());
+    let w = sc(3).max(2);
+    unsafe { fill(dc, RECT { left: x - w / 2, top: top + sc(4), right: x - w / 2 + w, bottom: bot - sc(4) }, rgb(pr, pg, pb), w) };
 }
 
 /// COLORREF + alpha as GDI+ ARGB (mac::argb is private to that module).

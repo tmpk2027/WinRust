@@ -68,6 +68,19 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
             }
         }
         DEV_I if !left => fly::toggle_click(fly::Kind::Bt),
+        USB_I => {
+            let items = vec![
+                fly::MItem::new(t!("Безопасное извлечение устройств…", "Safely remove hardware…", ja: "ハードウェアの安全な取り外し…", pt: "Remover hardware com segurança…", zh: "安全退出设备…", es: "Quitar hardware de forma segura…", de: "Hardware sicher entfernen…", fr: "Retirer le périphérique en toute sécurité…", tr: "Donanımı güvenle kaldır…", tw: "安全退出裝置…", uk: "Безпечне видалення обладнання…")),
+                fly::MItem::new(t!("Открыть «Этот компьютер»", "Open This PC", ja: "PC を開く", pt: "Abrir Este Computador", zh: "打开“此电脑”", es: "Abrir Este equipo", de: "Dieser PC öffnen", fr: "Ouvrir Ce PC", tr: "Bu Bilgisayar'ı aç", tw: "開啟「本機」", uk: "Відкрити «Цей комп'ютер»")),
+            ];
+            fly::menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), USB_I), None, items, |i| {
+                if i == 0 {
+                    buttons::open_safe_eject();
+                } else {
+                    open(&wide("shell:MyComputerFolder"));
+                }
+            });
+        }
         VOL_I | BAT_I | DEV_I => fly::toggle_click(fly::Kind::Quick),
         WIDGET | CPU_METER if left => open_task_manager(), // a CPU / RAM / network pill: straight to the task manager
         crate::widgets::DISK if left => open_disk_tool(), // the disk pill: WinRust Disk, else This PC

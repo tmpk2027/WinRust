@@ -115,7 +115,7 @@ pub(super) unsafe fn tray_msg(d: &[u8]) -> (bool, bool) {
                     None => {
                         let exe = exe_of(h);
                         let n = exe.rsplit('\\').next().unwrap_or("");
-                        if (n == "explorer.exe" && own_icon(&guid)) || n == "topbar.exe" || (n == "onedrive.exe" && hide_onedrive()) {
+                        if (n == "explorer.exe" && (own_icon(&guid) || crate::buttons::is_hotplug_window(h))) || n == "topbar.exe" || (n == "onedrive.exe" && hide_onedrive()) {
                             return true; // the system's own icons are drawn by the bar itself; report success so they don't retry
                         }
                         if hidden_by_user(&guid, n) {

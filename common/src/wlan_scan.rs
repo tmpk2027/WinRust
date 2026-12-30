@@ -20,10 +20,21 @@ pub struct ScanNet {
 /// Runs netsh hidden and parses its scan; empty when netsh fails, times out or sees nothing. Blocks for as long
 /// as netsh takes (usually well under a second): call it from a worker thread, never from a window procedure.
 pub fn scan() -> Vec<ScanNet> {
+    parse(&run_netsh(&["wlan", "show", "networks", "mode=bssid"]))
+}
+
+/// The SSIDs the adapters are connected to right now, from `netsh wlan show interfaces`: also readable
+/// while the location permission hides the scan and the current-connection query, which used to leave a
+/// connected network in the fallback list showing "Connecting…" forever. Blocks like `scan`.
+pub fn connected() -> Vec<String> {
+    parse_interfaces(&run_netsh(&["wlan", "show", "interfaces"]))
+}
+
+fn run_netsh(args: &[&str]) -> String {
     use std::io::Read;
     use std::os::windows::process::CommandExt;
     let mut child = match std::process::Command::new(crate::launch::system_program("netsh.exe"))
-        .args(["wlan", "show", "networks", "mode=bssid"])
+        .args(args)
         .creation_flags(0x0800_0000) // CREATE_NO_WINDOW: no console flashes over the panel
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
@@ -31,7 +42,7 @@ pub fn scan() -> Vec<ScanNet> {
         .spawn()
     {
         Ok(c) => c,
-        Err(_) => return vec![],
+        Err(_) => return String::new(),
     };
     // a reader thread, so a full pipe never stalls netsh while this thread watches the clock
     let mut pipe = child.stdout.take();
@@ -54,7 +65,34 @@ pub fn scan() -> Vec<ScanNet> {
             }
         }
     }
-    parse(&decode(&reader.join().unwrap_or_default()))
+    decode(&reader.join().unwrap_or_default())
+}
+
+/// Parses `netsh wlan show interfaces`: the SSID of every interface whose state is connected. The state
+/// value is localized, so it is matched by its connected/disconnected words (disconnected first: several
+/// locales spell it with the connected word inside); the `SSID` key itself is never localized.
+pub fn parse_interfaces(text: &str) -> Vec<String> {
+    const OFF: &[&str] = &["DISCONNECTED", "已断开", "已中斷", "未连接", "未連線", "ОТКЛЮЧЕНО", "DÉCONNECTÉ", "DESCONECTADO", "GETRENNT", "BAĞLI DEĞİL", "ВІДКЛЮЧЕНО", "切断", "연결 끊김", "ODPOJENO"];
+    const ON: &[&str] = &["CONNECTED", "已连接", "已連線", "ПОДКЛЮЧЕНО", "CONNECTÉ", "CONECTADO", "VERBUNDEN", "BAĞLI", "ПІДКЛЮЧЕНО", "接続済み", "연결됨", "PŘIPOJENO"];
+    let mut out = vec![];
+    let mut on = false;
+    for line in text.lines() {
+        let Some((key, value)) = line.split_once(':').or_else(|| line.split_once('：')) else { continue };
+        let (key, value) = (key.trim(), value.trim());
+        if key == "SSID" {
+            if on && !value.is_empty() && !out.iter().any(|s| s == value) {
+                out.push(value.to_string());
+            }
+            continue;
+        }
+        let up = value.to_ascii_uppercase();
+        if OFF.iter().any(|w| up.contains(w)) {
+            on = false;
+        } else if ON.iter().any(|w| up.contains(w)) {
+            on = true;
+        }
+    }
+    out
 }
 
 /// netsh prints in the console (OEM) code page — GBK on a Chinese Windows — unless the console was switched to
@@ -304,5 +342,14 @@ SSID 3 : 新路由器
         let nets = parse(text);
         assert_eq!(nets.len(), 1);
         assert_eq!((nets[0].auth, nets[0].quality), (7, 90));
+    }
+
+    #[test]
+    fn interfaces_report_only_connected_ssids() {
+        let en = "Name : Wi-Fi\n State : connected\n SSID : HomeNet\n BSSID : aa:bb\n Signal : 85%\nName : Wi-Fi 2\n State : disconnected\n SSID : OldNet\n";
+        assert_eq!(parse_interfaces(en), ["HomeNet"]);
+        let zh = "名称 : WLAN\n 状态 : 已连接\n SSID : 家里\n BSSID : aa:bb\n 信号 : 88%\n名称 : WLAN 2\n 状态 : 已断开连接\n SSID : 旧网\n";
+        assert_eq!(parse_interfaces(zh), ["家里"]);
+        assert!(parse_interfaces("").is_empty());
     }
 }

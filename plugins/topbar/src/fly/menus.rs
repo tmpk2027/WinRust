@@ -3,7 +3,7 @@
 
 use super::*;
 
-/// The right-click menu's items for a network: (label, what it does: 0 connect, 1 disconnect, 2 forget, 3 known networks,
+/// The right-click menu's items for a network: (label, what it does: 0 connect, 1 disconnect, 2 forget, 3 known networks, 4 properties,
 /// `CTX_WAY` + k connect with adapter k of its `ways`, when there is a choice).
 pub(super) fn ctx_items(ssid: &str, g: &windows_sys::core::GUID) -> Vec<(String, u8)> {
     NETS.with_borrow(|n| {
@@ -17,6 +17,8 @@ pub(super) fn ctx_items(ssid: &str, g: &windows_sys::core::GUID) -> Vec<(String,
         if n.profile.is_some() {
             v.push((t!("Забыть сеть", "Forget network", ja: "ネットワークを削除", pt: "Esquecer rede", zh: "忘记网络", es: "Olvidar red", de: "Netzwerk entfernen", fr: "Oublier le réseau", tr: "Ağı unut", tw: "忘記網路", uk: "Забути мережу").into(), 2));
         }
+        // like Windows' own flyout: Properties under the actions, above Forget/Known networks
+        v.push((t!("Свойства", "Properties", ja: "プロパティ", pt: "Propriedades", zh: "属性", es: "Propiedades", de: "Eigenschaften", fr: "Propriétés", tr: "Özellikler", tw: "內容", uk: "Властивості").into(), 4));
         v.push((t!("Известные сети…", "Known networks…", ja: "既知のネットワーク…", pt: "Redes conhecidas…", zh: "已知网络…", es: "Redes conocidas…", de: "Bekannte Netzwerke …", fr: "Réseaux connus…", tr: "Bilinen ağlar…", tw: "已知網路…", uk: "Відомі мережі…").into(), 3));
         v
     })
@@ -259,7 +261,7 @@ pub fn context_menu(x: i32) {
             Some(B::Personalization) => winrust_common::settings::open_own("ms-settings:personalization"),
             Some(B::DiskCleaner) => open_cleaner(),
             // Explorer's tray icon is gone with its taskbar; this is the dialog behind it (#303)
-            Some(B::Hardware) => _ = Command::new(winrust_common::launch::system_program("rundll32.exe")).args(["shell32.dll,Control_RunDLL", "hotplug.dll"]).spawn(),
+            Some(B::Hardware) => crate::buttons::open_safe_eject(),
             Some(B::Opacity) => {
                 let steps = i18n::style::OPACITIES;
                 let next = steps.iter().position(|&v| v == op).map_or(0, |k| (k + 1) % steps.len());

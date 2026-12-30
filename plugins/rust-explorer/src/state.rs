@@ -206,6 +206,7 @@ pub(crate) const MENU_PRINT: u32 = 0x9023; // our own Print, near the top; multi
 pub(crate) const MENU_COLOR: u32 = 0x9030; // and the next seven: labels.rs
 pub(crate) const MENU_WALLPAPER_SCREEN: u32 = 0x9040; // + the screen's index, for up to WALLPAPER_SCREENS of them
 pub(crate) const WALLPAPER_SCREENS: usize = 8;
+pub(crate) const MENU_EJECT: u32 = 0x9050; // safe eject of a removable/optical drive (not deleting)
 
 
 

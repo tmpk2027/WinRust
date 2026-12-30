@@ -21,13 +21,14 @@ pub(crate) fn wsl_distros() -> Vec<String> {
     out
 }
 
-pub(crate) struct Drive { pub(crate) root: String, pub(crate) title: String, pub(crate) kind: &'static str, pub(crate) cap: Option<(u64, u64)>, pub(crate) icon: SHSTOCKICONID, pub(crate) sys: i32 } // sys: the row's icon in the system image list (the drive's own, else the stock one), -1 = none
+#[derive(Clone)]
+pub(crate) struct Drive { pub(crate) root: String, pub(crate) title: String, pub(crate) kind: &'static str, pub(crate) fs: String, pub(crate) cap: Option<(u64, u64)>, pub(crate) icon: SHSTOCKICONID, pub(crate) sys: i32 } // sys: the row's icon in the system image list (the drive's own, else the stock one), -1 = none
 
 thread_local! { pub(crate) static DRIVES: RefCell<Vec<Drive>> = const { RefCell::new(Vec::new()) }; }
 
 pub(crate) fn drive_inventory() -> Vec<Drive> {
     use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW};
-    let mut drives = Vec::new();
+    let (mut drives, cached) = (Vec::new(), DRIVES.with_borrow(|d| d.clone())); // fixed/network rows are reused below
     unsafe {
         let mask = GetLogicalDrives();
         for i in 0..26u32 {
@@ -43,11 +44,16 @@ pub(crate) fn drive_inventory() -> Vec<Drive> {
                 6 => (t!("RAM-диск", "RAM disk", ja: "RAM ディスク", pt: "Disco RAM", zh: "内存盘", es: "Disco RAM", tw: "RAM 磁碟", uk: "RAM-диск", fr: "Disque RAM", de: "RAM-Datenträger", tr: "RAM diski"), SIID_DRIVEFIXED),
                 _ => continue,
             };
-            // Do not query a network share's metadata: an unavailable share can stall the UI.
-            let mut label = [0u16; 64];
-            let mut cap = None;
+            // A plugged-in stick must not freeze the window: fixed/network drives keep their last row (only the
+            // new removable/optical one is asked), and no shell icon query runs against a just-inserted device.
+            if matches!(icon, SIID_DRIVEFIXED | SIID_DRIVENET) {
+                if let Some(old) = cached.iter().find(|d| d.root == root && d.icon == icon) { drives.push(old.clone()); continue; }
+            }
+            // Do not query a network share's metadata: an unavailable share can stall the UI. The file-system name
+            // (FAT/FAT32/exFAT/NTFS/ReFS/UDF/CDFS...) comes with the label: whatever Windows mounts, we name it.
+            let (mut label, mut fsname, mut cap) = ([0u16; 64], [0u16; 32], None);
             if icon != SIID_DRIVENET && GetVolumeInformationW(path.as_ptr(), label.as_mut_ptr(), label.len() as u32,
-                ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), 0) != 0
+                ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), fsname.as_mut_ptr(), fsname.len() as u32) != 0
             {
                 cap = capacity(&root);
             }
@@ -64,9 +70,9 @@ pub(crate) fn drive_inventory() -> Vec<Drive> {
             let name = if label.is_empty() { kind } else { &label };
             // The drive's own icon, as Explorer shows it (Windows logo on the system drive, Google Drive, a stick's autorun icon).
             // A network drive keeps the stock icon: asking the shell about a dead share can stall the UI.
-            let sys = if icon == SIID_DRIVENET { -1 } else { own_icon(&path) };
+            let sys = if matches!(icon, SIID_DRIVENET | SIID_DRIVEREMOVE | SIID_DRIVECD) { -1 } else { own_icon(&path) };
             let sys = if sys >= 0 { sys } else { stock_icon(icon) };
-            drives.push(Drive { root, title: format!("{name} ({letter}:)"), kind, cap, icon, sys });
+            drives.push(Drive { root, title: format!("{name} ({letter}:)"), kind, fs: wstr(fsname.as_ptr()), cap, icon, sys });
         }
     }
     drives
@@ -84,7 +90,7 @@ fn capacity(root: &str) -> Option<(u64, u64)> {
 /// share can stall the UI, and an empty reader gets its own refresh when a card goes in. A failed read keeps the old value.
 fn update_capacity(drives: &mut [Drive], read: impl Fn(&str) -> Option<(u64, u64)>) -> bool {
     let mut changed = false;
-    for d in drives.iter_mut().filter(|d| d.cap.is_some()) {
+    for d in drives.iter_mut().filter(|d| d.cap.is_some() && !matches!(d.icon, SIID_DRIVEREMOVE | SIID_DRIVECD)) { // a busy/sleeping stick is not polled
         if let Some(cap) = read(&d.root).filter(|&c| d.cap != Some(c)) {
             d.cap = Some(cap);
             changed = true;
@@ -155,8 +161,9 @@ pub fn drive_rows() -> Vec<Row> {
 }
 
 /// Title, kind and (free, total) bytes of the drive with root `root`, from the last drive_inventory.
-pub(crate) fn drive_info(root: &str) -> Option<(String, &'static str, Option<(u64, u64)>)> {
-    DRIVES.with_borrow(|drives| drives.iter().find(|d| d.root == root).map(|d| (d.title.clone(), d.kind, d.cap)))
+fn kind_text(d: &Drive) -> String { if d.fs.is_empty() { d.kind.into() } else { format!("{} \u{b7} {}", d.kind, d.fs) } }
+pub(crate) fn drive_info(root: &str) -> Option<(String, String, Option<(u64, u64)>)> {
+    DRIVES.with_borrow(|drives| drives.iter().find(|d| d.root == root).map(|d| (d.title.clone(), kind_text(d), d.cap)))
 }
 
 /// Classify from the sidebar's inventory without asking the filesystem again.
@@ -164,11 +171,24 @@ pub(crate) fn known_local_drive(letter: u8) -> bool {
     DRIVES.with_borrow(|drives| drives.iter().any(|d| d.root.as_bytes()[0].eq_ignore_ascii_case(&letter) && d.icon != SIID_DRIVENET))
 }
 
+/// Whether `path` is a removable/optical drive root that can be safely ejected (a stick, a card, a disc).
+/// From the inventory when it is there, else asked of Windows: a sidebar shortcut may not be inventoried.
+pub(crate) fn ejectable_drive(path: &Path) -> bool {
+    let s = path.to_string_lossy();
+    let root = s.trim_end_matches('\\');
+    if root.len() != 2 || !root.as_bytes()[0].is_ascii_alphabetic() || root.as_bytes()[1] != b':' { return false; }
+    let full = format!("{root}\\");
+    if let Some(d) = DRIVES.with_borrow(|drives| drives.iter().find(|d| d.root.eq_ignore_ascii_case(&full)).map(|d| d.icon)) {
+        return matches!(d, SIID_DRIVEREMOVE | SIID_DRIVECD);
+    }
+    matches!(unsafe { windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(w(&full).as_ptr()) }, 2 | 5)
+}
+
 pub fn drive_text(root: &str, column: i32) -> String {
     DRIVES.with_borrow(|drives| drives.iter().find(|d| d.root == root).map_or_else(String::new, |d| match column {
         0 => d.title.clone(),
         1 => d.cap.map_or_else(String::new, |(free, _)| size_text(free)),
-        2 => d.kind.into(),
+        2 => kind_text(d),
         _ => d.cap.map_or_else(String::new, |(_, total)| size_text(total)),
     }))
 }
@@ -255,7 +275,7 @@ mod capacity_tests {
     use super::{Drive, update_capacity};
 
     fn drive(root: &str, cap: Option<(u64, u64)>) -> Drive {
-        Drive { root: root.into(), title: String::new(), kind: "", cap, icon: 0, sys: -1 }
+        Drive { root: root.into(), title: String::new(), kind: "", fs: String::new(), cap, icon: 0, sys: -1 }
     }
 
     #[test]

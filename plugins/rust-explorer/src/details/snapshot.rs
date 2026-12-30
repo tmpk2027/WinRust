@@ -83,8 +83,8 @@ pub(super) fn snapshot() -> Info {
     }
     if drive_view {
         if let Some((root, _, _, _, icon)) = sel.first.as_ref().filter(|_| sel.count == 1) {
-            let (title, kind, cap) = ui::drive_info(root).unwrap_or_else(|| (root.clone(), "", None));
-            let fields = drive_fields(kind, cap);
+            let (title, kind, cap) = ui::drive_info(root).unwrap_or_else(|| (root.clone(), String::new(), None));
+            let fields = drive_fields(&kind, cap);
             let path = PathBuf::from(root);
             let icon = if *icon >= 0 { *icon } else { info_icon(&path, true) };
             return Info { path, name: title, fields, icon, can_props: true, pic: false, stamp: (0, 0) };
@@ -128,7 +128,7 @@ pub(super) fn snapshot() -> Info {
     }
     let zip_or_portable = in_zip() || sh::is_portable(&dir);
     let (name, mut fields) = match ui::drive_info(&dir.to_string_lossy()) {
-        Some((title, kind, cap)) => (title, drive_fields(kind, cap)),
+        Some((title, kind, cap)) => (title, drive_fields(&kind, cap)),
         None => (label(&dir), vec![Field { cap: type_label(), val: type_text(&dir.to_string_lossy(), true) }, Field { cap: location_label(), val: location_of(&dir) }]),
     };
     let there = !listing::loading(); // a slow disk is not asked while it reads the folder

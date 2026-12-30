@@ -62,11 +62,11 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
         },
         Act::NetOff(i) => {
             // only the clicked network's adapter: a second adapter keeps its connection (#1335)
-            if let Some(g) = NETS.with_borrow(|n| disconnect_target(n, i)) {
-                with_iface(&g, |h, g| _ = WlanDisconnect(h, g, null()));
-            }
+            let done = NETS.with_borrow(|n| disconnect_target(n, i))
+                .is_some_and(|g| with_iface(&g, |h, g| WlanDisconnect(h, g, null()) == 0).unwrap_or(false));
             CONNECTING.set(None);
-            NOTE.set(t!("Отключено", "Disconnected", ja: "切断", pt: "Desconectado", zh: "已断开", es: "Desconectado", de: "Getrennt", fr: "Déconnecté", tr: "Bağlı değil", tw: "已中斷連線", uk: "Відключено").into());
+            NOTE.set(if done { t!("Отключено", "Disconnected", ja: "切断", pt: "Desconectado", zh: "已断开", es: "Desconectado", de: "Getrennt", fr: "Déconnecté", tr: "Bağlı değil", tw: "已中斷連線", uk: "Відключено").into() }
+                else { t!("Не удалось отключиться", "Could not disconnect", zh: "断开失败，请重试", tw: "中斷連線失敗，請重試").into() });
             networks_changed();
         }
         Act::Ctx(j) => {
@@ -91,6 +91,12 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
                 Some(2) => forget(&ssid),
                 Some(3) => {
                     open(&wide("ms-settings:network-wifisettings"));
+                    close();
+                }
+                Some(4) => {
+                    // Windows' Properties for the network: our network page with the adapter's
+                    // details (IP assignment, DNS, network type, MAC) and actions
+                    winrust_common::settings::open_own("ms-settings:network-wifi");
                     close();
                 }
                 _ => {}

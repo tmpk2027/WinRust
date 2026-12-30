@@ -135,6 +135,9 @@ pub(crate) fn refresh_status() {
     if n % 15 == 7 {
         prune_eject_icons(); // sweep leftovers from missed NIM_DELETE / pre-startup unplug events
     }
+    if n % 3 == 2 {
+        refresh_usb();
+    }
 }
 
 /// Present devices Windows shows a Safely Remove Hardware icon for, by hotplug.dll's own rule: removable, not
@@ -186,7 +189,7 @@ fn is_hotplug_device(capabilities: u32, started: bool) -> bool {
 
 /// Whether this tray icon is Windows' Safely Remove Hardware icon: hotplug.dll registers it from a window of class
 /// "HotPlugClass", which is the same in every language, unlike its tooltip.
-fn is_hotplug_window(hwnd: HWND) -> bool {
+pub(crate) fn is_hotplug_window(hwnd: HWND) -> bool {
     let mut buf = [0u16; 64];
     let n = if hwnd.is_null() { 0 } else { unsafe { GetClassNameW(hwnd, buf.as_mut_ptr(), buf.len() as i32) } };
     n > 0 && is_hotplug_class(&String::from_utf16_lossy(&buf[..n as usize]))
@@ -199,8 +202,34 @@ fn is_hotplug_class(class: &str) -> bool {
 /// Removes a leftover Safely Remove Hardware tray icon once no removable device is plugged in any more. Explorer's
 /// icon often lives on a long-lived hidden window: IsWindow stays true after unplugging even though Explorer never
 /// sent NIM_DELETE, so the icon lingered forever (#usb-eject). Also invoked by the bar's WM_DEVICECHANGE timer.
+/// Our own removable-device icon's count: Explorer's Safely Remove icon never registers under our bar,
+/// so a plugged-in USB drive showed nothing at all. Unknown (None) keeps the last count.
+pub(crate) fn refresh_usb() {
+    // Enumerating every present device on the UI thread froze the bar (and felt like Explorer) on USB insert:
+    // count on a worker, repaint when the number lands. One count at a time; unknown keeps the last number.
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    if BUSY.swap(true, Relaxed) { return; }
+    std::thread::spawn(|| {
+        if let Some(n) = hotplug_device_count() { USB_N.store(n, Relaxed); USB_KNOWN.store(true, Relaxed); }
+        BUSY.store(false, Relaxed);
+        unsafe { let bar = BAR.load(Relaxed) as HWND; InvalidateRect(bar, std::ptr::null(), 0); SetTimer(bar, PRUNE_TIMER, 50, None); };
+    });
+}
+
+/// Opens Windows' safe-eject dialog (hotplug.dll): the one place both menus go through, so a failure to even
+/// start it is said out loud instead of the menu just closing. Safe eject is not deleting: files stay.
+pub(crate) fn open_safe_eject() {
+    if Command::new(winrust_common::launch::system_program("rundll32.exe")).args(["shell32.dll,Control_RunDLL", "hotplug.dll"]).spawn().is_err() {
+        crate::island::toast(t!("Не удалось открыть безопасное извлечение", "Could not open safe eject", zh: "无法打开安全退出，请确认 U 盘等设备已连接", tw: "無法開啟安全退出，請確認裝置已連接"));
+    }
+}
+
+static USB_KNOWN: AtomicBool = AtomicBool::new(false); // a background count has landed at least once
+
 pub(crate) fn prune_eject_icons() {
-    if hotplug_device_count() != Some(0) {
+    // never enumerate every device on the UI thread (insert/remove is when that is slowest): the background
+    // count in refresh_usb is the verdict, and an unknown count leaves the icon alone
+    if !USB_KNOWN.load(Relaxed) || USB_N.load(Relaxed) != 0 {
         return;
     }
     unsafe {

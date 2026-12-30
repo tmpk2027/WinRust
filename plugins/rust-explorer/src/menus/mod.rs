@@ -86,6 +86,7 @@ pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], shor
             add(MENU_OPEN_WITH, "\u{E7AC}", t!("Открыть с помощью…", "Open with…", pt: "Abrir com…", zh: "打开方式…", es: "Abrir con…", de: "Öffnen mit…", fr: "Ouvrir avec…", tw: "開啟檔案…", uk: "Відкрити за допомогою…"));
         }
         reuse(MENU_PRINT, "\u{E749}"); // near the top, right after Open / Open with
+        reuse(MENU_EJECT, "\u{E88E}");
         reuse(MENU_WALLPAPER, "\u{E7F4}");
         for i in 0..WALLPAPER_SCREENS as u32 { reuse(MENU_WALLPAPER_SCREEN + i, "\u{E7F4}"); }
         if single && link_target(&paths[0]).is_some() {
@@ -187,6 +188,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
     // read as "right-click does not work while transferring". Our quick menu opens at once;
     // the few actions that would start a second job say so plainly instead (begin/warn_busy).
     if sh::is_printable_selection(paths) { extra.insert(0, (MENU_PRINT, print_label())); } // first row of the long menu too
+    if matches!(paths, [p] if ui::ejectable_drive(p)) { extra.insert(0, (MENU_EJECT, safe_eject_label())); }
     let extra = if paths.iter().any(sh::is_portable) { &[][..] } else { &extra[..] };
     // where the click was: the long menu opens at the same spot as the short one
     let at = at.or_else(|| unsafe {
@@ -251,6 +253,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
             }
         }
         Ok(sh::MenuChoice::Custom(MENU_PROPERTIES)) => properties_many(h, paths),
+        Ok(sh::MenuChoice::Custom(MENU_EJECT)) => safe_eject(h),
         Ok(sh::MenuChoice::Custom(MENU_WALLPAPER)) => set_wallpaper(h, &paths[0]),
         Ok(sh::MenuChoice::Custom(id)) if screens.iter().any(|s| s.0 == id) => set_screen_wallpaper(h, (id - MENU_WALLPAPER_SCREEN) as usize, &paths[0]),
         Ok(sh::MenuChoice::Custom(MENU_CMD)) => open_cmd(here),

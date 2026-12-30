@@ -45,13 +45,15 @@ unsafe fn spi(action: u32, a: u32, b: *mut core::ffi::c_void) -> bool {
 // ids of Op::SysOpt: 0 mouse speed, 1 swap buttons, 2 pointer precision, 3 repeat delay,
 // 4 repeat rate, 5..7 camera/microphone/location permission, 8 hidden files, 9 Explorer start,
 // 10 Remote Desktop, 11..=26 the remaining permissions, 27 text size, 28 animation effects
-// (see system_more.rs). The pickers are 0, 3, 4, 9, 27 (see labels/picker.rs).
+// (see system_more.rs), 29..=31 the Storage Sense details (see storage_sense.rs).
+// The pickers are 0, 3, 4, 9, 27, 29, 30, 31 (see labels/picker.rs).
 pub(crate) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
     match id {
         0 => ((1..=20).map(|n| n.to_string()).collect(), Some((num(MOUSE, "MouseSensitivity", 10, 1, 20) - 1) as usize)),
         3 => ((0..=3).map(|n| n.to_string()).collect(), Some(num(KBD, "KeyboardDelay", 1, 0, 3) as usize)),
         4 => ((0..=31).map(|n| n.to_string()).collect(), Some(num(KBD, "KeyboardSpeed", 31, 0, 31) as usize)),
         27 => system_more::text_choices(),
+        29..=31 => storage_sense::choices(id),
         _ => (
             vec![
                 t!("Этот компьютер", "This PC", zh: "此电脑", tw: "本機", uk: "Цей комп'ютер").into(),
@@ -69,6 +71,7 @@ pub(crate) fn apply_choice(id: u8, i: usize) -> Option<String> {
         3 => set_num(KBD, "KeyboardDelay", i as u32) && unsafe { spi(SPI_SETKEYBOARDDELAY, i as u32, null_mut()) },
         4 => set_num(KBD, "KeyboardSpeed", i as u32) && unsafe { spi(SPI_SETKEYBOARDSPEED, i as u32, null_mut()) },
         27 => system_more::apply_text(i),
+        29..=31 => storage_sense::apply(id, i),
         _ => sys::set_hkcu_dword(ADV, "LaunchTo", if i == 0 { 1 } else { 2 }),
     };
     (!ok).then(failed)

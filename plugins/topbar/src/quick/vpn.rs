@@ -82,9 +82,18 @@ fn system32(exe: &str) -> std::path::PathBuf {
 
 /// Runs a console program without a window and returns what it printed.
 fn quiet(exe: &std::path::Path, args: &[&str]) -> Option<String> {
+    use std::io::Read;
     use std::os::windows::process::CommandExt;
-    let o = std::process::Command::new(exe).args(args).creation_flags(0x0800_0000).output().ok()?;
-    Some(String::from_utf8_lossy(&o.stdout).into_owned())
+    // a hung client must not freeze the tile on "Connecting…" forever (refresh skips while busy)
+    let mut child = std::process::Command::new(exe).args(args).creation_flags(0x0800_0000)
+        .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().ok()?;
+    let mut out = child.stdout.take()?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    crate::shared::spawn(move || { let mut s = String::new(); _ = out.read_to_string(&mut s); _ = tx.send(s); });
+    match rx.recv_timeout(std::time::Duration::from_secs(10)) {
+        Ok(s) => { _ = child.wait(); Some(s) }
+        Err(_) => { _ = child.kill(); _ = child.wait(); None }
+    }
 }
 
 /// `mullvad status`: "Connected to se-got-wg-001…", "Connecting…", "Disconnected", "Blocked…".

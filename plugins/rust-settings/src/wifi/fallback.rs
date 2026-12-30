@@ -39,13 +39,13 @@ pub(super) fn current(c: &Client, guid: &GUID) -> Option<Net> {
 /// network netsh sees that is not already listed (saved ones carry their profile and connect with one click, a
 /// new secured one asks for the password, an open one joins at once), plus every saved profile netsh did not
 /// see, so it can still be connected to by name.
-pub(super) fn fallback_nets(scan: &[winrust_common::wlan_scan::ScanNet], profiles: &[String], existing: &[Net], guid: &GUID) -> Vec<Net> {
+pub(super) fn fallback_nets(scan: &[winrust_common::wlan_scan::ScanNet], profiles: &[String], existing: &[Net], connected: &[String], guid: &GUID) -> Vec<Net> {
     let mut out: Vec<Net> = vec![];
     for s in scan {
         if existing.iter().any(|n| n.ssid == s.ssid) {
             continue;
         }
-        out.push(Net { ssid: s.ssid.clone(), raw: s.ssid.as_bytes().to_vec(), quality: s.quality, connected: false, profile: profiles.iter().find(|p| *p == &s.ssid).cloned(), sec: Sec::of(s.secure, s.auth, s.cipher), eap: eap_of(s.secure, s.auth), iface: *guid });
+        out.push(Net { ssid: s.ssid.clone(), raw: s.ssid.as_bytes().to_vec(), quality: s.quality, connected: connected.iter().any(|c| c == &s.ssid), profile: profiles.iter().find(|p| *p == &s.ssid).cloned(), sec: Sec::of(s.secure, s.auth, s.cipher), eap: eap_of(s.secure, s.auth), iface: *guid });
     }
     for p in profiles {
         if existing.iter().any(|n| n.ssid == *p || n.profile.as_deref() == Some(p.as_str())) || out.iter().any(|n| n.ssid == *p) {
@@ -53,7 +53,7 @@ pub(super) fn fallback_nets(scan: &[winrust_common::wlan_scan::ScanNet], profile
         }
         // not seen by the scan (out of range, hidden, or netsh came back empty): the saved profile is what
         // connects, so the row only has to carry it
-        out.push(Net { ssid: p.clone(), raw: p.as_bytes().to_vec(), quality: 0, connected: false, profile: Some(p.clone()), sec: None, eap: None, iface: *guid });
+        out.push(Net { ssid: p.clone(), raw: p.as_bytes().to_vec(), quality: 0, connected: connected.iter().any(|c| c == p), profile: Some(p.clone()), sec: None, eap: None, iface: *guid });
     }
     out
 }
@@ -82,7 +82,7 @@ mod tests {
         let profiles = vec!["Home".to_string(), "FarAway".to_string()];
         let mut now = n("Now", 90, true, Some("Now"));
         now.iface = g;
-        let rows = fallback_nets(&scan, &profiles, &[now], &g);
+        let rows = fallback_nets(&scan, &profiles, &[now], &["Home".to_string()], &g);
         let got: Vec<_> = rows.iter().map(|n| (n.ssid.as_str(), n.quality, n.profile.as_deref(), n.sec, n.eap)).collect();
         // Home connects by its saved profile, Cafe joins open, Corp asks for enterprise credentials, the
         // connected network is not duplicated, and a saved network netsh missed is still listed by name
@@ -91,7 +91,7 @@ mod tests {
         assert!(rows.iter().filter(|n| n.profile.is_some()).all(|n| n.ssid == "Home" || n.ssid == "FarAway"));
         assert_eq!(rows.iter().map(|n| n.sec.map(|s| s.needs_key())).collect::<Vec<_>>(), [Some(true), Some(false), None, Some(true), Some(true), Some(false), None]);
         // netsh empty too: the saved profiles alone remain, each connectable with one click
-        let rows = fallback_nets(&[], &profiles, &[], &g);
+        let rows = fallback_nets(&[], &profiles, &[], &[], &g);
         assert_eq!(rows.iter().map(|n| n.ssid.as_str()).collect::<Vec<_>>(), ["Home", "FarAway"]);
         assert!(rows.iter().all(|n| n.profile.is_some()));
     }

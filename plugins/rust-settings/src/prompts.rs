@@ -118,8 +118,11 @@ pub(super) unsafe fn submit_prompt(hwnd: HWND) {
             Some(Prompt::Proxy(pac)) => {
                 let v = s.trim().to_string();
                 if if pac { ext::valid_pac(&v) } else { ext::valid_proxy(&v) } {
-                    ext::set_proxy(pac, &v);
-                    close_prompt(hwnd);
+                    if ext::set_proxy(pac, &v) {
+                        close_prompt(hwnd);
+                    } else {
+                        APP.with_borrow_mut(|a| (a.prompt, a.msg) = (Some(Prompt::Proxy(pac)), Some(t!("Не удалось сохранить прокси", "Could not save the proxy", zh: "代理保存失败，请重试", tw: "代理儲存失敗，請重試").into())));
+                    }
                     refresh_page(hwnd);
                 } else {
                     APP.with_borrow_mut(|a| (a.prompt, a.msg) = (Some(Prompt::Proxy(pac)), Some(t!("Неверный адрес", "Not a valid address", ja: "無効なアドレスです", pt: "Endereço inválido", zh: "地址无效", es: "No es una dirección válida", de: "Keine gültige Adresse", fr: "Adresse non valide", tr: "Geçerli bir adres değil", tw: "位址無效", uk: "Неправильна адреса").into())));
@@ -226,25 +229,48 @@ pub(super) unsafe fn wifi_menu(hwnd: HWND, x: i32, y: i32) {
         }
         let hit = APP.with_borrow(|a| {
             (!a.home).then(|| row_at_scrolled(a, rc.right, x, y)).flatten().and_then(|i| match a.pages.get(a.page)?.rows.get(i)? {
-                Row::Wifi(n, _) if n.profile.is_some() => Some(n.clone()),
+                Row::Wifi(n, _) => Some(n.clone()),
                 _ => None,
             })
         });
         let Some(n) = hit else { return };
-        let Some(profile) = n.profile.clone() else { return };
+        let profile = n.profile.clone();
         let (on, off, forget) = (wide(t!("Подключить", "Connect", ja: "接続", pt: "Conectar", zh: "连接", es: "Conectar", de: "Verbinden", fr: "Connecter", tr: "Bağlan", tw: "連線", uk: "Підключити")), wide(t!("Отключить", "Disconnect", ja: "切断", pt: "Desconectar", zh: "断开连接", es: "Desconectar", de: "Trennen", fr: "Déconnecter", tr: "Bağlantıyı kes", tw: "中斷連線", uk: "Відключити")), wide(t!("Забыть сеть", "Forget network", ja: "ネットワークを削除", pt: "Esquecer rede", zh: "忘记网络", es: "Olvidar red", de: "Netzwerk entfernen", fr: "Oublier le réseau", tr: "Ağı unut", tw: "忘記網路", uk: "Забути мережу")));
         let m = CreatePopupMenu();
         AppendMenuW(m, MF_STRING, 1, if n.connected { off.as_ptr() } else { on.as_ptr() });
-        AppendMenuW(m, MF_STRING, 2, forget.as_ptr());
+        // like Windows' own menu: Properties (the adapter's IP/DNS/type details and actions below)
+        let props = wide(t!("Свойства", "Properties", ja: "プロパティ", pt: "Propriedades", zh: "属性", es: "Propiedades", de: "Eigenschaften", fr: "Propriétés", tr: "Özellikler", tw: "內容", uk: "Властивості"));
+        AppendMenuW(m, MF_STRING, 3, props.as_ptr());
+        if profile.is_some() {
+            AppendMenuW(m, MF_STRING, 2, forget.as_ptr());
+        }
         let mut pt = POINT { x, y };
         ClientToScreen(hwnd, &mut pt);
         winrust_common::style::menus();
         let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, null());
         DestroyMenu(m);
         match cmd {
-            1 if n.connected => drop(wifi::disconnect(&n.iface)),
+            1 if n.connected => {
+                APP.with_borrow_mut(|a| { if a.connecting.as_ref().is_some_and(|c| c.0 == n.ssid) { a.connecting = None; } });
+                note(if wifi::disconnect(&n.iface) { t!("Отключено", "Disconnected", zh: "已断开", tw: "已中斷連線").into() } else { t!("Не удалось отключиться", "Could not disconnect", zh: "断开失败，请重试", tw: "中斷連線失敗，請重試").into() });
+            }
             1 => wifi_click(hwnd, n),
-            2 => drop(wifi::forget(&profile)),
+            2 => {
+                APP.with_borrow_mut(|a| { if a.connecting.as_ref().is_some_and(|c| c.0 == n.ssid) { a.connecting = None; } });
+                note(if profile.as_deref().is_some_and(wifi::forget) { t!("Сеть забыта", "Network forgotten", zh: "已忘记此网络", tw: "已忘記此網路").into() } else { t!("Не удалось забыть сеть", "Could not forget the network", zh: "忘记网络失败，请重试", tw: "忘記網路失敗，請重試").into() });
+            }
+            3 => {
+                // expand the Wi-Fi adapter card: its details are the Windows properties
+                // (IP assignment, DNS, network type, MAC, traffic) with the adapter actions
+                let g = &n.iface;
+                let want = format!("{{{:08X}-{:04X}-{:04X}-{:02X}{:02X}-{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}}}", g.data1, g.data2, g.data3, g.data4[0], g.data4[1], g.data4[2], g.data4[3], g.data4[4], g.data4[5], g.data4[6], g.data4[7]);
+                let adapters = net::adapters();
+                match adapters.iter().find(|a| a.guid.eq_ignore_ascii_case(&want)).or_else(|| adapters.iter().find(|a| a.wifi && a.up)).or_else(|| adapters.iter().find(|a| a.wifi)) {
+                    Some(a) => EXPANDED.with_borrow_mut(|e| *e = Some(a.name.clone())),
+                    None => note(t!("Адаптер этой сети не найден", "This network's adapter was not found", zh: "找不到这个网络的网卡", tw: "找不到這個網路的網卡").into()),
+                }
+                refresh_page(hwnd);
+            }
             _ => return,
         }
         SetTimer(hwnd, 2, 1500, None);

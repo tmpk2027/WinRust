@@ -1,7 +1,6 @@
 //! Main horizontal bar paint routine.
 
-use super::*;
-use super::icons::battery_level;
+use super::{*, icons::battery_level};
 use super::surface::{bg_layer, frame_buffer};
 use super::vertical::paint_vert;
 
@@ -205,9 +204,9 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         glow(dc, LANG, hot == LANG, cell(tb.left, sc(lang_slot())), pal().bg, pal().hover, sc(8));
     }
     let (x, devs) = (tb.left + sc(lang_slot()), crate::devbat::list());
-    let has_grp = net_slot() > 0 || vol_slot() > 0 || BAT.get().0 >= 0 || !devs.is_empty();
+    let has_grp = net_slot() > 0 || vol_slot() > 0 || BAT.get().0 >= 0 || !devs.is_empty() || usb_slot() > 0;
     let grp = RECT { left: tb.left + sc(lang_slot() + 2), top, right: tb.right, bottom: bot };
-    let (tg, pg) = (hv(SYS_GRP, matches!(hot, WIFI_I | VOL_I | BAT_I | DEV_I) || fly::is_open(fly::Kind::Quick)), press_t(WIFI_I).max(press_t(VOL_I)).max(press_t(BAT_I)));
+    let (tg, pg) = (hv(SYS_GRP, matches!(hot, WIFI_I | VOL_I | BAT_I | DEV_I | USB_I) || fly::is_open(fly::Kind::Quick)), press_t(WIFI_I).max(press_t(VOL_I)).max(press_t(BAT_I)));
     if has_grp && (tg > 0.01 || pg > 0.0) { fill(dc, grp, mix(mix(pal().bg, tray::hover::color(), tg), pal().accent, 0.5 * pg), sc(8)); }
     SelectObject(dc, f_bold);
     if lang_slot() > 0 { paint_language(dc, cell(tb.left, sc(lang_slot())), pal().text); }
@@ -243,6 +242,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         text(dc, &format!("{}%", d.pct), cell(xd + sc(24), sc(SYS_DEV - 24)), if d.pct <= 15 { BAD } else { pal().text }, DT_LEFT);
         xd += sc(SYS_DEV);
     }
+    if usb_slot() > 0 { SelectObject(dc, f_glyph); text(dc, "\u{E88E}", cell(xd, sc(SYS_USB)), pal().text, DT_CENTER); } // USB plugged in
 
     // time (semibold) over the date (dimmed); the cell is as wide as the wider line, so both get the same air
     if l.clock.1 > l.clock.0 {

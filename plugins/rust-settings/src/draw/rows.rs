@@ -143,7 +143,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     ink.icon(13.0, if *open { "\u{E70D}" } else { "\u{E76C}" }, inner, t.dim, DT_RIGHT);
                 }
                 Row::Wifi(nw, note) => {
-                    let busy = a.connecting.as_ref().is_some_and(|c| c.0 == nw.ssid);
+                    let busy = !nw.connected && a.connecting.as_ref().is_some_and(|c| c.0 == nw.ssid); // connected wins over a stale joining state
                     // signal: four rising bars, the lit ones in the text colour (accent when connected)
                     let (bw, gap, bh) = (p(3), p(2), p(14));
                     let (bx, by) = (inner.left + p(2), (r.top + r.bottom + bh) / 2);

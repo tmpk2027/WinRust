@@ -17,10 +17,8 @@ pub(crate) const TRASH: i32 = -40; // Recycle Bin button, right of Task View (#9
 pub(crate) const TASKVIEW: i32 = -14; // Task View button (virtual desktops), right of search (#83)
 pub(crate) const CLOCK: i32 = -4;
 pub(crate) const LANG: i32 = -6;
-pub(crate) const WIFI_I: i32 = -7;
-pub(crate) const VOL_I: i32 = -8;
-pub(crate) const BAT_I: i32 = -9;
-pub(crate) const TAPP: i32 = -1000;
+pub(crate) const WIFI_I: i32 = -7; pub(crate) const VOL_I: i32 = -8;
+pub(crate) const BAT_I: i32 = -9; pub(crate) const TAPP: i32 = -1000;
 pub(crate) const SHOWDESK: i32 = -13; // the thin strip right of the clock: show desktop (#87)
 pub(crate) const GEAR: i32 = -12; // the gear at the left end: the bar's settings window
 pub(crate) const TOOLS: i32 = -41; // Win7: the dropdown that holds Search, Task View, Recycle Bin and the gear
@@ -42,14 +40,16 @@ pub(crate) unsafe fn register_bar_msgs(hwnd: HWND) {
     ChangeWindowMessageFilterEx(hwnd, OPEN_BAR_SETTINGS_MSG.get(), MSGFLT_ALLOW, null_mut());
     ChangeWindowMessageFilterEx(hwnd, RELOAD_OPTS_MSG.get(), MSGFLT_ALLOW, null_mut());
 }
-pub(crate) const GEAR_X: (i32, i32) = (6, 36); // its left edge and width, before scaling (sc() is applied where used)
+pub(crate) const BAR_EDGE: i32 = 14; pub(crate) const GEAR_X: (i32, i32) = (BAR_EDGE, 36); // edge air; gear left/width // its left edge and width, before scaling (sc() is applied where used)
 pub(crate) const POW_R: i32 = -15; // Restart button next to the clock (#173)
 pub(crate) const POW_S: i32 = -16; // Shut down button
 pub(crate) const POW_H: i32 = -19; // Hibernate button, next to them where the PC can hibernate
 pub(crate) const CPU_METER: i32 = -18;
 pub(crate) const WIDGET: i32 = -32; // a built-in widget pill (CPU / RAM / GPU / network): a click opens the task manager
 pub(crate) const KEYB: i32 = -17; // touch keyboard button, in the same pill (#195)
-pub(crate) const DEV_I: i32 = -31; // the connected devices' batteries, at the end of the system pill
+pub(crate) const DEV_I: i32 = -31;
+pub(crate) const USB_I: i32 = -42; // removable devices: our own Safely Remove icon (Explorer's never registers under our bar)
+pub(crate) static USB_N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0); // the connected devices' batteries, at the end of the system pill
 pub(crate) const BELL: i32 = -30; // the macOS style's notification bell, left of the clock (clear of WinRust's own ids, which grow downwards)
 // The right group: the language label, then one pill with the wifi, the volume and (on a laptop) the battery with its
 // percentage. layout() adds these up and paint() draws them at the same offsets, so the group is as wide as it draws.
@@ -59,9 +59,9 @@ pub(crate) const SYS_VOL: i32 = 22; // the volume glyph
 pub(crate) const SYS_BAT_W: i32 = 22; // the battery itself
 pub(crate) const SYS_BAT_PCT: i32 = 40; // the percentage next to it
 pub(crate) const SYS_BAT: i32 = SYS_BAT_W + 8 + SYS_BAT_PCT; // 70: the battery and the percentage
-pub(crate) const SYS_DEV: i32 = 58; // one connected device: its glyph and percentage
+pub(crate) const SYS_DEV: i32 = 58; pub(crate) const SYS_USB: i32 = 28; // device battery / removable-device slots // one connected device: its glyph and percentage
 pub(crate) const SYS_END: i32 = 2; // air after the last icon, inside the pill
-pub(crate) const CLOCK_PAD: i32 = 6; // air on each side of the clock block
+pub(crate) const CLOCK_PAD: i32 = 10; // air on each side of the clock block
 pub(crate) const CLOCK_MIN: i32 = 72; // a short date ("1/1/2026") must not make the block hug its edges
 pub(crate) const SYS_GRP: i32 = -11; // hover key of the one pill around wifi + volume + battery (they open the same panel)
 pub(crate) const START_CHANGED: u32 = WM_APP + 22;
@@ -100,7 +100,7 @@ pub(crate) const WIN_EMOJI: u32 = WM_APP + 23; // not 22: that is START_CHANGED 
 pub(crate) const EXPLORER_GONE: u32 = WM_APP + 24; // posted by watch_explorer: the process of explorer's taskbar ended
 pub(crate) const CLOSE_HOST: u32 = WM_APP + 27; // sent by close_bar: wp 0 = release host for Explorer, 1 = restore after rollback
 pub(crate) const HOST_TIMER: usize = 48; // tray host gone with explorer: is the new explorer the shell yet (host_back)
-pub(crate) const EJECT_TIMER: usize = 60; // USB removal: deferred Safely Remove leftover prune (not FLASH_TIMER=47)
+pub(crate) const EJECT_TIMER: usize = 60; pub(crate) const PRUNE_TIMER: usize = 62; // prune after the background USB count lands // USB removal: deferred Safely Remove leftover prune (not FLASH_TIMER=47)
 pub(crate) const SNIP: u32 = WM_APP + 13; // posted by the keyboard hook: PrtSc / Win+Shift+S with no explorer to handle them
 pub(crate) static EXPLORER_UP: AtomicBool = AtomicBool::new(true); // explorer's taskbar exists (it handles PrtSc itself then); refreshed by the bar
 pub(crate) static TRY_MODE: AtomicBool = AtomicBool::new(false); // --try: a second bar beside Explorer's, changing nothing

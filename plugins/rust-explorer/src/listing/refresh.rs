@@ -140,6 +140,35 @@ unsafe fn in_use(list: HWND) -> bool { unsafe {
         || put(list, LVM_GETEDITCONTROL, 0, 0) != 0
 }}
 
+/// Whether `dir` sits on a drive letter that `mask` (GetLogicalDrives) no longer has: a stick pulled out.
+pub(super) fn drive_gone(dir: &Path, mask: u32) -> bool {
+    let b = dir.as_os_str().to_string_lossy();
+    let mut c = b.chars();
+    match (c.next(), c.next()) {
+        (Some(l), Some(':')) if l.is_ascii_alphabetic() => mask & (1 << (l.to_ascii_uppercase() as u32 - 'A' as u32)) == 0,
+        _ => false,
+    }
+}
+
+/// A drive was unplugged: tabs on it fall back to This PC, and if the folder on screen (or its search) was on
+/// it, This PC takes its place at once instead of the removed drive's rows lingering. True if it left.
+pub(crate) fn leave_removed_drive(h: HWND) -> bool {
+    let mask = unsafe { windows_sys::Win32::Storage::FileSystem::GetLogicalDrives() };
+    if mask == 0 { return false; } // cannot tell: never throw the user out on a guess
+    let (cur, tabs_changed) = ST.with_borrow_mut(|st| {
+        let mut changed = false;
+        for tab in &mut st.tabs {
+            if drive_gone(&tab.dir, mask) { tab.set_dir(THIS_PC.into()); changed = true; }
+        }
+        (st.dir.clone(), changed)
+    });
+    if tabs_changed { unsafe { InvalidateRect(ST.with_borrow(|st| st.tab), ptr::null(), 0) }; }
+    if !drive_gone(&cur, mask) { return false; }
+    ui::set_search(None);
+    front(h, THIS_PC.into(), Box::new(|| ()));
+    true
+}
+
 /// The folder on screen was deleted elsewhere: the nearest one that is left takes its place.
 pub(super) unsafe fn leave(h: HWND, view: View) { unsafe {
     let (list, current) = ST.with_borrow(|st| (st.list, view.matches(wm::LISTING.current(), &st.dir, sorted_by())));
@@ -221,6 +250,16 @@ mod tests {
         assert!(gone(&dir) && gone(&dir.join("inside")));
         let free = ('D'..='Z').rev().map(|d| PathBuf::from(format!(r"{d}:\"))).find(|root| !root.exists());
         if let Some(root) = free { assert!(!gone(&root) && !gone(&root.join("dir"))); }
+    }
+
+    #[test]
+    fn a_pulled_stick_is_gone_by_its_letter() {
+        let mask = (1 << 2) | (1 << 3); // C: and D: only
+        assert!(drive_gone(Path::new(r"E:\photos"), mask));
+        assert!(drive_gone(Path::new(r"e:\"), mask));
+        assert!(!drive_gone(Path::new(r"C:\Users"), mask));
+        assert!(!drive_gone(Path::new(THIS_PC), mask));
+        assert!(!drive_gone(Path::new(r"\\server\share"), mask));
     }
 
     #[test]

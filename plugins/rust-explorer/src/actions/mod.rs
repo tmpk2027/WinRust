@@ -22,13 +22,29 @@ pub(super) fn is_pic(p: &std::path::Path) -> bool {
     p.extension().and_then(|e| e.to_str()).is_some_and(|e| ["jpg", "jpeg", "jfif", "png", "bmp", "gif", "tif", "tiff", "webp", "heic", "avif"].contains(&e.to_ascii_lowercase().as_str()))
 }
 
+/// "Safe eject" as the menus show it: ejecting is not deleting, the files stay on the device.
+pub(super) fn safe_eject_label() -> &'static str {
+    t!("Безопасное извлечение устройства…", "Safely eject device…", ja: "デバイスを安全に取り外す…", pt: "Ejetar dispositivo com segurança…", zh: "安全退出设备…", es: "Expulsar dispositivo de forma segura…", de: "Gerät sicher auswerfen…", fr: "Éjecter le périphérique en toute sécurité…", tr: "Cihazı güvenle çıkar…", tw: "安全退出裝置…", uk: "Безпечно вийняти пристрій…")
+}
+
+/// Opens Windows' safe-eject dialog; a failure to start it is said, not swallowed.
+pub(super) fn safe_eject(h: HWND) {
+    let ok = std::process::Command::new(winrust_common::launch::system_program("rundll32.exe"))
+        .args(["shell32.dll,Control_RunDLL", "hotplug.dll"]).spawn().is_ok();
+    if !ok {
+        warn(h, t!("Не удалось открыть безопасное извлечение", "Could not open safe eject", zh: "无法打开安全退出，请确认 U 盘等设备已连接", tw: "無法開啟安全退出，請確認裝置已連接"));
+    }
+}
+
 pub(super) fn properties(path: &PathBuf) {
     let (f, v) = (w(&path.to_string_lossy()), w("properties"));
     let mut sei: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
     sei.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
     sei.fMask = 0x0C; // SEE_MASK_INVOKEIDLIST
     sei.lpVerb = v.as_ptr(); sei.lpFile = f.as_ptr(); sei.nShow = SW_SHOW;
-    unsafe { ShellExecuteExW(&mut sei) };
+    if unsafe { ShellExecuteExW(&mut sei) } == 0 {
+        warn(ptr::null_mut(), t!("Не удалось открыть свойства", "Could not open Properties", zh: "无法打开属性，设备可能已拔掉", tw: "無法開啟內容，裝置可能已拔除"));
+    }
 }
 
 pub(super) fn properties_many(h: HWND, paths: &[PathBuf]) {
@@ -36,8 +52,9 @@ pub(super) fn properties_many(h: HWND, paths: &[PathBuf]) {
         [] => {}
         [one] => properties(one),
         many => {
-            if let Ok(data) = sh::data_object_for(h, many) {
-                let _ = unsafe { windows::Win32::UI::Shell::SHMultiFileProperties(&data, 0) };
+            match sh::data_object_for(h, many) {
+                Ok(data) if unsafe { windows::Win32::UI::Shell::SHMultiFileProperties(&data, 0) }.is_ok() => {}
+                _ => warn(h, t!("Не удалось открыть свойства", "Could not open Properties", zh: "无法打开属性，设备可能已拔掉", tw: "無法開啟內容，裝置可能已拔除")),
             }
         }
     }

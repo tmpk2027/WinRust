@@ -69,8 +69,7 @@ pub fn pair(id: String, done: impl FnOnce() + Send + 'static) {
         PIN_SHOWN.store(false, Relaxed);
         with(|s| s.note = msg);
         BUSY.store(false, Relaxed);
-        refresh(|| {});
-        done();
+        refresh(done);
     });
 }
 
@@ -146,8 +145,7 @@ fn toggle_connection(id: String, name: String, connect: bool, done: impl FnOnce(
             std::thread::sleep(std::time::Duration::from_secs(2)); // the link takes a moment: then the list updates
         }
         BUSY.store(false, Relaxed);
-        refresh(|| {});
-        done();
+        refresh(done);
     });
 }
 
@@ -170,7 +168,6 @@ pub fn unpair(id: String, done: impl FnOnce() + Send + 'static) {
         .unwrap_or_else(|e| tf!("Не удалось удалить: {}", "Could not remove: {}", ja: "削除できませんでした: {}", pt: "Não foi possível remover: {}", zh: "无法移除：{}", es: "No se pudo quitar: {}", de: "Entfernen nicht möglich: {}", fr: "Impossible de supprimer : {}", tr: "Kaldırılamadı: {}", tw: "無法移除：{}", uk: "Не вдалося видалити: {}", e.message()));
         with(|s| s.note = msg);
         BUSY.store(false, Relaxed);
-        refresh(|| {});
-        done();
+        refresh(done);
     });
 }

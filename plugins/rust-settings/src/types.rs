@@ -97,7 +97,7 @@ pub(crate) enum Op {
     BarHere,  // the topbar's taskbar on the selected display (not the main one)
     Screen,
     Sleep,
-    Lid { battery: bool, actions: power::LidActions },
+    Button { battery: bool, actions: power::ButtonActions },
     SaverAt, // the battery level at which Windows turns energy saver on
     Plan,
     PowerMode,

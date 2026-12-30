@@ -5,7 +5,7 @@ use crate::*;
 
 /// Rows whose value is picked from a list (the others act on a click). Screen modes need a second screen.
 pub(crate) fn listed(op: Op) -> bool {
-    matches!(op, Op::SysOpt(0 | 3 | 4 | 9 | 27) | Op::Res | Op::Hz | Op::Orient | Op::Scale | Op::Monitor | Op::Plan | Op::PowerMode | Op::Screen | Op::Sleep | Op::Lid { .. } | Op::SaverAt | Op::OutDev | Op::InDev | Op::AppOut(_) | Op::Night | Op::UiLang | Op::Region | Op::DeskIcon(_) | Op::Look(_) | Op::BarOpt(_) | Op::PictureScreen | Op::LiveScreen)
+    matches!(op, Op::SysOpt(0 | 3 | 4 | 9 | 27 | 29 | 30 | 31) | Op::Res | Op::Hz | Op::Orient | Op::Scale | Op::Monitor | Op::Plan | Op::PowerMode | Op::Screen | Op::Sleep | Op::Button { .. } | Op::SaverAt | Op::OutDev | Op::InDev | Op::AppOut(_) | Op::Night | Op::UiLang | Op::Region | Op::DeskIcon(_) | Op::Look(_) | Op::BarOpt(_) | Op::PictureScreen | Op::LiveScreen)
         || (matches!(op, Op::Topology) && display::connected() > 1)
 }
 
@@ -48,7 +48,7 @@ pub(crate) fn choices(op: Op) -> Option<(Vec<String>, Option<usize>)> {
         Op::Night => (night_labels(), ext::NIGHT_STEPS.iter().position(|&k| k == ext::night_kelvin())),
         Op::Plan => power::plans(),
         Op::PowerMode => power_mode::choices(),
-        Op::Lid { battery, actions } => actions.choices(battery),
+        Op::Button { battery, actions } => actions.choices(battery),
         Op::SaverAt => power::saver_levels(),
         Op::Screen => power::timeouts(power::Timeout::Screen),
         Op::Sleep => power::timeouts(power::Timeout::Sleep),
@@ -156,7 +156,7 @@ pub(crate) unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
             unsafe { refresh_page(hwnd) }; // the plan decides whether a power mode can be chosen
         }
         (Op::PowerMode, _) if !power_mode::choose(i) => note(t!("Не удалось изменить режим питания.", "Could not change the power mode.", ja: "電源モードを変更できませんでした。", pt: "Não foi possível alterar o modo de energia.", zh: "无法更改电源模式。", cs: "Režim napájení se nepodařilo změnit.", es: "No se pudo cambiar el modo de energía.", de: "Der Energiemodus konnte nicht geändert werden.", fr: "Impossible de changer le mode d’alimentation.", tr: "Güç modu değiştirilemedi.", tw: "無法變更電源模式。", ko: "전원 모드를 변경할 수 없습니다.", uk: "Не вдалося змінити режим живлення.").into()),
-        (Op::Lid { battery, actions }, _) if !actions.apply(battery, i) => note(t!("Не удалось изменить действие при закрытии крышки.", "Could not apply the lid close action.", ja: "カバーを閉じたときの動作を適用できませんでした。", pt: "Não foi possível aplicar a ação ao fechar a tampa.", cs: "Akci při zavření víka se nepodařilo použít.", es: "No se pudo aplicar la acción al cerrar la tapa.", de: "Die Aktion beim Zuklappen konnte nicht angewendet werden.", tr: "Kapak kapatma eylemi uygulanamadı.", tw: "無法套用闔上蓋子時的動作。", ko: "덮개를 닫을 때의 동작을 적용할 수 없습니다.", zh: "无法应用合上盖子时的操作。", fr: "Impossible d’appliquer l’action à la fermeture du capot.", uk: "Не вдалося змінити дію під час закриття кришки.").into()),
+        (Op::Button { battery, actions }, _) if !actions.apply(battery, i) => note(t!("Не удалось изменить действие кнопки.", "Could not apply the button action.", ja: "ボタンの動作を適用できませんでした。", pt: "Não foi possível aplicar a ação do botão.", cs: "Akci tlačítka se nepodařilo použít.", es: "No se pudo aplicar la acción del botón.", de: "Die Tastenaktion konnte nicht angewendet werden.", tr: "Düğme eylemi uygulanamadı.", tw: "無法套用按鈕動作。", ko: "단추 동작을 적용할 수 없습니다.", zh: "无法应用按钮操作。", fr: "Impossible d’appliquer l’action du bouton.", uk: "Не вдалося змінити дію кнопки.").into()),
         (Op::SaverAt, _) if !power::set_saver_at(i) => note(t!("Не удалось изменить порог экономии энергии.", "Could not change the energy saver level.", ja: "省エネをオンにするバッテリー残量を変更できませんでした。", pt: "Não foi possível alterar o nível da economia de energia.", cs: "Úroveň pro spořič energie se nepodařilo změnit.", es: "No se pudo cambiar el nivel del modo ahorro.", de: "Der Akkustand für den Energiesparmodus konnte nicht geändert werden.", tr: "Enerji tasarrufu düzeyi değiştirilemedi.", tw: "無法變更省電模式的電量門檻。", ko: "에너지 절약 모드의 배터리 수준을 변경할 수 없습니다.", zh: "无法更改节能模式的电量阈值。", fr: "Impossible de modifier le seuil de l’économiseur d’énergie.", uk: "Не вдалося змінити рівень для енергозбереження.").into()),
         (Op::Screen, _) if !power::set_timeout(power::Timeout::Screen, i) => note(t!("Не удалось изменить время отключения экрана", "Could not change the screen-off time", zh: "无法更改息屏时间", tw: "無法變更螢幕關閉時間").into()),
         (Op::Sleep, _) if !power::set_timeout(power::Timeout::Sleep, i) => note(t!("Не удалось изменить время сна", "Could not change the sleep time", zh: "无法更改睡眠时间", tw: "無法變更睡眠時間").into()),

@@ -253,8 +253,9 @@ unsafe fn list_menu(h: HWND, i: isize, at: POINT) {
             let menu = CreatePopupMenu();
             menu::item(menu, 1, "\u{E838}", t!("Открыть", "Open", ja: "開く", pt: "Abrir", zh: "打开", es: "Abrir", de: "Öffnen", fr: "Ouvrir", tr: "Aç", tw: "開啟", ko: "열기", uk: "Відкрити"), false);
             menu::item(menu, 3, "\u{E8A7}", open_tab_label(), false);
+            if ui::ejectable_drive(&drive) { menu::item(menu, 4, "\u{E88E}", safe_eject_label(), false); }
             menu::item(menu, 2, "\u{E946}", t!("Свойства", "Properties", ja: "プロパティ", pt: "Propriedades", zh: "属性", es: "Propiedades", de: "Eigenschaften", fr: "Propriétés", tr: "Özellikler", tw: "內容", uk: "Властивості"), false);
-            match menu::track(h, menu) { 1 => go(h, drive), 3 => tab_open(drive), 2 => properties(&drive), _ => {} }
+            match menu::track(h, menu) { 1 => go(h, drive), 3 => tab_open(drive), 2 => properties(&drive), 4 => safe_eject(h), _ => {} }
         } else { bg_menu(h, Some(at)); }
         return;
     }
@@ -318,7 +319,7 @@ mod tests {
         assert_eq!(typed_row(0, "x"), -1);
         // This PC: by the volume label and by the letter
         show(THIS_PC, &[r"C:\", r"D:\"]);
-        ui::DRIVES.set([(r"C:\", "System (C:)"), (r"D:\", "Games (D:)")].map(|(root, title)| ui::Drive { root: root.into(), title: title.into(), kind: "", cap: None, icon: 0, sys: -1 }).into());
+        ui::DRIVES.set([(r"C:\", "System (C:)"), (r"D:\", "Games (D:)")].map(|(root, title)| ui::Drive { root: root.into(), title: title.into(), kind: "", fs: String::new(), cap: None, icon: 0, sys: -1 }).into());
         assert_eq!(typed_row(0, "games"), 1);
         assert_eq!(typed_row(0, "d"), 1);
         assert_eq!(typed_row(0, "c"), 0);

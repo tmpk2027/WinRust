@@ -210,7 +210,7 @@ pub(crate) fn group_gap() -> i32 {
 }
 
 pub(crate) fn pad() -> i32 {
-    sc(12)
+    sc(18)
 }
 
 /// A small button of the bar (search as an icon, Task View).

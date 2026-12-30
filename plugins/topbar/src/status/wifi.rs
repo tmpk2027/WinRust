@@ -189,7 +189,7 @@ unsafe fn ask_network() -> (i32, bool, bool) {
                     continue;
                 }
                 if WlanQueryInterface(h, &ifc.InterfaceGuid, wlan_intf_opcode_current_connection, null(), &mut size, &mut data, null_mut()) == 0 {
-                    q = (*(data as *const WLAN_CONNECTION_ATTRIBUTES)).wlanAssociationAttributes.wlanSignalQuality as i32;
+                    q = q.max((*(data as *const WLAN_CONNECTION_ATTRIBUTES)).wlanAssociationAttributes.wlanSignalQuality as i32); // strongest adapter wins
                     WlanFreeMemory(data);
                 } else {
                     // the details need the location permission (Windows 11 24H2): still Wi-Fi, never "cable" (#174)

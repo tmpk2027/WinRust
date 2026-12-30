@@ -168,6 +168,41 @@ pub(crate) fn sound_rows() -> Vec<Row> {
     rows
 }
 
+/// Power/sleep button and lid actions of the active plan, each for battery and plugged in (plugged in only without a
+/// battery); a button the machine does not have gets no row.
+fn button_rows() -> Vec<Row> {
+    use power::Button::*;
+    let has_battery = power::has_battery();
+    let mut rows = vec![];
+    for button in [Power, Sleep, Lid] {
+        let Some(actions) = power::button_actions(button) else { continue };
+        for battery in [true, false] {
+            if battery && !has_battery { continue; }
+            let label = match (button, battery, has_battery) {
+                (Power, true, _) => t!("Действие кнопки питания (от батареи)", "Power button action (on battery)", ja: "電源ボタンの動作（バッテリー使用時）", pt: "Ação do botão de energia (na bateria)", cs: "Akce tlačítka napájení (na baterii)", es: "Acción del botón de encendido (con batería)", de: "Aktion der Ein/Aus-Taste (Akkubetrieb)", tr: "Güç düğmesi eylemi (pilde)", tw: "電源按鈕動作（使用電池）", ko: "전원 단추 동작(배터리 사용)", zh: "电源按钮操作（使用电池）", fr: "Action du bouton d’alimentation (sur batterie)", uk: "Дія кнопки живлення (від батареї)"),
+                (Power, false, true) => t!("Действие кнопки питания (от сети)", "Power button action (plugged in)", ja: "電源ボタンの動作（電源接続時）", pt: "Ação do botão de energia (na tomada)", cs: "Akce tlačítka napájení (při napájení ze sítě)", es: "Acción del botón de encendido (con corriente)", de: "Aktion der Ein/Aus-Taste (Netzbetrieb)", tr: "Güç düğmesi eylemi (prize takılı)", tw: "電源按鈕動作（接通電源）", ko: "전원 단추 동작(전원 연결)", zh: "电源按钮操作（接通电源）", fr: "Action du bouton d’alimentation (sur secteur)", uk: "Дія кнопки живлення (від мережі)"),
+                (Power, ..) => t!("Действие кнопки питания", "Power button action", ja: "電源ボタンの動作", pt: "Ação do botão de energia", cs: "Akce tlačítka napájení", es: "Acción del botón de encendido", de: "Aktion der Ein/Aus-Taste", tr: "Güç düğmesi eylemi", tw: "電源按鈕動作", ko: "전원 단추 동작", zh: "电源按钮操作", fr: "Action du bouton d’alimentation", uk: "Дія кнопки живлення"),
+                (Sleep, true, _) => t!("Действие кнопки сна (от батареи)", "Sleep button action (on battery)", ja: "スリープ ボタンの動作（バッテリー使用時）", pt: "Ação do botão de suspensão (na bateria)", cs: "Akce tlačítka spánku (na baterii)", es: "Acción del botón de suspensión (con batería)", de: "Aktion der Energiespartaste (Akkubetrieb)", tr: "Uyku düğmesi eylemi (pilde)", tw: "睡眠按鈕動作（使用電池）", ko: "절전 단추 동작(배터리 사용)", zh: "睡眠按钮操作（使用电池）", fr: "Action du bouton de veille (sur batterie)", uk: "Дія кнопки сну (від батареї)"),
+                (Sleep, false, true) => t!("Действие кнопки сна (от сети)", "Sleep button action (plugged in)", ja: "スリープ ボタンの動作（電源接続時）", pt: "Ação do botão de suspensão (na tomada)", cs: "Akce tlačítka spánku (při napájení ze sítě)", es: "Acción del botón de suspensión (con corriente)", de: "Aktion der Energiespartaste (Netzbetrieb)", tr: "Uyku düğmesi eylemi (prize takılı)", tw: "睡眠按鈕動作（接通電源）", ko: "절전 단추 동작(전원 연결)", zh: "睡眠按钮操作（接通电源）", fr: "Action du bouton de veille (sur secteur)", uk: "Дія кнопки сну (від мережі)"),
+                (Sleep, ..) => t!("Действие кнопки сна", "Sleep button action", ja: "スリープ ボタンの動作", pt: "Ação do botão de suspensão", cs: "Akce tlačítka spánku", es: "Acción del botón de suspensión", de: "Aktion der Energiespartaste", tr: "Uyku düğmesi eylemi", tw: "睡眠按鈕動作", ko: "절전 단추 동작", zh: "睡眠按钮操作", fr: "Action du bouton de veille", uk: "Дія кнопки сну"),
+                (Lid, true, _) => t!("Действие при закрытии крышки (от батареи)", "Lid close action (on battery)", ja: "カバーを閉じたときの動作（バッテリー使用時）", pt: "Ação ao fechar a tampa (na bateria)", cs: "Akce při zavření víka (na baterii)", es: "Acción al cerrar la tapa (con batería)", de: "Aktion beim Zuklappen (Akkubetrieb)", tr: "Kapak kapatma eylemi (pilde)", tw: "闔上蓋子時的動作（使用電池）", ko: "덮개를 닫을 때 수행할 작업(배터리 사용)", zh: "合上盖子时的操作（使用电池）", fr: "Action à la fermeture du capot (sur batterie)", uk: "Дія під час закриття кришки (від батареї)"),
+                (Lid, false, true) => t!("Действие при закрытии крышки (от сети)", "Lid close action (plugged in)", ja: "カバーを閉じたときの動作（電源接続時）", pt: "Ação ao fechar a tampa (na tomada)", cs: "Akce při zavření víka (při napájení ze sítě)", es: "Acción al cerrar la tapa (con corriente)", de: "Aktion beim Zuklappen (Netzbetrieb)", tr: "Kapak kapatma eylemi (prize takılı)", tw: "闔上蓋子時的動作（接通電源）", ko: "덮개를 닫을 때 수행할 작업(전원 연결)", zh: "合上盖子时的操作（接通电源）", fr: "Action à la fermeture du capot (sur secteur)", uk: "Дія під час закриття кришки (від мережі)"),
+                (Lid, ..) => t!("Действие при закрытии крышки", "Lid close action", ja: "カバーを閉じたときの動作", pt: "Ação ao fechar a tampa", cs: "Akce při zavření víka", es: "Acción al cerrar la tapa", de: "Aktion beim Zuklappen", tr: "Kapak kapatma eylemi", tw: "闔上蓋子時的動作", ko: "덮개를 닫을 때 수행할 작업", zh: "合上盖子时的操作", fr: "Action à la fermeture du capot", uk: "Дія під час закриття кришки"),
+            };
+            let text: fn() -> String = match (button, battery) {
+                (Power, true) => || power::button_text(Power, true),
+                (Power, false) => || power::button_text(Power, false),
+                (Sleep, true) => || power::button_text(Sleep, true),
+                (Sleep, false) => || power::button_text(Sleep, false),
+                (Lid, true) => || power::button_text(Lid, true),
+                (Lid, false) => || power::button_text(Lid, false),
+            };
+            rows.push(Row::Cycle(label.into(), text, Op::Button { battery, actions }));
+        }
+    }
+    rows
+}
+
 pub(crate) fn power_rows() -> Vec<Row> {
     let head = |s: &str| Row::Header(s.into());
     [
@@ -182,14 +217,12 @@ pub(crate) fn power_rows() -> Vec<Row> {
         power::saver_at().map_or_else(Vec::new, |_| vec![
             Row::Cycle(t!("Включать экономию энергии при заряде", "Turn energy saver on at battery level", ja: "省エネを自動的にオンにするバッテリー残量", pt: "Ativar a economia de energia com a bateria em", cs: "Zapnout spořič energie při úrovni baterie", es: "Activar el modo ahorro con la batería al", de: "Energiesparmodus einschalten bei Akkustand", tr: "Enerji tasarrufunu şu pil düzeyinde aç", tw: "電量低於此值時開啟省電模式", ko: "에너지 절약 모드를 켤 배터리 수준", zh: "电量低于此值时开启节能模式", fr: "Activer l’économiseur d’énergie à partir de", uk: "Вмикати енергозбереження за рівня заряду").into(), power::saver_text, Op::SaverAt),
         ]),
-        power::lid_actions().map_or_else(Vec::new, |actions| vec![
-            Row::Cycle(t!("Действие при закрытии крышки (от батареи)", "Lid close action (on battery)", ja: "カバーを閉じたときの動作（バッテリー使用時）", pt: "Ação ao fechar a tampa (na bateria)", cs: "Akce při zavření víka (na baterii)", es: "Acción al cerrar la tapa (con batería)", de: "Aktion beim Zuklappen (Akkubetrieb)", tr: "Kapak kapatma eylemi (pilde)", tw: "闔上蓋子時的動作（使用電池）", ko: "덮개를 닫을 때 수행할 작업(배터리 사용)", zh: "合上盖子时的操作（使用电池）", fr: "Action à la fermeture du capot (sur batterie)", uk: "Дія під час закриття кришки (від батареї)").into(), || power::lid_text(true), Op::Lid { battery: true, actions }),
-            Row::Cycle(t!("Действие при закрытии крышки (от сети)", "Lid close action (plugged in)", ja: "カバーを閉じたときの動作（電源接続時）", pt: "Ação ao fechar a tampa (na tomada)", cs: "Akce při zavření víka (při napájení ze sítě)", es: "Acción al cerrar la tapa (con corriente)", de: "Aktion beim Zuklappen (Netzbetrieb)", tr: "Kapak kapatma eylemi (prize takılı)", tw: "闔上蓋子時的動作（接通電源）", ko: "덮개를 닫을 때 수행할 작업(전원 연결)", zh: "合上盖子时的操作（接通电源）", fr: "Action à la fermeture du capot (sur secteur)", uk: "Дія під час закриття кришки (від мережі)").into(), || power::lid_text(false), Op::Lid { battery: false, actions }),
-        ]),
+        button_rows(),
         vec![
             head(t!("Хранилище", "Storage", ja: "ストレージ", pt: "Armazenamento", zh: "存储", es: "Almacenamiento", de: "Speicher", fr: "Stockage", tr: "Depolama", tw: "儲存空間", uk: "Сховище")),
             toggle_row(t!("Контроль памяти (автоочистка)", "Storage Sense (auto cleanup)", ja: "ストレージ センサー (自動クリーンアップ)", pt: "Sensor de Armazenamento (limpeza automática)", zh: "存储感知（自动清理）", es: "Sensor de almacenamiento (limpieza automática)", de: "Speicheroptimierung (automatische Bereinigung)", fr: "Storage Sense (nettoyage automatique)", tr: "Akıllı Depolama (otomatik temizlik)", tw: "儲存空間感知器（自動清理）", uk: "Контроль пам'яті (автоочищення)"), STORAGE_SENSE, "01", 1, 0),
         ],
+        super::storage_sense::rows(),
         power::drives()
             .into_iter()
             .map(|(l, free, total)| {

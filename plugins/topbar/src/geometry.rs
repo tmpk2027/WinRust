@@ -146,7 +146,7 @@ pub(super) unsafe fn fit_content_w() -> Option<i32> {
     let left = sc(GEAR_X.0)
         + if start_left { compact_w + gap } else { 0 }
         + if gear_on_bar() { sc(GEAR_X.1 + 6) } else { 0 };
-    let right = sc(6) + clock_w() + sc(4) + sc(32) * power_keys().len() as i32
+    let right = sc(BAR_EDGE) + clock_w() + sc(4) + sc(32) * power_keys().len() as i32
         + sc(4) + sys_w() + widgets::width() + argus::width() + sc(24) * tray_count() as i32 + sc(16)
         + sc(i32::from(win7() && !vert()) * showdesk_w()); // the strip is right of the clock (buttons.rs layout)
     Some(fit::content_width(compact_n, labeled_n, gap, compact_w, label_max, left, right))
@@ -237,6 +237,11 @@ pub(super) fn vol_slot() -> i32 {
     if opt(Opt::NoSound) != 0 { 0 } else { SYS_VOL }
 }
 
+/// The removable-device slot, 0 while none is plugged in (the side bar shows it too).
+pub(super) fn usb_slot() -> i32 {
+    if USB_N.load(Relaxed) == 0 { 0 } else { SYS_USB }
+}
+
 /// The width of the right group: exactly what paint() draws at those offsets. A wider slot was a hole between the
 /// volume icon and the clock (and a click on empty space opened the battery panel).
 pub(super) fn sys_w() -> i32 {
@@ -244,7 +249,7 @@ pub(super) fn sys_w() -> i32 {
         return unsafe { mac::status().0.w }; // the Oxid dock lays the group out by its symbols' ink
     }
     let devs = if vert() { 0 } else { SYS_DEV * devbat::list().len() as i32 }; // the side bar is too narrow for them
-    let pill = net_slot() + vol_slot() + devs + if BAT.get().0 >= 0 { SYS_BAT } else { 0 };
+    let pill = net_slot() + vol_slot() + devs + if BAT.get().0 >= 0 { SYS_BAT } else { 0 } + usb_slot();
     sc(lang_slot() + if pill > 0 { pill + SYS_END } else { 0 })
 }
 
@@ -290,9 +295,7 @@ pub(super) unsafe fn bar_top() -> i32 {
     if let Some((_, y)) = dragbar::free_clamped((bar_x_w().1, bar_h())) {
         return y;
     }
-    // --try sits beside the Windows taskbar: on the work area's bottom edge, above it
-    let mut work: RECT = zeroed();
-    if at_top() { barmon::top() } else if TRY_MODE.load(Relaxed) && SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut work as *mut _ as *mut _, 0) != 0 && work.bottom > barmon::top() { work.bottom - bar_h() - dock_gap() } else { barmon::top() + barmon::height() - bar_h() - dock_gap() }
+    if at_top() { barmon::top() } else { barmon::top() + barmon::height() - bar_h() - dock_gap() }
 }
 
 #[cfg(test)]

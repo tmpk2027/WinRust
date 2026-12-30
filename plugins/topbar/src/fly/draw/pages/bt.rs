@@ -82,7 +82,7 @@ pub(in crate::fly::draw) unsafe fn paint_bt(dc: HDC, k: Kind, w: i32, f_txt: HFO
                 BUSY.set(true);
             }
             let ink = |c: u32| mix(card, c, t);
-            let dev_busy = busy_state.as_ref().filter(|(id, _, _)| *id == d.id).map(|(_, want, _)| *want);
+            let dev_busy = busy_state.as_ref().filter(|(id, want, _)| *id == d.id && *want != d.connected).map(|(_, want, _)| *want);
             if d.connected {
                 surface(dc, rc, card, sc(14));
             } else if others.last() != Some(&i) {

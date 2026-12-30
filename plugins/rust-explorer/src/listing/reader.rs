@@ -180,7 +180,7 @@ fn again(h: HWND, a: Again) {
     if a.request != RELOADS.get() { return; } // a newer one is on its way, it runs what follows this one too
     if a.read.dir != folder_path::normalize(cur_dir()) || a.search != ui::searching() { RELOADED.take(); return; }
     let Read { dir, seen, sort, rows, .. } = a.read;
-    if let Ok(rows) = rows { load_read(h, dir, seen, sort, rows); }
+    if let Ok(rows) = rows { load_read(h, dir, seen, sort, rows); } else if refresh::leave_removed_drive(h) { RELOADED.take(); return; } // pulled while reading: no stale rows
     reloaded();
 }
 

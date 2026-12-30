@@ -198,8 +198,9 @@ pub fn list() -> Vec<Net> {
         unsafe { WlanFreeMemory(nl as _) };
     }
     if !blocked.is_empty() {
-        let seen = winrust_common::wlan_scan::scan();
-        for (guid, profiles) in &blocked { out.extend(fallback_nets(&seen, profiles, &out, guid)); }
+        let (seen, connected) = (winrust_common::wlan_scan::scan(), winrust_common::wlan_scan::connected());
+        out.iter_mut().for_each(|n| n.connected |= connected.iter().any(|c| c == &n.ssid));
+        for (guid, profiles) in &blocked { out.extend(fallback_nets(&seen, profiles, &out, &connected, guid)); }
     }
     let nets = tidy(out);
     DENIED.store(denied && nets.is_empty(), Ordering::Relaxed); // the note stays only for the truly empty case

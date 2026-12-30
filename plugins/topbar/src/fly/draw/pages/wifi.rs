@@ -132,7 +132,7 @@ pub(in crate::fly::draw) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: H
                         BUSY.set(true);
                     }
                     let ink = |c: u32| mix(card, c, t);
-                    let busy = joining.as_deref() == Some(n.ssid.as_str());
+                    let busy = !n.connected && joining.as_deref() == Some(n.ssid.as_str()); // connected wins over a stale joining state
                     if n.connected {
                         surface(dc, rc, card, sc(14));
                     } else if others.last() != Some(&i) {

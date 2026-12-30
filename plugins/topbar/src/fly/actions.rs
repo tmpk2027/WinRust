@@ -159,10 +159,10 @@ pub(super) unsafe fn run_act(a: Act, rect: RECT, x: i32) {
                     close();
                 }
             },
-            2 => {
-                NET_READ.with_borrow_mut(ReadSlot::invalidate);
-                crate::quick::set(true, !crate::quick::airplane().unwrap_or(false));
-            }
+            2 => match crate::quick::airplane() { // unknown state: never toggle blind, show Windows' page like Bluetooth
+                Some(on) => { NET_READ.with_borrow_mut(ReadSlot::invalidate); crate::quick::set(true, !on); }
+                None => { crate::quick::refresh(); NOTE.set(t!("Нет данных о режиме полёта, открываю параметры", "No airplane-mode state, opening Settings", zh: "无法获取飞行模式状态，正在打开设置", tw: "無法取得飛航模式狀態，正在開啟設定").into()); open(&wide("ms-settings:network-airplanemode")); close(); }
+            },
             3 => {
                 let (nar, mag) = (crate::quick::running("Narrator.exe"), crate::quick::running("Magnify.exe"));
                 let (sticky, filter) = (crate::quick::sticky_keys(), crate::quick::filter_keys());

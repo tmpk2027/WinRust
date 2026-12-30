@@ -7,6 +7,7 @@ use super::*;
 mod app_meta;
 mod devices;
 mod pages;
+pub(crate) mod storage_sense;
 mod system;
 pub(crate) mod system_more;
 pub(crate) mod system_opts;

@@ -71,7 +71,8 @@ unsafe fn read_one(h: HANDLE, g: &windows_sys::core::GUID) -> (Vec<Net>, bool) {
                         net.connected |= o.connected;
                         *o = net;
                     }
-                    Some(_) => {}
+                    // the stronger entry may lack the flags: connected/profile belong to the network
+                    Some(o) => { o.connected |= net.connected; o.profile = o.profile.take().or(net.profile); }
                     None => out.push(net),
                 }
             }
@@ -126,10 +127,13 @@ pub(in crate::fly) unsafe fn read_nets(scan: bool) -> NetworkSnapshot {
     if denied {
         // location is off for desktop apps: netsh still sees the networks, and the saved profiles connect by
         // name, so the panel shows a real, joinable list instead of only asking for the permission (#279)
-        let seen = winrust_common::wlan_scan::scan();
+        let (seen, connected) = (winrust_common::wlan_scan::scan(), winrust_common::wlan_scan::connected());
         for (g, o, profiles, blocked) in &mut lists {
-            if *blocked && (!profiles.is_empty() || !seen.is_empty()) {
-                o.extend(fallback_nets(&seen, profiles, o, g));
+            if *blocked {
+                o.iter_mut().for_each(|n| n.connected |= connected.iter().any(|c| c == &n.ssid));
+                if !profiles.is_empty() || !seen.is_empty() {
+                    o.extend(fallback_nets(&seen, profiles, o, &connected, g));
+                }
             }
         }
     }
@@ -147,8 +151,8 @@ pub(in crate::fly) unsafe fn apply_networks(n: NetworkSnapshot) {
     set_wlan_radio(n.radio);
     NET_READY.set(true);
     // the joining animation ends when the network shows up as connected, or gives up after 25 s
-    if let Some((ssid, t0, g)) = CONNECTING.with_borrow(|c| c.clone()) {
-        if NETS.with_borrow(|n| n.iter().any(|n| n.connected && n.ssid == ssid && same_adapter(&n.g, &g))) {
+    if let Some((ssid, t0, _g)) = CONNECTING.with_borrow(|c| c.clone()) {
+        if NETS.with_borrow(|n| n.iter().any(|n| n.connected && n.ssid == ssid)) { // any adapter: the fallback row may carry another adapter's GUID
             CONNECTING.set(None);
             NOTE.set(String::new());
         } else if now_ms().saturating_sub(t0) > 25_000 {
@@ -170,16 +174,17 @@ pub(in crate::fly) unsafe fn forget(ssid: &str) {
     let w = wide(&p);
     let mut ok = false;
     for_each_wlan(|h, g| ok |= WlanDeleteProfile(h, g, w.as_ptr(), null()) == 0);
+    if CONNECTING.with_borrow(|c| c.as_ref().is_some_and(|c| c.0 == ssid)) { CONNECTING.set(None); }
     NOTE.set(if ok { tf!("Сеть «{ssid}» забыта", "Forgot “{ssid}”", ja: "「{ssid}」を削除しました", pt: "“{ssid}” esquecida", zh: "已忘记“{ssid}”", es: "Se olvidó «{ssid}»", de: "„{ssid}“ vergessen", fr: "Réseau « {ssid} » oublié", tr: "\"{ssid}\" unutuldu", tw: "已忘記「{ssid}」", uk: "Мережу «{ssid}» забуто") } else { tf!("Не удалось забыть «{ssid}»", "Could not forget “{ssid}”", ja: "「{ssid}」を削除できませんでした", pt: "Não foi possível esquecer “{ssid}”", zh: "无法忘记“{ssid}”", es: "No se pudo olvidar «{ssid}»", de: "„{ssid}“ konnte nicht vergessen werden", fr: "Impossible d’oublier le réseau « {ssid} »", tr: "\"{ssid}\" unutulamadı", tw: "無法忘記「{ssid}」", uk: "Не вдалося забути «{ssid}»") });
     networks_changed();
 }
 
-pub(in crate::fly) unsafe fn wifi_connect(profile: &str, g: &windows_sys::core::GUID) {
+pub(in crate::fly) unsafe fn wifi_connect(profile: &str, g: &windows_sys::core::GUID) -> bool {
     let p = wide(profile);
     with_iface(g, |h, g| {
         let params = WLAN_CONNECTION_PARAMETERS { wlanConnectionMode: wlan_connection_mode_profile, strProfile: p.as_ptr(), pDot11Ssid: null_mut(), pDesiredBssidList: null_mut(), dot11BssType: dot11_BSS_type_any, dwFlags: 0 };
-        WlanConnect(h, g, &params, null());
-    });
+        WlanConnect(h, g, &params, null()) == 0
+    }).unwrap_or(false)
 }
 
 fn esc(s: &str) -> String {
@@ -215,8 +220,7 @@ pub(in crate::fly) unsafe fn wifi_join(n: &Net, pass: &str, g: &windows_sys::cor
     let x = wide(&xml);
     let mut reason = 0u32;
     let ok = with_iface(g, |h, g| WlanSetProfile(h, g, 0, x.as_ptr(), null(), 1, null_mut(), &mut reason) == 0).unwrap_or(false);
-    if ok {
-        wifi_connect(&n.ssid, g);
+    if ok && wifi_connect(&n.ssid, g) {
         start_connecting(&n.ssid, g);
         drop_if_never_connects(n.ssid.clone(), *g);
     } else {

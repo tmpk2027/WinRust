@@ -26,7 +26,7 @@ pub(crate) fn layout_with_inset(w: i32, inset: i32) -> Layout {
     }
     let gap = bar_gap();
     // Keep Show Desktop at the screen edge. Only the clock and the groups to its left move.
-    let (pad, sliver) = if win7() && !vert() { (sc(6), sc(showdesk_w())) } else { (sc(6), 0) };
+    let (pad, sliver) = if win7() && !vert() { (sc(BAR_EDGE), sc(showdesk_w())) } else { (sc(BAR_EDGE), 0) };
     let showdesk_x = w - pad - sliver;
     let end = showdesk_x - inset;
     let clock = (end - clock_w(), end);
@@ -184,7 +184,8 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
         let vol_end = lw + ww + vw;
         let bat_end = vol_end + if BAT.get().0 >= 0 { sc(SYS_BAT) } else { 0 };
         let devs = !vert() && !devbat::list().is_empty();
-        return if d < lw { LANG } else if ww > 0 && d < lw + ww { WIFI_I } else if vw > 0 && d < vol_end { VOL_I } else if BAT.get().0 >= 0 && (d < bat_end || !devs) { BAT_I } else if devs { DEV_I } else { NONE };
+        let dev_end = bat_end + if devs { sc(SYS_DEV * devbat::list().len() as i32) } else { 0 };
+        return if d < lw { LANG } else if ww > 0 && d < lw + ww { WIFI_I } else if vw > 0 && d < vol_end { VOL_I } else if BAT.get().0 >= 0 && d < bat_end { BAT_I } else if devs && d < dev_end { DEV_I } else if usb_slot() > 0 { USB_I } else if BAT.get().0 >= 0 { BAT_I } else { NONE };
     }
     if x >= l.wid.0 {
         // the built-in pills (and the CPU meter) open the task manager, the disk pill WinRust Disk; a

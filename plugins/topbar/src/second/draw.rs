@@ -148,7 +148,7 @@ unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     }
 
     if side.clock {
-        let cb = RECT { left: cr.right - side.clock_w, top, right: cr.right - sc(6), bottom: bot };
+        let cb = RECT { left: cr.right - side.clock_w, top, right: cr.right - sc(crate::BAR_EDGE), bottom: bot };
         if hot == CLOCK {
             fill(dc, cb, tray::hover::color(), sc(8));
         }

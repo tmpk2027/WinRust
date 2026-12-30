@@ -5,12 +5,12 @@ use super::monitors::invalidate;
 
 /// (left of the first button, button width) for `n` buttons on a bar `w` wide whose right `side` pixels hold the tray and
 /// the clock. Centred on the whole bar, pushed left only when the row would reach the right group.
-pub(super) fn row(w: i32, n: i32, gap: i32, min: i32, max: i32, side: i32, left: bool) -> (i32, i32) {
-    let n = n.max(1);
-    let room = (w - side - 2 * gap).max(1);
-    let bw = ((room + gap) / n - gap).clamp(min, max);
-    let used = n * (bw + gap) - gap;
-    (if left { gap } else { ((w - used) / 2).min(w - side - gap - used).max(gap) }, bw)
+pub(super) fn row(w: i32, n: i32, gap: i32, min: i32, max: i32, side: i32, left: bool) -> (i32, i32) { row_edge(w, n, gap, min, max, side, left, gap) }
+/// `row` with the bar-edge air (`edge`, wider than the button gap) kept clear at both ends.
+pub(super) fn row_edge(w: i32, n: i32, gap: i32, min: i32, max: i32, side: i32, left: bool, edge: i32) -> (i32, i32) {
+    let (n, room) = (n.max(1), (w - side - 2 * edge).max(1));
+    let bw = ((room + gap) / n - gap).clamp(min, max); let used = n * (bw + gap) - gap;
+    (if left { edge } else { ((w - used) / 2).min(w - side - edge - used).max(edge) }, bw)
 }
 
 /// The right group of a bar: widgets, the tray (a chevron cell only while folding, then `icons` cells) and the clock, each
@@ -70,8 +70,8 @@ const BTN_GAP: i32 = 2; // gap between buttons, logical px
 
 pub(super) fn clock_w() -> i32 {
     // Measure under at_monitor's scale (kept until a font, the scale or a text changes). The paint rectangle also leaves
-    // a 6 px outer inset.
-    super::clock_width::clock_cell() + sc(6)
+    // the bar-edge outer inset, like the primary bar.
+    super::clock_width::clock_cell() + sc(crate::BAR_EDGE)
 }
 
 pub(super) const CHEV: i32 = -20; // chooses the tray icons of this monitor
@@ -220,7 +220,7 @@ pub(super) unsafe fn shown(w: HWND) -> Vec<usize> {
 
 /// `row`'s `n` buttons as (x, width) each: none for an empty row.
 pub(super) fn row_slots(w: i32, n: usize, gap: i32, min: i32, max: i32, side: i32, left: bool) -> Vec<(i32, i32)> {
-    let (x0, bw) = row(w, n as i32, gap, min, max, side, left);
+    let (x0, bw) = row_edge(w, n as i32, gap, min, max, side, left, sc(crate::BAR_EDGE).max(gap));
     (0..n).map(|slot| (x0 + slot as i32 * (bw + gap), bw)).collect()
 }
 
@@ -243,12 +243,13 @@ pub(super) unsafe fn slots(width: i32, list: &[usize], side: i32) -> Vec<(i32, i
     });
     let labeled_n = labeled.iter().filter(|&&on| on).count() as i32;
     let compact_n = labeled.len() as i32 - labeled_n;
-    let avail = (width - side - 2 * gap).max(1);
+    let edge = sc(crate::BAR_EDGE).max(gap);
+    let avail = (width - side - 2 * edge).max(1);
     let (icon_min, icon_max, label_max) = bar_button_limits(); // the main bar's, so both follow the style and bar size
     let (bw, lw) = crate::compute_widths(avail, gap, compact_n, labeled_n, icon_min, icon_max, label_max, false);
     let row_w = compact_n * bw + labeled_n * lw + (labeled.len() as i32 - 1).max(0) * gap;
-    let right_limit = width - side - gap - row_w;
-    let mut cur = if i18n::style::align_left() { gap } else { ((width - row_w) / 2).min(right_limit).max(gap) };
+    let right_limit = width - side - edge - row_w;
+    let mut cur = if i18n::style::align_left() { edge } else { ((width - row_w) / 2).min(right_limit).max(edge) };
     labeled
         .into_iter()
         .map(|on| {

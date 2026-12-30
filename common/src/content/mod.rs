@@ -384,7 +384,7 @@ mod tests {
         let mut runs = Vec::new();
         for count in [LIMIT + 1, LIMIT, 1] {
             for _ in 0..2 {
-                let callbacks = Mutex::new(Vec::new());
+                let callbacks = Mutex::new(Vec::<Vec<String>>::new());
                 let hits: Vec<String> = grep(&files[..count], &parse_plain("needle").unwrap(), &cache, || true, |h| callbacks.lock().unwrap().push(h.iter().map(|x| x.path.clone()).collect())).into_iter().map(|h| h.path).collect();
                 runs.push((count, hits, callbacks.into_inner().unwrap()));
             }
@@ -413,7 +413,7 @@ mod tests {
         let cache = Mutex::new(Cache::default());
         assert_eq!(grep(&files, &parse_plain("needle").unwrap(), &cache, || true, |_| ()).iter().map(|h| h.path.as_str()).collect::<Vec<_>>(), [names[1], names[2]]);
         fs::remove_file(&paths[1]).unwrap();
-        let callbacks = Mutex::new(Vec::new());
+        let callbacks = Mutex::new(Vec::<Vec<String>>::new());
         let hits: Vec<String> = grep(&files, &parse_plain("needle").unwrap(), &cache, || true, |h| callbacks.lock().unwrap().push(h.iter().map(|x| x.path.clone()).collect())).into_iter().map(|h| h.path).collect();
         fs::remove_dir_all(&dir).unwrap();
         assert_eq!(hits, [names[2]]);
@@ -596,7 +596,7 @@ mod tests {
     #[test]
     fn content_terms_and_or_not_and_quotes() {
         let q = parse("content:alpha beta|gamma !delta -epsilon \"two words\"").unwrap();
-        assert_eq!(q.groups, [["alpha"], ["beta", "gamma"], ["two words"]]);
+        assert_eq!(q.groups, vec![vec!["alpha"], vec!["beta", "gamma"], vec!["two words"]]);
         assert_eq!(q.nots, ["delta", "epsilon"]);
         assert!(matches("alpha gamma two words", &q));
         assert!(!matches("alpha two words", &q), "an OR group with no hit fails");

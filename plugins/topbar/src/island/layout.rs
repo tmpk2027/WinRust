@@ -202,8 +202,8 @@ pub(super) fn dims_note(s: Size, wide: bool, has_media: bool, note: bool, badge:
 
 /// One step of a critically-damped-ish spring toward `to` (Apple's island overshoots a touch: so does this).
 pub(super) fn spring(mut x: f32, mut v: f32, to: f32, dt: f32) -> (f32, f32) {
-    const K: f32 = 700.0; // stiffness: open / close in about a quarter second
-    const D: f32 = 50.0; // damping: near-critical (ratio ~0.95), a hint of overshoot and no bounce
+    const K: f32 = winrust_common::ui_anim::SPRING_ISLAND.0; // stiffness: open / close in about a quarter second
+    const D: f32 = winrust_common::ui_anim::SPRING_ISLAND.1; // damping: near-critical (ratio ~0.95), a hint of overshoot and no bounce
     // small fixed sub-steps: a late frame (50 ms) must not make the spring blow up
     let n = (dt / 0.004).ceil().max(1.0) as u32;
     let h = dt / n as f32;

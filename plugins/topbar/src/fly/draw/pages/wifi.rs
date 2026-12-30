@@ -127,7 +127,7 @@ pub(in crate::fly::draw) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: H
                 for (i, n) in nets.iter().enumerate() {
                     let rc = rs[i].0;
                     // rows fade in one after another when the panel opens (all there at once with animation effects off)
-                    let t = if winrust_common::motion::enabled() { winrust_common::ui_anim::stagger_t(i, age, 40.0, 220.0) } else { 1.0 }; // React Bits stagger
+                    let t = if winrust_common::motion::enabled() { winrust_common::ui_anim::stagger_t(i, age, winrust_common::ui_anim::STAGGER_STEP_MS, winrust_common::ui_anim::DUR_PANEL_MS) } else { 1.0 }; // React Bits stagger
                     if t < 1.0 {
                         BUSY.set(true);
                     }

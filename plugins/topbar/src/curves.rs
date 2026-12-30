@@ -8,8 +8,8 @@
 /// How long a panel takes to grow out of the bar, and to sink back into it. Closing is quicker:
 /// leaving should never make the user wait (the Refract feel: one part of the bar becomes the
 /// panel, and changing your mind halfway turns the same animation around).
-pub(crate) const OPEN_MS: f32 = 240.0;
-pub(crate) const CLOSE_MS: f32 = 170.0;
+pub(crate) const OPEN_MS: f32 = winrust_common::ui_anim::DUR_OPEN_MS;
+pub(crate) const CLOSE_MS: f32 = winrust_common::ui_anim::DUR_CLOSE_MS;
 
 pub(crate) fn ease_out_cubic(t: f32) -> f32 { winrust_common::ui_kit::ease_out_cubic(t) }
 

@@ -13,11 +13,14 @@ pub const RADIUS_SM: i32 = 8;
 pub const RADIUS_MD: i32 = 12;
 pub const RADIUS_LG: i32 = 16;
 pub const RADIUS_XL: i32 = 20;
-/// Motion durations, ms: hover feedback, panel open (ease-out) and close (ease-in, faster).
-pub const MOTION_HOVER_MS: u64 = 140;
-pub const MOTION_OPEN_MS: u64 = 240;
-pub const MOTION_CLOSE_MS: u64 = 170;
-pub const MOTION_PANEL_MS: u64 = 220;
+/// Motion durations, ms: the ui_anim duration scale, in whole ms for timer-style callers.
+pub const MOTION_MICRO_MS: u64 = crate::ui_anim::DUR_MICRO_MS as u64;
+pub const MOTION_HOVER_MS: u64 = crate::ui_anim::DUR_HOVER_MS as u64;
+pub const MOTION_OPEN_MS: u64 = crate::ui_anim::DUR_OPEN_MS as u64;
+pub const MOTION_CLOSE_MS: u64 = crate::ui_anim::DUR_CLOSE_MS as u64;
+pub const MOTION_PANEL_MS: u64 = crate::ui_anim::DUR_PANEL_MS as u64;
+pub const MOTION_PRESS_MS: u64 = crate::ui_anim::DUR_PRESS_MS as u64;
+pub const MOTION_DIGIT_MS: u64 = crate::ui_anim::DUR_DIGIT_MS as u64;
 
 /// The glow colour at fraction `t` of the cycle (wraps), blended smoothly between stops.
 pub fn flow_colour(t: f32) -> u32 {

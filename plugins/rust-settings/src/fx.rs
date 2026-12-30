@@ -78,7 +78,7 @@ impl Fx {
         if self.still {
             return 1.0;
         }
-        let t = self.shown.map_or(0.0, |s| s.elapsed().as_secs_f32() / 0.22);
+        let t = self.shown.map_or(0.0, |s| s.elapsed().as_secs_f32() * 1000.0 / winrust_common::ui_anim::DUR_PANEL_MS);
         self.moving |= t < 1.0;
         t.clamp(0.0, 1.0)
     }
@@ -86,18 +86,18 @@ impl Fx {
         if self.row.0 != i {
             self.row = (i, 0.0);
         }
-        self.row.1 = self.step(self.row.1, i.is_some() as u8 as f32, 18.0);
+        self.row.1 = self.step(self.row.1, i.is_some() as u8 as f32, winrust_common::ui_anim::approach_speed(winrust_common::ui_anim::DUR_HOVER_MS));
         self.row.1
     }
     pub(super) fn back(&mut self) -> f32 {
-        self.back = self.step(self.back, self.back_hover as u8 as f32, 16.0);
+        self.back = self.step(self.back, self.back_hover as u8 as f32, winrust_common::ui_anim::approach_speed(winrust_common::ui_anim::DUR_HOVER_MS));
         self.back
     }
     /// Where the knob of switch `i` is, 0 (off) .. 1 (on).
     pub(super) fn knob(&mut self, i: usize, on: bool) -> f32 {
         let target = on as u8 as f32;
         let v = *self.switches.get(&i).unwrap_or(&target);
-        let v = self.step(v, target, 18.0);
+        let v = self.step(v, target, winrust_common::ui_anim::approach_speed(winrust_common::ui_anim::DUR_CLOSE_MS));
         self.switches.insert(i, v);
         v
     }
@@ -105,7 +105,7 @@ impl Fx {
         if std::mem::take(&mut self.jump) {
             self.scroll = target as f32;
         }
-        self.scroll = self.step(self.scroll, target as f32, 14.0);
+        self.scroll = self.step(self.scroll, target as f32, winrust_common::ui_anim::approach_speed(winrust_common::ui_anim::DUR_PANEL_MS));
         self.scroll.round() as i32
     }
     /// The rows follow a dragged scrollbar thumb at once instead of gliding after it.

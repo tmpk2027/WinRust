@@ -13,8 +13,8 @@ pub(super) const WHEEL_STEP: i32 = 80;
 pub(super) const GROUP_COLS: usize = 4;
 pub(super) const GROUP_CARD_W: i32 = 400;
 pub(super) const GROUP_TITLE_H: i32 = 48;
-pub(super) const GROUP_ANIM_MS: f32 = 140.0;
-pub(super) const TILE_GLIDE_MS: f32 = 220.0;
+pub(super) const GROUP_ANIM_MS: f32 = winrust_common::ui_anim::DUR_HOVER_MS;
+pub(super) const TILE_GLIDE_MS: f32 = winrust_common::ui_anim::DUR_PANEL_MS;
 pub(super) const CARET_TIMER_ID: usize = 9;
 
 #[derive(Clone, Copy)]

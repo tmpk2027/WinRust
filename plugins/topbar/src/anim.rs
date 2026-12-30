@@ -156,7 +156,7 @@ pub(super) unsafe fn press_t(key: i32) -> f32 {
         return 0.0;
     }
     let (k, t0) = PRESS.get();
-    let t = now_ms().saturating_sub(t0) as f32 / 320.0;
+    let t = now_ms().saturating_sub(t0) as f32 / winrust_common::ui_anim::DUR_PRESS_MS;
     if k != key || t >= 1.0 {
         return 0.0;
     }

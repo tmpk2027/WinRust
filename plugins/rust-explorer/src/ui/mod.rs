@@ -214,7 +214,7 @@ pub(crate) fn hv(key: i32, on: bool) -> f32 {
         let e = m.entry(key).or_insert((0.0, t));
         let dt = t.saturating_sub(e.1).min(50) as f32;
         e.1 = t;
-        e.0 = if e.0 < target { (e.0 + dt / 120.0).min(target) } else { (e.0 - dt / 200.0).max(target) };
+        e.0 = if e.0 < target { (e.0 + dt / winrust_common::ui_anim::DUR_HOVER_MS).min(target) } else { (e.0 - dt / winrust_common::ui_anim::DUR_CLOSE_MS).max(target) };
         e.0
     });
     if v != target { BUSY.set(true); }
@@ -227,10 +227,10 @@ pub(crate) fn press_t(key: i32) -> f32 {
         return 0.0;
     }
     let (k, t0) = PRESS.get();
-    let t = now().saturating_sub(t0) as f32 / 320.0;
+    let t = now().saturating_sub(t0) as f32 / winrust_common::ui_anim::DUR_PRESS_MS;
     if k != key || t >= 1.0 { return 0.0; }
     BUSY.set(true);
-    (1.0 - t) * (1.0 - t)
+    winrust_common::ui_anim::press_flash(t) // the same click flash as the bar
 }
 
 /// Starts a paint pass of another child window that shares the hover / press easing (details pane).

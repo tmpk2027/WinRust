@@ -36,9 +36,10 @@ pub unsafe fn next(h: HWND, id: usize) {
 /// How long to wait before the next frame when there is no composition to wait for. A fixed 4 ms
 /// here meant every running animation repainted ~250 times a second all the while the display
 /// was off, so the machine (and the pointer, once the display came back) stayed busy with work
-/// nobody could see. Back off to a calm 20 fps instead; a real composed frame resets it.
+/// nobody could see. Back off to a calm 10 fps instead (the first frame after wake waits at
+/// most that 100 ms, and the wake settle covers it); a real composed frame resets it.
 fn idle_backoff(prev_ms: u64, composed: bool) -> u64 {
-    if composed { 4 } else { (prev_ms * 2).clamp(4, 50) }
+    if composed { 4 } else { (prev_ms * 2).clamp(4, 100) }
 }
 
 fn pace() {
@@ -68,7 +69,7 @@ mod tests {
     #[test]
     fn no_composition_backs_off_instead_of_spinning() {
         let mut ms = 4;
-        for want in [8, 16, 32, 50, 50] {
+        for want in [8, 16, 32, 64, 100, 100] {
             ms = idle_backoff(ms, false);
             assert_eq!(ms, want);
         }

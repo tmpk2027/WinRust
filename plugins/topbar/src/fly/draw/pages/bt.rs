@@ -77,7 +77,7 @@ pub(in crate::fly::draw) unsafe fn paint_bt(dc: HDC, k: Kind, w: i32, f_txt: HFO
         }
         for (i, d) in devs.iter().enumerate() {
             let Some(&(rc, _)) = rs.iter().find(|(_, a)| *a == Act::BtDev(i)) else { continue };
-            let t = ease(((age - 40.0 * i as f32) / 220.0).clamp(0.0, 1.0));
+            let t = if winrust_common::motion::enabled() { winrust_common::ui_anim::stagger_t(i, age, winrust_common::ui_anim::STAGGER_STEP_MS, winrust_common::ui_anim::DUR_PANEL_MS) } else { 1.0 }; // rows stagger in like Wi-Fi; all there at once with animation effects off
             if t < 1.0 {
                 BUSY.set(true);
             }

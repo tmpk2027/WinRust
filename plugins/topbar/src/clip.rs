@@ -74,10 +74,10 @@ static BUSY: AtomicBool = AtomicBool::new(false);
 pub(in crate::clip) const STROKE_COLOR: u32 = rgb(255, 69, 58);
 pub(in crate::clip) const ANIM_TIMER: usize = 1;
 pub(in crate::clip) const ANIM_TICK_MS: u32 = 8;
-pub(in crate::clip) const TOP_ANIM_MS: f32 = 160.0;
-pub(in crate::clip) const SEL_ANIM_MS: f32 = 140.0;
-pub(in crate::clip) const MODE_ANIM_MS: f32 = 180.0;
-pub(in crate::clip) const PRESS_ANIM_MS: f32 = 110.0;
+pub(in crate::clip) const TOP_ANIM_MS: f32 = winrust_common::ui_anim::DUR_CLOSE_MS;
+pub(in crate::clip) const SEL_ANIM_MS: f32 = winrust_common::ui_anim::DUR_HOVER_MS;
+pub(in crate::clip) const MODE_ANIM_MS: f32 = winrust_common::ui_anim::DUR_CLOSE_MS;
+pub(in crate::clip) const PRESS_ANIM_MS: f32 = winrust_common::ui_anim::DUR_MICRO_MS;
 
 pub(in crate::clip) struct St {
     toolbar: Vec<(SelAction, bool)>,

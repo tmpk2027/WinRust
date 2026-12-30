@@ -11,6 +11,30 @@
 
 pub fn clamp01(t: f32) -> f32 { if t.is_finite() { t.clamp(0.0, 1.0) } else { 0.0 } }
 
+/// The one duration scale for the whole shell (affectUI restraint: small and quick, closing
+/// faster than opening, nothing bouncy by default). Every surface reads these instead of
+/// copying numbers, so hover, panels, presses and digits move with one hand everywhere.
+/// MICRO: selection glides and press-in. HOVER: hover / row feedback. CLOSE: leaving.
+/// PANEL: a view or list settling in. OPEN: a panel growing out of the bar.
+/// PRESS: the click flash decaying. DIGIT: one NumberFlow roll.
+pub const DUR_MICRO_MS: f32 = 90.0;
+pub const DUR_HOVER_MS: f32 = 140.0;
+pub const DUR_CLOSE_MS: f32 = 170.0;
+pub const DUR_PANEL_MS: f32 = 220.0;
+pub const DUR_OPEN_MS: f32 = 240.0;
+pub const DUR_PRESS_MS: f32 = 320.0;
+pub const DUR_DIGIT_MS: f32 = 360.0;
+/// Row stagger step (React Bits) and the tighter per-digit step (NumberFlow, from the right).
+pub const STAGGER_STEP_MS: f32 = 40.0;
+pub const DIGIT_STAGGER_MS: f32 = 45.0;
+/// The two spring presets (Motion: stiffness / damping, mass 1): SOFT for values gliding to a
+/// target, ISLAND for the island's near-critical resize (a hint of overshoot, no bounce).
+pub const SPRING_SOFT: (f32, f32) = (320.0, 30.0);
+pub const SPRING_ISLAND: (f32, f32) = (700.0, 50.0);
+/// Exponential-approach speed (per second) that covers about 95% of the distance in `dur_ms`,
+/// so frame-rate independent glides share the duration scale above instead of magic speeds.
+pub fn approach_speed(dur_ms: f32) -> f32 { 3000.0 / dur_ms.max(1.0) }
+
 /// A CSS cubic-bezier(x1, y1, x2, y2) curve: the two control points are the whole tuning knob.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bezier { pub x1: f32, pub y1: f32, pub x2: f32, pub y2: f32 }
@@ -95,8 +119,10 @@ pub fn digit_roll(from: i64, to: i64, t: f32) -> Vec<DigitSlot> {
             out.push(DigitSlot { ch: cb, dy: 0.0, alpha: 1.0, prev_ch: ca, prev_dy: 0.0, prev_alpha: 0.0 });
             continue;
         }
-        // the units column leads, higher columns follow a beat later (React Bits stagger)
-        let e = stagger_t(width - 1 - i, t * 360.0, 45.0, 360.0 - 45.0 * (width - 1) as f32);
+        // the units column leads, higher columns follow a beat later (React Bits stagger); the
+        // step shrinks for wide numbers so every column still lands inside the one roll
+        let step = if width > 1 { DIGIT_STAGGER_MS.min(DUR_DIGIT_MS / 2.0 / (width - 1) as f32) } else { 0.0 };
+        let e = stagger_t(width - 1 - i, t * DUR_DIGIT_MS, step, DUR_DIGIT_MS - step * (width - 1) as f32);
         out.push(DigitSlot {
             ch: cb,
             dy: (1.0 - e) * 0.55 * dir,
@@ -272,5 +298,22 @@ mod tests {
         assert_ne!(wave_height(3, 0.0, true), wave_height(3, 0.25, true), "playing bars breathe");
         assert_eq!(stagger_t(2, 80.0, 40.0, 220.0), 0.0, "not started yet");
         assert_eq!(stagger_t(0, 220.0, 40.0, 220.0), 1.0);
+    }
+
+    #[test]
+    fn duration_scale_is_ordered_and_speeds_match() {
+        let tiers = [DUR_MICRO_MS, DUR_HOVER_MS, DUR_CLOSE_MS, DUR_PANEL_MS, DUR_OPEN_MS, DUR_PRESS_MS, DUR_DIGIT_MS];
+        assert!(tiers.windows(2).all(|w| w[0] < w[1]), "one ordered scale: {tiers:?}");
+        // an approach at approach_speed(d) covers ~95% of the way in d ms, at any frame rate
+        for d in tiers {
+            let left = (-approach_speed(d) * d / 1000.0).exp();
+            assert!((left - 0.05).abs() < 0.01, "{d} ms leaves {left}");
+        }
+        assert!(SPRING_ISLAND.0 > SPRING_SOFT.0 && SPRING_ISLAND.1 > SPRING_SOFT.1);
+        // a wide number still finishes every column inside the roll (the step shrinks)
+        let wide = digit_roll(999_999_999, 1_000_000_000, 1.0);
+        assert!(wide.iter().all(|s| s.alpha == 1.0 && s.dy == 0.0), "{wide:?}");
+        let mid = digit_roll(999_999_999, 1_000_000_000, 0.5);
+        assert!(mid.iter().any(|s| s.alpha > 0.0 && s.alpha < 1.0), "still rolling mid-way");
     }
 }

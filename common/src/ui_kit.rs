@@ -39,7 +39,9 @@ pub fn cubic_bezier(x: f32, x1: f32, y1: f32, x2: f32, y2: f32) -> f32 {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Spring { pub x: f32, pub v: f32, pub stiffness: f32, pub damping: f32, pub mass: f32 }
 impl Spring {
-    pub fn new(x: f32) -> Self { Self { x, v: 0.0, stiffness: 320.0, damping: 30.0, mass: 1.0 } }
+    pub fn new(x: f32) -> Self { let (stiffness, damping) = crate::ui_anim::SPRING_SOFT; Self { x, v: 0.0, stiffness, damping, mass: 1.0 } }
+    /// The island's near-critical preset: quicker, a hint of overshoot, no bounce.
+    pub fn island(x: f32) -> Self { let (stiffness, damping) = crate::ui_anim::SPRING_ISLAND; Self { x, v: 0.0, stiffness, damping, mass: 1.0 } }
     pub fn step(&mut self, target: f32, dt_ms: f32) -> f32 {
         let mut dt = (dt_ms / 1000.0).clamp(0.0, 0.05);
         while dt > 0.0 {

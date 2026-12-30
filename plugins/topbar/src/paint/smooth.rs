@@ -6,10 +6,7 @@
 //! style changes.
 use super::*;
 use windows_sys::Win32::Graphics::GdiPlus::{GdipCreatePen1, GdipDeleteGraphics, GdipDeletePen, GdipDrawLine, GdipSetPenEndCap, GdipSetPenStartCap, LineCapRound, UnitPixel};
-use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 
-/// One full trip of the coloured light round a card, ms: slow enough not to nag the eye.
-const FLOW_MS: u64 = 7000;
 /// How often the rim is repainted while it flows (bar_timer 51): 10 fps is plenty for a slow light.
 pub(crate) const FLOW_STEP_MS: u32 = 100;
 
@@ -62,7 +59,9 @@ unsafe fn flow_rim(dc: HDC, r: RECT, rad: f32) {
     // hidden bars get no timer (flowing()) and a fullscreen app freezes the phase outright,
     // so the rim never animates where nobody can see it or over a game
     let phase = if winrust_common::motion::enabled() && !FULLSCREEN.load(Relaxed) {
-        (GetTickCount64() % FLOW_MS) as f32 / FLOW_MS as f32
+        // the shared flow period and phase, so the rim stays in step with the drop line,
+        // the number pills and every other glowing surface instead of drifting against them
+        winrust_common::style::flow_phase()
     } else {
         -1.0 // animations off: the still coloured line only
     };

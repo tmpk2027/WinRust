@@ -165,7 +165,7 @@ pub(crate) unsafe fn step(h: HWND) {
         let now = Instant::now();
         let dt = s.last.map_or(0.016, |l| (now - l).as_secs_f32()).min(0.05);
         s.last = Some(now);
-        let (k, ks) = (1.0 - (-dt * 20.0).exp(), 1.0 - (-dt * 32.0).exp());
+        let (k, ks) = (1.0 - (-dt * winrust_common::ui_anim::approach_speed(winrust_common::ui_anim::DUR_HOVER_MS)).exp(), 1.0 - (-dt * winrust_common::ui_anim::approach_speed(winrust_common::ui_anim::DUR_MICRO_MS)).exp()); // card glide, selection glide
         let mut moving = false;
         let want_row = (s.sel - s.top) as f32;
         if winrust_common::motion::enabled() {

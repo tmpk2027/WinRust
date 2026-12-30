@@ -1,5 +1,6 @@
 //! Desktop smart grouping (optional, off by default): icons are classified into glass
-//! group boxes — apps, folders, text files, scripts, other — plus user-made groups
+//! group boxes — apps, folders, documents, images, media, archives, scripts, other —
+//! plus user-made groups
 //! (name + extension/keyword rules in `desktop-groups.txt`). Grouped positions are
 //! computed, never saved over the user's own layout: turning it off restores the
 //! desktop exactly as it was. Pure classification/layout here; drawing in desk_alpha.
@@ -32,7 +33,10 @@ fn builtin_defs() -> Vec<GroupDef> {
     vec![
         mk(t!("Приложения", "Apps", zh: "应用", tw: "應用程式")),
         mk(t!("Папки", "Folders", zh: "文件夹", tw: "資料夾")),
-        mk(t!("Текстовые файлы", "Text files", zh: "文本文件", tw: "文字檔案")),
+        mk(t!("Документы", "Documents", zh: "文档", tw: "文件")),
+        mk(t!("Изображения", "Images", zh: "图片", tw: "圖片")),
+        mk(t!("Медиа", "Media", zh: "媒体", tw: "媒體")),
+        mk(t!("Архивы", "Archives", zh: "压缩包", tw: "壓縮檔")),
         mk(t!("Скрипты", "Scripts", zh: "脚本", tw: "指令碼")),
         mk(t!("Прочее", "Other", zh: "其他", tw: "其他")),
     ]
@@ -104,7 +108,10 @@ pub(crate) fn all_defs(cfg: &GroupsCfg) -> Vec<GroupDef> {
 }
 
 const APP_EXTS: &[&str] = &["exe", "lnk", "url", "msi", "appref-ms", "com", "scr"];
-const TEXT_EXTS: &[&str] = &["txt", "md", "doc", "docx", "rtf", "odt", "pdf", "xls", "xlsx", "ppt", "pptx", "csv", "log", "ini", "json", "xml", "yaml", "yml", "toml"];
+const DOC_EXTS: &[&str] = &["txt", "md", "doc", "docx", "rtf", "odt", "pdf", "xls", "xlsx", "ppt", "pptx", "csv", "log", "ini", "json", "xml", "yaml", "yml", "toml", "epub"];
+const IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg", "gif", "bmp", "webp", "svg", "ico", "tif", "tiff", "heic", "avif"];
+const MEDIA_EXTS: &[&str] = &["mp3", "wav", "flac", "ogg", "m4a", "aac", "mp4", "mkv", "avi", "mov", "webm", "wmv"];
+const ARCHIVE_EXTS: &[&str] = &["zip", "7z", "rar", "tar", "gz", "bz2", "xz", "iso", "img"];
 const SCRIPT_EXTS: &[&str] = &["bat", "cmd", "ps1", "py", "js", "ts", "vbs", "sh", "rb", "pl", "lua", "ahk", "reg"];
 
 fn ext_of(name: &str) -> String {
@@ -123,12 +130,15 @@ pub(crate) fn classify(name: &str, is_dir: bool, defs: &[GroupDef], manual: &Has
             return i;
         }
     }
-    let builtin = defs.len() - 5;
+    let builtin = defs.len() - 8;
     if is_dir { return builtin + 1; }
     if APP_EXTS.contains(&ext.as_str()) { return builtin; }
-    if SCRIPT_EXTS.contains(&ext.as_str()) { return builtin + 3; }
-    if TEXT_EXTS.contains(&ext.as_str()) { return builtin + 2; }
-    builtin + 4
+    if DOC_EXTS.contains(&ext.as_str()) { return builtin + 2; }
+    if IMAGE_EXTS.contains(&ext.as_str()) { return builtin + 3; }
+    if MEDIA_EXTS.contains(&ext.as_str()) { return builtin + 4; }
+    if ARCHIVE_EXTS.contains(&ext.as_str()) { return builtin + 5; }
+    if SCRIPT_EXTS.contains(&ext.as_str()) { return builtin + 6; }
+    builtin + 7
 }
 
 /// One laid-out box in grid cells: title row on top, icons below in columns.
@@ -186,7 +196,16 @@ pub(crate) unsafe fn menu_append(view: HMENU) {
     let cfg = load_cfg();
     unsafe { crate::menu::sep(view); }
     unsafe { crate::menu::item(view, 88, "\u{E8B7}", t!("Умная группировка рабочего стола", "Desktop smart grouping", zh: "桌面智能分组", tw: "桌面智慧分組"), cfg.enabled); }
+    unsafe { crate::menu::item(view, 323, "\u{E8B7}", t!("Сортировка рабочего стола (предпросмотр)…", "Organize desktop (preview)…", zh: "整理桌面（先预览）…", tw: "整理桌面（先預覽）…"), false); }
+    if super::organize::has_history() {
+        unsafe { crate::menu::item(view, 324, "\u{E7A7}", t!("Отменить последнюю сортировку", "Undo last organization", zh: "撤销上次整理", tw: "復原上次整理"), false); }
+    }
+    if super::organize::organizer_root().is_some_and(|r| r.is_dir()) {
+        unsafe { crate::menu::item(view, 325, "\u{E8B7}", t!("Открыть папку сортировки", "Open organizer folder", zh: "打开整理归档文件夹", tw: "開啟整理歸檔資料夾"), false); }
+    }
     if cfg.enabled {
+        unsafe { crate::menu::item(view, 321, "\u{E70D}", t!("Свернуть все группы (капсулы)", "Collapse all groups (capsules)", zh: "全部折叠成胶囊", tw: "全部摺疊成膠囊"), false); }
+        unsafe { crate::menu::item(view, 322, "\u{E70E}", t!("Развернуть все группы", "Expand all groups", zh: "全部展开", tw: "全部展開"), false); }
         for (i, d) in all_defs(&cfg).iter().enumerate() {
             unsafe { crate::menu::item(view, 300 + i, "\u{E70D}", &format!("{} — {}", d.name, t!("свернуть", "collapse", zh: "折叠", tw: "摺疊")), d.collapsed); }
         }
@@ -194,9 +213,18 @@ pub(crate) unsafe fn menu_append(view: HMENU) {
     }
 }
 
-pub(crate) fn menu_pick(id: i32) {
+pub(crate) fn menu_pick(h: HWND, id: i32) {
     match id {
         88 => { set_groups_enabled(!groups_enabled()); desk::relayout(ST.with_borrow(|st| st.list)); }
+        321 | 322 => {
+            let mut cfg = load_cfg();
+            cfg.collapsed = if id == 321 { all_defs(&cfg).iter().map(|d| d.name.clone()).collect() } else { Vec::new() };
+            save_cfg(&cfg);
+            desk::relayout(ST.with_borrow(|st| st.list));
+        }
+        323 => super::organize::preview_and_apply(h),
+        324 => super::organize::undo_last(h),
+        325 => super::organize::open_root(),
         89 => {
             // seed an example custom group once, then open the rules file for editing
             let mut cfg = load_cfg();
@@ -230,9 +258,13 @@ mod tests {
         assert_eq!(classify("Work", true, &d, &m), 1);
         assert_eq!(classify("notes.txt", false, &d, &m), 2);
         assert_eq!(classify("report.docx", false, &d, &m), 2);
-        assert_eq!(classify("backup.bat", false, &d, &m), 3);
-        assert_eq!(classify("tool.py", false, &d, &m), 3);
-        assert_eq!(classify("photo.png", false, &d, &m), 4);
+        assert_eq!(classify("photo.png", false, &d, &m), 3);
+        assert_eq!(classify("song.mp3", false, &d, &m), 4);
+        assert_eq!(classify("clip.mp4", false, &d, &m), 4);
+        assert_eq!(classify("backup.zip", false, &d, &m), 5);
+        assert_eq!(classify("backup.bat", false, &d, &m), 6);
+        assert_eq!(classify("tool.py", false, &d, &m), 6);
+        assert_eq!(classify("mystery.xyz", false, &d, &m), 7);
     }
 
     #[test]

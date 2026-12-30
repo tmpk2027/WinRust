@@ -8,6 +8,7 @@ pub(super) use background::*;
 
 mod app_menu;
 pub(crate) mod groups;
+pub(crate) mod organize;
 pub(crate) mod options;
 pub(super) use options::*;
 mod menu;

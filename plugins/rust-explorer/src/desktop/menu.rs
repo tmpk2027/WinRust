@@ -203,7 +203,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
     let dir = cur_dir();
     match id {
         90 | 91 | 1000.. if desk() => return layouts_menu.run(h, id),
-        88..=89 | 300..=320 if desk() => return super::groups::menu_pick(id),
+        88..=89 | 300..=325 if desk() => return super::groups::menu_pick(h, id),
         7 => return set_icons_hidden(!icons_hidden()), // the list is still filled: no reload (#267)
         46 => { calc_dir_folder_sizes(h, false, None); return; }
         47 => {

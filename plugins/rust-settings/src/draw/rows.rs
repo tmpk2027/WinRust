@@ -254,7 +254,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                         let dragging = a.arr.as_ref().is_some_and(|d| d.idx == j);
                         shape(mem, mr, if j == sel { t.accent } else { t.off }, rd(6));
                         shape(mem, inset(mr, p(2)), if j == sel { mix(t.accent, t.bg, if dragging { 0.0 } else { 0.25 }) } else { mix(t.card, t.fg, 0.1) }, rd(5));
-                        ink.bold(25.0, &(j + 1).to_string(), mr, if j == sel { rgb(255, 255, 255) } else { t.fg }, DT_CENTER);
+                        ink.bold(25.0, &(j + 1).to_string(), mr, if j == sel { winrust_common::style::readable_on(mix(t.accent, t.bg, 0.25)) } else { t.fg }, DT_CENTER);
                         if m.primary {
                             shape(mem, RECT { left: x0 + (x1 - x0) / 2 - p(14), top: y1 - p(10), right: x0 + (x1 - x0) / 2 + p(14), bottom: y1 - p(6) }, if j == sel { rgb(255, 255, 255) } else { t.dim }, rd(4));
                         }

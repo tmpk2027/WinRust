@@ -12,8 +12,8 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     GetClientRect(hwnd, &mut cr);
     let h = cr.bottom;
     if cr.right <= 0 || h <= 0 { EndPaint(hwnd, &ps); return; }
-    // Smooth has no outer frame: its background is fully clear, only the island cards show over the wallpaper
-    let frameless = smooth_style() && !vert();
+    // Smooth has no outer frame, on any edge: its background is fully clear, only the capsules show over the wallpaper
+    let frameless = smooth_style();
     let alpha = if frameless { 0 } else { bar_alpha() };
     let per_pixel = alpha < 255;
     let dib = style().glass() || per_pixel || crate::dim::enabled();
@@ -60,7 +60,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     winrust_common::dwrite::begin_text_frame(dc, cr.right, h); // the dock and the vertical bar see to their own
     let l = layout(cr.right);
     let fg = GetForegroundWindow();
-    let inset = bar_btn_inset();
+    let inset = if smooth_style() { sc(5) } else { bar_btn_inset() }; // Smooth: hover/active fills stay inside the capsule
     let (top, bot) = (inset, h - inset);
     let mid = (top + bot) / 2;
     let cell = |x: i32, w: i32| RECT { left: x, top, right: x + w, bottom: bot };
@@ -70,7 +70,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     let active_bg = mix(pal().active, pal().accent, 0.22); // the focused app's button: a hint of the accent, not plain grey
     let rad = bar_btn_rad();
     let (win98, mark_gap) = (style() == i18n::style::Style::Win98, bar_mark_gap());
-    super::smooth::islands(dc, &l, cr.right, h); // Smooth: a glass card under each group
+    super::smooth::islands(dc, &l, cr.right, h); // Smooth: one capsule under each group, clear gaps between
     paint_lead(dc, &l, hot, f_glyph, cell);
 
     // Start, pinned apps, open windows (center)
@@ -163,7 +163,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     });
 
     if let Some((button, _, cur_x)) = &dragging { super::smooth::drop_line(dc, &l, button, *cur_x, top, bot); } // dnd landing line
-    fill(dc, RECT { left: l.apps.0 - sc(5), top: mid - sc(9), right: l.apps.0 - sc(5) + 1, bottom: mid + sc(9) }, pal().line, 0); // hairline to the tray
+    if !smooth_style() { fill(dc, RECT { left: l.apps.0 - sc(5), top: mid - sc(9), right: l.apps.0 - sc(5) + 1, bottom: mid + sc(9) }, pal().line, 0); } // hairline to the tray (Smooth: the capsule gap is the divider)
 
     if win98 { // the notification area is one sunken field
         fill(dc, RECT { left: l.apps.0 - sc(2), top, right: l.clock.1, bottom: bot }, mix(pal().bg, 0, 0.06), rad);

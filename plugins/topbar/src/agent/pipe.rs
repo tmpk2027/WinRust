@@ -1,6 +1,6 @@
 //! The pipe between `topbar --hook` (the user's rights) and the running bar (elevated). The client talks only to a
 //! server that is this very exe: another program holding the name gets nothing and can answer nothing.
-use super::{CAN_SHOW, Card, event, lock};
+use super::{Bubble, CAN_SHOW, Card, Phase, event, lock};
 use std::io::{Read, Write};
 use std::os::windows::{fs::OpenOptionsExt, io::{AsRawHandle, FromRawHandle}};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
@@ -208,6 +208,13 @@ fn handle(mut pipe: std::fs::File, wake: fn()) {
     wake();
 }
 
+/// The bubble for this event in `phase`; a phase that continues keeps its start, so a repeated
+/// PermissionRequest does not restart the wait clock.
+fn bubble(a: &super::Agent, e: &event::Event, phase: Phase, now: u64) -> Bubble {
+    let since = a.bubble.as_ref().filter(|b| b.session == e.session && b.phase == phase).map_or(now, |b| b.since);
+    Bubble { line: event::line(e), project: e.project.clone(), session: e.session.clone(), phase, since, updated: now }
+}
+
 /// What an event changes; true if it put up a card. `ask` is the card's id and answer channel.
 fn apply(a: &mut super::Agent, e: event::Event, now: u64, ask: Option<(u64, std::sync::mpsc::Sender<&'static str>)>) -> bool {
     // answered in the terminal: the call ran, or the turn is over
@@ -219,19 +226,26 @@ fn apply(a: &mut super::Agent, e: event::Event, now: u64, ask: Option<(u64, std:
         a.card = None;
     }
     match e.name.as_str() {
-        "UserPromptSubmit" | "PreToolUse" | "PostToolUse" | "PostToolUseFailure" => a.working = Some((event::line(&e), e.session, now)),
-        "Stop" | "SessionEnd" => {
-            if a.working.as_ref().is_some_and(|w| w.1 == e.session) {
-                a.working = None;
-            }
-            if e.name == "Stop" {
-                a.notice = Some(format!("{} · {}", e.project, t!("готово", "done", zh: "完成", tw: "完成", es: "listo", uk: "готово")));
+        "UserPromptSubmit" | "PreToolUse" | "PostToolUse" => a.bubble = Some(bubble(a, &e, Phase::Working, now)),
+        // the call failed: a red dot for a few seconds, then the next event (the session usually carries on) replaces it
+        "PostToolUseFailure" => a.bubble = Some(bubble(a, &e, Phase::Failed, now)),
+        "Stop" => a.bubble = Some(bubble(a, &e, Phase::Done, now)),
+        "SessionEnd" => {
+            if a.bubble.as_ref().is_some_and(|b| b.session == e.session) {
+                a.bubble = None;
             }
         }
+        // Claude Code itself says it is waiting on the user (idle a minute, or a permission dialog in the terminal)
+        "Notification" if matches!(e.kind.as_str(), "idle_prompt" | "permission_prompt") => {
+            a.bubble = Some(bubble(a, &e, Phase::Waiting, now));
+        }
         "PermissionRequest" => {
+            // waiting either way: on the card, or in the terminal when the card cannot take it
+            // (a question/plan, a second request, nobody can see the island)
+            a.bubble = Some(bubble(a, &e, Phase::Waiting, now));
             // shortcut: one card at a time, a second request stays in its terminal; queue them when that gets in the way
             if let (Some((id, reply)), None) = (ask, &a.card) {
-                a.card = Some(Card { id, ask: e, shown: 0, fits: false, reply });
+                a.card = Some(Card { id, ask: e, since: now, shown: 0, fits: false, reply });
                 return true;
             }
         }
@@ -267,16 +281,22 @@ mod tests {
 
     #[test]
     fn a_card_goes_when_the_terminal_answered() {
-        let mut a = super::super::Agent { card: None, working: None, notice: None };
-        let e = |name: &str, cmd: &str| event::Event { name: name.into(), session: "s".into(), project: "p".into(), tool: "Bash".into(), input: serde_json::json!({ "command": cmd }) };
+        let mut a = super::super::Agent { card: None, bubble: None };
+        let e = |name: &str, cmd: &str| event::Event { name: name.into(), session: "s".into(), project: "p".into(), tool: "Bash".into(), input: serde_json::json!({ "command": cmd }), kind: String::new() };
         let (tx, _rx) = channel();
         assert!(apply(&mut a, e("PermissionRequest", "ls"), 1, Some((1, tx.clone()))));
         assert!(!apply(&mut a, e("PermissionRequest", "rm"), 1, Some((2, tx))), "one at a time");
         apply(&mut a, e("PostToolUse", "other"), 2, None);
         assert!(a.card.is_some(), "another call's end is not this one's");
+        assert_eq!(a.bubble.as_ref().map(|b| b.phase), Some(Phase::Waiting), "a request waits, card or not");
         apply(&mut a, e("PostToolUse", "ls"), 3, None);
-        assert!(a.card.is_none() && a.working.is_some());
-        apply(&mut a, e("Stop", "ls"), 4, None);
-        assert!(a.working.is_none() && a.notice.is_some());
+        assert!(a.card.is_none());
+        assert_eq!(a.bubble.as_ref().map(|b| b.phase), Some(Phase::Working));
+        apply(&mut a, e("PostToolUseFailure", "ls"), 4, None);
+        assert_eq!(a.bubble.as_ref().map(|b| b.phase), Some(Phase::Failed));
+        apply(&mut a, e("Stop", "ls"), 5, None);
+        assert_eq!(a.bubble.as_ref().map(|b| b.phase), Some(Phase::Done));
+        apply(&mut a, e("SessionEnd", "ls"), 6, None);
+        assert!(a.bubble.is_none());
     }
 }

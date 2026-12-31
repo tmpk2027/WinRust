@@ -17,12 +17,13 @@ pub(super) fn theme_for(p: &winrust_common::style::Pal, s: winrust_common::style
         return Theme { bg, card, sep: up(0.1), hover: mix(card, p.text, 0.045), accent: p.accent, fg: p.text, dim: p.dim, off: up(0.2), square: s.square(), glass, light };
     }
     // the slate of the glass, unless the user picked a background; the solid colours stand in where nothing shines through
-    // Colour glow: deep black under the coloured flowing light, like every other WinRust surface
-    let base = if light { rgb(220, 228, 242) } else if s == winrust_common::style::Style::Glow { rgb(10, 10, 12) } else { rgb(34, 40, 58) };
+    // Smooth family: deep glass (Glow deepest) under the coloured flow, like every other surface;
+    // the old slate washed Smooth out and the whitened accent lost the teal/violet identity.
+    let base = if light { rgb(220, 228, 242) } else if s.glow() { rgb(8, 8, 10) } else if s.smooth_family() { rgb(14, 16, 24) } else { rgb(34, 40, 58) };
     let bg = glass::solid_base_color(base, custom_bg);
-    let card = mix(bg, white, if light { 0.72 } else { 0.10 });
-    let accent = if light { p.accent } else { mix(p.accent, white, 0.42) };
-    Theme { bg, card, sep: mix(card, p.text, 0.14), hover: mix(card, p.text, 0.08), accent, fg: p.text, dim: mix(bg, p.text, 0.66), off: mix(card, p.text, 0.22), square: s.square(), glass, light }
+    let card = mix(bg, white, if light { 0.72 } else if s.smooth_family() { 0.08 } else { 0.10 });
+    let accent = if light || s.smooth_family() { p.accent } else { mix(p.accent, white, 0.42) };
+    Theme { bg, card, sep: mix(card, p.text, 0.14), hover: mix(card, p.text, 0.08), accent, fg: p.text, dim: mix(bg, p.text, if s.smooth_family() { 0.72 } else { 0.66 }), off: mix(card, p.text, 0.22), square: s.square(), glass, light }
 }
 
 pub(super) fn theme() -> Theme {
@@ -228,6 +229,13 @@ mod tests {
         let solid_custom = theme_for(norm, Style::Normal, Some(custom), false, mix(custom, norm.text, 0.06));
         assert!(!solid_custom.glass);
         assert_eq!(solid_custom.bg, custom);
+
+        // Smooth family keeps its deep ground and un-whitened accent in Settings too
+        for (style, base) in [(Style::Glow, rgb(8, 8, 10)), (Style::Smooth, rgb(14, 16, 24))] {
+            let t = theme_for(pal(style), style, None, true, card_dark);
+            assert_eq!((t.bg, t.accent), (base, pal(style).accent), "{}", style.name());
+            assert!(winrust_common::style::contrast(t.dim, t.card) >= 4.5, "{} dim on card", style.name());
+        }
 
         let light = theme_for(pal(Style::Win11Light), Style::Win11Light, None, false, rgb(255, 255, 255));
         assert!(!light.glass && light.light);

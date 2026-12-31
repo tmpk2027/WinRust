@@ -132,7 +132,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 }
                 return r;
             }
-            // The clipboard panel is WS_EX_NOACTIVATE: it never owns the focus, so its navigation keys
+            // The clipboard panel is WS_EX_NOACTIVATE: it never owns the focus, so its navigation and search-typing keys
             // must be routed here instead of arriving as WM_KEYDOWN. Eat them so the window behind it
             // (Start's search box, an input field) does not act on the same press. Ctrl+1..9 (numpad
             // too) pastes that card at once, forwarded with CTRL_KEY set to tell it from a bare digit.
@@ -143,10 +143,12 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
             if down0 && crate::hist::is_open() && GetAsyncKeyState(VK_LWIN as i32) >= 0 && GetAsyncKeyState(VK_RWIN as i32) >= 0 && GetAsyncKeyState(VK_MENU as i32) >= 0 {
                 let ctrl = GetAsyncKeyState(VK_CONTROL as i32) < 0;
                 let jump = ctrl && GetAsyncKeyState(VK_SHIFT as i32) >= 0;
-                let ctrl_key = jump && matches!(k.vkCode as u16, VK_RETURN | VK_TAB | 0x50); // Ctrl+Enter copy only, Ctrl+Tab filter, Ctrl+P pin
-                let fwd = if jump { digit.map(|d| d | crate::hist::CTRL_KEY).or_else(|| ctrl_key.then_some(k.vkCode as u16 | crate::hist::CTRL_KEY)) } else if !ctrl && matches!(k.vkCode as u16, VK_UP | VK_DOWN | VK_RETURN | VK_DELETE | VK_ESCAPE) { Some(k.vkCode as u16) } else { None };
+                // Ctrl+Enter copy only, Ctrl+Tab filter, Ctrl+P pin, Ctrl+V paste a search query
+                let ctrl_key = jump && matches!(k.vkCode as u16, VK_RETURN | VK_TAB | 0x50 | 0x56);
+                let typing = !ctrl && crate::hist::search::wants_typing(k.vkCode as u16);
+                let fwd = if jump { digit.map(|d| d | crate::hist::CTRL_KEY).or_else(|| ctrl_key.then_some(k.vkCode as u16 | crate::hist::CTRL_KEY)) } else if !ctrl && (typing || matches!(k.vkCode as u16, VK_UP | VK_DOWN | VK_RETURN | VK_DELETE | VK_ESCAPE)) { Some(k.vkCode as u16) } else { None };
                 if let Some(fwd) = fwd {
-                    crate::hist::forward_key(fwd);
+                    crate::hist::forward_key_ex(fwd, k.scanCode as u16, GetAsyncKeyState(VK_SHIFT as i32) < 0);
                     if jump { SWALLOWED_KEYS.with_borrow_mut(|keys| if !keys.contains(&k.vkCode) { keys.push(k.vkCode) }); }
                     return 1;
                 }

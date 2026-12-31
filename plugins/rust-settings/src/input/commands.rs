@@ -3,11 +3,7 @@
 use super::*;
 
 /// Arms `key` for a second click (or confirms it); another key replaces the armed one.
-fn arm(armed: &mut Option<String>, key: &str) -> bool {
-    let again = armed.as_deref() == Some(key);
-    *armed = if again { None } else { Some(key.to_string()) };
-    again
-}
+fn arm(armed: &mut Option<String>, key: &str) -> bool { let again = armed.as_deref() == Some(key); *armed = if again { None } else { Some(key.to_string()) }; again }
 
 pub(crate) fn once_more(label: &str) -> bool {
     APP.with_borrow_mut(|a| arm(&mut a.armed, label))
@@ -37,6 +33,9 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                     security::remove_exclusion(path);
                 }
             }
+            // removing preinstalled apps needs a second click on the same row
+            Cmd::Optimize(3) if once_more(label) => rows::optimize::run(3, note),
+            Cmd::Optimize(3) => say(t!("再点一次确认卸载预装垃圾软件（可从商店装回）", "Click again to remove preinstalled junk apps (they can be reinstalled from the Store)", zh: "再点一次确认卸载预装垃圾软件（可从商店装回）", tw: "再點一次確認解除安裝預裝垃圾軟體（可從商店裝回）", uk: "Клацніть ще раз, щоб видалити мотлох (можна повернути зі Store)").into()),
             Cmd::RemoveVideo(path) => {
                 if once_more(&path) {
                     match live::remove(std::path::Path::new(&path)) {
@@ -210,6 +209,7 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                     Cmd::NativeSettings(uri) => winrust_common::settings::open_native(uri),
                     Cmd::Startup(key) => { say(rows::system_opts::toggle_startup(&key)); refresh_page(hwnd); }
                     Cmd::RegionSystem => region::open_system(),
+                    Cmd::Optimize(action) => rows::optimize::run(action, note),
                     Cmd::Net(act) if act.op == netops::Op::Manual && act.manual.is_none() => {
                         let draft = netops::manual_draft(&act);
                         open_prompt_prefill(hwnd, Prompt::ManualIp(act, draft.clone()), &draft.ip);

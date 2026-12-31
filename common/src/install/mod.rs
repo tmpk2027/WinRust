@@ -142,6 +142,8 @@ pub fn component_label(id: &str) -> &'static str {
         "debloat" => t!("Отключить лишнее", "Debloat", ja: "不要な機能をオフ", pt: "Desativar o lixo", zh: "精简优化", es: "Desactivar extras", de: "Entfernen unnötiger Extras", fr: "Allègement", tr: "Gereksizleri kapat", tw: "停用多餘功能", ko: "불필요한 기능 끄기", uk: "Вимкнути зайве"),
         "purge" => t!("Удалить приложения", "Purge", ja: "アプリを削除", pt: "Remover apps", zh: "移除应用", es: "Eliminar apps", de: "Apps entfernen", fr: "Suppression d’apps", tr: "Uygulamaları kaldır", tw: "移除應用程式", ko: "앱 제거", uk: "Видалити програми"),
         "rust-store" => t!("Магазин приложений", "App store", zh: "应用商店", tw: "應用程式商店"),
+        "rustrar" => t!("Архиватор", "Archive manager", zh: "压缩工具", tw: "壓縮工具"),
+        "dnr" => t!("Две панели (DNR)", "Dual panels (DNR)", zh: "双栏文件管理器（DNR）", tw: "雙欄檔案管理員（DNR）"),
         _ => "WinRust",
     }
 }
@@ -164,6 +166,8 @@ pub fn installed_components_in(pf: &Path) -> Vec<(&'static str, &'static str)> {
         ("debloat", r"debloat\debloat.exe"),
         ("purge", r"purge\purge.exe"),
         ("rust-store", r"rust-store\rust-store.exe"),
+        ("rustrar", r"rustrar\rustrar.exe"),
+        ("dnr", r"dnr\dnr.exe"),
     ];
     checks
         .iter()

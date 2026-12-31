@@ -207,7 +207,7 @@ pub(super) unsafe fn paint(mem: HDC, a: &App, t: &Theme, ch: i32, searching: boo
             glass::fill_rounded_on(g, RECT { left: p(16), top: foot, right: p(SIDE - 16), bottom: foot + 1 }, t.fg, 0.13, 0);
             glass::field(g, us, t, rd(16), hot(Nav::User));
         });
-        ink.icon(17.0, "\u{E713}", RECT { left: lg.left + p(10), top: lg.top + p(12), right: lg.left + p(42), bottom: lg.top + p(44) }, rgb(255, 255, 255), DT_CENTER);
+        ink.icon(17.0, "\u{E713}", RECT { left: lg.left + p(10), top: lg.top + p(12), right: lg.left + p(42), bottom: lg.top + p(44) }, winrust_common::style::on_accent(), DT_CENTER);
         let tx = lg.left + p(52);
         ink.bold(14.0, t!("Параметры", "Settings", ja: "設定", pt: "Configurações", zh: "设置", es: "Configuración", de: "Einstellungen", fr: "Paramètres", tr: "Ayarlar", tw: "設定", ko: "설정", uk: "Параметри"), RECT { left: tx, top: lg.top + p(9), right: lg.right - p(8), bottom: lg.top + p(29) }, t.fg, DT_LEFT);
         ink.body(12.0, t!("Обзор системы", "System overview", ja: "システムの概要", pt: "Visão geral do sistema", zh: "系统概览", cs: "Přehled systému", es: "Resumen del sistema", de: "Systemübersicht", fr: "Vue d’ensemble", tr: "Sisteme genel bakış", tw: "系統概觀", ko: "시스템 개요", uk: "Огляд системи"), RECT { left: tx, top: lg.top + p(28), right: lg.right - p(8), bottom: lg.top + p(47) }, t.dim, DT_LEFT);
@@ -219,7 +219,7 @@ pub(super) unsafe fn paint(mem: HDC, a: &App, t: &Theme, ch: i32, searching: boo
         let user = user_name();
         let face = RECT { left: us.left + p(6), top: us.top + p(5), right: us.left + p(28), bottom: us.top + p(27) };
         glass::with_canvas(mem, |g| glass::fill_rounded_on(g, face, if t.square { t.accent } else { rgb(132, 120, 226) }, 1.0, rd(22)));
-        ink.bold(12.0, &user.chars().next().map_or(String::new(), |c| c.to_uppercase().to_string()), face, rgb(255, 255, 255), DT_CENTER);
+        ink.bold(12.0, &user.chars().next().map_or(String::new(), |c| c.to_uppercase().to_string()), face, winrust_common::style::readable_on(if t.square { t.accent } else { rgb(132, 120, 226) }), DT_CENTER);
         ink.body(13.5, &user, RECT { left: face.right + p(9), right: us.right - p(10), ..us }, t.fg, DT_LEFT);
 
         // the list, cut at its top and at the user's strip

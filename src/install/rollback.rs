@@ -26,6 +26,9 @@ pub(crate) fn leftovers(name: &str) -> bool {
         "debloat" => db_dir(),
         "purge" => pu_dir(),
         "rust-store" => store_dir(),
+        "rustrar" => rr_dir(),
+        "dnr" => dnr_dir(),
+        "liquid-island" => li_dir(),
         _ => return false,
     };
     dir.is_dir() || legacy_component_dir(name).is_some_and(|d| d.is_dir())
@@ -35,10 +38,10 @@ pub(crate) fn leftovers(name: &str) -> bool {
 pub(crate) fn legacy_component_dir(name: &str) -> Option<PathBuf> {
     let dir = match name {
         "rust-search" => "rs-search", "rtaskmgr-win32" => "rtaskmgr", "topbar" => "topbar",
-        "rust-explorer" => "rust-explorer", "wiztree" => "winrust-disk", "photoview" => "photoview",
+        "rust-explorer" => "rust-explorer", "wiztree" => "winrust-disk", "photoview" => "photoview", "rustrar" => "rustrar", "dnr" => "dnr",
         "rust-settings" => "rust-settings", "rust-shortcuts" => "rust-shortcuts",
         "rust-explorer-app" => "winrust-files", "wintools" => "wintools", "debloat" => "debloat",
-        "purge" => "purge", "rust-store" => "rust-store", _ => return None,
+        "purge" => "purge", "rust-store" => "rust-store", "liquid-island" => "liquid-island", _ => return None,
     };
     Some(legacy_base().join(dir))
 }
@@ -46,8 +49,8 @@ pub(crate) fn legacy_component_dir(name: &str) -> Option<PathBuf> {
 /// Every folder a component installs into. Never Program Files\wiztree: that may be the real
 /// WizTree's folder (#410); our old exe there is taken out by wiztree's own uninstall.
 fn component_dirs() -> Vec<PathBuf> {
-    let mut dirs = vec![prog_dir(), tm_dir(), bar_dir(), rx_dir(), wz_dir(), pv_dir(), st_dir(), ks_dir(), files_dir(), wt_dir(), db_dir(), pu_dir(), store_dir()];
-    for name in ["rust-search", "rtaskmgr-win32", "topbar", "rust-explorer", "wiztree", "photoview", "rust-settings", "rust-shortcuts", "rust-explorer-app", "wintools", "debloat", "purge", "rust-store"] {
+    let mut dirs = vec![prog_dir(), tm_dir(), bar_dir(), rx_dir(), wz_dir(), pv_dir(), st_dir(), ks_dir(), files_dir(), wt_dir(), db_dir(), pu_dir(), store_dir(), rr_dir(), dnr_dir(), li_dir()];
+    for name in ["rust-search", "rtaskmgr-win32", "topbar", "rust-explorer", "wiztree", "photoview", "rust-settings", "rust-shortcuts", "rust-explorer-app", "wintools", "debloat", "purge", "rust-store", "rustrar", "dnr", "liquid-island"] {
         if let Some(d) = legacy_component_dir(name) { dirs.push(d); }
     }
     dirs
@@ -69,6 +72,9 @@ pub(crate) fn component_dir(name: &str) -> Option<PathBuf> {
         "debloat" => db_dir(),
         "purge" => pu_dir(),
         "rust-store" => store_dir(),
+        "rustrar" => rr_dir(),
+        "dnr" => dnr_dir(),
+        "liquid-island" => li_dir(),
         _ => return None,
     })
 }

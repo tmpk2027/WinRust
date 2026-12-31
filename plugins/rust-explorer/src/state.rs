@@ -207,6 +207,7 @@ pub(crate) const MENU_COLOR: u32 = 0x9030; // and the next seven: labels.rs
 pub(crate) const MENU_WALLPAPER_SCREEN: u32 = 0x9040; // + the screen's index, for up to WALLPAPER_SCREENS of them
 pub(crate) const WALLPAPER_SCREENS: usize = 8;
 pub(crate) const MENU_EJECT: u32 = 0x9050; // safe eject of a removable/optical drive (not deleting)
+pub(crate) const MENU_SHELF_ADD: u32 = 0x9051; // add the selection to the shelf (shelf.rs)
 
 
 

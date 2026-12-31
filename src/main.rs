@@ -64,22 +64,17 @@ impl Tr {
 }
 
 struct Plugin {
-    name: &'static str,
-    desc: Tr,
-    warn: Tr, // shown in a confirmation box before install
+    name: &'static str, desc: Tr, warn: Tr, // warn: shown in a confirmation box before install
     installed: fn() -> bool,
     actions: Option<(fn() -> Result<(), String>, fn() -> Result<(), String>)>, // (install, uninstall); None = stub
     settings: bool, // shows a gear button that opens the plugin's settings panel
-    bulk: bool, // visible in the window and eligible for bulk install; false = command line only
-    glyph: &'static str, // Segoe MDL2 Assets icon
-    title: Tr,
-    group: u8, // the window's section: SHELL, REPLACE, APPS or CLEANUP
+    bulk: bool, // visible in the window and eligible for bulk install; false = only on request
+    glyph: &'static str, title: Tr, group: u8, // Segoe MDL2 icon; the window's section below
 }
 // the window's sections, top down
 const SHELL: u8 = 0; // the bar and the Explorer replacement
 const REPLACE: u8 = 1; // open in place of Windows programs
-const APPS: u8 = 2; // change nothing in Windows
-const CLEANUP: u8 = 3; // turn off or remove parts of Windows
+const APPS: u8 = 2; const CLEANUP: u8 = 3; // change nothing / turn off parts of Windows
 const PLUGINS: &[Plugin] = &[
     Plugin {
         name: "rust-search",
@@ -231,6 +226,24 @@ const PLUGINS: &[Plugin] = &[
         warn: Tr("Ничего системного не меняется: файл в папке пользователя и ярлык «WinRust Store» в меню Пуск. Приложения ставит winget из сообщества.", "Nothing in the system is changed: a file in your user folder and a 'WinRust Store' Start menu shortcut. Apps are installed by winget from the community source.", "システムは何も変更されません: ユーザーフォルダー内のファイルと、スタート メニューの「WinRust Store」ショートカットのみです。アプリは winget がコミュニティ ソースからインストールします。", "Nada no sistema é alterado: um arquivo na sua pasta de usuário e um atalho 'WinRust Store' no menu Iniciar. Os apps são instalados pelo winget, da fonte da comunidade.", "不更改系统里的任何东西：只在你的用户文件夹里放一个文件，并建一个「WinRust Store」开始菜单快捷方式。应用由 winget 从社区源安装。"),
         installed: || any_component_file(r"rust-store\rust-store.exe"), actions: Some((store_install, store_uninstall)), settings: false, bulk: true,
         glyph: "\u{E719}" }, // shop
+    Plugin { name: "rustrar", group: APPS,
+        title: Tr("Архиватор", "Archive manager", "アーカイバー", "Gerenciador de arquivos compactados", "压缩工具"),
+        desc: Tr("Архиватор: создание ZIP, 7z, TAR и TAR.GZ; распаковка ZIP, 7z, RAR, TAR, TAR.GZ, TAR.BZ2, TAR.XZ и TAR.ZST. Сжатие и распаковка из правого клика, двойной клик открывает список. RAR только распаковывается (закрытый формат); архивы с паролем и многотомные не открываются.", "Archive manager: create ZIP, 7z, TAR and TAR.GZ; extract ZIP, 7z, RAR, TAR, TAR.GZ, TAR.BZ2, TAR.XZ and TAR.ZST. Right-click compress/extract, double-click opens the list. RAR is extract-only (proprietary format); no password or split archives.", "アーカイバー: ZIP、7z、TAR、TAR.GZ を作成。ZIP、7z、RAR、TAR、TAR.GZ、TAR.BZ2、TAR.XZ、TAR.ZST を展開。右クリックで圧縮と展開、ダブルクリックで一覧表示。RAR は展開のみ (独自形式)。パスワード付きと分割アーカイブは開けません。", "Gerenciador de arquivos compactados: cria ZIP, 7z, TAR e TAR.GZ; extrai ZIP, 7z, RAR, TAR, TAR.GZ, TAR.BZ2, TAR.XZ e TAR.ZST. Compactar e extrair pelo botão direito; clique duplo abre a lista. RAR é somente extração (formato proprietário); arquivos com senha ou divididos não abrem.", "压缩工具：可创建 ZIP、7z、TAR、TAR.GZ；可解压 ZIP、7z、RAR、TAR、TAR.GZ、TAR.BZ2、TAR.XZ、TAR.ZST。右键压缩/解压，双击打开内容列表。RAR 只能解压（专有格式）；不打开带密码或分卷的压缩包。"),
+        warn: Tr("Необязательный: не входит в «установить всё». Добавляет пункты сжатия и распаковки в правый клик и запись в «Открыть с помощью» для архивов; по умолчанию не назначается. Сжатие нескольких выбранных файлов делает по архиву на файл.", "Optional: not part of 'install everything'. Adds right-click compress/extract verbs and an 'Open with' entry for archives; it is not made the default. Compressing a multi-selection makes one archive per file.", "任意: 「すべてインストール」には含まれません。右クリックに圧縮と展開の項目、アーカイブの「プログラムから開く」に項目を追加します。既定にはなりません。複数選択の圧縮はファイルごとにアーカイブを作ります。", "Opcional: não faz parte de 'instalar tudo'. Adiciona itens de compactar/extrair ao botão direito e uma entrada em 'Abrir com' para arquivos compactados; não vira o padrão. Compactar vários selecionados cria um arquivo por item.", "可选插件：不属于「全部安装」。会给右键菜单加上压缩/解压项，并给压缩包加上「打开方式」入口；不会设为默认程序。一次选中多个文件压缩时，每个文件各生成一个压缩包。"),
+        installed: || any_component_file(r"rustrar\rustrar.exe"), actions: Some((rr_install, rr_uninstall)), settings: false, bulk: false,
+        glyph: "\u{E7B8}" }, // archive; optional: only on request
+    Plugin { name: "dnr", group: APPS,
+        title: Tr("Две панели (DNR)", "Dual panels (DNR)", "2ペイン (DNR)", "Painéis duplos (DNR)", "双栏文件管理器（DNR）"),
+        desc: Tr("Двухпанельный файловый менеджер в духе DOS Navigator: левая панель — наш проводник со всеми возможностями, правая — классическая панель, внизу полоса F-клавиш и командная строка. F5/F6 копирование и перемещение между панелями, F3 просмотр, F4 правка, Alt+F1/F2 диски, Ctrl+U обмен панелями, быстрый просмотр Ctrl+Q. Открывается из меню «Вид», Ctrl+O или правым кликом по папке.", "A DOS Navigator style dual-pane file manager: the left pane is our explorer with everything it can do, the right pane is a classic panel, with an F-key bar and command line below. F5/F6 copy and move between panes, F3 view, F4 edit, Alt+F1/F2 drives, Ctrl+U swaps panes, Ctrl+Q quick view. Open it from the View menu, Ctrl+O or a folder's right-click.", "DOS Navigator 風の2ペインファイルマネージャー: 左は全機能のエクスプローラー、右はクラシックパネル、下にFキー列とコマンドライン。F5/F6でペイン間コピー/移動、F3表示、F4編集、Alt+F1/F2ドライブ、Ctrl+U入替、Ctrl+Qクイックビュー。表示メニュー、Ctrl+O、フォルダーの右クリックから。", "Gerenciador de arquivos de painéis duplos no estilo DOS Navigator: o painel esquerdo é o nosso explorador completo, o direito é um painel clássico, com barra de teclas F e linha de comando abaixo. F5/F6 copia e move entre painéis, F3 visualiza, F4 edita, Alt+F1/F2 unidades, Ctrl+U troca os painéis, Ctrl+Q visualização rápida. Abra pelo menu Exibir, Ctrl+O ou botão direito numa pasta.", "DOS Navigator 风格的双栏文件管理器：左栏是 WinRust 自带资源管理器、功能全保留，右栏是正统双栏面板，下面有 F 键栏和命令栏。F5/F6 两栏间复制/移动，F3 查看，F4 编辑，Alt+F1/F2 选盘，Ctrl+U 交换两栏，Ctrl+Q 快速查看。从查看菜单、Ctrl+O 或文件夹右键打开。"),
+        warn: Tr("Необязательный: не входит в «установить всё». Нужен плагин файлового менеджера: без него двух панелей нет, проводник работает как обычно. Удаление плагина убирает вторую панель, полосу F-клавиш и пункт правого клика; файлы и настройки проводника не трогаются.", "Optional: not part of 'install everything'. Needs the file manager plugin: without it there is no second pane and the explorer works as usual. Removing the plugin takes away the second pane, the F-key bar and the folder right-click entry; your files and explorer settings are untouched.", "任意: 「すべてインストール」には含まれません。ファイルマネージャーのプラグインが必要です。ない場合は第2ペインはなく、エクスプローラーは通常どおり。削除すると第2ペイン、Fキー列、右クリック項目が消えます。ファイルと設定はそのまま。", "Opcional: não faz parte de 'instalar tudo'. Precisa do plugin do gerenciador de arquivos: sem ele não há segundo painel e o explorador funciona como sempre. Remover tira o segundo painel, a barra de teclas F e o item do botão direito; arquivos e configurações ficam intactos.", "可选插件：不属于「全部安装」。需要先装文件管理器插件：没装这个插件时没有第二栏，资源管理器照常单栏。移除插件会去掉第二栏、F 键栏和文件夹右键项；你的文件和资源管理器设置都不动。"),
+        installed: || any_component_file(r"dnr\dnr.exe"), actions: Some((dnr_install, dnr_uninstall)), settings: false, bulk: false,
+        glyph: "\u{E8A5}" }, // dual pane; optional: only on request
+    Plugin { name: "liquid-island", group: SHELL,
+        title: Tr("LiquidNotch Island", "LiquidNotch Island", "LiquidNotch Island", "LiquidNotch Island", "LiquidNotch 灵动岛"),
+        desc: Tr("Необязательный компонент острова topbar: пресеты Essential/Complete, размер капсул в покое и раскрытой панели по отдельности, остров за указателем (прижать к верхнему краю другого экрана) или на выбранном экране. Нужен topbar; без компонента остров работает как раньше.", "Optional component for topbar's island: Essential/Complete presets, resting-capsule and expanded-panel sizes on their own, the island following the pointer (push it against another screen's top edge) or on a chosen display. Needs topbar; without the component the island works as before.", "topbar の島の任意コンポーネント: Essential/Complete プリセット、静止カプセルと展開パネルの個別サイズ、ポインター追従 (別画面の上端に押し付ける) または指定ディスプレイ。topbar が必要。コンポーネントなしでは島は従来どおり。", "Componente opcional da ilha da topbar: predefinições Essential/Complete, tamanhos das cápsulas e do painel expandido, seguir o ponteiro (empurrar ao topo de outra tela) ou tela escolhida. Precisa da topbar; sem ele a ilha funciona como antes.", "topbar 灵动岛的可选组件：Essential/Complete 预设、空闲胶囊与展开面板独立大小、跟随鼠标（推到另一块屏顶部停一下）或指定显示器。需要 topbar；没装这个组件时灵动岛和原来一样。"),
+        warn: Tr("Необязательный: не входит в «установить всё» и сам по себе ничего в Windows не меняет — только включает настройки формы острова в topbar. Удаление выключает их обратно; сам остров и его обычные переключатели остаются.", "Optional: not part of 'install everything' and changes nothing in Windows by itself — it only enables the island form settings in topbar. Removing it turns those back off; the island itself and its usual switches stay.", "任意: 「すべてインストール」には含まれず、それ自体は Windows を何も変更しません。topbar の島の形状設定を有効にするだけです。削除すると元に戻り、島自体と通常のスイッチは残ります。", "Opcional: não faz parte de 'instalar tudo' e não muda nada no Windows — só ativa as configurações de forma da ilha na topbar. Remover desativa; a ilha e seus interruptores ficam.", "可选组件：不属于「全部安装」，本身不改 Windows 的任何东西——只是打开 topbar 里灵动岛的形态设置。卸载后这些设置关回去；灵动岛本身和它原有的开关都保留。"),
+        installed: || any_component_file(r"liquid-island\liquid-island.txt"), actions: Some((li_install, li_uninstall)), settings: false, bulk: false,
+        glyph: "\u{E7F8}" }, // island; optional: only on request
 ];
 
 static BUSY: AtomicBool = AtomicBool::new(false);
@@ -240,44 +253,30 @@ static INSTALLED: [AtomicBool; PLUGINS.len()] = [const { AtomicBool::new(false) 
 static STALE: [AtomicBool; PLUGINS.len()] = [const { AtomicBool::new(false) }; PLUGINS.len()];
 fn refresh() {
     let mut check = update::StaleCheck::new();
-    for ((p, f), stale) in PLUGINS.iter().zip(&INSTALLED).zip(&STALE) {
-        let on = (p.installed)();
-        f.store(on, Relaxed);
-        stale.store(on && p.actions.is_some() && p.bulk && check.is_stale(p.name), Relaxed);
-    }
+    for ((p, f), stale) in PLUGINS.iter().zip(&INSTALLED).zip(&STALE) { let on = (p.installed)(); f.store(on, Relaxed); stale.store(on && p.actions.is_some() && p.bulk && check.is_stale(p.name), Relaxed); }
 }
 // Initialized when the window opens. Refreshing installed state preserves the user's checkbox choices.
 static SELECTED: [AtomicBool; PLUGINS.len()] = [const { AtomicBool::new(false) }; PLUGINS.len()];
 static MSG: Mutex<(String, bool)> = Mutex::new((String::new(), true));
-thread_local! { static SETTINGS: Cell<Option<usize>> = const { Cell::new(None) }; } // plugin whose settings panel is open
-thread_local! { static HOVER: Cell<Option<usize>> = const { Cell::new(None) }; }
+thread_local! { static SETTINGS: Cell<Option<usize>> = const { Cell::new(None) }; static HOVER: Cell<Option<usize>> = const { Cell::new(None) }; } // SETTINGS: plugin whose settings panel is open
 
 fn main() {
     let args: Vec<String> = winrust_common::launch::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--apply-uri") {
-        let raw = args.get(1).map(String::as_str).unwrap_or("");
-        if let Some(ver) = notify_ui::parse_apply_uri(raw) {
-            notify_ui::launch_update(&ver);
-        }
+        if let Some(ver) = notify_ui::parse_apply_uri(args.get(1).map(String::as_str).unwrap_or("")) { notify_ui::launch_update(&ver); }
         return;
     }
     if args.first().map(String::as_str) == Some("--notify") {
-        let ver = args.get(1).map(String::as_str).unwrap_or("latest");
         let force = cfg!(debug_assertions) && args.iter().any(|a| a == "--force");
-        if !notify_ui::show(ver, force) { std::process::exit(NOTIFY_SUPPRESSED as i32); }
+        if !notify_ui::show(args.get(1).map(String::as_str).unwrap_or("latest"), force) { std::process::exit(NOTIFY_SUPPRESSED as i32); }
         return;
     }
     if args.first().map(String::as_str) == Some("--updater") {
-        let demo = cfg!(debug_assertions) && args.iter().any(|a| a == "--demo-update");
-        let apply = args.iter().position(|a| a == "--apply").and_then(|i| args.get(i + 1)).cloned();
-        updater_ui::run(demo, apply);
+        updater_ui::run(cfg!(debug_assertions) && args.iter().any(|a| a == "--demo-update"), args.iter().position(|a| a == "--apply").and_then(|i| args.get(i + 1)).cloned());
         return;
     }
-    if !args.is_empty() {
-        std::process::exit(cli(&args));
-    }
-    refresh();
-    reset_selection();
+    if !args.is_empty() { std::process::exit(cli(&args)); }
+    refresh(); reset_selection();
     unsafe {
         let (mut token, mut input): (usize, GdiplusStartupInput) = (0, zeroed());
         input.GdiplusVersion = 1;

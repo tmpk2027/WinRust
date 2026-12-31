@@ -27,31 +27,15 @@ fn is_system(e: &Entry) -> bool {
 }
 
 fn ensure_file(path: &Path, entries: &[Entry]) -> Result<(), String> {
-    // A corrupt journal (a cut-short write, an antivirus edit) used to abort
-    // every install and uninstall of the component forever, with the same
-    // error on every retry. Quarantine it next to itself and start a fresh
-    // one: the old values in it are lost, said plainly as a warning, but the
-    // component installs and removes again.
-    if path.is_file() && ops::entries_at(path).is_err() {
-        let bad = path.with_extension(format!("bad-{}", std::process::id()));
-        if fs::rename(path, &bad).is_ok() {
-            soft(&path.display().to_string(), Err(tf!("журнал изменений повреждён и отложен в {}: прежние значения из него не восстановятся", "the change journal was corrupt and was set aside as {}: its old values will not be restored", zh: "改动日志已损坏，已移到 {}：里面的旧值无法恢复", tw: "異動日誌已損壞，已移到 {}：裡面的舊值無法復原", bad.display())));
-        }
-    }
     match fs::metadata(path) {
         Ok(_) => ops::entries_at(path).map(|_| ()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            if let Some(parent) = path.parent() {
-                fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
-            }
+            fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
             let text: String = entries.iter().filter_map(Entry::line).map(|l| l + "\n").collect();
-            match fs::OpenOptions::new().write(true).create_new(true).open(path) {
-                Ok(mut f) => f.write_all(text.as_bytes()).and_then(|_| f.sync_all())
-                    .map_err(|e| format!("{}: {e}", path.display())),
-                // another installer created it in between: that copy counts
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => ops::entries_at(path).map(|_| ()),
-                Err(e) => Err(format!("{}: {e}", path.display())),
-            }
+            let mut f = fs::OpenOptions::new().write(true).create_new(true).open(path)
+                .map_err(|e| format!("{}: {e}", path.display()))?;
+            f.write_all(text.as_bytes()).and_then(|_| f.sync_all())
+                .map_err(|e| format!("{}: {e}", path.display()))
         }
         Err(e) => Err(format!("{}: {e}", path.display())),
     }
@@ -127,14 +111,14 @@ impl Journal {
 
     fn play(&self) -> Result<(), String> {
         // user entries first (newest first inside), then system entries when elevated
-        let user_entries = if self.user.is_file() { ops::entries_at(&self.user).unwrap_or_default() } else { Vec::new() };
+        let user_entries = if self.user.is_file() { ops::entries_at(&self.user)? } else { Vec::new() };
         let mut errs = Vec::new();
         for e in user_entries.iter().rev().filter(|e| !is_system(e)) {
             if let Err(err) = restore(e) { errs.push(err); }
         }
         if self.system.is_file() {
             if elevated() {
-                for e in ops::entries_at(&self.system).unwrap_or_default().iter().rev().filter(|e| is_system(e)) {
+                for e in ops::entries_at(&self.system)?.iter().rev().filter(|e| is_system(e)) {
                     if let Err(err) = restore(e) { errs.push(err); }
                 }
             } else {
@@ -159,10 +143,10 @@ impl Journal {
     pub(crate) fn undo(&self) -> Result<(), String> {
         self.play()?;
         let _ = fs::remove_file(&self.user);
-        if let Some(d) = self.user.parent() { let _ = fs::remove_dir(d); }
+        let _ = fs::remove_dir(self.user.parent().unwrap());
         if elevated() {
             let _ = fs::remove_file(&self.system);
-            if let Some(d) = self.system.parent() { let _ = fs::remove_dir(d); }
+            let _ = fs::remove_dir(self.system.parent().unwrap());
         }
         Ok(())
     }

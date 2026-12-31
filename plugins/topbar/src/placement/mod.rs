@@ -70,7 +70,7 @@ pub(super) unsafe fn place(hwnd: HWND) {
     // its smaller rounding and the shadow that comes with it showed as a faint second outline around the dock's ends.
     // Smooth/Colour glow are frameless (only the island cards are painted, the rest of the window is clear), so
     // rounding the whole window likewise left DWM's border and shadow as an outer frame around the islands.
-    let frameless = smooth_style() && !vert();
+    let frameless = smooth_style(); // capsules on every edge, vertical included
     let corner: i32 = if mac() || frameless || (dock() && style().square()) { 1 } else if dock() { 2 } else { 0 }; // DWMWA_WINDOW_CORNER_PREFERENCE: square / round / default
     let dwm = DwmSetWindowAttribute(hwnd, 33, &corner as *const i32 as _, 4) == 0;
     mac_glass(hwnd);
@@ -100,7 +100,7 @@ pub(crate) unsafe fn mac_glass(hwnd: HWND) {
         liquid::release(hwnd);
         settings::apply_opacity(hwnd);
     }
-    if mac() || (smooth_style() && !vert()) {
+    if mac() || smooth_style() {
         i18n::style::set_glass(hwnd, 0, None);
         let none = 0xFFFF_FFFEu32; // DWMWA_COLOR_NONE: the glass/islands draw their own rim, no outer frame
         DwmSetWindowAttribute(hwnd, 34, &none as *const u32 as _, 4);

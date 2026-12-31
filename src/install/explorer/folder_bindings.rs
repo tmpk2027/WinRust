@@ -12,7 +12,7 @@ pub(crate) fn rx_folders_bak(i: usize) -> PathBuf {
 }
 
 fn folder_subkey(sid: &str, verb: &str) -> String {
-    format!(r"{sid}\{}", verb.strip_prefix("HKCU\\").unwrap_or(verb))
+    format!(r"{sid}\{}", verb.strip_prefix("HKCU\\").expect("per-user folder binding"))
 }
 
 pub(super) fn folder_verb_exists(sid: &str, verb: &str) -> Result<bool, String> {
@@ -117,7 +117,7 @@ fn restore_folder_binding(sid: &str, verb: &str, backup: &Path) -> Result<(), St
     let result = folder_backup::restore_export(
         &source,
         sid,
-        verb.strip_prefix("HKCU\\").unwrap_or(verb),
+        verb.strip_prefix("HKCU\\").expect("per-user folder binding"),
         |data| {
             let mut f = fs::OpenOptions::new().write(true).create_new(true).open(&staging).map_err(|e| e.to_string())?;
             f.write_all(&data).map_err(|e| e.to_string())

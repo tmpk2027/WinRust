@@ -95,8 +95,12 @@ pub(crate) unsafe extern "system" fn tip_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
     if shot::notice_on() {
         paint_notice_bar(mdc, r);
     } else {
-        fill(mdc, r, pal().line, sc(8));
-        fill(mdc, RECT { left: 1, top: 1, right: r.right - 1, bottom: r.bottom - 1 }, pal().bg, sc(8));
+        if crate::smooth_style() {
+            crate::panel_surface(mdc, RECT { left: 1, top: 1, right: r.right - 1, bottom: r.bottom - 1 }, sc(14));
+        } else {
+            fill(mdc, r, pal().line, sc(8));
+            fill(mdc, RECT { left: 1, top: 1, right: r.right - 1, bottom: r.bottom - 1 }, pal().bg, sc(8));
+        }
         let f = tip_font();
         let of = SelectObject(mdc, f);
         SetBkMode(mdc, TRANSPARENT as i32);

@@ -95,6 +95,8 @@ pub fn program(target: &str) -> bool {
     // closes it: while rust-explorer replaces Explorer, open folders in it directly.
     let clean = target.trim().trim_matches('"').trim();
     if Path::new(clean).is_dir() && let Some(rx) = crate::replacement_file_manager() { return executable_args(&rx, &[clean]); }
+    let low = clean.to_ascii_lowercase(); // shell addresses ours opens must not pop the native window either
+    if (low.starts_with("shell:") || low.starts_with("::{")) && !low.starts_with("shell:appsfolder") && let Some(rx) = crate::replacement_file_manager() { return executable_args(&rx, &[clean]); }
     match plan_program(target, elevated()) {
         None => false,
         Some(ProgramAction::DeElevate { cmdline, cwd }) => as_session_user(&cmdline, cwd.as_deref()) || runas_basic(&cmdline, cwd.as_deref()),

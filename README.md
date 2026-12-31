@@ -205,6 +205,26 @@ Recycle Bin, WSL and OneDrive in the left pane; Open in Terminal / VS Code; opti
 </details>
 
 <details>
+<summary><b>rustrar</b> · Archive manager (optional: not part of "install everything")</summary>
+<br>
+
+Create ZIP, 7z, TAR and TAR.GZ; extract ZIP, 7z, RAR, TAR, TAR.GZ, TAR.BZ2, TAR.XZ and TAR.ZST. Right-click a file or folder to compress, right-click an archive to extract here or to a folder, double-click (once picked in Default apps) to see what is inside. Format boundary, plainly: RAR is extract-only — the format is proprietary and only WinRAR may create it; password archives and split volumes are not opened in this version; compressing a multi-selection makes one archive per file (`rustrar --pack out.zip a b` packs several into one).
+
+**What it changes in Windows:** A file and a Start menu shortcut, right-click compress/extract verbs, and an "Open with" entry for archives (it does not become the default). Uninstalling removes all of it.
+
+</details>
+
+<details>
+<summary><b>liquid-island</b> · LiquidNotch Island form component (optional: not part of "install everything")</summary>
+<br>
+
+Essential/Complete presets, resting-capsule and expanded-panel sizes on their own, and the island following the pointer to another screen's top edge or standing on a chosen display. Needs topbar.
+
+**What it changes in Windows:** Nothing by itself: a marker folder that enables the island form settings in topbar. Without it, and after uninstalling it, the island works as before; the form choices stay on disk dormant.
+
+</details>
+
+<details>
 <summary><b>wintools</b> · Own Notepad, Calculator, Registry Editor, Event Viewer, Device Manager, Disk Management, media player and notification popups</summary>
 <br>
 

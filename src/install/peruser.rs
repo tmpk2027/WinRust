@@ -46,15 +46,12 @@ pub(crate) fn ensure_user_access(path: &Path) {
     if sid.is_empty() { return; }
     let d = path.display().to_string();
     let grant = format!("*{sid}:(OI)(CI)F");
-    // a refused grant means the next per-user update cannot overwrite these
-    // files: say so instead of failing silently then
-    soft(&d, run("icacls", &[&d, "/grant", &grant, "/t", "/c", "/q"]));
+    let _ = run("icacls", &[&d, "/grant", &grant, "/t", "/c", "/q"]);
 }
 
 /// Start Menu shortcut in the signed-in user's Start Menu.
 pub(crate) fn start_lnk(name: &str) -> PathBuf {
     let base = winrust_common::install::roaming_app_data()
-        .or_else(|| winrust_common::install::user_profile_dir().map(|p| p.join(r"AppData\Roaming")))
         .unwrap_or_else(|| PathBuf::from(winrust_common::launch::program_data_dir()));
     base.join(format!(r"Microsoft\Windows\Start Menu\Programs\{name}.lnk"))
 }

@@ -74,6 +74,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
     if sh::can_paste() { menu::item(m, 3, "\u{E77F}", paste_lbl, false); }
     // Explorer's "Paste shortcut": a .lnk to each copied file or folder, right under Paste
     if sh::can_paste_link() && !in_zip() { menu::item(m, 48, "\u{E71B}", paste_shortcut_label(), false); }
+    shelf_append_bg(m); // paste/clear the shelf, when it holds anything
     super::undo::menu::append(m);
     if console_dir(&cur_dir()) {
         let term = CreatePopupMenu();
@@ -203,7 +204,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
     let dir = cur_dir();
     match id {
         90 | 91 | 1000.. if desk() => return layouts_menu.run(h, id),
-        88..=89 | 300..=325 if desk() => return super::groups::menu_pick(h, id),
+        88..=89 | 300..=899 if desk() => return super::groups::menu_pick(h, id),
         7 => return set_icons_hidden(!icons_hidden()), // the list is still filled: no reload (#267)
         46 => { calc_dir_folder_sizes(h, false, None); return; }
         47 => {
@@ -216,7 +217,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
             return;
         }
         45 => flip_marker(&bin_hidden_marker()), // the reload below adds or removes the Recycle Bin row (#1073)
-        _ if (viewmode::FIRST..=viewmode::CHECKS).contains(&(id as usize)) => return viewmode::pick(h, id as usize),
+        _ if (viewmode::FIRST..=viewmode::DNR).contains(&(id as usize)) => return viewmode::pick(h, id as usize),
         _ if (ownstyle::FIRST..=ownstyle::LAST).contains(&(id as usize)) => return ownstyle::pick(h, id as usize),
         44 => return flip_marker(&desktop_menu_theme()),
         49 => return flip_marker(&zip_default_marker()),
@@ -271,6 +272,8 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
             if let Some(exe) = disk { let _ = std::process::Command::new(exe).arg(drive).spawn(); }
         }
         3 => return paste_here(h, &dir),
+        92 => return shelf_paste_bg(h, &dir),
+        93 => return shelf_clear_bg(h),
         48 => {
             let made = paste_shortcuts(h, &dir);
             reload(h);

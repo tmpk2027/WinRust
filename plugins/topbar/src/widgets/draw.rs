@@ -268,9 +268,15 @@ pub(crate) fn tip(h: i32) -> String {
     } else if h == DISK {
         t!("Этот компьютер", "This PC", ja: "PC", pt: "Este Computador", zh: "此电脑", es: "Este equipo", de: "Dieser PC", fr: "Ce PC", tr: "Bu Bilgisayar", tw: "本機", ko: "내 PC", uk: "Цей комп’ютер").into()
     } else if h == WEATHER {
-        t!("Погода · нажмите, чтобы выбрать город", "Weather · click to pick the city", zh: "天气 · 点击设置城市", tw: "天氣 · 按一下設定城市", es: "Clima · clic para elegir la ciudad", uk: "Погода · натисніть, щоб вибрати місто").into()
+        t!("Погода · нажмите: город и обновление", "Weather · click: city and refresh", zh: "天气 · 点击看城市/刷新", tw: "天氣 · 按一下看城市/重新整理", es: "Clima · clic: ciudad y actualizar", uk: "Погода · натисніть: місто й оновлення").into()
     } else if h == TODO {
-        t!("Задачи · нажмите, чтобы открыть список", "To-dos · click to open the list", zh: "待办 · 点击打开清单", tw: "待辦 · 按一下開啟清單", es: "Tareas · clic para abrir la lista", uk: "Завдання · натисніть, щоб відкрити список").into()
+        t!("Задачи · нажмите: список, добавить, отметить", "To-dos · click: list, add, tick off", zh: "待办 · 点击增删勾选", tw: "待辦 · 按一下增刪勾選", es: "Tareas · clic: lista, añadir, marcar", uk: "Завдання · натисніть: список, додати, позначити").into()
+    } else if h == NOTE {
+        t!("Заметка · нажмите, чтобы править", "Sticky note · click to edit", zh: "便签 · 点击编辑", tw: "便籤 · 按一下編輯", es: "Nota · clic para editar", uk: "Нотатка · натисніть, щоб редагувати").into()
+    } else if h == MUSIC {
+        t!("Музыка · нажмите: пауза, треки", "Music · click: pause, skip tracks", zh: "音乐 · 点击播放暂停切歌", tw: "音樂 · 按一下播放暫停切歌", es: "Música · clic: pausa, cambiar", uk: "Музика · натисніть: пауза, треки").into()
+    } else if h == CAPSULE {
+        t!("Капсула виджетов · нажмите, чтобы развернуть все", "Widget capsule · click to unfold them all", zh: "桌面组件胶囊 · 点击全部展开", tw: "桌面小工具膠囊 · 按一下全部展開", es: "Cápsula · clic para desplegar todo", uk: "Капсула віджетів · натисніть, щоб розгорнути все").into()
     } else if h == COUNTDOWN {
         t!("Обратный отсчёт · нажмите, чтобы открыть даты", "Countdown · click to open the dates", zh: "倒数日 · 点击打开日期清单", tw: "倒數日 · 按一下開啟日期清單", es: "Cuenta atrás · clic para abrir las fechas", uk: "Зворотний відлік · натисніть, щоб відкрити дати").into()
     } else if h == AIQUOTA {
@@ -283,6 +289,7 @@ pub(crate) fn tip(h: i32) -> String {
         t!("Обои · нажмите, чтобы поставить следующие", "Wallpaper · click for the next picture", zh: "壁纸 · 点击换下一张", tw: "桌布 · 按一下換下一張", es: "Fondo · clic para la siguiente imagen", uk: "Шпалери · натисніть для наступної").into()
     } else if h == DAY {
         t!("Сколько дня прошло · нажмите, чтобы открыть календарь", "How much of the day is gone · click for the calendar", zh: "今天已过多少 · 点击打开日历", tw: "今天已過多少 · 按一下開啟行事曆", es: "Cuánto del día ha pasado · clic para el calendario", uk: "Скільки дня минуло · натисніть для календаря").into()
+    } else if let Some(s) = [GMAIL, METALS, HOME, NOTION, CATALOG].iter().position(|&k| k == h).map(super::extras::tip) { s
     } else {
         t!("Диспетчер задач", "Task Manager", ja: "タスク マネージャー", pt: "Gerenciador de Tarefas", zh: "任务管理器", es: "Administrador de tareas", de: "Task-Manager", fr: "Gestionnaire des tâches", tr: "Görev Yöneticisi", tw: "工作管理員", uk: "Диспетчер завдань").into()
     }

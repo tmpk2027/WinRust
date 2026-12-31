@@ -204,7 +204,7 @@ pub(super) unsafe fn show_tip_at(s: String, cx: i32, buttons: bool, anchor: Opti
         mi.cbSize = size_of::<MONITORINFO>() as _;
         GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mut mi);
         let (x, y) = anchor.position(mi.rcMonitor, w, h);
-        SetWindowRgn(tw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(8), rr(8)), 1);
+        SetWindowRgn(tw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(if smooth_style() { 28 } else { 8 }), rr(if smooth_style() { 28 } else { 8 })), 1);
         SetWindowPos(tw, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     } else { place_tip(tw, w, h, cx, 8); }
     InvalidateRect(tw, null(), 1);
@@ -238,7 +238,7 @@ unsafe fn place_tip(tw: HWND, w: i32, h: i32, cx: i32, rad: i32) {
     if mac() {
         SetWindowRgn(tw, null_mut(), 1);
     } else {
-        SetWindowRgn(tw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(rad), rr(rad)), 1);
+        SetWindowRgn(tw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(if smooth_style() { 48 } else { rad }), rr(if smooth_style() { 48 } else { rad })), 1); // diameter matching the capsule radius
     }
     mac_glass(tw);
     let (ml, mw, mt, mh) = (crate::barmon::left(), crate::barmon::width(), crate::barmon::top(), crate::barmon::height());

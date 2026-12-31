@@ -39,7 +39,7 @@ mod copy_conflicts;
 mod task_dialog; mod checksum; mod file_lock; // checksum: SHA-256 of a file; file_lock: "Who is using this file" (Restart Manager)
 mod power; // the desktop's Alt+F4: shut down, restart, sleep, sign out
 mod ui; // the look: palette, painted tabs / toolbar / address pill / status line, dark theme
-mod pins; mod labels; // labels: colour labels of folders, the "Favorites" of the left pane (#2191)
+mod pins; mod labels; mod shelf; // shelf: files picked in different folders, pasted together later // labels: colour labels of folders, the "Favorites" of the left pane (#2191)
 mod explorer_pins; // Windows Explorer's pinned Quick access folders, imported on first run (#1109)
 mod recycle; // rust-explorer --bin: the Recycle Bin window (restore, delete, empty) without Explorer
 mod desk_arrow; mod desk_icons; // high-DPI shell icons (SHIL_EXTRALARGE / SHIL_JUMBO) and drag ghost bitmaps; also the shortcut arrow
@@ -67,7 +67,7 @@ mod clipboard_file;
 mod clipcue; // the cue on files waiting on the clipboard: cut = dimmed icon, copy = outline (#681)
 mod share; mod ownstyle; // ownstyle: the file manager's own theme (#1426)
 mod thumbq; // which picture is made next: the rows on screen first
-mod viewmode; mod compact; // compact (#1786): "Decrease space between items", spacing numbers, pure and tested
+mod viewmode; mod compact; mod dnr; // dnr: DOS Navigator style dual panels (right panel, F keys, command line) // compact (#1786): "Decrease space between items", spacing numbers, pure and tested
 mod folder_dates; mod folders; // each folder's sort order, view and how often it is opened
 mod wm; mod runtime_guard; // custom: crash breadcrumbs and a message pump that survives GetMessageW errors
 use wm::{WM_DESKCHANGED, WM_DESTHUMB, WM_DIRSIZE, WM_GO, WM_JOB, WM_LABEL_FULL, WM_LOOK, WM_NAV, WM_NET, WM_RENAMED, WM_RETRY, WM_SEARCH, WM_SELECT, WM_TAB, WM_TAB_DRAG, WM_TAB_DRAG_LEAVE, WM_TAB_MOVE, WM_THUMB};
@@ -145,6 +145,10 @@ fn main() {
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(ui::proc), hInstance: inst, lpszClassName: w("RxChrome").as_ptr(), hCursor: LoadCursorW(0 as _, IDC_ARROW), ..std::mem::zeroed() });
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(ui::nav_proc), hInstance: inst, lpszClassName: w("RxNav").as_ptr(), hCursor: LoadCursorW(0 as _, IDC_ARROW), ..std::mem::zeroed() });
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(details::proc), hInstance: inst, lpszClassName: w("RxDetails").as_ptr(), hCursor: LoadCursorW(0 as _, IDC_ARROW), ..std::mem::zeroed() });
+        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(dnr::panel_proc), hInstance: inst, lpszClassName: w("RxDnr").as_ptr(), hCursor: LoadCursorW(0 as _, IDC_ARROW), ..std::mem::zeroed() });
+        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(dnr::bar_proc), hInstance: inst, lpszClassName: w("RxDnrBar").as_ptr(), hCursor: LoadCursorW(0 as _, IDC_ARROW), ..std::mem::zeroed() });
+        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(dnr::prompt::proc), hInstance: inst, lpszClassName: w("RxDnrPrompt").as_ptr(), hCursor: LoadCursorW(0 as _, IDC_ARROW), hbrBackground: bg, ..std::mem::zeroed() });
+        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(dnr::view::proc), hInstance: inst, lpszClassName: w("RxDnrView").as_ptr(), hCursor: LoadCursorW(0 as _, IDC_ARROW), hIcon: LoadIconW(inst, 1 as _), hbrBackground: bg, ..std::mem::zeroed() });
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: inst, lpszClassName: cls.as_ptr(), hCursor: LoadCursorW(0 as _, IDC_ARROW), hIcon: LoadIconW(inst, 1 as _), hbrBackground: bg, ..std::mem::zeroed() });
         let browser = if desktop {
             DESKTOP.store(true, Relaxed);

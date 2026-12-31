@@ -3,7 +3,7 @@ use crate::autostart::{
     mark_autostart_done, mark_session_value, missing_autostart, record_running, start_night_light,
     startup_folder_ran, startup_run,
 };
-use crate::overlay_boot::{Handoff, Respawn, claim_overlay_singleton, raise_priority, start_topbar_fast};
+use crate::overlay_boot::{Handoff, Respawn, WALLPAPER_WAIT_MS, claim_overlay_singleton, raise_priority, start_topbar_fast, watch_poll_ms};
 use crate::restarts::{PAUSE, Restarts, StrayGuard};
 use crate::schedule;
 use crate::shell::{bar_up, dir, find_exe, find_explorer_exe, hotkey_loop, log, watch_stray_windows, wide};
@@ -25,20 +25,7 @@ pub(crate) fn replace_on() -> bool {
     winrust_common::reg::get_dword(r"HKCU\Software\rs-shell", "ReplaceExplorer") == Some(1)
 }
 
-/// Wallpaper/desktop organisers need Explorer's actual shell, not a second Progman
-/// painted over it. NativeDesktop overrides replacement AND suppresses our desktop.
-/// Keeping Explorer alive alone would still leave two competing desktop surfaces.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct DesktopPolicy {
-    pub(crate) replace: bool,
-    pub(crate) custom_desktop: bool,
-}
-
-impl DesktopPolicy {
-    pub(crate) fn new(replace: bool, native: bool) -> Self {
-        Self { replace: replace && !native, custom_desktop: !native }
-    }
-}
+pub(crate) use crate::overlay_boot::DesktopPolicy;
 
 /// Ends the Explorer that runs as the shell (started without arguments). Folder windows (started with a path) and the COM
 /// host (`/factory ... -Embedding`) are other explorer.exe processes and keep running.
@@ -87,22 +74,28 @@ pub(crate) fn overlay() {
         start_native_explorer();
     }
     if replace { watch_stray_windows(); } // Explorer is ended below: keep its dialogs on screen (#191)
-    let wp = thread::spawn(|| winrust_common::wallpaper::bmp(false)); // the BMP the desktop window paints; the system wallpaper stays Explorer's
+    // The BMP the desktop paints; the system wallpaper stays Explorer's. Conversion (a fresh install, a new
+    // or Spotlight-rotated wallpaper) runs beside the surface spawns and is only waited on briefly below:
+    // holding the desktop spawn for a big picture's whole conversion was native desktop on screen, and the
+    // desktop reloads the picture when the converted file lands (places::follow_wallpaper).
+    let (wp_tx, wp_rx) = std::sync::mpsc::channel::<()>();
+    thread::spawn(move || { winrust_common::wallpaper::bmp(false); let _ = wp_tx.send(()); });
     // Surfaces first, everything else after: bar and desktop each wait for Explorer themselves when it stays the shell, so spawning them now overlaps their load with Explorer's start instead of serialising behind it here.
     start_topbar_fast();
-    // Win+I / Win+E / Win+D live in reshell: its Run entry may be missing (another account's HKCU), and without it Explorer's own Win+I
-    // fails once the shell is gone. A second copy exits at once (one hook per session).
-    let hk = find_exe("reshell.exe");
-    if hk.exists() { log(&format!("reshell spawn -> {:?}", quiet(&hk).spawn().map(|_| ()))); }
-    let _ = wp.join(); // the BMP conversion (only on a fresh install or a new wallpaper) finishes before the desktop paints it
+    let _ = wp_rx.recv_timeout(Duration::from_millis(WALLPAPER_WAIT_MS));
     let desktop = find_explorer_exe().unwrap_or_else(|| dir().join("rust-explorer.exe"));
     let up = || unsafe { !FindWindowW(wide("Progman").as_ptr(), wide("rs-desktop").as_ptr()).is_null() };
     if policy.custom_desktop && desktop.exists() && !up() {
         let ok = winrust_common::launch::executable_args(&desktop, &["--desktop"]);
         log(&format!("desktop spawn (user token) -> {ok}"));
     }
-    start_night_light();
-    schedule::apply(); // the Night Light schedule saved in rust-settings (#1831), also at logon
+    // Win+I / Win+E / Win+D live in reshell: its Run entry may be missing (another account's HKCU), and without it Explorer's own Win+I
+    // fails once the shell is gone. A second copy exits at once (one hook per session). After the surfaces: hotkeys are not the first frame.
+    let hk = find_exe("reshell.exe");
+    if hk.exists() { log(&format!("reshell spawn -> {:?}", quiet(&hk).spawn().map(|_| ()))); }
+    // Night Light and its schedule (#1831) touch the registry and gamma, not the first frame: off the
+    // handoff path, so a slow read there cannot delay the watch that ends the native desktop.
+    thread::spawn(|| { start_night_light(); schedule::apply(); });
     if !replace {
         // Explorer kept as the shell: only logged now (bar/desktop waited for it themselves; see Respawn).
         let t = Instant::now();
@@ -138,10 +131,13 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
     };
     let handled = replace && autostart_handled();
     let mut seen_procs = std::collections::HashSet::new();
-    let (mut last_schedule, mut last_record) = (began, began);
+    // Record what is already running on the first tick, not after 1 s: the faster handoff can land before
+    // that, and an autostart app Explorer already started (and that exited) must not be started a second time.
+    let (mut last_schedule, mut last_record) = (began, began.checked_sub(Duration::from_secs(1)).unwrap_or(began));
     loop {
-        // Poll fast until the handoff (native desktop stands next to ours until then), then 1 s: a dead surface is back in ~1.5 s, not ~6 s.
-        thread::sleep(if replace && !killed { Duration::from_millis(250) } else { Duration::from_secs(1) });
+        // Poll fast until the handoff (the native desktop stands over ours until then; two FindWindow calls
+        // are cheap), then 1 s: a dead surface is back in ~1.5 s, not ~6 s.
+        thread::sleep(Duration::from_millis(watch_poll_ms(replace, killed)));
         let now_ms = began.elapsed().as_millis() as u64;
         if last_schedule.elapsed() >= Duration::from_secs(3) {
             last_schedule = Instant::now();
@@ -163,7 +159,7 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
                 let ended = kill_shell_explorer();
                 killed = true;
                 if ended {
-                    thread::sleep(Duration::from_millis(250));
+                    thread::sleep(Duration::from_millis(100)); // let the shell Explorer's windows actually go before the WorkerW/autostart pass
                     // Pre-create rs-desktop's WorkerW before any autostart app runs so a live wallpaper app finds
                     // its host window on the first try.
                     let progman = unsafe { FindWindowW(wide("Progman").as_ptr(), wide("rs-desktop").as_ptr()) };
@@ -222,8 +218,8 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
             }
         }
         // A stray shell Explorer back after we ended it: end it again, unless Settings is showing (lent, marker
-        // or not). One that keeps coming back at once is respawned by something (Winlogon AutoRestartShell a
-        // per-user install could not clear): StrayGuard leaves it alone for a pause instead of flashing.
+        // or not). One that keeps coming back is respawned by something (Winlogon AutoRestartShell a per-user
+        // install could not clear): its windows are hidden at creation and StrayGuard backs off, never leaves it.
         if replace && killed && !winrust_common::settings::explorer_lent() && !winrust_common::settings::settings_showing() {
             let explorers = winrust_common::proc::shell_explorers();
             if explorers.is_empty() { stray.absent(Instant::now()); } else {
@@ -231,7 +227,7 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
                 if stray.may_kill(Instant::now(), &mut log_once) {
                     log(&format!("stray shell explorer detected: {}", explorers.len()));
                     kill_shell_explorer();
-                } else if log_once { log("stray shell explorer keeps coming back: left alone for 15 minutes instead of flashing"); }
+                } else if log_once { log("stray shell explorer keeps coming back (AutoRestartShell?): hidden at creation and ended again with backoff, never left visible"); }
             }
         }
         if !bar_gate.due(now_ms, bar_up()) { continue; }

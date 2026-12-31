@@ -116,6 +116,29 @@ pub(crate) unsafe fn art(ui: &Ui, plugin: &Plugin, b: Box4, on: bool) {
                 }
             }
         }
+        "rustrar" => {
+            // a box with a zipper down the middle
+            p.rect(38.0, 10.0, 84.0, 80.0, c, 90);
+            for y in [16.0, 30.0, 44.0, 58.0, 72.0] {
+                p.rect(74.0, y, 12.0, 8.0, c, 255);
+            }
+        }
+        "dnr" => {
+            // two panels side by side, rows in each
+            p.round(10.0, 12.0, 66.0, 76.0, 6.0, c, 200);
+            p.round(84.0, 12.0, 66.0, 76.0, 6.0, c, 110);
+            for y in [26.0, 42.0, 58.0] {
+                p.rect(18.0, y, 50.0, 7.0, white, 220);
+                p.rect(92.0, y, 50.0, 7.0, white, 160);
+            }
+        }
+        "liquid-island" => {
+            // capsules at the top edge, the middle one grown into the panel
+            p.round(8.0, 14.0, 34.0, 16.0, 8.0, c, 160);
+            p.round(118.0, 14.0, 34.0, 16.0, 8.0, c, 160);
+            p.round(48.0, 10.0, 64.0, 44.0, 14.0, c, 255);
+            p.round(72.0, 24.0, 16.0, 16.0, 8.0, white, 255);
+        }
         // a component without its own picture yet
         _ => ui.text_in(plugin.glyph, b, 40.0, 400, c, DT_CENTER | DT_VCENTER | DT_SINGLELINE, winrust_common::style::icon_face()),
     }

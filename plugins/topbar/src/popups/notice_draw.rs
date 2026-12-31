@@ -91,8 +91,12 @@ pub(super) unsafe fn paint_notice_bar(dc: HDC, r: RECT) {
     // an icon-only pill draws its glyph in a square this big, centred: the optical size the labeled buttons'
     // 14-px icons have, so the folder and the × do not loom over the words beside them
     let sq = |rc: RECT, side: i32| RECT { left: (rc.left + rc.right - side) / 2, top: (rc.top + rc.bottom - side) / 2, right: (rc.left + rc.right + side) / 2, bottom: (rc.top + rc.bottom + side) / 2 };
-    fill(dc, r, pal().line, sc(14));
-    fill(dc, RECT { left: 1, top: 1, right: r.right - 1, bottom: r.bottom - 1 }, pal().bg, sc(14));
+    if crate::smooth_style() {
+        crate::panel_surface(dc, RECT { left: 1, top: 1, right: r.right - 1, bottom: r.bottom - 1 }, sc(24));
+    } else {
+        fill(dc, r, pal().line, sc(14));
+        fill(dc, RECT { left: 1, top: 1, right: r.right - 1, bottom: r.bottom - 1 }, pal().bg, sc(14));
+    }
     winrust_common::style::backdrop(dc, RECT { left: 1, top: 1, right: r.right - 1, bottom: r.bottom - 1 }, sc(100) as f32 / 100.0);
     draw_thumb(dc, geo.thumb, &thumb_path);
     // the green dot: the save went well

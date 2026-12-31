@@ -96,7 +96,7 @@ pub(super) unsafe fn show_osd_pill(tw: HWND, kind: OsdKind) {
     if mac() {
         SetWindowRgn(tw, null_mut(), 1);
     } else {
-        SetWindowRgn(tw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(16), rr(16)), 1);
+        SetWindowRgn(tw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(if crate::smooth_style() { 48 } else { 16 }), rr(if crate::smooth_style() { 48 } else { 16 })), 1);
     }
     mac_glass(tw);
     let bar = BAR.load(Relaxed) as HWND;
@@ -209,11 +209,18 @@ pub(super) unsafe fn paint_vol_osd(hwnd: HWND, wdc: HDC, r: RECT, kind: OsdKind)
         return;
     }
     let old = SelectObject(dc, bmp);
-    let border = if style().light() { mix(pal().bg, pal().dim, 0.28) } else { mix(pal().bg, pal().text, 0.14) };
-    let rad = rr(16);
-    fill(dc, r, border, rad);
-    fill(dc, RECT { left: 1, top: 1, right: r.right - 1, bottom: r.bottom - 1 }, pal().bg, (rad - 2).max(0));
+    if crate::smooth_style() {
+        crate::panel_capsule(dc, RECT { left: 1, top: 1, right: r.right - 1, bottom: r.bottom - 1 }, sc(24));
+    } else {
+        let border = if style().light() { mix(pal().bg, pal().dim, 0.28) } else { mix(pal().bg, pal().text, 0.14) };
+        let rad = rr(16);
+        fill(dc, r, border, rad);
+        fill(dc, RECT { left: 1, top: 1, right: r.right - 1, bottom: r.bottom - 1 }, pal().bg, (rad - 2).max(0));
+    }
     winrust_common::style::backdrop(dc, RECT { left: 1, top: 1, right: r.right - 1, bottom: r.bottom - 1 }, sc(100) as f32 / 100.0);
+    if crate::smooth_style() {
+        crate::panel_rim(dc, RECT { left: 1, top: 1, right: r.right - 1, bottom: r.bottom - 1 }, sc(24));
+    }
     paint_vol_osd_content(dc, r.right, r.bottom, kind);
     BitBlt(wdc, 0, 0, r.right, r.bottom, dc, 0, 0, SRCCOPY);
     SelectObject(dc, old);

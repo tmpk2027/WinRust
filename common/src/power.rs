@@ -64,10 +64,30 @@ pub fn can_hibernate() -> bool {
     hiber_file().is_some_and(|kind| kind != 1)
 }
 
+const HIBERBOOT_KEY: &str = r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Power";
+
+/// What a Fast Startup switch shows: None (disabled) without a hibernation file — the value alone does nothing
+/// then — else on only when `HiberbootEnabled` is exactly 1 (missing or 0 is off, as in Windows).
+pub fn fast_startup_state(hiberboot: Option<u32>, hiber_available: bool) -> Option<bool> {
+    hiber_available.then_some(hiberboot == Some(1))
+}
+
+/// The Fast Startup switch's state right now (see `fast_startup_state`).
+pub fn fast_startup_switch() -> Option<bool> {
+    fast_startup_state(crate::reg::get_dword(HIBERBOOT_KEY, "HiberbootEnabled"), hiber_file().is_some())
+}
+
 /// Fast Startup (hybrid shut down) is on in Windows: `HiberbootEnabled` is 1 and hibernation is available.
 /// Windows' own Shut down keeps the kernel session then, and so does ours (#1038).
 pub fn fast_startup() -> bool {
-    hiber_file().is_some() && crate::reg::get_dword(r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Power", "HiberbootEnabled") == Some(1)
+    fast_startup_switch() == Some(true)
+}
+
+/// Writes `HiberbootEnabled` (HKLM, so administrator rights are needed) and reads it back: a refused write
+/// returns false instead of looking done. Turning it on only takes effect while hibernation is available.
+pub fn set_fast_startup(on: bool) -> bool {
+    let v = u32::from(on);
+    crate::reg::set_dword(HIBERBOOT_KEY, "HiberbootEnabled", v) && crate::reg::get_dword(HIBERBOOT_KEY, "HiberbootEnabled") == Some(v)
 }
 
 /// Sleep (S3 / modern standby), never hibernate. SetSuspendState needs the shutdown privilege switched on in our token.
@@ -102,7 +122,7 @@ pub fn sleep_now() {
 
 #[cfg(test)]
 mod tests {
-    use super::Action;
+    use super::{Action, fast_startup_state};
 
     #[test]
     fn each_action_asks_for_the_right_thing() {
@@ -112,5 +132,16 @@ mod tests {
         assert_eq!(Action::Restart.shutdown_args_for(false), Some(&["/r", "/t", "0"][..]));
         assert_eq!(Action::SignOut.shutdown_args_for(false), Some(&["/l"][..]));
         assert_eq!(Action::Sleep.shutdown_args_for(false), None);
+    }
+
+    #[test]
+    fn fast_startup_switch_needs_the_value_and_a_hibernation_file() {
+        assert_eq!(fast_startup_state(Some(1), true), Some(true));
+        assert_eq!(fast_startup_state(Some(0), true), Some(false));
+        assert_eq!(fast_startup_state(None, true), Some(false)); // missing value counts as off
+        assert_eq!(fast_startup_state(Some(2), true), Some(false)); // only exactly 1 is on
+        // without hibernation the switch is disabled whatever the value says
+        assert_eq!(fast_startup_state(Some(1), false), None);
+        assert_eq!(fast_startup_state(None, false), None);
     }
 }

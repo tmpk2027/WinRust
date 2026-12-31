@@ -6,6 +6,14 @@ use super::*;
 thread_local! {
     pub(super) static WALL_STAMP: std::cell::RefCell<Option<winrust_common::wallpaper::Stamps>> = const { std::cell::RefCell::new(None) };
     static WALL_FIT: std::cell::Cell<Option<wall::Fit>> = const { std::cell::Cell::new(None) }; // how WALL was laid out
+    static WALL_COPY: std::cell::Cell<Option<(std::time::SystemTime, u64)>> = const { std::cell::Cell::new(None) }; // the converted BMP WALL was loaded from
+}
+
+/// A converted wallpaper landed after WALL was loaded from an older (or no) copy. Not while this process
+/// is converting one itself: that reload is the conversion's own, and reading the file mid-write is what
+/// the atomic replace in `wallpaper::bmp` exists to prevent.
+fn converted_landed(loaded: Option<(std::time::SystemTime, u64)>, now: Option<(std::time::SystemTime, u64)>, converting: bool) -> bool {
+    !converting && now.is_some_and(|now| loaded != Some(now))
 }
 
 /// The desktop's icon list covers every monitor (#125); the icons then keep to the monitors' areas (desk::Grid).
@@ -19,6 +27,7 @@ pub(super) fn place_desk_list(list: HWND) {
 pub(super) fn reload_wall() {
     let ((vx, vy, cw, ch), fit) = (virt(), wall::fit());
     WALL_FIT.set(Some(fit));
+    WALL_COPY.set(winrust_common::wallpaper::copy_stamp()); // before the load: a conversion landing during it still counts as new
     let old = WALL.replace((wall::load(vx, vy, cw, ch, fit), cw, ch)).0;
     if old != 0 { unsafe { windows_sys::Win32::Graphics::Gdi::DeleteObject(old as _) }; }
 }
@@ -46,7 +55,10 @@ pub(super) fn follow_wallpaper(h: HWND) {
     // is being converted: reading the BMP then keeps the conversion from replacing it, and the old picture stays. The
     // conversion's own reload below takes the new layout.
     let refit = CONVERTING.load(Relaxed) == 0 && WALL_FIT.get().is_some_and(|old| old != wall::fit());
-    if READY.swap(false, Relaxed) || refit {
+    // rs-shell converts beside the desktop spawn now (it no longer waits for a big picture): when the
+    // converted file lands after the first paint, its stamp differs from the one WALL was loaded from.
+    let converted = converted_landed(WALL_COPY.get(), winrust_common::wallpaper::copy_stamp(), CONVERTING.load(Relaxed) != 0);
+    if READY.swap(false, Relaxed) || refit || converted {
         reload_wall();
         unsafe { InvalidateRect(h, ptr::null(), 1) };
         let list = ST.with_borrow(|st| st.list);
@@ -198,4 +210,20 @@ pub(super) fn desk_bottom() -> i32 {
     if top > 0 { return 0; } // a top bar leaves the bottom edge available for desktop icons
     let bar_up = unsafe { !FindWindowW(w("topbar").as_ptr(), ptr::null()).is_null() };
     if bar_up && matches!(winrust_common::style::bar_style(), winrust_common::style::Style::Dock | winrust_common::style::Style::Mac) { ui::sc(52) } else { ui::sc(8) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::converted_landed;
+    use std::time::{Duration, SystemTime};
+
+    #[test]
+    fn a_conversion_landing_after_the_first_paint_reloads_the_wall() {
+        let (old, new) = (Some((SystemTime::UNIX_EPOCH, 10)), Some((SystemTime::UNIX_EPOCH + Duration::from_secs(60), 10)));
+        assert!(converted_landed(old, new, false), "rs-shell's conversion finished after the desktop started");
+        assert!(converted_landed(None, new, false), "no picture at first paint, one landed since");
+        assert!(!converted_landed(new, new, false), "already showing this copy");
+        assert!(!converted_landed(old, None, false), "copy gone (solid colour): the stamp path handles it");
+        assert!(!converted_landed(old, new, true), "our own conversion reloads itself when done");
+    }
 }

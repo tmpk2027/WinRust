@@ -277,3 +277,10 @@ pub(super) unsafe fn start_region(w: i32, h: i32) -> HRGN {
     out
 }
 
+
+/// The panel window's rounded region: the diameter matches the painted corner radius
+/// (24 px for a Smooth capsule panel, 8 px otherwise), so paint and clip never disagree.
+pub(super) unsafe fn panel_region(w: i32, h: i32) -> HRGN {
+    let d = rr(if crate::smooth_style() { 48 } else { 16 });
+    CreateRoundRectRgn(0, 0, w + 1, h + 1, d, d)
+}

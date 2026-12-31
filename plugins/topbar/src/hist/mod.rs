@@ -1,5 +1,7 @@
-//! Win+V without Explorer (#171): the bar listens to the clipboard and keeps the last texts and images copied;
-//! Win+V opens a Windows 11-style clipboard panel with multi-line text cards, image previews, pin/unpin,
+//! Clipboard history (Alt+V, DeskBox; Win+V still works while Explorer is down, #171): the bar listens
+//! to the clipboard and keeps the last texts, images and copied files; typing in the panel searches
+//! them, pictures included by their offline-OCR words (see `ocr.rs`). The panel is Windows 11-style
+//! with multi-line text cards, image previews, file cards, pin/unpin,
 //! individual remove, and clear all (preserving pinned and protected entries) — removed cards land in a trash view first (see `trash.rs`) and can be restored from there; Ctrl+1..9 pastes one of the
 //! first nine cards straight away. Pinned texts are written to `%APPDATA%\topbar-clip-pins.txt` (JSON, capped,
 //! see `persist.rs`) so they survive a restart; everything else — pinned images included — stays in memory only,
@@ -20,6 +22,7 @@ use windows_sys::Win32::{
 pub(super) const MAX: usize = 25;
 pub(super) const CF_DIB: u32 = 8;
 pub(super) const CF_UNICODETEXT: u32 = 13;
+pub(super) const CF_HDROP: u32 = 15;
 pub(super) const MAX_RAW_IMAGE_BYTES: usize = 128 * 1024 * 1024; // as copied: a 4K screen is 32 MB, two are 64
 pub(super) const MAX_IMAGE_BYTES: usize = 24 * 1024 * 1024; // as kept: packed
 pub(super) const MAX_TOTAL_IMAGE_BYTES: usize = 32 * 1024 * 1024; // as kept: packed
@@ -30,7 +33,7 @@ pub(crate) const CTRL_KEY: u16 = 0x8000;
 // Panel layout in logical pixels (scaled by crate::sc).
 pub(super) const PANEL_W: i32 = 356;
 pub(super) const PANEL_MAX_H: i32 = 474;
-pub(super) const HEAD_H: i32 = 64;
+pub(super) const HEAD_H: i32 = 92; // title row + the search row under it
 pub(super) const PAD_X: i32 = 14;
 pub(super) const CARD_GAP: i32 = 8;
 pub(super) const TEXT_CARD_H: i32 = 76;
@@ -42,6 +45,8 @@ pub(super) const EMPTY_H: i32 = 168;
 pub enum Content {
     Text(String),
     Image { dib: Packed, thumb: Vec<u8>, w: i32, h: i32 },
+    /// Files copied in Explorer (`CF_HDROP`): the paths, pasted back as a file list.
+    Files(Vec<String>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -57,13 +62,13 @@ impl Entry {
     pub(super) fn image_bytes(&self) -> usize {
         match &self.content {
             Content::Image { dib, thumb, .. } => dib.size() + thumb.len(),
-            Content::Text(_) => 0,
+            Content::Text(_) | Content::Files(_) => 0,
         }
     }
 
     pub(super) fn card_height(&self) -> i32 {
         match self.content {
-            Content::Text(_) => TEXT_CARD_H,
+            Content::Text(_) | Content::Files(_) => TEXT_CARD_H,
             Content::Image { .. } => IMG_CARD_H,
         }
     }
@@ -90,8 +95,10 @@ pub(super) struct PanelState {
     pub(super) tracking: bool,
     pub(super) dragging: bool,
     pub(super) trash_view: bool,
-    /// Ctrl+Tab filter: 0 all, 1 pictures, 2 texts, 3 files (paths).
+    /// Ctrl+Tab filter: 0 all, 1 pictures, 2 texts, 3 files.
     pub(super) filter: u8,
+    /// The search query typed into the panel (history view only; the trash clears it).
+    pub(super) query: String,
 }
 
 /// Whether an entry belongs to Ctrl+Tab filter `f` (0 all, 1 pictures, 2 texts, 3 files).
@@ -99,7 +106,7 @@ pub(super) fn in_filter(e: &Entry, f: u8) -> bool {
     match f {
         1 => matches!(e.content, Content::Image { .. }),
         2 => matches!(&e.content, Content::Text(s) if classify::classify(s) != classify::Kind::Path),
-        3 => matches!(&e.content, Content::Text(s) if classify::classify(s) == classify::Kind::Path),
+        3 => matches!(e.content, Content::Files(_)) || matches!(&e.content, Content::Text(s) if classify::classify(s) == classify::Kind::Path),
         _ => true,
     }
 }
@@ -127,9 +134,9 @@ pub unsafe fn invalidate() {
 
 /// True while the no-activate panel is open; the keyboard hook thread calls this to decide
 /// whether to route navigation keys to it instead of the focused window underneath.
-/// The newest copied text (the island's home panel shows it; Win+V has the whole list).
+/// The newest copied text (the island's home panel shows it; Alt+V has the whole list).
 pub(crate) fn recent_text() -> Option<String> {
-    HIST.with_borrow(|v| v.iter().find_map(|e| match &e.content { Content::Text(t) => Some(t.clone()), Content::Image { .. } => None }))
+    HIST.with_borrow(|v| v.iter().find_map(|e| match &e.content { Content::Text(t) => Some(t.clone()), _ => None }))
 }
 
 pub fn is_open() -> bool {
@@ -138,12 +145,14 @@ pub fn is_open() -> bool {
 
 /// Forward a navigation key to the panel (called from the hook thread). Returns true if the
 /// panel is open, so the hook eats the key instead of letting it reach the focused window.
-pub unsafe fn forward_key(vk: u16) -> bool {
+/// Forward a key with its scan code and Shift state, so typing keys can be translated
+/// to characters on the target window's layout (the search query).
+pub unsafe fn forward_key_ex(vk: u16, scan: u16, shift: bool) -> bool {
     let hw = PANEL_HW.load(Ordering::SeqCst) as HWND;
     if hw.is_null() {
         return false;
     }
-    PostMessageW(hw, KEY, vk as usize, 0);
+    PostMessageW(hw, KEY, vk as usize, (scan as isize) | ((shift as isize) << 16));
     true
 }
 
@@ -155,9 +164,14 @@ pub(super) fn empty_hint(snip: winrust_common::shortcuts::Shortcut) -> String {
     }
 }
 
+mod card;
 mod classify;
 mod clipboard;
+mod files;
+mod ocr;
+pub(crate) mod search;
 mod draw;
+mod keys;
 mod layout;
 pub(crate) use layout::clamp_to_work;
 mod pack;

@@ -30,12 +30,12 @@ pub(super) fn with_list<R>(f: impl FnOnce(&[Entry]) -> R) -> R {
     if showing() {
         return TRASH.with_borrow(|v| f(v));
     }
-    let filter = PANEL.with_borrow(|p| p.as_ref().map_or(0, |s| s.filter));
-    if filter == 0 {
+    let (filter, query) = PANEL.with_borrow(|p| p.as_ref().map_or((0, String::new()), |s| (s.filter, s.query.clone())));
+    if filter == 0 && query.trim().is_empty() {
         HIST.with_borrow(|v| f(v))
     } else {
-        // a filtered view: clones for painting/layout only; actions map back through real_index
-        let view: Vec<Entry> = HIST.with_borrow(|v| v.iter().filter(|e| in_filter(e, filter)).cloned().collect());
+        // a filtered/searched view: clones for painting/layout only; actions map back through real_index
+        let view: Vec<Entry> = HIST.with_borrow(|v| v.iter().filter(|e| in_filter(e, filter) && super::search::matches(e, &query)).cloned().collect());
         f(&view)
     }
 }
@@ -45,11 +45,11 @@ pub(super) fn real_index(idx: usize) -> usize {
     if showing() {
         return idx;
     }
-    let filter = PANEL.with_borrow(|p| p.as_ref().map_or(0, |s| s.filter));
-    if filter == 0 {
+    let (filter, query) = PANEL.with_borrow(|p| p.as_ref().map_or((0, String::new()), |s| (s.filter, s.query.clone())));
+    if filter == 0 && query.trim().is_empty() {
         return idx;
     }
-    HIST.with_borrow(|v| v.iter().enumerate().filter(|(_, e)| in_filter(e, filter)).nth(idx).map_or(idx, |(i, _)| i))
+    HIST.with_borrow(|v| v.iter().enumerate().filter(|(_, e)| in_filter(e, filter) && super::search::matches(e, &query)).nth(idx).map_or(idx, |(i, _)| i))
 }
 
 pub(super) fn count() -> usize {

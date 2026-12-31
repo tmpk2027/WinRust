@@ -156,6 +156,18 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
     let (side, kept) = right(hwnd);
     let slots = slots(cr.bottom, &list, side.width());
     let rad = bar_btn_rad();
+    // Smooth capsules along the height, as on the horizontal bars: Start, apps, tray, clock
+    {
+        let mut groups = crate::row_groups(&list, &slots);
+        if side.tray && (side.chev || side.icons > 0) {
+            groups.push((side.tray_x(cr.bottom, 0), cr.bottom - side.clock_w));
+        }
+        if side.clock {
+            groups.push((cr.bottom - side.clock_w, cr.bottom - sc(6)));
+        }
+        groups.sort_unstable();
+        crate::second_capsules(dc, &groups, cr.bottom, cr.right, true);
+    }
 
     BTNS.with_borrow(|btns| {
         for (slot, &i) in list.iter().enumerate() {
@@ -211,7 +223,7 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
         }
     });
 
-    if side.width() > 0 {
+    if side.width() > 0 && !crate::smooth_style() {
         let sep_y = cr.bottom - side.width() - sc(3);
         fill(dc, RECT { left: cx - sc(9), top: sep_y, right: cx + sc(9), bottom: sep_y + 1 }, pal().line, 0);
     }

@@ -231,11 +231,11 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             reset_drift_gate();
             DISPLAY_AT.set(now_ms());
             barmon::apply(); // the chosen monitor may have come, gone or moved
-            island::update();
             if !apply_main_scale(main_bar_scale()) {
                 second::clear_icons();
             }
-            place(hwnd);
+            place(hwnd); // syncs the secondary bars and notes the topology first…
+            island::update(); // …so the island lands by the new topology, not the old rects
         }
         // WM_DEVICECHANGE: DBT_DEVICEREMOVECOMPLETE / DBT_DEVICEREMOVEPENDING. Let the shell send NIM_DELETE first, then prune
         // any leftover Safely Remove icon once the last removable device is confirmed gone.
@@ -291,7 +291,7 @@ unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
     if diff(Opt::StartAll) { crate::shared::spawn(fly::load_apps); }
     if diff(Opt::StartRecent) && next[Opt::StartRecent as usize] == 0 { fly::clear_windows_recent(); }
     if diff(Opt::NoEmoji) && next[Opt::NoEmoji as usize] != 0 { emoji::close(); }
-    if diff(Opt::CpuWidget) || diff(Opt::MemWidget) || diff(Opt::GpuWidget) || diff(Opt::NetWidget) || diff(Opt::DiskWidget) || diff(Opt::WeatherWidget) || diff(Opt::TodoWidget) || diff(Opt::DayWidget) || diff(Opt::CountdownWidget) || diff(Opt::AiWidget) || diff(Opt::GithubWidget) || diff(Opt::ScreenWidget) || diff(Opt::WallpaperWidget) || diff(Opt::CompactStats) || touched_changed { widgets::poll(); }
+    if diff(Opt::CpuWidget) || diff(Opt::MemWidget) || diff(Opt::GpuWidget) || diff(Opt::NetWidget) || diff(Opt::DiskWidget) || diff(Opt::WeatherWidget) || diff(Opt::TodoWidget) || diff(Opt::DayWidget) || diff(Opt::CountdownWidget) || diff(Opt::AiWidget) || diff(Opt::GithubWidget) || diff(Opt::ScreenWidget) || diff(Opt::WallpaperWidget) || diff(Opt::NoteWidget) || diff(Opt::MusicWidget) || diff(Opt::CompactStats) || touched_changed { widgets::poll(); }
     if diff(Opt::AppIconPx) { reload_icons(); }
     if hint == 1 { island::preview_size(next[Opt::IslandAlertSize as usize]); } else { island::update(); }
     if diff(Opt::NeverCombine) || diff(Opt::SideTitles) || diff(Opt::AppIconPx) { refresh_buttons(); }

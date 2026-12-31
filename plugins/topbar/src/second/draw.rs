@@ -16,7 +16,9 @@ pub(super) unsafe fn paint(hwnd: HWND) {
         EndPaint(hwnd, &ps);
         return;
     }
-    let alpha = bar_alpha();
+    // Smooth: frameless like the primary bar — clear background, one capsule per group
+    let smooth = crate::smooth_style();
+    let alpha = if smooth { 0 } else { bar_alpha() };
     let per_pixel = alpha < 255;
     let dib = per_pixel || crate::dim::enabled();
     let (dc, bits) = FRAMES.with_borrow_mut(|frames| {
@@ -32,7 +34,9 @@ pub(super) unsafe fn paint(hwnd: HWND) {
     let [f_txt, f_small, f_glyph, f_bold] = bar_fonts();
     let of = SelectObject(dc, f_txt);
     let p = pal();
-    if crate::win7() {
+    if smooth && !bits.is_null() {
+        std::slice::from_raw_parts_mut(bits, (cr.right * cr.bottom) as usize).fill(0);
+    } else if crate::win7() {
         crate::paint::aero_layer(dc, cr); // the same aero pane as the main bar's, hairline included
     } else {
         fill(dc, cr, p.bg, 0);
@@ -64,7 +68,8 @@ pub(super) unsafe fn paint(hwnd: HWND) {
 unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     let [_, f_small, _, f_bold] = fonts;
 
-    let (top, bot) = (bar_btn_inset(), cr.bottom - bar_btn_inset());
+    let inset = if crate::smooth_style() { sc(5) } else { bar_btn_inset() };
+    let (top, bot) = (inset, cr.bottom - inset);
     let mid = (top + bot) / 2;
     let hot = if HOT.get().0 == hwnd { HOT.get().1 } else { NONE };
     let fg = GetForegroundWindow();
@@ -72,6 +77,22 @@ unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     let (side, kept) = right(hwnd);
     let slots = slots(cr.right, &list, side.width());
     let rad = bar_btn_rad();
+    // Smooth capsules: Start, apps, widgets, tray, clock — each its own, gaps between.
+    // Content spans are the hit spans themselves, so clicks land exactly where they did.
+    {
+        let mut groups = crate::row_groups(&list, &slots);
+        if side.widgets_w > 0 {
+            groups.push((side.widgets_x(cr.right), side.widgets_x(cr.right) + side.widgets_w));
+        }
+        if side.tray && (side.chev || side.icons > 0) {
+            groups.push((side.tray_x(cr.right, 0), cr.right - side.clock_w));
+        }
+        if side.clock {
+            groups.push((cr.right - side.clock_w, cr.right - sc(crate::BAR_EDGE)));
+        }
+        groups.sort_unstable();
+        crate::second_capsules(dc, &groups, cr.right, cr.bottom, false);
+    }
     BTNS.with_borrow(|btns| {
         for (slot, &i) in list.iter().enumerate() {
             let Some(b) = btns.get(i) else { continue };

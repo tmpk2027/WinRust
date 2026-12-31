@@ -201,6 +201,26 @@ Windows 搜索是可选项：在精简过的 Windows 上（例如去掉 Windows 
 </details>
 
 <details>
+<summary><b>rustrar</b> · 压缩工具（可选插件：不属于「全部安装」）</summary>
+<br>
+
+可创建 ZIP、7z、TAR、TAR.GZ；可解压 ZIP、7z、RAR、TAR、TAR.GZ、TAR.BZ2、TAR.XZ、TAR.ZST。右键文件或文件夹即可压缩，右键压缩包可解压到此处或到文件夹，双击（需先在「默认应用」里选它）可看里面有什么。格式边界说清楚：RAR 只能解压——格式是专有的，只有 WinRAR 能创建；此版本不打开带密码或分卷的压缩包；一次选中多个文件压缩时，每个文件各生成一个压缩包（多个打成一个用 `rustrar --pack out.zip a b`）。
+
+**对 Windows 的改动：** 一个文件和开始菜单快捷方式、右键压缩/解压菜单项、压缩包的「打开方式」入口（不会成为默认程序）。卸载会全部清掉。
+
+</details>
+
+<details>
+<summary><b>liquid-island</b> · LiquidNotch 灵动岛形态组件（可选插件：不属于「全部安装」）</summary>
+<br>
+
+Essential/Complete 预设、空闲胶囊与展开面板独立大小、跟随鼠标推到另一块屏顶部迁移或指定显示器。需要 topbar。
+
+**它改 Windows 的什么：** 本身什么都不改：只是一个标记文件夹，用来打开 topbar 里的灵动岛形态设置。没装它、或卸载它之后，灵动岛和原来一样；形态选择留在磁盘上休眠，重装后恢复。
+
+</details>
+
+<details>
 <summary><b>wintools</b> · 自带的记事本、计算器、注册表编辑器、事件查看器、设备管理器、磁盘管理、播放器和通知弹窗</summary>
 <br>
 

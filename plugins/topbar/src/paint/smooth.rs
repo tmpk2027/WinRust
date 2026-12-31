@@ -1,111 +1,114 @@
-//! The Smooth family's island cards: the apps, the status group and the clock each sit on their own
-//! rounded card with no outer frame around the bar (paint::bar presents the bar's own background
-//! fully clear in these styles), the way fursonek/smooth splits its bar into floating islands.
-//! Smooth paints glass cards; Colour glow paints deep-black cards with an iridescent light slowly running
-//! round each rim. Pure paint: layout and hit testing stay the bar's own, so nothing moves when the
-//! style changes.
+//! The Smooth family's capsules (own code, after the floating-island look of fursonek/smooth's
+//! shell): Start/quick keys, apps, tray, widgets, language/system status, power and clock each
+//! sit on their own deep-black (Colour glow) or dark-glass (Smooth) capsule with a clear gap
+//! between neighbours and no outer frame (the bar background is fully clear in these styles).
+//! The same capsule surface backs the secondary bars, the vertical bars and the flyout/menu
+//! panels, so every menu surface reads as one family. Pure paint: layout and hit testing stay
+//! exactly where they were, so nothing moves or stops taking clicks when the style changes —
+//! a capsule is drawn inside its group's existing span, shrinking into the buttons' own air
+//! where two groups stand too close for the full gap.
 use super::*;
-use windows_sys::Win32::Graphics::GdiPlus::{GdipCreatePen1, GdipDeleteGraphics, GdipDeletePen, GdipDrawLine, GdipSetPenEndCap, GdipSetPenStartCap, LineCapRound, UnitPixel};
+use super::capsule::{capsule, capsule_spans, cluster_spans};
 
 /// How often the rim is repainted while it flows (bar_timer 51): 10 fps is plenty for a slow light.
 pub(crate) const FLOW_STEP_MS: u32 = 100;
 
-/// The island cards behind the bar's groups, drawn before any content.
+/// The primary bar's group content spans along its axis, in bar order: the Start/quick cluster(s),
+/// apps, tray, widgets, language/system status, power, clock. Empty groups leave no capsule.
+/// The gear, the lead keys (search, Task View, recycle bin) and Start form one capsule while
+/// they stand together; a detached gear (or Start pinned to the corner) gets its own, instead
+/// of one capsule stretched over the empty middle of the bar.
+fn group_spans(l: &Layout) -> Vec<(i32, i32)> {
+    let mut quick: Vec<(i32, i32)> = Vec::new();
+    if gear_on_bar() {
+        quick.push((l.gear_x, l.gear_x + sc(GEAR_X.1)));
+    }
+    for k in [SEARCH, TASKVIEW, TRASH, TOOLS] {
+        if let Some(at) = l.lead_pos(k) {
+            let slots = lead_keys().iter().filter(|&&x| x == k).count() as i32;
+            quick.push((at, at + slots * (l.bw + l.gap) - l.gap));
+        }
+    }
+    quick.push((l.start_x, l.start_x + l.btn_width(0)));
+    let mut groups = cluster_spans(&quick, sc(18));
+    let n = primary_n() as i32;
+    if n > 1 {
+        groups.push((l.btn_pos(1), l.btn_pos(n - 1) + l.btn_width(n - 1)));
+    }
+    if l.apps.1 > l.apps.0 {
+        groups.push(l.apps); // the tray (chevron and kept icons)
+    }
+    let wid_end = l.wid.1 - argus::width(); // the Argus strip after the widgets is its own window
+    if wid_end > l.wid.0 {
+        groups.push((l.wid.0, wid_end));
+    }
+    if l.sys.1 > l.sys.0 {
+        groups.push(l.sys); // language, wifi, volume, battery, devices, USB
+    }
+    if l.power.1 > l.power.0 {
+        groups.push(l.power);
+    }
+    if l.clock.1 > l.clock.0 {
+        groups.push(l.clock);
+    }
+    groups.sort_unstable();
+    groups
+}
+
+/// The capsules behind the primary bar's groups, drawn before any content. `clip` (the widget
+/// strip repaint) skips capsules wholly outside it instead of redrawing every rim per pill tick.
 pub(super) unsafe fn islands(dc: HDC, l: &Layout, w: i32, h: i32) {
+    islands_in(dc, l, w, h, None);
+}
+
+pub(super) unsafe fn islands_in(dc: HDC, l: &Layout, w: i32, h: i32, clip: Option<(i32, i32)>) {
     if !smooth_style() {
         return;
     }
-    // The bar is 8 px taller in this style (geometry::bar_h): the cards keep 5 px of air to the bar's
-    // edges and the icons a full button inset inside the card, so no icon touches a rounded corner.
+    // the bar is 8 px taller in this style (geometry::bar_h): capsules keep 5 px of air to its
+    // edges, and a pill radius (half the capsule height) so the ends are fully round
     let (top, bot) = (sc(5), h - sc(5));
-    let card = |left: i32, right: i32| {
-        if right - left > sc(24) {
-            let r = RECT { left, top, right, bottom: bot };
-            if glow_style() {
-                // deep-black frosted card, near opaque so white text stays readable on any wallpaper
-                mac::fill_round(dc, left as f32, top as f32, (right - left) as f32, (bot - top) as f32, sc(18) as f32, rgb(8, 8, 10), 0.90);
-                mac::wash(dc, RECT { left: left + sc(1), top: top + sc(1), right: right - sc(1), bottom: top + sc(2) }, 0.10, sc(1));
-                flow_rim(dc, r, sc(18) as f32);
-            } else {
-                mac::wash(dc, r, 0.14, sc(18)); // the glass card (a touch stronger: no outer frame behind it)
-                // a soft top highlight, one step in: the island's rim catching the light
-                mac::wash(dc, RECT { left: left + sc(1), top: top + sc(1), right: right - sc(1), bottom: top + sc(2) }, 0.16, sc(1));
-            }
-        }
-    };
-    card(sc(5), l.apps.0 - sc(8)); // Start and the apps
-    card(l.apps.0 - sc(2), l.sys.1 + sc(2)); // tray, widget pills, language, wifi, volume, battery
-    card(l.power.0 - sc(2), (l.clock.1 + sc(5)).min(w - sc(5))); // power keys and the clock
-}
-
-/// Whether the rim light should be moving now: Colour glow, horizontal bar, animations on, bar shown
-/// and no fullscreen app in front. Otherwise the rim is a still coloured line and no timer runs.
-pub(crate) unsafe fn flowing(hwnd: HWND) -> bool {
-    glow_style() && !vert() && winrust_common::motion::enabled() && IsWindowVisible(hwnd) != 0 && !FULLSCREEN.load(Relaxed) && crate::display_on() && !crate::settling()
-}
-
-/// The card's rim: a faint iridescent line all round, plus (while flowing) a brighter head with a fading
-/// tail travelling round it. Only the rim is drawn; the card fill under it is already painted.
-unsafe fn flow_rim(dc: HDC, r: RECT, rad: f32) {
-    let (x, y) = (r.left as f32 + 0.5, r.top as f32 + 0.5);
-    let (w, h) = ((r.right - r.left) as f32 - 1.0, (r.bottom - r.top) as f32 - 1.0);
-    if w < 8.0 || h < 8.0 {
-        return;
-    }
-    let g = mac::canvas(dc);
-    if g.is_null() {
-        return;
-    }
-    // hidden bars get no timer (flowing()) and a fullscreen app freezes the phase outright,
-    // so the rim never animates where nobody can see it or over a game
-    let phase = if winrust_common::motion::enabled() && !FULLSCREEN.load(Relaxed) {
-        // the shared flow period and phase, so the rim stays in step with the drop line,
-        // the number pills and every other glowing surface instead of drifting against them
-        winrust_common::style::flow_phase()
-    } else {
-        -1.0 // animations off: the still coloured line only
-    };
-    const N: usize = 80; // rim segments; only the lit tail (about a fifth) is stroked bright, with a pastel halo under it
-    let pts: Vec<(f32, f32)> = (0..=N).map(|i| rim_point(x, y, w, h, rad, i as f32 / N as f32)).collect();
-    for i in 0..N {
-        let t = (i as f32 + 0.5) / N as f32;
-        // distance behind the head, wrapping round: 0 at the head, growing along the tail
-        let behind = if phase < 0.0 { 1.0 } else { (phase - t).rem_euclid(1.0) };
-        // Liquid Glass rim: alpha, width and refraction from one rule; the top edge catches more
-        // light, and the head is pulled toward the centre so the rim bends like through glass.
-        let topness = 1.0 - ((pts[i].1 - y) / h).clamp(0.0, 1.0);
-        let (a, width, refract) = winrust_common::ui_anim::glass_edge(behind, topness);
-        let pull = |p: (f32, f32)| {
-            let (cx, cy) = (x + w / 2.0, y + h / 2.0);
-            let (dx, dy) = (cx - p.0, cy - p.1);
-            let len = (dx * dx + dy * dy).sqrt().max(0.001);
-            (p.0 + dx / len * refract * 0.4, p.1 + dy / len * refract * 0.4)
-        };
-        let (p0, p1) = (pull(pts[i]), pull(pts[i + 1]));
-        if behind < 0.20 {
-            // pastel liquid-glass halo under the travelling head: wider and softer than the rim
-            // itself, so the edge refracts like the reference video without glaring on black
-            let (pr, pg, pb) = winrust_common::ui_anim::pastel_glass(t - phase.max(0.0));
-            let mut halo = null_mut();
-            GdipCreatePen1(mac_argb(rgb(pr, pg, pb), a * 0.32), width + 3.0, UnitPixel, &mut halo);
-            if !halo.is_null() {
-                GdipSetPenStartCap(halo, LineCapRound);
-                GdipSetPenEndCap(halo, LineCapRound);
-                GdipDrawLine(g, halo, p0.0, p0.1, p1.0, p1.1);
-                GdipDeletePen(halo);
-            }
-        }
-        let mut pen = null_mut();
-        GdipCreatePen1(mac_argb(rim_colour(t - phase.max(0.0)), a), width, UnitPixel, &mut pen);
-        if pen.is_null() {
+    for (a, b) in capsule_spans(&group_spans(l), sc(6), sc(10), sc(28), sc(4), w - sc(4)) {
+        if clip.is_some_and(|(x0, x1)| b < x0 || a > x1) {
             continue;
         }
-        GdipSetPenStartCap(pen, LineCapRound);
-        GdipSetPenEndCap(pen, LineCapRound);
-        GdipDrawLine(g, pen, p0.0, p0.1, p1.0, p1.1);
-        GdipDeletePen(pen);
+        capsule(dc, RECT { left: a, top, right: b, bottom: bot }, (bot - top) / 2);
     }
-    GdipDeleteGraphics(g);
+}
+
+/// The vertical primary bar's capsules: the same groups along the height, inset from both edges.
+pub(super) unsafe fn islands_vert(dc: HDC, l: &Layout, cr: RECT) {
+    if !smooth_style() {
+        return;
+    }
+    let (left, right) = (sc(4), cr.right - sc(4));
+    for (a, b) in capsule_spans(&group_spans(l), sc(6), sc(10), sc(28), sc(4), cr.bottom - sc(4)) {
+        capsule(dc, RECT { left, top: a, right, bottom: b }, sc(18));
+    }
+}
+
+/// Capsules for a secondary bar from its group content spans along the axis (`vert`: along the
+/// height, inset from the sides; otherwise along the width, 5 px of air top and bottom).
+pub(crate) unsafe fn second_capsules(dc: HDC, content: &[(i32, i32)], axis: i32, cross: i32, vert: bool) {
+    if !smooth_style() {
+        return;
+    }
+    // tighter buttons here: 8 px still reads as a clear gap
+    for (a, b) in capsule_spans(content, sc(5), sc(8), sc(28), sc(4), axis - sc(4)) {
+        if vert {
+            capsule(dc, RECT { left: sc(4), top: a, right: cross - sc(4), bottom: b }, sc(18));
+        } else {
+            let (top, bot) = (sc(5), cross - sc(5));
+            capsule(dc, RECT { left: a, top, right: b, bottom: bot }, (bot - top) / 2);
+        }
+    }
+}
+
+/// Whether the rim light should be moving now: Colour glow, animations on, bar shown and no
+/// fullscreen app in front. Otherwise the rim is a still coloured line and no timer runs, so
+/// auto-hidden, fullscreen-covered and display-off bars cost nothing.
+pub(crate) unsafe fn flowing(hwnd: HWND) -> bool {
+    glow_style() && winrust_common::motion::enabled() && IsWindowVisible(hwnd) != 0 && !FULLSCREEN.load(Relaxed) && crate::display_on() && !crate::settling()
 }
 
 /// The dnd drop indicator: while a button is dragged, a pastel iridescent line marks the slot
@@ -125,90 +128,3 @@ pub(super) unsafe fn drop_line(dc: HDC, l: &Layout, button: &DragButton, cur_x: 
     unsafe { fill(dc, RECT { left: x - w / 2, top: top + sc(4), right: x - w / 2 + w, bottom: bot - sc(4) }, rgb(pr, pg, pb), w) };
 }
 
-/// COLORREF + alpha as GDI+ ARGB (mac::argb is private to that module).
-fn mac_argb(c: u32, a: f32) -> u32 {
-    ((a.clamp(0.0, 1.0) * 255.0).round() as u32) << 24 | (c & 255) << 16 | (c & 0xFF00) | (c >> 16 & 255)
-}
-
-/// The point at fraction `t` (0..1, clockwise from the top-left corner's arc start) of a rounded
-/// rectangle's rim, by arc length, so the light travels at an even speed round corners and straights.
-fn rim_point(x: f32, y: f32, w: f32, h: f32, rad: f32, t: f32) -> (f32, f32) {
-    let r = rad.min(w / 2.0).min(h / 2.0).max(0.0);
-    let (sx, sy) = ((w - 2.0 * r).max(0.0), (h - 2.0 * r).max(0.0)); // straight runs
-    let arc = std::f32::consts::FRAC_PI_2 * r;
-    let total = 2.0 * sx + 2.0 * sy + 4.0 * arc;
-    if total <= 0.0 {
-        return (x, y);
-    }
-    let mut d = t.rem_euclid(1.0) * total;
-    // top straight, left to right
-    if d < sx {
-        return (x + r + d, y);
-    }
-    d -= sx;
-    // top-right arc
-    if d < arc {
-        let a = -std::f32::consts::FRAC_PI_2 + d / r.max(0.001);
-        return (x + w - r + r * a.cos(), y + r + r * a.sin());
-    }
-    d -= arc;
-    // right straight, top to bottom
-    if d < sy {
-        return (x + w, y + r + d);
-    }
-    d -= sy;
-    // bottom-right arc
-    if d < arc {
-        let a = d / r.max(0.001);
-        return (x + w - r + r * a.cos(), y + h - r + r * a.sin());
-    }
-    d -= arc;
-    // bottom straight, right to left
-    if d < sx {
-        return (x + w - r - d, y + h);
-    }
-    d -= sx;
-    // bottom-left arc
-    if d < arc {
-        let a = std::f32::consts::FRAC_PI_2 + d / r.max(0.001);
-        return (x + r + r * a.cos(), y + h - r + r * a.sin());
-    }
-    d -= arc;
-    // left straight, bottom to top
-    if d < sy {
-        return (x, y + h - r - d);
-    }
-    d -= sy;
-    // top-left arc
-    let a = std::f32::consts::PI + d / r.max(0.001);
-    (x + r + r * a.cos(), y + r + r * a.sin())
-}
-
-/// The rim's iridescent colour at fraction `t` round the card: cyan -> violet -> magenta -> orange
-/// -> cyan, blended smoothly. The caller offsets `t` by the flow phase, so the colours travel with
-/// the light instead of sitting fixed on the card.
-fn rim_colour(t: f32) -> u32 { winrust_common::style::flow_colour(t) }
-
-#[cfg(test)]
-mod tests {
-    use super::{rim_colour, rim_point};
-    use crate::rgb;
-
-    #[test]
-    fn rim_point_walks_the_rounded_rectangle() {
-        let (x, y, w, h, r) = (10.0, 5.0, 200.0, 46.0, 18.0);
-        let near = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).abs() < 0.6 && (a.1 - b.1).abs() < 0.6;
-        assert!(near(rim_point(x, y, w, h, r, 0.0), (x + r, y))); // top straight starts after the corner
-        // every sampled point stays on the rim's bounding box
-        for i in 0..=200 {
-            let (px, py) = rim_point(x, y, w, h, r, i as f32 / 200.0);
-            assert!(px >= x - 0.01 && px <= x + w + 0.01 && py >= y - 0.01 && py <= y + h + 0.01, "{i}: {px},{py}");
-        }
-        // the iridescent rim starts cyan, wraps seamlessly, and passes violet a quarter round
-        assert_eq!(rim_colour(0.0), rgb(45, 212, 255));
-        assert_eq!(rim_colour(1.0), rim_colour(0.0));
-        assert_eq!(rim_colour(0.25), rgb(139, 92, 246));
-        // a full turn comes back to the start
-        assert!(near(rim_point(x, y, w, h, r, 1.0), rim_point(x, y, w, h, r, 0.0)));
-    }
-}

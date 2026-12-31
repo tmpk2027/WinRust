@@ -5,7 +5,7 @@ use super::*;
 /// The picture of "Small icons": a 16 px icon with the name beside it, no thumbnail.
 pub(super) const SMALL: i32 = 16;
 /// Menu ids: `FIRST + i` is `VIEWS[i]`, then Details and the View toggles (kept strictly below `ownstyle::FIRST`
-/// and disjoint from `desktop/menu.rs`'s 1..=99 ids; `CHECKS` stays last so `FIRST..=CHECKS` covers all View items).
+/// and disjoint from `desktop/menu.rs`'s 1..=99 ids; `DNR` stays last so `FIRST..=DNR` covers all View items).
 pub(super) const FIRST: usize = 200;
 pub(super) const DETAILS: usize = FIRST + VIEWS.len();
 /// Menu id of "Decrease space between items (compact view)" (#1786).
@@ -16,6 +16,8 @@ pub(super) const ZEBRA_ROWS: usize = COMPACT_VIEW + 1;
 pub(super) const SMOOTH_SCROLL: usize = ZEBRA_ROWS + 1;
 /// Menu id of "Item check boxes" (#2759).
 pub(super) const CHECKS: usize = SMOOTH_SCROLL + 1;
+/// Menu id of "Dual panels (DNR)".
+pub(super) const DNR: usize = CHECKS + 1;
 /// Picture sizes of the named icon views, in logical pixels.
 const VIEWS: [i32; 4] = [256, 96, 48, SMALL];
 
@@ -53,6 +55,8 @@ pub(super) unsafe fn append(m: HMENU) {
         menu::item(m, CHECKS, "\u{E73A}", ui::checks::label(), ui::checks::on());
         menu::item(m, ZEBRA_ROWS, "\u{E700}", ui::zebra::label(), ui::zebra::on());
         menu::item(m, SMOOTH_SCROLL, "\u{E962}", ui::smooth_scroll::label(), ui::smooth_scroll::on());
+        menu::sep(m);
+        menu::item(m, DNR, "\u{E7F4}", &crate::dnr::label(), crate::dnr::on());
         ownstyle::append(m);
     }
 }
@@ -66,6 +70,7 @@ pub(super) fn pick(h: HWND, id: usize) {
     if id == ZEBRA_ROWS { return ui::zebra::toggle(); }
     if id == SMOOTH_SCROLL { return ui::smooth_scroll::toggle(); }
     if id == CHECKS { return ui::checks::toggle(); }
+    if id == DNR { return unsafe { crate::dnr::toggle(h) }; }
     match id.checked_sub(FIRST).and_then(|i| VIEWS.get(i)) {
         Some(&size) => set_thumb_size(h, size),
         None => set_thumbs(h, false),
@@ -95,11 +100,11 @@ mod tests {
 
     #[test]
     fn view_menu_ids_are_covered_and_disjoint_from_ownstyle() {
-        let range = FIRST..=CHECKS;
-        for id in [FIRST, DETAILS, COMPACT_VIEW, ZEBRA_ROWS, SMOOTH_SCROLL, CHECKS] {
+        let range = FIRST..=DNR;
+        for id in [FIRST, DETAILS, COMPACT_VIEW, ZEBRA_ROWS, SMOOTH_SCROLL, CHECKS, DNR] {
             assert!(range.contains(&id), "{id} must stay inside FIRST..=CHECKS");
         }
-        const { assert!(CHECKS < ownstyle::FIRST, "View menu ids must stay below ownstyle::FIRST") };
+        const { assert!(DNR < ownstyle::FIRST, "View menu ids must stay below ownstyle::FIRST") };
         const { assert!(FIRST >= 100, "View menu ids must not collide with folder menu ids 1..=99") };
     }
 }

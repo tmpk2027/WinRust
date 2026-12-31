@@ -207,6 +207,7 @@ pub(super) unsafe extern "system" fn desk_list_sub(h: HWND, m: u32, wp: WPARAM, 
         WM_SIZE => { let r = DefSubclassProc(h, m, wp, lp); mark_surface_dirty(); render_core(h, None, None); return r; }
         WM_LBUTTONDOWN => {
             let hit = hit_item(h, pt);
+            if hit < 0 && desk::box_click(h, (pt.x, pt.y)) { SetFocus(h); return 0; }
             if hit < 0 && desk::box_drag_begin(h, (pt.x, pt.y)) { SetFocus(h); SetCapture(h); return 0; }
             if hit < 0 {
                 SetFocus(h); SetCapture(h);
@@ -231,9 +232,8 @@ pub(super) unsafe extern "system" fn desk_list_sub(h: HWND, m: u32, wp: WPARAM, 
             tile_lbutton_down(h, wp, pt, hit as usize);
             return 0;
         }
-        WM_LBUTTONDBLCLK => {
-            let hit = hit_item(h, pt);
-            if hit < 0 { return 0; }
+        WM_LBUTTONDBLCLK => { let hit = hit_item(h, pt);
+            if hit < 0 { desk::box_dblclick(h, (pt.x, pt.y)); return 0; }
             let r = DefSubclassProc(h, m, wp, remap_tile_lp(h, lp, hit));
             request_render(h);
             return r;

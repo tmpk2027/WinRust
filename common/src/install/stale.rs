@@ -28,6 +28,8 @@ pub fn component_exe_paths(id: &str) -> Vec<PathBuf> {
         "debloat" => &[r"debloat\debloat.exe"],
         "purge" => &[r"purge\purge.exe"],
         "rust-store" => &[r"rust-store\rust-store.exe"],
+        "rustrar" => &[r"rustrar\rustrar.exe"],
+        "dnr" => &[r"dnr\dnr.exe"],
         _ => &[],
     };
     bases().iter().flat_map(|b| rels.iter().map(move |r| b.join(r))).collect()

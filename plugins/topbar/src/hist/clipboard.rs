@@ -50,6 +50,7 @@ pub unsafe fn read_done() {
         return;
     }
     HIST.with_borrow_mut(|v| fresh.into_iter().for_each(|c| push(v, c)));
+    HIST.with_borrow(|v| super::ocr::queue_all(v)); // new pictures get their OCR words in the background
     if let Some(hw) = PANEL.with_borrow(|p| p.as_ref().map(|s| s.hwnd)) {
         resize_and_repaint(hw);
     }
@@ -60,7 +61,8 @@ pub(super) unsafe fn read() -> Option<Content> {
     let excluded = ["ExcludeClipboardContentFromMonitorProcessing", "Clipboard Viewer Ignore"].iter().any(|f| IsClipboardFormatAvailable(format(f)) != 0);
     let has_text = IsClipboardFormatAvailable(CF_UNICODETEXT) != 0;
     let has_dib = IsClipboardFormatAvailable(CF_DIB) != 0;
-    if excluded || (!has_text && !has_dib) {
+    let has_files = IsClipboardFormatAvailable(CF_HDROP) != 0;
+    if excluded || (!has_text && !has_dib && !has_files) {
         return None;
     }
     // per-app exclusion list: the copying app's exe name against the user's file
@@ -95,7 +97,18 @@ pub(super) unsafe fn read() -> Option<Content> {
     }
     let mut captured = None;
     let mut image = None;
-    if allowed && has_text {
+    if allowed && has_files {
+        let h = GetClipboardData(CF_HDROP);
+        if !h.is_null() {
+            let len = GlobalSize(h as _);
+            let p = GlobalLock(h as _) as *const u8;
+            if !p.is_null() {
+                captured = super::files::parse_dropfiles(std::slice::from_raw_parts(p, len)).map(Content::Files);
+                GlobalUnlock(h as _);
+            }
+        }
+    }
+    if allowed && captured.is_none() && has_text {
         let h = GetClipboardData(CF_UNICODETEXT);
         if !h.is_null() {
             let p = GlobalLock(h as _) as *const u16;
@@ -141,23 +154,36 @@ pub(crate) unsafe fn open(owner: HWND) -> bool {
 }
 
 unsafe fn set_bytes(bar: HWND, fmt: u32, bytes: &[u8]) -> bool {
-    let g = GlobalAlloc(GMEM_MOVEABLE, bytes.len());
-    if g.is_null() {
-        return false;
+    set_many(bar, &[(fmt, bytes)])
+}
+
+/// Several formats in one clipboard session (a file list plus its drop effect).
+unsafe fn set_many(bar: HWND, parts: &[(u32, &[u8])]) -> bool {
+    let mut blocks: Vec<(u32, HGLOBAL)> = Vec::new();
+    for &(fmt, bytes) in parts {
+        let g = GlobalAlloc(GMEM_MOVEABLE, bytes.len());
+        if g.is_null() {
+            blocks.iter().for_each(|&(_, g)| { GlobalFree(g); });
+            return false;
+        }
+        let p = GlobalLock(g) as *mut u8;
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), p, bytes.len());
+        GlobalUnlock(g);
+        blocks.push((fmt, g));
     }
-    let p = GlobalLock(g) as *mut u8;
-    std::ptr::copy_nonoverlapping(bytes.as_ptr(), p, bytes.len());
-    GlobalUnlock(g);
     if !open(bar) {
-        GlobalFree(g);
+        blocks.iter().for_each(|&(_, g)| { GlobalFree(g); });
         return false;
     }
     EmptyClipboard();
-    let ok = !SetClipboardData(fmt, g as _).is_null(); // the clipboard owns the memory from here on
-    CloseClipboard();
-    if !ok {
-        GlobalFree(g);
+    let mut ok = true;
+    for (fmt, g) in blocks {
+        if SetClipboardData(fmt, g as _).is_null() {
+            GlobalFree(g); // the clipboard owns the memory only once it took it
+            ok = false;
+        }
     }
+    CloseClipboard();
     ok
 }
 
@@ -192,6 +218,11 @@ pub(super) unsafe fn set_entry(bar: HWND, entry: &Entry) -> bool {
     match &entry.content {
         Content::Text(s) => set_text(bar, s),
         Content::Image { dib, .. } => dib.unpack().is_some_and(|b| set_bytes(bar, CF_DIB, &b)),
+        Content::Files(paths) => {
+            // DROPEFFECT_COPY: pasting the card copies the files, never moves them
+            let effect = 1u32.to_le_bytes();
+            set_many(bar, &[(CF_HDROP, &super::files::build_dropfiles(paths)), (format("Preferred DropEffect"), &effect)])
+        }
     }
 }
 

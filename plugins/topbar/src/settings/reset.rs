@@ -3,7 +3,7 @@
 use super::*;
 
 pub(super) unsafe fn reset_section(h: HWND, s: usize) {
-    use i18n::style::{self as st, Style};
+    use i18n::style as st;
     if bar_settings_locked() && s != 7 {
         RESET_ARMED.set(false);
         InvalidateRect(h, null(), 0);
@@ -14,7 +14,7 @@ pub(super) unsafe fn reset_section(h: HWND, s: usize) {
     }
     match s {
         0 => {
-            st::Theme { name: String::new(), style: Style::Normal, colors: [u32::MAX; 7], opacity: 100 }.apply();
+            st::Theme { name: String::new(), style: st::DEFAULT_STYLE, colors: [u32::MAX; 7], opacity: 100 }.apply();
             off!(Opt::PreviewGlass, Opt::DimIdle, Opt::DimStrength, Opt::DimDelay, Opt::FlatBar);
             relook(false);
             second::invalidate();
@@ -41,7 +41,7 @@ pub(super) unsafe fn reset_section(h: HWND, s: usize) {
             st::set_align_left(!i18n::win11());
             st::set_start_left(false);
             st::set_tray_all(true); // the default: every tray icon on the bar, none folded
-            off!(Opt::StartProgram, Opt::StartFirst, Opt::NeverCombine, Opt::NoSearch, Opt::SearchPill, Opt::NoTaskView, Opt::NoStore, Opt::StartGrid, Opt::StartAll, Opt::NoDiscordCount, Opt::Keyboard, Opt::NoLang, Opt::NoNet, Opt::NoSound, Opt::NoGear, Opt::NoStartPins, Opt::RecycleBin, Opt::PowerOrder, Opt::CpuWidget, Opt::MemWidget, Opt::GpuWidget, Opt::NetWidget, Opt::DiskWidget, Opt::WeatherWidget, Opt::TodoWidget, Opt::DayWidget, Opt::CountdownWidget, Opt::AiWidget, Opt::GithubWidget, Opt::ScreenWidget, Opt::WallpaperWidget, Opt::CompactStats, Opt::NoStartSearch, Opt::StartRecent, Opt::HideStartPower, Opt::ShowTrayDupes, Opt::BreakRemind, Opt::WallpaperRotate, Opt::MinThumbs, Opt::SearchChips, Opt::NoDevBat);
+            off!(Opt::StartProgram, Opt::StartFirst, Opt::NeverCombine, Opt::NoSearch, Opt::SearchPill, Opt::NoTaskView, Opt::NoStore, Opt::StartGrid, Opt::StartAll, Opt::NoDiscordCount, Opt::Keyboard, Opt::NoLang, Opt::NoNet, Opt::NoSound, Opt::NoGear, Opt::NoStartPins, Opt::RecycleBin, Opt::PowerOrder, Opt::CpuWidget, Opt::MemWidget, Opt::GpuWidget, Opt::NetWidget, Opt::DiskWidget, Opt::WeatherWidget, Opt::TodoWidget, Opt::DayWidget, Opt::CountdownWidget, Opt::AiWidget, Opt::GithubWidget, Opt::ScreenWidget, Opt::WallpaperWidget, Opt::NoteWidget, Opt::MusicWidget, Opt::CompactStats, Opt::NoStartSearch, Opt::StartRecent, Opt::HideStartPower, Opt::ShowTrayDupes, Opt::BreakRemind, Opt::WallpaperRotate, Opt::MinThumbs, Opt::SearchChips, Opt::NoDevBat);
             crate::set_power_shown(true);
             refresh_buttons();
             second::invalidate();
@@ -60,7 +60,8 @@ pub(super) unsafe fn reset_section(h: HWND, s: usize) {
             relook(false);
         }
         5 => {
-            off!(Opt::Island, Opt::IslandNotch, Opt::IslandStats, Opt::IslandSpeed, Opt::IslandDelay, Opt::IslandQuiet, Opt::IslandAlertSize, Opt::IslandFullscreen, Opt::IslandAllScreens, Opt::IslandRest, Opt::IslandHomeOff, Opt::IslandCodeOff);
+            off!(Opt::Island, Opt::IslandNotch, Opt::IslandStats, Opt::IslandSpeed, Opt::IslandDelay, Opt::IslandQuiet, Opt::IslandAlertSize, Opt::IslandFullscreen, Opt::IslandAllScreens, Opt::IslandRest, Opt::IslandHomeOff, Opt::IslandCodeOff, Opt::IslandPreset, Opt::IslandCapsuleSize, Opt::IslandPanelSize, Opt::IslandScreenMode);
+            let _ = island::set_screen_choice("");
             island::update();
         }
         6 => {
@@ -103,6 +104,7 @@ pub(super) unsafe fn reset_everything() {
     preferences::reset();
     i18n::style::reset_all();
     crate::OPTS.iter().for_each(|o| crate::options::reset_opt(o.0));
+    let _ = island::set_screen_choice("");
     crate::barmon::set_chosen("");
     crate::set_power_shown(true);
     crate::set_stick(false);

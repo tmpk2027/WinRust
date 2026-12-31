@@ -17,6 +17,10 @@ pub(crate) struct GroupDef {
     pub custom: bool,
 }
 
+/// A real folder pinned as a desktop box (mapped in place, never moved).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct FolderDef { pub name: String, pub path: String }
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct GroupsCfg {
     pub enabled: bool,
@@ -24,7 +28,10 @@ pub(crate) struct GroupsCfg {
     pub custom: Vec<GroupDef>,
     pub collapsed: Vec<String>,
     pub manual: HashMap<String, String>, // icon name (lower) -> group name
-    pub pos: HashMap<String, (i32, i32)>, // group name -> dragged box position (grid col, row)
+    pub pos: HashMap<String, (i32, i32)>, // box key -> dragged box position (grid col, row)
+    pub folders: Vec<FolderDef>, // mapped real-folder boxes
+    pub merges: Vec<Vec<String>>, // tab-merged boxes: member keys per unit
+    pub active_tab: HashMap<String, String>, // unit key -> active member key
 }
 
 pub(crate) fn groups_file() -> PathBuf { icons_marker().with_file_name("desktop-groups.txt") }
@@ -67,6 +74,18 @@ pub(crate) fn load_cfg() -> GroupsCfg {
             (Some("manual"), Some(v)) => {
                 if let Some((n, g)) = v.rsplit_once('|') { cfg.manual.insert(n.trim().to_lowercase(), g.trim().into()); }
             }
+            (Some("folder"), Some(v)) => {
+                if let Some((n, path)) = v.split_once('|') {
+                    if !path.trim().is_empty() { cfg.folders.push(FolderDef { name: n.trim().into(), path: path.trim().into() }); }
+                }
+            }
+            (Some("merge"), Some(v)) => {
+                let keys: Vec<String> = v.split('|').map(|k| k.trim().to_string()).filter(|k| !k.is_empty()).collect();
+                if keys.len() >= 2 { cfg.merges.push(keys); }
+            }
+            (Some("tab"), Some(v)) => {
+                if let Some((u, a)) = v.rsplit_once('|') { cfg.active_tab.insert(u.trim().into(), a.trim().into()); }
+            }
             (Some("pos"), Some(v)) => {
                 let f: Vec<&str> = v.rsplitn(3, '|').collect();
                 if f.len() == 3 {
@@ -89,6 +108,9 @@ pub(crate) fn save_cfg(cfg: &GroupsCfg) {
     for c in &cfg.collapsed { out += &format!("collapsed\t{c}\n"); }
     for (n, g) in &cfg.manual { out += &format!("manual\t{n}|{g}\n"); }
     for (n, (c, r)) in &cfg.pos { out += &format!("pos\t{n}|{c}|{r}\n"); }
+    for f in &cfg.folders { out += &format!("folder\t{}|{}\n", f.name, f.path); }
+    for keys in &cfg.merges { out += &format!("merge\t{}\n", keys.join("|")); }
+    for (u, a) in &cfg.active_tab { out += &format!("tab\t{u}|{a}\n"); }
     if let Some(parent) = groups_file().parent() { let _ = fs::create_dir_all(parent); }
     let _ = winrust_common::style::write_atomic_bytes(&groups_file(), out.as_bytes());
 }
@@ -214,6 +236,7 @@ pub(crate) unsafe fn menu_append(view: HMENU) {
         }
         unsafe { crate::menu::item(view, 89, "\u{E710}", t!("Своя группа (правила)…", "Custom group (rules)…", zh: "自己建组（编辑规则）…", tw: "自建群組（編輯規則）…"), false); }
     }
+    unsafe { super::boxmenu::append(view, &cfg) };
 }
 
 pub(crate) fn menu_pick(h: HWND, id: i32) {
@@ -221,7 +244,11 @@ pub(crate) fn menu_pick(h: HWND, id: i32) {
         88 => { set_groups_enabled(!groups_enabled()); desk::relayout(ST.with_borrow(|st| st.list)); }
         321 | 322 => {
             let mut cfg = load_cfg();
-            cfg.collapsed = if id == 321 { all_defs(&cfg).iter().map(|d| d.name.clone()).collect() } else { Vec::new() };
+            cfg.collapsed = if id == 321 {
+                let mut c: Vec<String> = all_defs(&cfg).iter().map(|d| d.name.clone()).collect();
+                c.extend(cfg.folders.iter().map(|f| super::folderbox::folder_key(&f.path)));
+                c
+            } else { Vec::new() };
             save_cfg(&cfg);
             desk::relayout(ST.with_borrow(|st| st.list));
         }
@@ -238,6 +265,7 @@ pub(crate) fn menu_pick(h: HWND, id: i32) {
             }
             let _ = std::process::Command::new(winrust_common::launch::system_program("notepad.exe")).arg(groups_file()).spawn();
         }
+        340..=899 => super::boxmenu::pick(h, id),
         _ => {
             let mut cfg = load_cfg();
             if let Some(d) = all_defs(&cfg).get((id - 300) as usize) {

@@ -8,6 +8,8 @@ pub(crate) struct Event {
     pub project: String,
     pub tool: String,
     pub input: Value,
+    /// `notification_type` of a Notification event ("idle_prompt", "permission_prompt", ...), else empty.
+    pub kind: String,
 }
 
 pub(crate) fn parse(json: &str) -> Option<Event> {
@@ -19,7 +21,7 @@ pub(crate) fn parse(json: &str) -> Option<Event> {
     }
     let cwd = s("cwd");
     let project = cwd.trim_end_matches(['\\', '/']).rsplit(['\\', '/']).next().unwrap_or("").to_string();
-    Some(Event { name, session: s("session_id"), project, tool: s("tool_name"), input: v.get("tool_input").cloned().unwrap_or(Value::Null) })
+    Some(Event { name, session: s("session_id"), project, tool: s("tool_name"), input: v.get("tool_input").cloned().unwrap_or(Value::Null), kind: s("notification_type") })
 }
 
 /// Questions and plans need more than yes or no: they stay in the terminal.

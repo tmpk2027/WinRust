@@ -204,8 +204,8 @@ unsafe fn paint_preview(h: HWND) {
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
     let outline = cr(mixc(pal().bg, pal().text, if style().light() { 0.31 } else { 0.37 }));
     round_rect(g, 0., 0., w as f32, hgt as f32, RADIUS as f32 * scale, outline);
-    if style() == winrust_common::style::Style::Glow {
-        winrust_common::style::backdrop(mem, RECT { left: 1, top: 1, right: w - 1, bottom: hgt - 1 }, scale);
+    if style().smooth_family() {
+        winrust_common::style::backdrop_rounded(mem, RECT { left: 1, top: 1, right: w - 1, bottom: hgt - 1 }, scale, (RADIUS as f32 * scale * 2.0) as i32);
     } else {
         round_rect(g, 1., 1., (w - 2) as f32, (hgt - 2) as f32, (RADIUS as f32 * scale - 1.).max(1.), c_bg());
     }

@@ -228,10 +228,8 @@ pub(crate) fn open_root() {
     if let Some(root) = organizer_root() {
         let _ = fs::create_dir_all(&root);
         // Our own file manager, not explorer.exe: the native window only flashed open before being handed over.
-        let own = std::env::current_exe().ok().filter(|e| std::process::Command::new(e).arg(&root).spawn().is_ok());
-        if own.is_none() {
-            let _ = std::process::Command::new(winrust_common::launch::system_program("explorer.exe")).arg(&root).spawn();
-        }
+        // No native-Explorer fallback: that window popping up is the bug, not a fallback.
+        if let Ok(e) = std::env::current_exe() { let _ = std::process::Command::new(e).arg(&root).spawn(); }
     }
 }
 

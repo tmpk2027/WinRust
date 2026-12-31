@@ -95,9 +95,17 @@ pub(crate) unsafe fn draw(dc: HDC, w: i32, hgt: i32, v: &View) {
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
     let outline = cr(mixc(pal().bg, pal().text, if style().light() { 0.31 } else { 0.37 }));
     round_rect(g, 0., 0., w as f32, hgt as f32, RADIUS as f32 * s, outline);
-    if style() == winrust_common::style::Style::Glow {
-        // deep black with the coloured flowing gradient, like every other WinRust surface
-        winrust_common::style::backdrop(dc, RECT { left: 1, top: 1, right: w - 1, bottom: hgt - 1 }, s);
+    if style().smooth_family() {
+        // Smooth glass / Glow deep black with the coloured flowing gradient, like every surface;
+        // the search field is its own glass capsule and every result row sits on a faint one
+        // (multi-capsule layout, painted inside the rects clicks already use)
+        winrust_common::style::backdrop_rounded(dc, RECT { left: 1, top: 1, right: w - 1, bottom: hgt - 1 }, s, (RADIUS as f32 * s * 2.0) as i32);
+        let cap = cr(mixc(pal().bg, pal().text, 0.07));
+        round_rect(g, p(PAD) as f32, (top + p(8)) as f32, (w - 2 * p(PAD)) as f32, p(INPUT_H - 16) as f32, (INPUT_H - 16) as f32 / 2.0 * s, cap);
+        for i in 0..nrows {
+            let y = rows_top as f32 + i as f32 * row_h;
+            round_rect(g, p(PAD) as f32, y + 2.0 * s, (w - 2 * p(PAD)) as f32, row_h - 4.0 * s, 12.0 * s, cap);
+        }
     } else {
         round_rect(g, 1., 1., (w - 2) as f32, (hgt - 2) as f32, (RADIUS as f32 * s - 1.).max(1.), c_bg());
     }

@@ -26,6 +26,8 @@ fn orphans(name: &str) -> (&'static [&'static str], &'static [&'static str], &'s
         "rust-shortcuts" => (&["WinRust Shortcuts"], &[], &[]),
         "rust-explorer-app" => (&["WinRust Explorer"], &[], &[]),
         "rust-store" => (&["WinRust Store"], &[], &[]),
+        "rustrar" => (&["WinRust RustRAR"], &[], &[]),
+        "dnr" => (&["WinRust DNR"], &[], &[]),
         "debloat" => (&[], &[r"\WinRust\Update apps"], &[]),
         _ => (&[], &[], &[]),
     }
@@ -163,6 +165,8 @@ pub(crate) fn sweep_registry(names: &[&str]) -> Vec<String> {
                     del(&format!(r"{root}\WinRust\PhotoView"), None, &mut errs);
                 }
             }
+            "rustrar" => crate::install::rr_sweep(&mut |key, value| del(key, value, &mut errs)),
+            "dnr" => del(r"HKCU\Software\Classes\Directory\shell\WinRustDnr", None, &mut errs),
             _ => {}
         }
     }

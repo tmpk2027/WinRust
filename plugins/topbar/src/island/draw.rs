@@ -6,7 +6,9 @@ use super::*;
 pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: bool) {
     let zoom = if alert { alert_scale() } else { 1.0 };
     let scaled = |px: i32| (px as f32 * SCALE.get() * zoom).round() as i32;
-    let (lw, lh, alpha, phase, hot, timer_end, wheel_until) = ST.with_borrow(|s| (s.w, s.h, s.alpha, s.phase, s.hot, s.timer_end, s.wheel_until));
+    let (lw, lh, alpha, phase, hot, timer_end, wheel_until, split, hover) = ST.with_borrow(|s| (s.w, s.h, s.alpha, s.phase, s.hot, s.timer_end, s.wheel_until, s.split, s.hover));
+    // the Smooth capsules for this frame: mask, glass and contents all read the same plan
+    let caps = capsule_plan(timer_end != 0, m.is_some_and(|m| m.playing), covered());
     let hud = ST.with_borrow(|s| s.hud.as_ref().map(|h| (h.glyph, h.text.clone(), h.level, matches!(h.action, Some(HudAction::Note(_))), s.note_queue.len() + 1)));
     let (w, h) = (sc(lw.round() as i32).max(2), sc(lh.round() as i32).max(2));
     let gap = top_y() - crate::barmon::top();
@@ -25,24 +27,23 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
     let old = SelectObject(dc, bmp);
     let px = std::slice::from_raw_parts_mut(bits as *mut u32, (w * h) as usize);
 
-    // 1. the mask: the pill (or the notch, its top corners square under the screen edge) in white, anti-aliased
+    // 1. the mask in white, anti-aliased: the separate Smooth capsules while compact (the gaps
+    // stay black, so clicks there fall through), merging into the one pill/panel as split -> 0
     px.fill(0);
-    let radius = (h as f32).min(scaled(if notch() { 40 } else { 52 }) as f32); // corner diameter: a capsule while small, soft corners when open
-    pill_mask(dc, w, h, radius, notch());
+    let radius = (h as f32).min(scaled(if notch() { 44 } else { 56 }) as f32); // corner diameter: a capsule while small, soft corners when open
+    mask_shapes(dc, &caps, split, lw, lh, w, h, radius);
     let mask: Vec<u8> = px.iter().map(|p| (p >> 8 & 0xFF) as u8).collect(); // green channel = coverage
 
-    // 2. the content: black in the macOS style (the island is, whatever the dock's glass), else the bar's colours
-    let p = pal();
-    let (bg, line, white, dim, accent) = if crate::mac() { (rgb(6, 6, 8), rgb(46, 46, 50), rgb(255, 255, 255), rgb(152, 152, 160), p.accent) } else { (p.bg, p.line, p.text, p.dim, p.accent) };
+    // 2. the content: the island is Smooth in every style — dark glass capsules, near-white
+    // text, the teal-violet accent and the flowing rim, whatever the bar around it wears
+    let (bg, line, white, dim, accent) = (rgb(16, 18, 26), rgb(72, 78, 98), rgb(246, 248, 255), rgb(160, 166, 188), rgb(94, 234, 212));
     // the line at rest is a neutral grey, seen on a light and on a dark screen alike; it turns into the pill as it grows
     let grown = ((lh - NUB.1) / (COMPACT.1 - NUB.1)).clamp(0.0, 1.0);
     let (bg, line) = (mix(mix(bg, white, 0.5), bg, grown), mix(mix(bg, white, 0.5), line, grown));
     let wash = |k: f32| mix(bg, white, k);
     let dib = |c: u32| (c & 255) << 16 | (c & 0xFF00) | (c >> 16 & 255); // COLORREF -> DIB pixel
     px.fill(dib(line));
-    let inset = sc(1).max(1) as f32;
-    let (iy, ih) = if notch() { (0.0, h as f32 - inset) } else { (inset, h as f32 - 2.0 * inset) };
-    gp_rounded(dc, inset, iy, w as f32 - 2.0 * inset, ih, (radius - 2.0 * inset).max(1.0), notch(), 0xFF00_0000 | dib(bg));
+    glass_shapes(dc, &caps, split, lw, lh, w, h, radius, 0xFF00_0000 | dib(bg), wash(0.14));
     SetBkMode(dc, TRANSPARENT as i32);
     winrust_common::dwrite::begin_text_frame(dc, w, h); // one pass for all the labels: an open frame draws a dozen
     let fonts = island_fonts(zoom);
@@ -52,7 +53,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
     let timer = timer_end != 0;
     let left_ms = timer_end.saturating_sub(now()) as i64 + 999;
     let asking = agent::lock().card.is_some();
-    let status = agent::status(now());
+    let bubble = agent::bubble(now());
     if asking && lh > COMPACT.1 + 8.0 {
         card::draw(dc, w, h, top_pad, hot, fonts.semi, fonts.small, card::Colors { bg, white, dim, accent });
     } else if !alert && !asking && lh > (COMPACT.1 + EXPANDED_IDLE.1) / 2.0 {
@@ -72,11 +73,14 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             Some(Btn::Timer) => Some(t!("Таймер: 5 мин", "Timer: 5 min", tw: "計時器：5 分鐘", zh: "计时 5 分钟", es: "Temporizador: 5 min", uk: "Таймер: 5 хв", fr: "Minuteur : 5 min", de: "Timer: 5 Min.", tr: "Zamanlayıcı: 5 dk").to_string()),
             _ => None,
         } };
+        // the header sits on its own glass card inside the panel (Smooth islands within islands)
+        round_fill(dc, RECT { left: sc(8), top: y(6), right: w - sc(8), bottom: y(54) }, wash(0.06), sc(36) as f32);
         match m {
             Some(m) => {
                 // top row: a tile in the accent's tint, title over artist, the equalizer while it plays
                 let art = RECT { left: sc(14), top: y(12), right: sc(50), bottom: y(48) };
                 round_fill(dc, art, mix(bg, accent, 0.28), sc(18) as f32);
+                round_fill(dc, RECT { left: art.left + sc(3), top: art.top + sc(2), right: art.right - sc(3), bottom: art.top + sc(5) }, wash(0.20), sc(3) as f32);
                 SelectObject(dc, fonts.art);
                 text(dc, G_NOTE, art, accent, DT_CENTER);
                 let right = w - sc(if m.playing { 44 } else { 16 });
@@ -84,7 +88,15 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
                 let title = if m.title.is_empty() { t!("Без названия", "Untitled", ja: "タイトルなし", pt: "Sem título", zh: "无标题", es: "Sin título", de: "Ohne Titel", fr: "Sans titre", tr: "Başlıksız", tw: "未命名", uk: "Без назви") } else { &m.title };
                 text(dc, title, RECT { left: sc(60), top: y(12), right, bottom: y(31) }, white, DT_LEFT);
                 SelectObject(dc, fonts.small);
-                text(dc, label.as_deref().unwrap_or(&m.artist), RECT { left: sc(60), top: y(31), right, bottom: y(47) }, dim, DT_LEFT);
+                match (&label, &bubble) {
+                    (Some(l), _) => text(dc, l, RECT { left: sc(60), top: y(31), right, bottom: y(47) }, dim, DT_LEFT),
+                    // resting here explains the agent and the line jumps to its terminal (card::button_at)
+                    (None, Some(b)) => {
+                        card::mark(dc, sc(66), y(39), b, phase, accent, bg);
+                        text(dc, &card::explain(b, now()), RECT { left: sc(76), top: y(31), right, bottom: y(47) }, if hot == Some(Btn::Term) { white } else { dim }, DT_LEFT);
+                    }
+                    (None, None) => text(dc, &m.artist, RECT { left: sc(60), top: y(31), right, bottom: y(47) }, dim, DT_LEFT),
+                }
                 if m.playing {
                     equalizer(dc, w - sc(36), y(30), phase, accent);
                 }
@@ -99,6 +111,19 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
                 SelectObject(dc, fonts.small);
                 match label {
                     Some(l) => text(dc, &l, RECT { left: sc(17), top: cy - sc(10), right: w - sc(16), bottom: cy + sc(10) }, dim, DT_LEFT),
+                    None if bubble.is_some() => {
+                        // the agent line instead of the date: it explains itself and jumps to the terminal
+                        let b = bubble.as_ref().unwrap();
+                        let (pct, ac) = BAT.get();
+                        if hot == Some(Btn::Term) && has_controls(h) {
+                            round_fill(dc, RECT { left: sc(9), top: h - sc(31), right: (w - sc(104)).max(sc(60)), bottom: h - sc(7) }, wash(0.16), sc(24) as f32);
+                        }
+                        card::mark(dc, sc(21), cy, b, phase, accent, bg);
+                        text(dc, &card::explain(b, now()), RECT { left: sc(31), top: cy - sc(10), right: w - sc(if pct >= 0 { 92 } else { 16 }), bottom: cy + sc(10) }, if hot == Some(Btn::Term) { white } else { dim }, DT_LEFT);
+                        if pct >= 0 {
+                            battery(dc, RECT { left: w - sc(100), top: cy - sc(10), right: w - sc(16), bottom: cy + sc(10) }, pct, ac, if ac { card::GREEN } else if pct <= 15 { card::RED } else { dim }, dim, &fonts);
+                        }
+                    }
                     None => {
                         let (pct, ac) = BAT.get();
                         let line2 = match next_reminder() {
@@ -162,7 +187,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
                         let bar = RECT { left: r.left, top: cy - th / 2, right: r.right, bottom: cy - th / 2 + th };
                         round_fill(dc, bar, wash(0.18), th as f32);
                         let x = r.left + ((r.right - r.left) as i64 * pos_now(m) / m.len) as i32;
-                        round_fill(dc, RECT { right: x.max(r.left + th), ..bar }, if is_hot { accent } else { wash(0.85) }, th as f32);
+                        round_fill(dc, RECT { right: x.max(r.left + th), ..bar }, if is_hot { accent } else { winrust_common::style::flow_colour(winrust_common::style::flow_phase()) }, th as f32);
                     }
                     Btn::Play => {
                         round_fill(dc, *r, if is_hot { mix(accent, white, 0.15) } else { accent }, d);
@@ -193,15 +218,16 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
         }
     } else if h > scaled(16) {
         if let Some((glyph, line1, level, is_note, note_total)) = hud {
-            // a change: its icon, then a level or a line of text
+            // a change: its icon on a tinted circle, then a level or a line of text
+            round_fill(dc, RECT { left: scaled(6), top: mid - scaled(11), right: scaled(28), bottom: mid + scaled(11) }, mix(bg, accent, 0.32), scaled(22) as f32);
             SelectObject(dc, fonts.glyph);
-            text(dc, glyph, RECT { left: scaled(9), top: top_pad, right: scaled(33), bottom: h }, white, DT_CENTER);
+            text(dc, glyph, RECT { left: scaled(6), top: top_pad, right: scaled(28), bottom: h }, white, DT_CENTER);
             if level >= 0 {
                 let (x0, x1, th) = (scaled(38), w - scaled(48), scaled(4).max(2));
                 let bar = RECT { left: x0, top: mid - th / 2, right: x1, bottom: mid - th / 2 + th };
                 round_fill(dc, bar, wash(0.2), th as f32);
                 if level > 0 {
-                    round_fill(dc, RECT { right: (x0 + (x1 - x0) * level.min(100) / 100).max(x0 + th), ..bar }, white, th as f32);
+                    round_fill(dc, RECT { right: (x0 + (x1 - x0) * level.min(100) / 100).max(x0 + th), ..bar }, winrust_common::style::flow_colour(winrust_common::style::flow_phase()), th as f32);
                 }
                 SelectObject(dc, fonts.small);
                 text(dc, &format!("{level}%"), RECT { left: w - scaled(46), top: top_pad, right: w - scaled(12), bottom: h }, dim, DT_RIGHT);
@@ -217,54 +243,30 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
                     text(dc, &badge, pill, on_accent(), DT_CENTER);
                 }
                 if is_note {
-                    // one click clears every notification
+                    // the clear action on its own segment, like a capsule within the banner
+                    round_fill(dc, RECT { left: w - scaled(44), top: mid - scaled(11), right: w - scaled(6), bottom: mid + scaled(11) }, wash(0.12), scaled(22) as f32);
                     SelectObject(dc, fonts.glyph);
                     text(dc, "\u{E711}", RECT { left: w - scaled(42), top: top_pad, right: w - scaled(8), bottom: h }, dim, DT_CENTER);
                 }
             }
-        } else if timer {
-            SelectObject(dc, fonts.glyph);
-            text(dc, G_TIMER, RECT { left: sc(8), top: top_pad, right: sc(32), bottom: h }, accent, DT_CENTER);
-            SelectObject(dc, fonts.semi);
-            text(dc, &mmss(left_ms), RECT { left: sc(30), top: top_pad, right: w - sc(10), bottom: h }, white, DT_CENTER);
-        } else if home_on() && (home::privacy().0 || home::privacy().1) {
-            let (mic, cam) = home::privacy();
-            round_fill(dc, RECT { left: sc(12), top: mid - sc(4), right: sc(20), bottom: mid + sc(4) }, rgb(255, 149, 0), sc(8) as f32);
+        } else if let Some(b) = bubble.filter(|_| lw > (COMPACT.0 + COMPACT_AGENT.0) / 2.0 && split < 0.5) {
+            // the agent bubble keeps its own single pill (it replaces the capsules, tick.rs)
+            if b.long_wait(now()) {
+                let pulse = if winrust_common::motion::enabled() { 0.55 + 0.35 * ((now() as f32 / 300.0).sin() * 0.5 + 0.5) } else { 0.9 };
+                round_fill(dc, RECT { left: 0, top: 0, right: w, bottom: h }, mix(bg, card::AMBER, pulse), h as f32);
+                round_fill(dc, RECT { left: sc(2), top: sc(2), right: w - sc(2), bottom: h - sc(2) }, bg, (h - sc(4)) as f32);
+            }
+            card::mark(dc, sc(16), mid, &b, phase, accent, bg);
             SelectObject(dc, fonts.small);
-            let word = match (mic, cam) {
-                (true, true) => t!("Микрофон и камера", "Mic & camera", tw: "麥克風・攝影機使用中", zh: "麦克风・摄像头使用中", es: "Micrófono y cámara", uk: "Мікрофон і камера"),
-                (true, false) => t!("Микрофон", "Microphone", tw: "麥克風使用中", zh: "麦克风使用中", es: "Micrófono", uk: "Мікрофон"),
-                _ => t!("Камера", "Camera", tw: "攝影機使用中", zh: "摄像头使用中", es: "Cámara", uk: "Камера"),
-            };
-            text(dc, word, RECT { left: sc(26), top: top_pad, right: w - sc(10), bottom: h }, white, DT_LEFT);
-        } else if let Some(line) = status.filter(|_| lw > (COMPACT.0 + COMPACT_AGENT.0) / 2.0) {
-            round_fill(dc, RECT { left: sc(12), top: mid - sc(4), right: sc(20), bottom: mid + sc(4) }, accent, sc(8) as f32);
-            SelectObject(dc, fonts.small);
-            text(dc, &line, RECT { left: sc(28), top: top_pad, right: w - sc(12), bottom: h }, white, DT_LEFT);
-        } else if let Some(m) = m.filter(|m| m.playing) {
-            // the clock pill with music: the equalizer on the left, the title on the right
-            equalizer(dc, sc(12), mid, phase, accent);
-            SelectObject(dc, fonts.small);
-            text(dc, &m.title, RECT { left: sc(38), top: top_pad, right: w - sc(12), bottom: h }, white, DT_LEFT);
-        } else if stats() && lw > (COMPACT.0 + COMPACT_STATS.0) / 2.0 {
-            // the clock, then the processor, the memory, the graphics card and the network
-            SelectObject(dc, fonts.semi);
-            text(dc, &time, RECT { left: sc(14), top: top_pad, right: sc(70), bottom: h }, white, DT_LEFT);
-            SelectObject(dc, fonts.small);
-            text(dc, &crate::widgets::island_stats(), RECT { left: sc(70), top: top_pad, right: w - sc(14), bottom: h }, dim, DT_RIGHT);
-        } else if let Some(badge) = pure::badge_text(home::unread()).filter(|_| lw > 110.0) {
-            // unread notifications: a bell badge beside the clock, accent pill with readable text
-            SelectObject(dc, fonts.semi);
-            text(dc, &time, RECT { left: sc(6), top: top_pad, right: w - sc(46), bottom: h }, white, DT_CENTER);
-            let pill = RECT { left: w - sc(44), top: mid - sc(9), right: w - sc(8), bottom: mid + sc(9) };
-            round_fill(dc, pill, accent, sc(18) as f32);
-            SelectObject(dc, fonts.glyph);
-            text(dc, G_BELL, RECT { left: pill.left + sc(2), top: top_pad, right: pill.left + sc(20), bottom: h }, on_accent(), DT_CENTER);
-            SelectObject(dc, fonts.small);
-            text(dc, &badge, RECT { left: pill.left + sc(18), top: top_pad, right: pill.right - sc(2), bottom: h }, on_accent(), DT_CENTER);
+            // resting on a needs-me pill explains it (and the whole pill jumps to the terminal)
+            let line = if hover && b.phase.needs_me() { card::explain(&b, now()) } else { card::bubble_line(&b, now()) };
+            text(dc, &line, RECT { left: sc(28), top: top_pad, right: w - sc(12), bottom: h }, if b.long_wait(now()) { card::AMBER } else { white }, DT_LEFT);
         } else {
-            SelectObject(dc, fonts.semi);
-            text(dc, &time, RECT { left: 0, top: top_pad, right: w, bottom: h }, white, DT_CENTER);
+            // the Smooth capsules: clock/timer, music, status and quick buttons, each on its own
+            compact::draw(dc, &fonts, &compact::Ctx {
+                caps: &caps, lw, lh, split, top_pad, time: &time, timer, left_ms,
+                media: m, phase, hot, bg, white, dim, accent,
+            });
         }
     }
 
@@ -272,7 +274,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
 
     // 3. coverage -> premultiplied alpha; GDI left alpha 0 everywhere, so it is set from the mask alone
     // the bar's transparency too; not in the macOS style, whose island is solid whatever the dock is made of
-    let see = if crate::mac() { 100 } else { i18n::style::bar_opacity().max(40) }; // a see-through bar must not make the island vanish
+    let see = i18n::style::bar_opacity().max(55); // Smooth glass: translucent, never so see-through the text drowns
     let a_all = (alpha.clamp(0.0, 1.0) * 255.0 * see as f32 / 100.0) as u32;
     for (p, &c) in px.iter_mut().zip(mask.iter()) {
         let a = c as u32 * a_all / 255;

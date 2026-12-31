@@ -4,6 +4,7 @@ use super::*;
 use super::clipboard::*;
 use super::draw::paint;
 use super::layout::*;
+use super::keys::on_key;
 use super::panel::*;
 use super::persist;
 use super::store::*;
@@ -17,10 +18,11 @@ unsafe fn current_hit(x: i32, y: i32) -> Option<Hit> {
 }
 
 /// History <-> trash view, back to the top of the other list.
-unsafe fn toggle_trash(hw: HWND) {
+pub(super) unsafe fn toggle_trash(hw: HWND) {
     PANEL.with_borrow_mut(|p| {
         if let Some(st) = p.as_mut() {
             st.trash_view = !st.trash_view;
+            st.query.clear(); // search is a history-view thing; trash indices stay direct
             st.scroll = 0;
             st.sel = 0;
             st.hover = None;
@@ -30,7 +32,7 @@ unsafe fn toggle_trash(hw: HWND) {
 }
 
 /// Remove / clear in the history (into the trash), or purge / empty in the trash view.
-unsafe fn delete_at(hw: HWND, idx: usize) {
+pub(super) unsafe fn delete_at(hw: HWND, idx: usize) {
     if super::trash::showing() {
         super::trash::purge(idx);
         resize_and_repaint(hw);
@@ -41,78 +43,12 @@ unsafe fn delete_at(hw: HWND, idx: usize) {
 }
 
 /// A pin, remove, or clear, saved to the pins file and repainted. (Protection is not saved.)
-unsafe fn mutate(hw: HWND, f: impl FnOnce(&mut Vec<Entry>)) {
+pub(super) unsafe fn mutate(hw: HWND, f: impl FnOnce(&mut Vec<Entry>)) {
     HIST.with_borrow_mut(|v| {
         f(v);
         persist::save(v);
     });
     resize_and_repaint(hw);
-}
-
-unsafe fn on_key(hw: HWND, vk: u16) {
-    let trash_view = super::trash::showing();
-    let len = super::trash::with_list(|v| v.len());
-    // Ctrl+1..9 (forwarded with CTRL_KEY set) pastes that card at once; past the end, nothing happens.
-    if vk & CTRL_KEY != 0 {
-        let key = vk & !CTRL_KEY;
-        let sel = PANEL.with_borrow(|p| p.as_ref().map_or(0, |st| st.sel));
-        if trash_view {
-            return;
-        }
-        match key {
-            VK_1..=VK_9 if ((key - VK_1) as usize) < len => paste_index((key - VK_1) as usize),
-            VK_RETURN if len > 0 => copy_index(sel), // Ctrl+Enter: copy only, no paste
-            VK_P if len > 0 => { let idx = super::trash::real_index(sel); mutate(hw, |v| toggle_pin(v, idx)); } // Ctrl+P: keep / unkeep
-            VK_TAB => { // Ctrl+Tab: all -> pictures -> texts -> files -> all
-                PANEL.with_borrow_mut(|p| if let Some(st) = p.as_mut() { st.filter = (st.filter + 1) % 4; st.sel = 0; st.scroll = 0; st.hover = None; });
-                resize_and_repaint(hw);
-            }
-            _ => {}
-        }
-        return;
-    }
-    match vk {
-        VK_ESCAPE if trash_view => toggle_trash(hw), // first Esc leaves the trash, the next closes
-        VK_ESCAPE => close_panel(),
-        VK_UP if len > 0 => {
-            let next = PANEL.with_borrow_mut(|p| {
-                let st = p.as_mut()?;
-                st.sel = st.sel.saturating_sub(1);
-                Some(st.sel)
-            });
-            if let Some(s) = next {
-                ensure_visible(s);
-                InvalidateRect(hw, null(), 0);
-            }
-        }
-        VK_DOWN if len > 0 => {
-            let next = PANEL.with_borrow_mut(|p| {
-                let st = p.as_mut()?;
-                st.sel = (st.sel + 1).min(len - 1);
-                Some(st.sel)
-            });
-            if let Some(s) = next {
-                ensure_visible(s);
-                InvalidateRect(hw, null(), 0);
-            }
-        }
-        VK_RETURN if len > 0 => {
-            if let Some(s) = PANEL.with_borrow(|p| p.as_ref().map(|st| st.sel)) {
-                if trash_view {
-                    super::trash::restore(s);
-                    resize_and_repaint(hw);
-                } else {
-                    paste_index(s);
-                }
-            }
-        }
-        VK_DELETE if len > 0 => {
-            if let Some(s) = PANEL.with_borrow(|p| p.as_ref().map(|st| st.sel)) {
-                delete_at(hw, s);
-            }
-        }
-        _ => {}
-    }
 }
 
 pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -144,7 +80,7 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
             0
         }
         KEY => {
-            on_key(hw, wp as u16);
+            on_key(hw, wp as u16, (lp & 0xffff) as u16, (lp >> 16) & 1 != 0);
             0
         }
         WM_MOUSEMOVE => {
@@ -282,7 +218,7 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
             }
         }
         WM_KEYDOWN => {
-            on_key(hw, wp as u16);
+            on_key(hw, wp as u16, ((lp >> 16) & 0xff) as u16, GetAsyncKeyState(VK_SHIFT as i32) < 0);
             0
         }
         WM_DESTROY => {

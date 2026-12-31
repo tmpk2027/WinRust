@@ -3,25 +3,18 @@
 
 use super::*;
 
-/// A WeChat/QQ click that only reached the app says so, instead of pretending the
-/// conversation was found. Returns whether the notification was opened at all.
-fn opened_note(s: &mut State, n: &crate::notif::Note, opened: crate::notif::Opened) -> bool {
-    use crate::notif::Opened;
-    match opened {
-        Opened::Located => true,
-        Opened::App if crate::notif::chat_app(n) => {
-            s.flash_prio(G_BELL, t!("Открыто приложение, диалог не найден", "App opened; conversation not located", tw: "已開啟應用，未能定位到會話", zh: "已打开应用，未能定位到会话", es: "App abierta; conversación no localizada", uk: "Програму відкрито, діалог не знайдено").to_string(), -1, 2500, Prio::Note);
-            true
-        }
-        Opened::App => true,
-        Opened::Failed => false,
-    }
+/// The wheel and middle click are the volume over the open island and over the compact
+/// capsules at rest (before the dwell opens it); a card or an actionable push keeps them.
+fn wheel_ok() -> bool {
+    agent::lock().card.is_none()
+        && ST.with_borrow(|s| (s.hover || s.pinned || (s.split > 0.5 && s.alpha > 0.0 && s.h < 40.0)) && s.hud.as_ref().is_none_or(|hud| hud.action.is_none()))
 }
 
 /// Handles the message when it is one of ours; None lets the window procedure carry on.
 pub(super) unsafe fn handle(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
     Some(match msg {
         WM_MOUSEMOVE if drag::active() => { drag::moved(); 0 }
+        WM_MOUSEMOVE if drag::note_active() => 0, // a pressed push: the release tells click from swipe
         WM_LBUTTONDBLCLK => { drag::centre(); 0 }
         WM_MOUSEMOVE => {
             let (x, y) = ((lp & 0xFFFF) as i16 as i32, (lp >> 16 & 0xFFFF) as i16 as i32);
@@ -40,6 +33,18 @@ pub(super) unsafe fn handle(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option
             0
         }
         WM_LBUTTONUP if drag::active() => { drag::released(h); 0 }
+        WM_LBUTTONUP if drag::note_active() => {
+            let (x, y) = ((lp & 0xFFFF) as i16 as i32, (lp >> 16 & 0xFFFF) as i16 as i32);
+            ReleaseCapture();
+            match drag::note_release(x, y) {
+                Some(drag::NoteAct::Open(n)) => drag::push_click(&n, false),
+                Some(drag::NoteAct::Clear) => drag::push_click(&crate::notif::Note { id: 0, aumid: String::new(), app: String::new(), text: String::new(), sender: String::new() }, true),
+                Some(drag::NoteAct::Swipe(n)) => drag::swipe_away(&n),
+                None => {}
+            }
+            SetTimer(HWND_ISL.load(Relaxed) as HWND, TIMER, FRAME_MS, None);
+            0
+        }
         WM_LBUTTONUP => {
             // released without dragging: a screenshot click annotates it in the editor
             let shot = ST.with_borrow_mut(|s| {
@@ -57,8 +62,8 @@ pub(super) unsafe fn handle(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option
             0
         }
         WM_MOUSEWHEEL => {
-            // the wheel over the open island is the volume, like on the bar; a card asking is left alone
-            if ST.with_borrow(|s| s.hover || s.pinned) && agent::lock().card.is_none() {
+            // the wheel over the island (open or compact capsules) is the volume, like on the bar
+            if wheel_ok() {
                 let steps = crate::bar_input::wheel_notches(i32::MAX - 1, wp);
                 if steps != 0 {
                     add_volume(2 * steps);
@@ -69,7 +74,7 @@ pub(super) unsafe fn handle(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option
             0
         }
         WM_MBUTTONDOWN => {
-            if ST.with_borrow(|s| s.hover || s.pinned) && agent::lock().card.is_none() {
+            if wheel_ok() {
                 toggle_mute();
                 ST.with_borrow_mut(|s| (s.wheel_until, s.moved, s.dirty) = (now() + 1500, now(), true));
                 SetTimer(HWND_ISL.load(Relaxed) as HWND, TIMER, FRAME_MS, None);
@@ -90,37 +95,10 @@ pub(super) unsafe fn handle(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option
                     return Some(0);
                 }
                 Some(HudAction::Note(n)) => {
-                    let clear = x >= ST.with_borrow(|s| sc(s.w as i32)) - sc(44);
-                    if clear {
-                        crate::notif::clear();
-                        ST.with_borrow_mut(|s| {
-                            s.note_queue.clear();
-                            s.flash_prio(G_BELL, t!("Все уведомления очищены", "All notifications cleared", tw: "通知已全部清除", zh: "通知已全部清除", es: "Avisos borrados", uk: "Сповіщення очищено").to_string(), -1, 1500, Prio::Note);
-                            s.dirty = true;
-                        });
-                    } else {
-                        let opened = crate::notif::open_note(&n);
-                        let ok = ST.with_borrow_mut(|s| {
-                            let ok = opened_note(s, &n, opened);
-                            if ok && s.hud.as_ref().is_some_and(|hud| matches!(hud.action, Some(HudAction::Note(_)))) {
-                                s.hud = None; // located or plain app: the push folds, the next takes its turn
-                                feed::next_note(s);
-                            }
-                            s.dirty = true;
-                            ok
-                        });
-                        if ok {
-                        if n.id != 0 {
-                            crate::notif::dismiss(n.id);
-                        }
-                        } else {
-                        ST.with_borrow_mut(|s| {
-                            s.flash_prio(G_BELL, t!("Не удалось открыть приложение, уведомление сохранено", "Could not open the app; notification kept", tw: "打不開對應應用，通知已保留", zh: "打不开对应应用，通知已保留", es: "No se pudo abrir la app; aviso guardado", uk: "Не вдалося відкрити програму; сповіщення збережено").to_string(), -1, 2500, Prio::Note);
-                            s.dirty = true;
-                        });
-                        }
-                    }
-                    SetTimer(host, TIMER, FRAME_MS, None);
+                    // press now, decide on release: a click opens, a sideways drag swipes it away
+                    let clear = x >= ST.with_borrow(|s| sc(s.w as i32)) - sc((44.0 * alert_scale()) as i32); // the drawn clear segment, at the alert zoom
+                    drag::note_begin(x, y, n, clear);
+                    SetCapture(h);
                     return Some(0);
                 }
                 Some(HudAction::Shot(path)) => {
@@ -131,6 +109,24 @@ pub(super) unsafe fn handle(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option
                     return Some(0);
                 }
                 None => {}
+            }
+            // a quick-capsule click at rest does its job and stays compact: the dwell must not
+            // then open the panel under a pointer that only came to press one button
+            let at_rest = ST.with_borrow(|s| !s.hover && !s.pinned);
+            if at_rest && ST.with_borrow(|s| s.split > 0.5) {
+                // the download capsule locates the file in its folder and stays compact
+                let (lw, lh, split, timer) = ST.with_borrow(|s| (s.w, s.h, s.split, s.timer_end != 0));
+                let caps = capsule_plan(timer, media().is_some_and(|m| m.playing), covered());
+                if let Some(r) = capsules::rect_of(&caps, capsules::Cap::Download, lw, lh, split) {
+                    if hit(&r, x, y) {
+                        if let Some(d) = home::download() {
+                            winrust_common::reveal(&d.path);
+                        }
+                        ST.with_borrow_mut(|s| (s.block, s.dirty, s.moved) = (true, true, now()));
+                        SetTimer(host, TIMER, FRAME_MS, None);
+                        return Some(0);
+                    }
+                }
             }
             match wnd::button_at(x, y) {
                 Some((_, b @ (Btn::Deny | Btn::Term | Btn::Allow))) => card::click(b),
@@ -150,7 +146,7 @@ pub(super) unsafe fn handle(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option
                         crate::notif::mark_seen(id);
                         let opened = crate::notif::open_note(&n);
                         let ok = ST.with_borrow_mut(|s| {
-                            let ok = opened_note(s, &n, opened);
+                            let ok = drag::opened_note(s, &n, opened);
                             if ok && s.hud.as_ref().is_none_or(|hud| matches!(hud.action, Some(HudAction::Note(_)))) {
                                 s.hud = None;
                             }
@@ -160,14 +156,16 @@ pub(super) unsafe fn handle(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option
                         if ok {
                             crate::notif::dismiss(id);
                         } else {
-                            ST.with_borrow_mut(|s| {
-                                s.flash_prio(G_BELL, t!("Не удалось открыть приложение, уведомление сохранено", "Could not open the app; notification kept", tw: "打不開對應應用，通知已保留", zh: "打不开对应应用，通知已保留", es: "No se pudo abrir la app; aviso guardado", uk: "Не вдалося відкрити програму; сповіщення збережено").to_string(), -1, 2500, Prio::Note);
-                                s.dirty = true;
-                            });
+                            ST.with_borrow_mut(drag::note_failed);
                         }
                     }
                 }
-                Some((_, Btn::Output)) => next_output(),
+                Some((_, Btn::Output)) => {
+                    next_output();
+                    if at_rest {
+                        ST.with_borrow_mut(|s| s.block = true);
+                    }
+                }
                 Some((_, Btn::Shot)) => {
                     // out of the picture first: the screen is copied as it is
                     ST.with_borrow_mut(|s| {
@@ -181,6 +179,9 @@ pub(super) unsafe fn handle(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option
                 Some((_, Btn::Timer)) => ST.with_borrow_mut(|s| {
                     let t = now();
                     s.timer_end = if s.timer_end == 0 { t + 300_000 } else { (s.timer_end + 300_000).min(t + 7_200_000) };
+                    if at_rest {
+                        s.block = true;
+                    }
                 }),
                 Some((_, Btn::Date)) => {
                     // the island folds away, and the month opens under where it rests (the line or the clock pill)
@@ -259,4 +260,27 @@ pub(super) unsafe fn menu(h: HWND, lp: LPARAM) {
         }),
         _ => ST.with_borrow_mut(|s| (s.pinned, s.moved, s.dirty) = (pinned, now(), true)), // Esc: as it was
     }
+}
+
+/// WM_NCHITTEST: at rest the compact capsules take the pointer and the gaps between
+/// them belong to the window underneath, exactly as drawn. An open island, a card or
+/// an actionable change takes its whole rect.
+pub(super) unsafe fn hit_test(h: HWND, lp: LPARAM) -> LRESULT {
+    let open = ST.with_borrow(|s| s.hover || s.pinned || s.hud.as_ref().is_some_and(|hud| hud.action.is_some()));
+    if open || agent::lock().card.is_some() {
+        return HTCLIENT as LRESULT;
+    }
+    let mut r: RECT = zeroed();
+    GetWindowRect(h, &mut r);
+    let (x, y) = ((lp & 0xFFFF) as i16 as i32 - r.left, (lp >> 16 & 0xFFFF) as i16 as i32 - r.top);
+    // the compact capsules themselves take the pointer (wheel volume, download click, right
+    // menu, drag to move); the gaps between them stay click-through, as drawn
+    let (lw, lh, split, timer) = ST.with_borrow(|s| (s.w, s.h, s.split, s.timer_end != 0));
+    if split > 0.5 && on() && !covered() {
+        let caps = capsule_plan(timer, media().is_some_and(|m| m.playing), false);
+        if caps.iter().enumerate().any(|(i, _)| hit(&capsules::rect(&caps, i, lw, lh, split), x, y)) {
+            return HTCLIENT as LRESULT;
+        }
+    }
+    if wnd::button_at(x, y).is_some() { HTCLIENT as LRESULT } else { HTTRANSPARENT as LRESULT }
 }

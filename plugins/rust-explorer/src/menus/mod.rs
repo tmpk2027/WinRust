@@ -6,6 +6,8 @@ use super::*;
 mod launch;
 mod nav;
 mod runas;
+mod shelf_menu;
+pub(super) use shelf_menu::{shelf_add_label, shelf_append_bg, shelf_clear_bg, shelf_paste_bg, shelf_save_error};
 pub(super) use launch::*;
 pub(super) use nav::*;
 pub(super) use runas::{run_verb, script_verbs};
@@ -96,6 +98,7 @@ pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], shor
         add(MENU_CUT, "\u{E8C6}", t!("Вырезать", "Cut", ja: "切り取り", pt: "Recortar", zh: "剪切", es: "Cortar", de: "Ausschneiden", fr: "Couper", tw: "剪下", uk: "Вирізати"));
         add(MENU_COPY, "\u{E8C8}", t!("Копировать", "Copy", ja: "コピー", pt: "Copiar", zh: "复制", es: "Copiar", de: "Kopieren", fr: "Copier", tr: "Kopyala", tw: "複製", uk: "Копіювати"));
         add(MENU_COPY_PATH, "\u{E71B}", copy_path_label());
+        reuse(MENU_SHELF_ADD, "\u{E710}");
         let share_entries = share::append_submenu(m, paths);
         if shortcut {
             add(MENU_SHORTCUT, "\u{E71B}", create_shortcut_label()); // Windows' own is in the long menu only (#1888)
@@ -147,6 +150,11 @@ fn a_search_hit_is_worked_on_in_its_own_folder() {
 
 /// The menu for the selection: the short one first, the shell's own behind "Show more options".
 pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT>) {
+    item_menu_with(h, dir, paths, at, None)
+}
+
+/// `rename`: the DNR right panel's own rename (the left list's F2 would rename the wrong panel).
+pub(super) fn item_menu_with(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT>, rename: Option<fn(HWND)>) {
     if zipx::split_zip(dir).is_some() { return zip_menu(h, paths, at); }
     let screens = match paths { [p] if is_wallpaper_image(p) => screen_wallpaper_items(), _ => Vec::new() };
     let mut extra = vec![
@@ -182,6 +190,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
         extra.push((MENU_CALC_SIZE, calc_size_label()));
     }
     if matches!(paths, [p] if p.is_file()) { extra.push((MENU_CHECKSUM, checksum::label())); }
+    if !paths.is_empty() { extra.push((MENU_SHELF_ADD, shelf_add_label())); }
     if matches!(paths, [p] if p.is_file() || p.is_dir()) { extra.push((MENU_LOCKSMITH, file_lock::label())); }
     // A running transfer must not take the right-click menu away: dropping our items here
     // forced the slow shell menu (it waits for every extension) for the whole copy, which
@@ -239,10 +248,11 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
             if !items.is_empty() { folder_sizes(h, dir.to_path_buf(), items, None); }
         }
         Ok(sh::MenuChoice::Custom(MENU_CHECKSUM)) => checksum::start(paths[0].clone()),
+        Ok(sh::MenuChoice::Custom(MENU_SHELF_ADD)) => if let Err(e) = shelf::add(paths) { warn(h, &shelf_save_error(&e)); },
         Ok(sh::MenuChoice::Custom(MENU_LOCKSMITH)) => file_lock::start(paths[0].clone()),
         Ok(sh::MenuChoice::Custom(MENU_SHORTCUT)) => {
             let made = make_shortcuts(h, paths, dir);
-            reload_then(h, move || if !desk() && !made.is_empty() { unsafe { select_paths(&made) } });
+            if dir == cur_dir() { reload_then(h, move || if !desk() && !made.is_empty() { unsafe { select_paths(&made) } }); }
         }
         Ok(sh::MenuChoice::Custom(MENU_SHORTCUT_DESKTOP)) => {
             // WinRust's own SendTo-desktop action: the Shell's SendTo Desktop item is missing from the menu built off the
@@ -264,7 +274,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
         Ok(sh::MenuChoice::Custom(MENU_PIN)) => { if let Some(action) = pin { edit_pin(h, &paths[0], action); } }
         Ok(sh::MenuChoice::Custom(MENU_LABEL)) => labels::ask(h, &paths[0], at),
         Ok(sh::MenuChoice::Custom(id)) if labels::is_color(id) => labels::pick(h, &paths[0], id),
-        Ok(sh::MenuChoice::Custom(MENU_RENAME)) | Ok(sh::MenuChoice::Rename) => batch_rename::start(h),
+        Ok(sh::MenuChoice::Custom(MENU_RENAME)) | Ok(sh::MenuChoice::Rename) => match rename { Some(f) => f(h), None => batch_rename::start(h) },
         Ok(sh::MenuChoice::Custom(MENU_ZIP)) => {
             let base = if paths.len() == 1 { (if paths[0].is_dir() { paths[0].file_name() } else { paths[0].file_stem() }).unwrap_or_default().to_string_lossy().into_owned() } else { own.file_name().map_or("Archive".into(), |n| n.to_string_lossy().into_owned()) };
             let dest = jobs::free_name(own, &format!("{base}.zip"), false);

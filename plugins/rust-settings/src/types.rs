@@ -98,7 +98,7 @@ pub(crate) enum Op {
     Screen,
     Sleep,
     Button { battery: bool, actions: power::ButtonActions },
-    SaverAt, // the battery level at which Windows turns energy saver on
+    SaverAt, FastStartup, // SaverAt: the battery level at which Windows turns energy saver on; FastStartup: the HKLM HiberbootEnabled switch
     Plan,
     PowerMode,
     Radio,  // Wi-Fi on/off
@@ -199,7 +199,7 @@ pub(crate) enum Cmd {
     /// a device tool by key (printers::open_tool), and Windows Settings > Printers for the rest.
     Printer(String), PrinterQueue(String), PrinterProps(String), PrinterPrefs(String), AddPrinter,
     SysTool(&'static str), NativeSettings(&'static str),
-    Startup(String), // a startup entry ("u:name" HKCU / "m:name" HKLM): a click enables or disables it
+    Optimize(u8), Startup(String), // Optimize: one-click optimization (rows/optimize.rs) 0 apply, 1 restore, 2 preview, 3 remove apps // a startup entry ("u:name" HKCU / "m:name" HKLM): a click enables or disables it
     Net(netops::Action), // an action on a network adapter (enable/disable, DHCP renew, DNS/IP, category), see netops.rs
 }
 pub(crate) struct Page {

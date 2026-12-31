@@ -60,6 +60,8 @@ pub(crate) fn opt_smooth(o: Opt) -> bool { smooth_effective(opt(o), opt_touched(
 pub(crate) fn opt_smooth_value(o: Opt) -> u32 { if opt_smooth(o) { opt(o).max(1) } else { 0 } } // untouched in Smooth reads as on, never off
 pub(crate) fn island_rest_effective(raw: u32, touched: bool, smooth: bool) -> u32 { if smooth && !touched { 2 } else { raw.min(2) } }
 pub(crate) fn island_rest_value() -> u32 { island_rest_effective(opt(Opt::IslandRest), opt_touched(Opt::IslandRest), crate::smooth_style()) }
+static PRESET_BUSY: AtomicBool = AtomicBool::new(false); /* applying a preset: its own writes must not clear it back to Custom; 1 Essential (line at rest, alerts only), 2 Complete (clock pill, stats, home, codes), 0 Custom sets nothing. */ pub(crate) fn island_preset_bundle(v: u32) -> Option<[(Opt, u32); 6]> { match v { 1 => Some([(Opt::Island, 1), (Opt::IslandRest, 0), (Opt::IslandStats, 0), (Opt::IslandHomeOff, 1), (Opt::IslandCodeOff, 1), (Opt::IslandQuiet, 2)]), 2 => Some([(Opt::Island, 1), (Opt::IslandRest, 2), (Opt::IslandStats, 1), (Opt::IslandHomeOff, 0), (Opt::IslandCodeOff, 0), (Opt::IslandQuiet, 2)]), _ => None } }
+pub(crate) fn apply_island_preset(v: u32) { if winrust_common::install::component_path(r"liquid-island\liquid-island.txt").is_file() && !PRESET_BUSY.swap(true, Relaxed) { if let Some(b) = island_preset_bundle(v) { for (o, x) in b { set_opt(o, x); } } set_opt(Opt::IslandPreset, v.min(2)); PRESET_BUSY.store(false, Relaxed); } }
 pub(crate) fn mid_click() -> u32 { if opt_touched(Opt::MidNew) { opt(Opt::MidNew) } else { 1 } } // middle click: 0 close, 1 new window (default), 2 nothing
 
 /// Windows-style Start's Recent layout. The original toggle saved 1.
@@ -172,7 +174,7 @@ pub(crate) unsafe fn win_title(w: HWND) -> String {
 }
 
 pub(crate) fn set_opt(o: Opt, v: u32) {
-    let v = match o { Opt::FontPct if v != 0 => v.clamp(50, 200), Opt::HideDelay => v.min(30_000), Opt::ShotQuality if v != 0 => v.clamp(1, 100), _ => v };
+    let v = match o { Opt::FontPct if v != 0 => v.clamp(50, 200), Opt::HideDelay => v.min(30_000), Opt::ShotQuality if v != 0 => v.clamp(1, 100), Opt::IslandPreset | Opt::IslandScreenMode => v.min(2), Opt::IslandCapsuleSize | Opt::IslandPanelSize => v.min(4), _ => v };
     opt_vals()[o as usize].store(v, Relaxed);
     let bar = BAR.load(Relaxed) as HWND;
     if !bar.is_null() && matches!(o, Opt::Attention) { unsafe { PostMessageW(bar, ATTENTION_CHANGED, 0, 0); } }
@@ -186,7 +188,7 @@ pub(crate) fn set_opt(o: Opt, v: u32) {
         if v == 0 { std::fs::remove_file(f).is_ok() || !f.exists() } else { winrust_common::style::write_atomic_bytes(f, v.to_string().as_bytes()).is_ok() }
     } else { true }; // no %APPDATA%: in-memory only, by design
     if !saved { crate::island::toast(t!("Не удалось сохранить настройку: после перезапуска она вернётся", "Could not save the setting: it will revert after a restart", zh: "设置保存失败，重启后会恢复原样", tw: "設定儲存失敗，重新啟動後會恢復原樣")); }
-    if matches!(o, Opt::StartProgram) { start_program::forget(); }
+    if matches!(o, Opt::StartProgram) { start_program::forget(); } else if !PRESET_BUSY.load(Relaxed) && matches!(o, Opt::Island | Opt::IslandRest | Opt::IslandStats | Opt::IslandHomeOff | Opt::IslandCodeOff | Opt::IslandQuiet) && opt(Opt::IslandPreset) != 0 { set_opt(Opt::IslandPreset, 0); } // a hand-changed switch is Custom again, not the preset it left
     // The global reset uses the same setting path as the explicit Off choice.
     if matches!(o, Opt::StartRecent) && StartRecentLayout::from_opt(v) == StartRecentLayout::Off {
         crate::fly::clear_windows_recent();
@@ -341,5 +343,22 @@ mod tests {
         assert_eq!(resolve_island_rest(None, Some(0), Some(1)), ISLAND_REST_PILL);
         assert_eq!(resolve_island_rest(None, Some(0), None), ISLAND_REST_LINE);
         assert_eq!(resolve_island_rest(None, None, None), ISLAND_REST_LINE);
+    }
+
+    #[test]
+    fn island_presets_set_their_switches_and_custom_sets_nothing() {
+        assert!(island_preset_bundle(0).is_none());
+        assert!(island_preset_bundle(3).is_none());
+        let essential = island_preset_bundle(1).unwrap();
+        assert!(essential.contains(&(Opt::IslandRest, 0)) && essential.contains(&(Opt::IslandStats, 0)));
+        assert!(essential.contains(&(Opt::IslandHomeOff, 1)) && essential.contains(&(Opt::IslandCodeOff, 1)));
+        let complete = island_preset_bundle(2).unwrap();
+        assert!(complete.contains(&(Opt::IslandRest, 2)) && complete.contains(&(Opt::IslandStats, 1)));
+        assert!(complete.contains(&(Opt::IslandHomeOff, 0)) && complete.contains(&(Opt::IslandCodeOff, 0)));
+        // both keep the island itself and its alerts on; neither touches size or screen
+        for b in [essential, complete] {
+            assert!(b.contains(&(Opt::Island, 1)) && b.contains(&(Opt::IslandQuiet, 2)));
+            assert!(!b.iter().any(|(o, _)| matches!(o, Opt::IslandCapsuleSize | Opt::IslandPanelSize | Opt::IslandScreenMode)));
+        }
     }
 }

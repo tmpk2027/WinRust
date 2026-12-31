@@ -2,7 +2,7 @@
 use super::*;
 use super::desktops::switch_desktop;
 use super::hook::held_mods;
-use super::hook_match::{ShellHook, ctrl_esc_start, first_press, match_panel, match_shell_hook, match_window_mgmt_hook, matches_emoji_hook, matches_task_view, matches_win_q_fallback, owns_shell_hook};
+use super::hook_match::{ShellHook, ctrl_esc_start, first_press, match_panel, match_shell_hook, match_window_mgmt_hook, matches_clipboard, matches_emoji_hook, matches_task_view, matches_win_q_fallback, owns_shell_hook};
 use super::synth::{queue_mask, suppress_start};
 pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool {
     // Win+Shift+S is our own region clipper (also under Explorer); without explorer nobody opens the screen
@@ -206,9 +206,9 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
             return true;
         }
     }
-    // Win+V: clipboard history is Explorer's; without it, ours (#171)
-    // (a shortcut of the user's own is ours also while Explorer runs: Explorer does not know it)
-    if (!EXPLORER_UP.load(Relaxed) || sc::cached(Action::BarClip) != Action::BarClip.default()) && is(Action::BarClip) {
+    // Alt+V: our clipboard history, also next to Explorer; Win+V is the guarded fallback
+    // while Explorer is down (#171, DeskBox). See matches_clipboard for the clash rule.
+    if matches_clipboard(&sc::cached_table(), cur, k.vkCode, EXPLORER_UP.load(Relaxed)) {
         if first_press(&WIN_HELD, k.vkCode, down0) {
             eat_win();
             PostMessageW(BAR.load(Relaxed) as HWND, WIN_V, 0, 0);

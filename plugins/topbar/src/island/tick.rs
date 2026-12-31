@@ -6,6 +6,7 @@ use super::*;
 /// Cheap (no drawing, nothing asked of another process but the screen's brightness twice a second), called about
 /// ten times a second.
 pub(super) unsafe fn watch(t: u64) {
+    agent_jump_key();
     let rang = ST.with_borrow_mut(|s| {
         let rang = s.timer_end != 0 && t >= s.timer_end;
         if rang {
@@ -102,7 +103,7 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
     }
     let cov = covered();
     let show = alerting();
-    let (hwnd, moving, draw, alert) = ST.with_borrow_mut(|s| {
+    let (hwnd, moving, draw, alert, clickable) = ST.with_borrow_mut(|s| {
         // a new track is named for a moment
         let title = m.as_ref().map(|m| m.title.clone()).unwrap_or_default();
         if !title.is_empty() && title != s.track && !s.track.is_empty() && show && !(s.hover || s.pinned) {
@@ -124,14 +125,34 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
         } else {
             Size::Hidden
         };
-        if agent::lock().card.is_some() {
+        let bubble = agent::bubble(t);
+        let needs_me = bubble.as_ref().is_some_and(|b| b.phase.needs_me());
+        let asking = agent::lock().card.is_some();
+        if asking {
             size = Size::Card; // it asks: over everything
-        } else if matches!(size, Size::Nub | Size::Compact | Size::Hidden) && on() && !timer && !cov && agent::status(t).is_some() {
+        } else if needs_me && on() && !cov && s.hud.is_none() && !s.hover && !(s.pinned && !WE_PINNED.get()) {
+            // waiting / done / failed: the bubble stays up and takes the click (pinned, so clicks do not fall
+            // through it; unpinned again below when the phase ends, if the pin was ours)
             size = Size::Agent;
+            if screen == Screen::Free && !s.pinned {
+                s.pinned = true;
+                WE_PINNED.set(true);
+            }
+        } else if matches!(size, Size::Nub | Size::Compact | Size::Hidden) && on() && !timer && !cov && bubble.is_some() {
+            size = Size::Agent; // working: the spinner pill in the clock's place
         }
-        let wide = playing && !timer;
+        if WE_PINNED.get() && !(needs_me && !asking && on() && !cov && screen == Screen::Free && s.hud.is_none()) {
+            s.pinned = false; // the phase ended, or the bubble may not stand here: our pin goes back
+            WE_PINNED.set(false);
+        }
+        let wide = playing;
         let note_wide = matches!(s.hud.as_ref().and_then(|h| h.action.as_ref()), Some(HudAction::Note(_)));
-        let (tw, th) = dims_note(size, wide, m.is_some(), note_wide, home::unread() > 0);
+        // the Smooth capsules for this moment (clock/timer, music, status, quick buttons):
+        // their total is the compact width, and opening springs their gaps shut
+        let caps = capsule_plan(timer, playing, cov);
+        let (tw, th) = dims_note(size, &caps, m.is_some(), note_wide);
+        let tw = if size == Size::Agent && needs_me { 380.0 } else { tw };
+        let tsplit = if size == Size::Compact { 1.0 } else { 0.0 };
         // real elapsed time: a late WM_TIMER must not slow the animation down (clamped after a rest)
         // Instant, not the tick count: that one only moves every 16 ms, and frames come closer than that
         let at = std::time::Instant::now();
@@ -146,34 +167,43 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
         if animate {
             (s.w, s.vw) = spring(s.w, s.vw, tw, dt);
             (s.h, s.vh) = spring(s.h, s.vh, th, dt);
+            (s.split, s.vsplit) = spring(s.split, s.vsplit, tsplit, dt);
             s.alpha += (ta - s.alpha) * (1.0 - 0.7f32.powf(dt / speed() / 0.016)); // 0.3 per 16 ms, at any frame rate
             if (s.alpha - ta).abs() < 0.01 {
                 s.alpha = ta;
             }
-            if playing {
-                s.phase += dt;
+            if playing || bubble.as_ref().is_some_and(|b| b.phase == agent::Phase::Working) {
+                s.phase += dt; // the equalizer's clock is the spinner's too
             }
         } else {
             // with Windows' animation effects off it is there at its new size and opacity at once
-            (s.w, s.h, s.vw, s.vh) = (tw, th, 0.0, 0.0);
+            (s.w, s.h, s.vw, s.vh, s.split, s.vsplit) = (tw, th, 0.0, 0.0, tsplit, 0.0);
             s.alpha = ta;
         }
-        let settled = (s.w - tw).abs() < 0.3 && (s.h - th).abs() < 0.3 && s.vw.abs() < 1.0 && s.vh.abs() < 1.0 && s.alpha == ta;
+        let settled = (s.w - tw).abs() < 0.3 && (s.h - th).abs() < 0.3 && s.vw.abs() < 1.0 && s.vh.abs() < 1.0 && (s.split - tsplit).abs() < 0.01 && s.vsplit.abs() < 0.05 && s.alpha == ta;
         if settled {
-            (s.w, s.h, s.vw, s.vh) = (tw, th, 0.0, 0.0);
+            (s.w, s.h, s.vw, s.vh, s.split, s.vsplit) = (tw, th, 0.0, 0.0, tsplit, 0.0);
         }
         // the equalizer moves in the clock pill while music plays; an open island is drawn while the pointer is on it anyway
-        let animating = !settled || (animate && wide && size == Size::Compact && s.alpha > 0.0);
+        let spinning = animate && size == Size::Agent && bubble.as_ref().is_some_and(|b| b.phase == agent::Phase::Working);
+        let animating = !settled || spinning || (animate && wide && size == Size::Compact && s.alpha > 0.0);
         // at rest the clock and the countdown are drawn once a second; the line never changes (drawn again now and
         // then all the same: the colours or the screen's scale may have)
-        let every = if matches!(size, Size::Nub | Size::Hidden) { 10_000 } else { 1000 };
+        // the flow rim runs at 10 fps while anything with a rim is up (the watch tick's own
+        // pace at rest, so no extra timer); the line at rest never changes
+        let every = if matches!(size, Size::Nub | Size::Hidden) { 10_000 } else if animate { 100 } else { 1000 };
         let draw = animating || s.dirty || s.hover || size == Size::Card || t.saturating_sub(s.last_draw) >= every;
         if draw {
             s.last_draw = t;
             s.dirty = false;
         }
-        (s.hwnd, animating, draw, size == Size::Hud)
+        (s.hwnd, animating, draw, size == Size::Hud, size == Size::Agent && needs_me && screen == Screen::Free)
     });
+    if clickable {
+        // the pin alone is not enough: the window proc re-derives click-through from its own open state each
+        // tick (and a pin with the pointer long gone expires there), so say it plainly here, after it ran
+        wnd::set_through(hwnd, false);
+    }
     let alpha = ST.with_borrow(|s| s.alpha);
     if alpha <= 0.0 {
         if ST.with_borrow(|s| s.shown) {
@@ -192,4 +222,34 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
 pub(super) fn next_reminder() -> Option<String> {
     let n = crate::rem::now();
     crate::rem::on_day((n.0, n.1, n.2)).into_iter().filter(|r| r.at > n).min_by_key(|r| r.at).map(|r| format!("{:02}:{:02} {}", r.at.3, r.at.4, r.text))
+}
+
+thread_local! {
+    /// The pin is ours (a needs-me bubble), not the user's click: take it back when the phase ends.
+    static WE_PINNED: Cell<bool> = const { Cell::new(false) };
+    static JUMP_WAS_DOWN: Cell<bool> = const { Cell::new(false) };
+}
+
+/// The optional "jump to the agent that needs me" shortcut (`BarAgentJump`, unbound by default, so it cannot
+/// conflict with anything until the user picks a combination in the shortcut registry). Polled here, on the
+/// island's watch tick, instead of the keyboard hook (run/): the key is not eaten, so pick a combination no
+/// other program uses — the registry's own conflict check covers WinRust's shortcuts.
+fn agent_jump_key() {
+    use winrust_common::shortcuts::{self, Action, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN};
+    let sc = shortcuts::get(Action::BarAgentJump);
+    if sc.is_none() {
+        JUMP_WAS_DOWN.set(false);
+        return;
+    }
+    let down = |vk: u16| unsafe { GetAsyncKeyState(vk as i32) } < 0;
+    let mods = (if down(VK_MENU) { MOD_ALT } else { 0 })
+        | (if down(VK_CONTROL) { MOD_CONTROL } else { 0 })
+        | (if down(VK_SHIFT) { MOD_SHIFT } else { 0 })
+        | (if down(VK_LWIN) || down(VK_RWIN) { MOD_WIN } else { 0 });
+    let pressed = sc.matches(mods, sc.vk) && down(sc.vk as u16);
+    if pressed && !JUMP_WAS_DOWN.replace(true) {
+        card::jump();
+    } else if !pressed {
+        JUMP_WAS_DOWN.set(false);
+    }
 }

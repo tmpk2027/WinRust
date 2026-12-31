@@ -22,7 +22,7 @@ mod windows_looks;
 mod classic;
 pub use classic::finish;
 
-pub use backdrop::{backdrop, set_glass};
+pub use backdrop::{backdrop, backdrop_rounded, set_glass};
 pub use bar::{
     AUTOHIDES, AutoHide, BAR_SIZES, ICON_SIZES, OPACITIES, SIDES, Side, align_left,
     alttab_per_monitor, autohide, autohide_mode, bar_opacity, bar_size, floating, icon_size,
@@ -45,11 +45,11 @@ pub use glass::{
 pub use menus::{high_contrast, menus};
 pub use own::{OwnStyle, set_own_style};
 pub use palette::{
-    BAD, COLOR_NAMES, GOOD, MAC_LIGHT, PALS, Pal, WARN, card, custom_colors, mix, on_accent, pal,
+    BAD, COLOR_NAMES, GOOD, MAC_LIGHT, PALS, Pal, WARN, card, contrast, custom_colors, mix, on_accent, pal, readable_on,
     reset_custom, rgb, set_custom_color, try_reset_custom, try_set_custom_color,
 };
 pub use storage::{SHARED_FILES, data_dir, data_file, is_writable, write_atomic_bytes};
-pub use tokens::{FLOW_MS, GLOW_STOPS, MOTION_CLOSE_MS, MOTION_DIGIT_MS, MOTION_HOVER_MS, MOTION_MICRO_MS, MOTION_OPEN_MS, MOTION_PANEL_MS, MOTION_PRESS_MS, RADIUS_LG, RADIUS_MD, RADIUS_SM, RADIUS_XL, flow_colour, flow_phase};
+pub use tokens::{CAPSULE_GAP, CAPSULE_INSET, CAPSULE_RADIUS_D, FLOW_MS, GLOW_STOPS, MOTION_CLOSE_MS, MOTION_DIGIT_MS, MOTION_HOVER_MS, MOTION_MICRO_MS, MOTION_OPEN_MS, MOTION_PANEL_MS, MOTION_PRESS_MS, PANEL_RADIUS_D, RADIUS_LG, RADIUS_MD, RADIUS_SM, RADIUS_XL, capsule_radius_d, flow_colour, flow_phase};
 pub use themes::{Theme, reset_all, save_themes, themes, themes_from_text, themes_text};
 pub use windows_looks::{
     WindowsLooks, following_windows, refresh_windows_look, set_windows_looks, windows_looks,
@@ -82,6 +82,10 @@ pub enum Style {
     Smooth,     // floating glass islands and a centre pill, after fursonek/smooth's shell (own code, its look)
     Glow,   // Smooth's islands on deep black, an iridescent light running round each card's rim
 }
+
+/// The look a fresh install (and a reset) starts in: Smooth's floating glass capsules on deep
+/// black with the iridescent flow kept. An explicit saved choice is never overridden.
+pub const DEFAULT_STYLE: Style = Style::Glow;
 
 pub const ALL: [Style; 15] = [Style::Normal, Style::Terminal, Style::Dock, Style::Tiling, Style::Road, Style::Ruby, Style::Win98, Style::Win7, Style::Win11Light, Style::Win11Dark, Style::Mac, Style::Sakura, Style::Lagoon, Style::Smooth, Style::Glow];
 
@@ -125,12 +129,12 @@ impl Style {
             Style::Glow => crate::t!("Цветной поток", "Colour glow", ja: "カラー・グロー", pt: "Brilho colorido", zh: "彩色流光", es: "Brillo de color", tw: "彩色流光", uk: "Кольорове сяйво", fr: "Lueur colorée", de: "Farb-Glühen", tr: "Renkli parlama", ko: "컬러 글로우"),
         }
     }
-    /// Unknown or empty text (no file yet, a hand edit) is the normal style.
+    /// Unknown or empty text (no file yet, a hand edit) is the default Smooth-family look.
     pub fn parse(s: &str) -> Style {
         if s.trim().eq_ignore_ascii_case("macos") {
             return Style::Mac; // what Oxid was called before it had a name
         }
-        ALL.into_iter().find(|v| v.name().eq_ignore_ascii_case(s.trim())).unwrap_or(Style::Normal)
+        ALL.into_iter().find(|v| v.name().eq_ignore_ascii_case(s.trim())).unwrap_or(DEFAULT_STYLE)
     }
     /// Square corners everywhere: the user's choice, else the style's own.
     // only the terminal keeps the monospace, square look; tiling uses the same sans and rounded shapes as the rest
@@ -139,7 +143,17 @@ impl Style {
     }
     /// Still unfinished: the menu marks it with a red BETA.
     pub fn beta(self) -> bool {
-        matches!(self, Style::Win98 | Style::Mac | Style::Smooth | Style::Glow)
+        matches!(self, Style::Win98 | Style::Mac)
+    }
+    /// The Smooth family: floating glass capsules (Smooth) and the same on deep black with the
+    /// iridescent flow (Glow, the default). Every non-bar surface keys its capsule treatment
+    /// off this one predicate instead of naming the two styles again.
+    pub fn smooth_family(self) -> bool {
+        matches!(self, Style::Smooth | Style::Glow)
+    }
+    /// Deep black with the colour flow (the default look).
+    pub fn glow(self) -> bool {
+        self == Style::Glow
     }
     /// Frosted glass: the bar and its panels blur what is behind them (DWM acrylic), drawn on black that DWM keys out.
     /// Smooth is deliberately not glass: the liquid renderer captures and bends the whole wide bar every frame,
@@ -287,8 +301,11 @@ mod tests {
             assert_eq!(Style::parse(s.name()), s);
         }
         assert_eq!(Style::parse(" Tiling\r\n"), Style::Tiling);
-        assert_eq!(Style::parse(""), Style::Normal);
-        assert_eq!(Style::parse("neon"), Style::Normal);
+        assert_eq!(Style::parse(""), DEFAULT_STYLE);
+        assert_eq!(Style::parse("neon"), DEFAULT_STYLE);
+        assert_eq!(Style::parse("normal"), Style::Normal); // an explicit choice stays
+        assert!(DEFAULT_STYLE.smooth_family() && DEFAULT_STYLE.glow() && !DEFAULT_STYLE.beta());
+        assert!(Style::Smooth.smooth_family() && !Style::Smooth.glow() && !Style::Normal.smooth_family());
         assert_eq!(PALS.len(), ALL.len());
     }
 

@@ -129,6 +129,7 @@ pub(crate) fn pages_for(build: impl Fn(usize) -> bool) -> Vec<Page> {
                 Row::Cycle(t!("Региональный формат", "Regional format", ja: "地域形式", pt: "Formato regional", zh: "区域格式", es: "Formato regional", de: "Regionales Format", fr: "Format régional", tr: "Bölgesel biçim", tw: "地區格式", ko: "지역 형식", uk: "Регіональний формат").into(), region::format_text, Op::Nop),
                 Row::Item(t!("Язык и регион в параметрах Windows…", "Language & region in Windows Settings…", ja: "Windows 設定の言語と地域…", pt: "Idioma e região nas Configurações do Windows…", zh: "在 Windows 设置中打开语言和区域…", es: "Idioma y región en Configuración de Windows…", de: "Sprache und Region in den Windows-Einstellungen …", fr: "Langue et région dans les paramètres Windows…", tr: "Windows Ayarları'nda Dil ve bölge…", tw: "在 Windows 設定中開啟語言與地區…", ko: "Windows 설정에서 언어 및 지역…", uk: "Мова та регіон у параметрах Windows…").into(), String::new(), Cmd::RegionSystem),
                 ]);
+                rows.extend(super::fonts::rows());
                 rows
             }),
         },

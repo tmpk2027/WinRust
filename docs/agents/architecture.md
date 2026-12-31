@@ -31,6 +31,7 @@ parts of Windows. Each program is its own exe; none of them links to another. Th
 | `wintools` | `wintools.exe` | Notepad, calculator, registry editor, event viewer and other small tools. `plugins/wintools/AGENTS.md`. |
 | `rust-store` | `rust-store.exe` | App store (winget backend): search, install, update, installed list. |
 | (no entry) | `view-bar-spotify.exe` | Spotify bar widget, installed with topbar. |
+| `liquid-island` | (marker only) | Optional LiquidNotch form component for topbar's island (presets, capsule/panel sizes, follow/chosen display); `bulk: false`, dormant without its marker, basic island unchanged. |
 | `debloat`, `purge` | `debloat.exe`, `purge.exe` | Turn off / remove Windows junk. `purge` has no undo. |
 | (no entry) | `oxid-settings.exe` | Settings dock for the glass style, installed with topbar. |
 | (no entry) | `rusty-lyrics.exe` | Synced Spotify lyrics over the bar, installed with topbar, off until the user switches it on. `plugins/rusty-lyrics/README.md`. |

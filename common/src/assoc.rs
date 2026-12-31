@@ -10,6 +10,13 @@ pub const WT_TYPES: [(&str, &str, &str, &str, &[&str]); 2] = [
     ("WinRustMedia", "WinRust Player", "player", "Media file", &["mp3", "wav", "wma", "m4a", "aac", "flac", "ogg", "opus", "mp4", "m4v", "mkv", "avi", "wmv", "mov", "webm", "3gp"]),
 ];
 
+/// RustRAR's archive types, in step with `EXTS` in plugins/rustrar/src/format.rs.
+/// Compound endings (.tar.gz) are not registered: Windows keys associations by one
+/// extension, and claiming `.gz` would take single-file gzip away from its owner.
+pub const RR_EXTS: [&str; 8] = ["zip", "7z", "rar", "tar", "tgz", "tbz2", "txz", "tzst"];
+pub const RR_PROG: &str = "WinRustArchive";
+pub const RR_APP: &str = "WinRust RustRAR";
+
 /// Photo Viewer's types, in step with photoview's EXTS.
 pub const PV_EXTS: [&str; 11] = ["jpg", "jpeg", "jfif", "png", "bmp", "gif", "tif", "tiff", "webp", "heic", "avif"];
 pub const PV_PROG: &str = "WinRustPhoto";

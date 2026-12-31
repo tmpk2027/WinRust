@@ -90,6 +90,9 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
     if sc::is_modifier_vk(vk) {
         return false;
     }
+    if !desk() && unsafe { crate::dnr::ops::key(h, vk, mods, false) } {
+        return true;
+    }
     if vk == 0x1B && jobs::busy() {
         jobs::cancel();
         return true;

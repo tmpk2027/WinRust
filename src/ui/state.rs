@@ -21,7 +21,7 @@ pub(crate) const ID_CHECK: usize = 100; // + plugin index: the whole window togg
 pub(crate) const STARTING: usize = usize::MAX - 1; // JOB before apply() picks its first step
 
 pub(crate) const HEAD: u32 = rgb(16, 14, 28); // footer and title bar, deep violet-black
-pub(crate) const ON_ACCENT: u32 = rgb(255, 255, 255); // text and ticks on the accent colour
+pub(crate) const ON_ACCENT: u32 = rgb(10, 10, 12); // dark ink on the violet accent (white was under AA on it)
 
 thread_local! {
     pub(crate) static PAGE: Cell<u8> = const { Cell::new(0) }; // 0 choosing, 2 working, 3 done

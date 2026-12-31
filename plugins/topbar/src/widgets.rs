@@ -10,25 +10,23 @@ use super::*;
 use std::sync::Mutex;
 
 mod disk; mod islands; mod muelle; // AI quota / GitHub / screen time / wallpaper
-mod life; // weather / to-dos / day progress
-mod draw; mod net; mod numflow; mod parts;
-pub(crate) use {draw::{own_width, pill_at, pill_span, tip}, islands::{cycle_wallpaper, open_island_file}, life::{fetch as fetch_text, json_num as json_number, open_countdown_file, open_life_file}, net::island_stats};
+mod life; mod desk; // weather/to-dos/day; DeskBox-style checklist, note, weather/music menus, capsule
+mod draw; mod net; mod numflow; mod parts; mod extras; // Gmail / metals / smart home / Notion / the 100+ catalog
+pub(crate) use {desk::{music_menu, note_first, note_menu, set_capsule, todo_menu, weather_menu}, draw::{own_width, pill_at, pill_span, tip}, islands::{cycle_wallpaper, open_island_file}, life::{fetch as fetch_text, json_num as json_number, open_countdown_file, open_life_file}, net::island_stats, extras::{enabled as extras_enabled, toggle as extras_toggle, open_file as open_extra_file}};
 use net::{Rates, net_octets, rates};
 use parts::sample;
 
 static TEXTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static STAMP: Mutex<Option<std::time::SystemTime>> = Mutex::new(None);
 
-fn file() -> Option<PathBuf> {
-    winrust_common::mods::widgets_file()
-}
+fn file() -> Option<PathBuf> { winrust_common::mods::widgets_file() }
 
-/// Hit-test id of the disk pill (the other built-in pills share `WIDGET` and open the task manager):
-/// clear of `WIDGET` (-32), the ids grow downwards. In bar_state's table it would sit beside it.
+/// Hit-test id of the disk pill (the other built-in pills share `WIDGET` and open the task manager): clear of `WIDGET` (-32), the ids grow downwards.
 pub(crate) const DISK: i32 = -33; // and the life pills: WEATHER, TODO, DAY below
 pub(crate) const WEATHER: i32 = -34; pub(crate) const TODO: i32 = -35; pub(crate) const DAY: i32 = -36; pub(crate) const COUNTDOWN: i32 = -37;
 pub(crate) const AIQUOTA: i32 = -43; pub(crate) const GITHUB: i32 = -44; pub(crate) const SCREENTIME: i32 = -45; pub(crate) const WALLPAPER: i32 = -46; // -38..-42 are TRASH/TOOLS/TF_KEY
-pub(crate) const LIFE_PILLS: [i32; 9] = [DISK, WEATHER, TODO, DAY, COUNTDOWN, AIQUOTA, GITHUB, SCREENTIME, WALLPAPER]; pub(crate) fn is_life_pill(h: i32) -> bool { LIFE_PILLS.contains(&h) }
+pub(crate) const NOTE: i32 = -48; pub(crate) const MUSIC: i32 = -49; pub(crate) const CAPSULE: i32 = -50; pub(crate) const GMAIL: i32 = -51; pub(crate) const METALS: i32 = -52; pub(crate) const HOME: i32 = -53; pub(crate) const NOTION: i32 = -54; pub(crate) const CATALOG: i32 = -55;
+pub(crate) const LIFE_PILLS: [i32; 17] = [DISK, WEATHER, TODO, DAY, COUNTDOWN, AIQUOTA, GITHUB, SCREENTIME, WALLPAPER, NOTE, MUSIC, CAPSULE, GMAIL, METALS, HOME, NOTION, CATALOG]; pub(crate) fn is_life_pill(h: i32) -> bool { LIFE_PILLS.contains(&h) }
 static OWN: Mutex<Vec<String>> = Mutex::new(Vec::new()); // the built-in ones, left of the mods'
 static OWN_KINDS: Mutex<Vec<i32>> = Mutex::new(Vec::new()); // their hit ids, parallel to OWN
 static TIMES: Mutex<Option<(std::time::Instant, (u64, u64))>> = Mutex::new(None); // when, and (idle, total) processor time at the last look
@@ -148,13 +146,9 @@ fn record(samples: &mut [u8; HISTORY], percent: u8) -> bool {
     *samples != before
 }
 
-pub(crate) fn meter_width() -> i32 {
-    if crate::opt(Opt::CpuWidget) == 2 && !vert() && !second::hides().widgets { sc(30) } else { 0 }
-}
+pub(crate) fn meter_width() -> i32 { if crate::opt(Opt::CpuWidget) == 2 && !vert() && !second::hides().widgets { sc(30) } else { 0 } }
 
-pub(crate) fn cpu_tip() -> String {
-    LOAD.lock().unwrap().map_or_else(|| "CPU \u{2013}".into(), |s| format!("CPU {}%", s[HISTORY - 1]))
-}
+pub(crate) fn cpu_tip() -> String { LOAD.lock().unwrap().map_or_else(|| "CPU \u{2013}".into(), |s| format!("CPU {}%", s[HISTORY - 1])) }
 
 // Six one-second samples, newest at the right. A faint full-height track shows the scale.
 unsafe fn paint_meter(dc: HDC, left: i32, mid: i32, w: i32) {
@@ -225,12 +219,19 @@ fn own() -> (Vec<String>, Vec<i32>, bool) {
     if crate::opt(Opt::GpuWidget) != 0 { v.push(gpu_load().map_or_else(|| "GPU \u{2013}".to_string(), |g| format!("GPU {g}%"))); kinds.push(WIDGET); }
     if crate::opt_smooth(Opt::NetWidget) { v.push(net_text()); kinds.push(WIDGET); }
     // Solis-style life widgets, before the disk pill so it stays the tail (see draw::pill_span)
-    let life_pills: [(Opt, fn() -> String, i32); 8] = [(Opt::WeatherWidget, life::weather_text, WEATHER), (Opt::TodoWidget, life::todo_text, TODO),
+    let life_pills: [(Opt, fn() -> String, i32); 10] = [(Opt::WeatherWidget, life::weather_text, WEATHER), (Opt::TodoWidget, life::todo_text, TODO),
+        (Opt::NoteWidget, desk::note_text, NOTE), (Opt::MusicWidget, desk::music_text, MUSIC),
         (Opt::DayWidget, life::day_text, DAY), (Opt::CountdownWidget, life::countdown_text, COUNTDOWN), (Opt::AiWidget, islands::ai_text, AIQUOTA),
         (Opt::GithubWidget, islands::github_text, GITHUB), (Opt::ScreenWidget, islands::screen_text, SCREENTIME), (Opt::WallpaperWidget, islands::wallpaper_text, WALLPAPER)];
-    for (on, text, kind) in life_pills {
-        if crate::opt(on) != 0 { v.push(text()); kinds.push(kind); }
+    // idle: every desk widget folded into one capsule pill; a click unfolds them all again
+    if desk::capsule_on() && life_pills.iter().any(|(on, _, _)| crate::opt(*on) != 0) {
+        let weather = if crate::opt(Opt::WeatherWidget) != 0 { life::weather_text() } else { String::new() };
+        let playing = crate::opt(Opt::MusicWidget) != 0 && desk::music_text().starts_with('♪');
+        v.push(desk::capsule_text(&life::todo_text(), &weather, playing)); kinds.push(CAPSULE);
+    } else {
+        for (on, text, kind) in life_pills { if crate::opt(on) != 0 { v.push(text()); kinds.push(kind); } }
     }
+    for (n, kind) in [GMAIL, METALS, HOME, NOTION, CATALOG].into_iter().enumerate() { if extras::enabled(n) { v.push(extras::text(n)); kinds.push(kind); } } // never folded into the capsule
     // last of the built-in pills, so its span is the tail of `own_width` (see draw::pill_span); off by
     // default even in Smooth (not in smooth_default_opt): one more pill would crowd the bar
     if crate::opt(Opt::DiskWidget) != 0 { v.push(disk::disk_text().unwrap_or_else(|| "\u{1f4be} \u{2013}".to_string())); kinds.push(DISK); }
@@ -272,9 +273,7 @@ fn poll_mods() -> bool {
 }
 
 /// At most 6 widgets of at most 40 characters: a mod must not push the tray off the bar.
-fn parse(s: &str) -> Vec<String> {
-    winrust_common::mods::parse_widgets(s)
-}
+fn parse(s: &str) -> Vec<String> { winrust_common::mods::parse_widgets(s) }
 
 const PAD: i32 = 10; // inside a pill, each side
 const GAP: i32 = 4;

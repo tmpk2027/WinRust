@@ -29,6 +29,16 @@ impl Packed {
         self.bytes.len()
     }
 
+    /// A stable key for this exact image (the OCR index is keyed by it): FNV-1a over the
+    /// packed bytes and the unpacked length. Same copy, same key, across restarts.
+    pub(super) fn fingerprint(&self) -> u64 {
+        let mut h = 0xcbf2_9ce4_8422_2325u64 ^ self.len as u64;
+        for &b in &self.bytes {
+            h = (h ^ b as u64).wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        h
+    }
+
     pub(super) fn unpack(&self) -> Option<Vec<u8>> {
         if self.bytes.len() == self.len {
             return Some(join(&self.bytes, self.step));

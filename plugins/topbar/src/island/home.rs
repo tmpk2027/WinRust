@@ -89,6 +89,91 @@ pub(super) fn unread() -> usize {
     crate::notif::LIST.try_lock().map(|list| list.as_ref().map_or(0, Vec::len)).unwrap_or(0)
 }
 
+/// A download in progress in the user's Downloads folder. Privacy boundary: only the
+/// top level of that one folder is listed, only each file's name, size and modification
+/// time are read (never its contents), they stay in memory here, and nothing is logged
+/// or sent anywhere. A file counts while it is a browser partial (`.crdownload` and
+/// kin) touched lately, or while its size is seen changing between scans.
+#[derive(Clone)]
+pub(super) struct Download {
+    pub name: String,
+    pub path: String,
+    pub size: u64,
+}
+
+thread_local! {
+    /// Last scan tick, name -> (size, last size-change tick), and the current download.
+    static DL: RefCell<(u64, std::collections::HashMap<String, (u64, u64)>, Option<Download>)> =
+        RefCell::new((0, std::collections::HashMap::new(), None));
+}
+
+const PARTIAL: &[&str] = &[".crdownload", ".part", ".partial", ".download", ".opdownload", ".bc!"];
+const DL_ACTIVE_MS: u64 = 20_000; // changed or touched this lately: still downloading
+
+/// The real name behind a partial suffix ("a.zip.crdownload" -> "a.zip"), None if not partial.
+fn partial_stem(name: &str) -> Option<&str> {
+    let lower = name.to_lowercase();
+    PARTIAL.iter().find(|s| lower.ends_with(*s)).map(|s| &name[..name.len() - s.len()])
+}
+
+pub(super) fn fmt_size(size: u64) -> String {
+    let (v, unit) = if size >= 1 << 30 {
+        (size as f64 / (1 << 30) as f64, "GB")
+    } else if size >= 1 << 20 {
+        (size as f64 / (1 << 20) as f64, "MB")
+    } else if size >= 1 << 10 {
+        (size as f64 / (1 << 10) as f64, "KB")
+    } else {
+        return format!("{size} B");
+    };
+    format!("{v:.1} {unit}")
+}
+
+/// The download to show now, rescanning Downloads at most every 1.5 s. The most recently
+/// changing file wins; a finished or long-paused one leaves the capsule on its own.
+pub(super) fn download() -> Option<Download> {
+    let t = now();
+    DL.with_borrow_mut(|(at, seen, cur)| {
+        if *at != 0 && t.saturating_sub(*at) < 1500 {
+            return cur.clone();
+        }
+        *at = t;
+        let dir = winrust_common::launch::downloads_dir();
+        let mut next = std::collections::HashMap::new();
+        let mut best: Option<(u64, u64, Download)> = None;
+        if let Ok(entries) = std::fs::read_dir(&dir) {
+            for e in entries.flatten().take(2000) {
+                let Ok(meta) = e.metadata() else { continue };
+                if !meta.is_file() {
+                    continue;
+                }
+                let name = e.file_name().to_string_lossy().into_owned();
+                let size = meta.len();
+                let mtime_age = meta.modified().ok().and_then(|m| m.elapsed().ok()).map_or(u64::MAX, |d| d.as_millis() as u64);
+                let stem = partial_stem(&name);
+                let changed = match seen.get(&name) {
+                    Some(&(old, at)) if old == size => at,
+                    Some(_) => t,
+                    None if stem.is_some() && mtime_age < DL_ACTIVE_MS => t,
+                    None => 0,
+                };
+                next.insert(name.clone(), (size, changed));
+                let active = (changed != 0 && t.saturating_sub(changed) < DL_ACTIVE_MS)
+                    || (stem.is_some() && mtime_age < DL_ACTIVE_MS);
+                if active && (stem.is_some() || size > 0) {
+                    let d = Download { name: stem.unwrap_or(&name).to_string(), path: e.path().to_string_lossy().into_owned(), size };
+                    if best.as_ref().is_none_or(|(c, s, _)| (changed, size) > (*c, *s)) {
+                        best = Some((changed, size, d));
+                    }
+                }
+            }
+        }
+        *seen = next;
+        *cur = best.map(|(_, _, d)| d);
+        cur.clone()
+    })
+}
+
 /// One line of the home panel. A notification line carries its note: clicking it opens
 /// that notification's app (and, for WeChat/QQ, its conversation when it can be found).
 pub(super) struct HomeLine {
@@ -121,6 +206,10 @@ pub(super) fn home_lines() -> Vec<HomeLine> {
             }
         }
     }
+    if let Some(d) = download() {
+        let (name, size) = (d.name.clone(), fmt_size(d.size));
+        out.push(line("\u{E896}", tf!("Загрузка: {name} · {size}", "Downloading: {name} · {size}", tw: "下載中：{name} · {size}", zh: "下载中：{name} · {size}", es: "Descargando: {name} · {size}", uk: "Завантаження: {name} · {size}")));
+    }
     let todo = std::fs::read_to_string(crate::appdata_file("topbar-todo.txt")).unwrap_or_default();
     let open: Vec<&str> = todo.lines().map(str::trim).filter(|l| {
         !l.is_empty() && !l.starts_with('#') && !l.starts_with("[x]") && !l.starts_with("[X]")
@@ -129,6 +218,10 @@ pub(super) fn home_lines() -> Vec<HomeLine> {
     if !open.is_empty() {
         let (n, first) = (open.len(), open[0]);
         out.push(line("\u{E73A}", tf!("Задачи: {n} · {first}", "To-dos: {n} · {first}", tw: "待辦 {n} 項 · {first}", zh: "待办 {n} 项 · {first}", es: "Tareas: {n} · {first}", uk: "Завдання: {n} · {first}")));
+    }
+    let note = crate::widgets::note_first();
+    if !note.is_empty() {
+        out.push(line("\u{E70F}", tf!("Заметка: {note}", "Note: {note}", tw: "便籤：{note}", zh: "便签：{note}", es: "Nota: {note}", uk: "Нотатка: {note}")));
     }
     if let Some(r) = next_reminder() {
         out.push(line("\u{E787}", r));
@@ -141,4 +234,18 @@ pub(super) fn home_lines() -> Vec<HomeLine> {
     }
     out.truncate(3);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn partial_names_and_sizes() {
+        assert_eq!(super::partial_stem("a.zip.crdownload"), Some("a.zip"));
+        assert_eq!(super::partial_stem("a.part"), Some("a"));
+        assert_eq!(super::partial_stem("a.zip"), None);
+        assert_eq!(super::partial_stem("party.txt"), None);
+        assert_eq!(super::fmt_size(512), "512 B");
+        assert_eq!(super::fmt_size(1536), "1.5 KB");
+        assert_eq!(super::fmt_size(5 << 20), "5.0 MB");
+    }
 }

@@ -152,7 +152,7 @@ pub fn path_tier(lower_path: &str) -> u8 {
     }
 }
 
-fn rank_key(path: &str, full_q: &str, first: &str) -> (u8, u8, u8, std::cmp::Reverse<i32>, usize, usize, String) {
+fn rank_key(path: &str, full_q: &str, first: &str) -> (u8, u8, u8, usize, usize, String) {
     let l = path.to_lowercase();
     let file = l.rsplit('\\').next().unwrap_or(&l);
     let stem = strip_app_ext(file);
@@ -172,9 +172,7 @@ fn rank_key(path: &str, full_q: &str, first: &str) -> (u8, u8, u8, std::cmp::Rev
         3
     };
 
-    // cmdk-style fuzzy score breaks ties inside a rank: closer subsequence matches first
-    let fuzzy = crate::ui_kit::fuzzy_score(full_q, stem).unwrap_or(i32::MIN / 2);
-    (tier, junk, rank, std::cmp::Reverse(fuzzy), stem.len(), l.len(), l)
+    (tier, junk, rank, stem.len(), l.len(), l)
 }
 
 /// A term of the Everything syntax the service understands (`ext:txt`, `!tmp`, `a|b`, `rep*`): it filters

@@ -23,7 +23,7 @@ pub(super) fn start_target() -> (PathBuf, Option<String>) {
     parse_start_target(start_args())
 }
 
-fn start_args() -> impl Iterator<Item = String> { winrust_common::launch::args().skip(1).filter(|a| a != FORWARDED) }
+fn start_args() -> impl Iterator<Item = String> { winrust_common::launch::args().skip(1).filter(|a| a != FORWARDED && a != "--dnr" && !a.starts_with("--dnr-right=")) }
 
 /// The path on the command line as it stands: whether it is a file or a folder is not asked, a disk may take long to tell.
 pub(super) fn start_path() -> PathBuf { parse_start_path(start_args()).0 }

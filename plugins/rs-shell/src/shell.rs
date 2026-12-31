@@ -1,5 +1,6 @@
 use crate::autostart::{autostart, launch};
 use crate::overlay::{start_app_runtime, start_shell_explorer};
+use crate::overlay_boot::{HANDOFF_POLL_MS, autostart_due, raise_priority};
 use crate::restarts::Restarts;
 use crate::{NO_WINDOW, quiet};
 use std::{os::windows::process::CommandExt, path::{Path, PathBuf}, ptr, thread, time::{Duration, Instant}};
@@ -65,13 +66,37 @@ unsafe fn keep_inside(h: HWND) {
 
 /// Keeps stray dialogs on screen for sessions without Explorer. A WinEvent hook, not a poll: nothing runs until a window
 /// shows, and only that window is looked at. Installed on its own thread, which pumps the messages the hook needs.
+/// While WinRust replaces Explorer, a native Explorer window must never pop up by itself: the shell's
+/// taskbar/desktop (AutoRestartShell respawn, an app restarting it) and folder windows (explorer.exe <path>
+/// from another app) are hidden the moment they are created, before their first frame. The overlay then ends
+/// a stray shell, and rust-explorer's desktop hands a folder window over to our file manager. Lent to Settings
+/// (or Settings showing) is the one exception: Explorer is the shell on purpose then.
+unsafe fn hide_native_explorer(h: HWND) {
+    unsafe {
+        let mut cls = [0u16; 32];
+        let n = GetClassNameW(h, cls.as_mut_ptr(), cls.len() as i32).max(0) as usize;
+        let cls = String::from_utf16_lossy(&cls[..n]);
+        if !matches!(cls.as_str(), "Shell_TrayWnd" | "Progman" | "CabinetWClass") { return; }
+        if winrust_common::replacement_file_manager().is_none() { return; }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(h, &mut pid);
+        if pid == 0 || pid == std::process::id() { return; }
+        if !winrust_common::proc::exe_name(pid).is_some_and(|e| e.eq_ignore_ascii_case("explorer.exe")) { return; }
+        if winrust_common::settings::explorer_lent() || winrust_common::settings::settings_showing() { return; }
+        ShowWindow(h, SW_HIDE);
+    }
+}
+
 pub(crate) fn watch_stray_windows() {
     use windows_sys::Win32::UI::Accessibility::SetWinEventHook;
-    unsafe extern "system" fn on_show(_hook: *mut std::ffi::c_void, _event: u32, h: HWND, id_object: i32, id_child: i32, _thread: u32, _time: u32) {
-        if id_object == OBJID_WINDOW && id_child == CHILDID_SELF as i32 { unsafe { keep_inside(h) }; }
+    unsafe extern "system" fn on_show(_hook: *mut std::ffi::c_void, event: u32, h: HWND, id_object: i32, id_child: i32, _thread: u32, _time: u32) {
+        if id_object == OBJID_WINDOW && id_child == CHILDID_SELF as i32 {
+            unsafe { hide_native_explorer(h) };
+            if event == EVENT_OBJECT_SHOW { unsafe { keep_inside(h) }; }
+        }
     }
     thread::spawn(|| unsafe {
-        SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, ptr::null_mut(), Some(on_show), 0, 0, WINEVENT_OUTOFCONTEXT);
+        SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_SHOW, ptr::null_mut(), Some(on_show), 0, 0, WINEVENT_OUTOFCONTEXT);
         let mut m: MSG = std::mem::zeroed();
         while winrust_common::msg::next(&mut m) { TranslateMessage(&m); DispatchMessageW(&m); }
     });
@@ -111,8 +136,8 @@ pub(crate) fn log(msg: &str) {
 
 pub(crate) fn run_shell() {
     unsafe { windows_sys::Win32::System::Console::FreeConsole() };
+    raise_priority(); // same as the overlay: our first frame ahead of the autostart crowd
     log("start");
-    start_app_runtime();
     watch_stray_windows(); // Explorer is gone here: keep its dialogs (the "open this file" chooser) on screen (#191)
     // without explorer a minimized window is drawn as a little caption stub on the desktop (apps started with
     // --minimized left grey rectangles over the icons): hide them, the bar lists the windows anyway
@@ -132,10 +157,23 @@ pub(crate) fn run_shell() {
     if !bar_up() { log(&format!("topbar spawn -> {:?}", quiet(find_exe("topbar.exe")).spawn().map(|_| ()))); }
     let hotkeys = find_exe("reshell.exe"); // lives in topbar's folder, not ours
     if hotkeys.exists() { log(&format!("reshell spawn -> {:?}", quiet(&hotkeys).spawn().map(|_| ()))); }
-    let list = autostart();
-    log(&format!("autostart: {} entries", list.len()));
-    list.iter().for_each(|c| launch(c));
-    crate::runonce::start_hkcu_run_once(true);
+    start_app_runtime(); // Store apps need it, but not before the surfaces: its process scan is not the first frame
+    // Autostart after the surfaces, spaced out: firing every Run entry at once made them fight the bar and
+    // desktop for CPU/disk in exactly the seconds of the first paint (the overlay already spreads its
+    // fallback pass the same way). Bounded wait: a surface that never comes up must not hold autostart back.
+    thread::spawn(move || {
+        let t = Instant::now();
+        while !autostart_due(t.elapsed().as_millis() as u64, bar_up(), desktop_up()) {
+            thread::sleep(Duration::from_millis(HANDOFF_POLL_MS));
+        }
+        let list = autostart();
+        log(&format!("autostart: {} entries", list.len()));
+        for c in &list {
+            launch(c);
+            thread::sleep(Duration::from_millis(250));
+        }
+        crate::runonce::start_hkcu_run_once(true);
+    });
     thread::spawn(set_wallpaper); // again once the session has settled, without holding anything up
     // the supervisor runs on its own thread; this one owns the hotkeys (RegisterHotKey needs the thread's message loop)
     thread::spawn(supervise);

@@ -164,6 +164,36 @@ pub fn bitmap(p: &Path) -> isize {
     }
 }
 
+/// When the converted copy last changed (and its size): the desktop watches this so a conversion that
+/// finishes after its first paint still replaces the picture it started with.
+pub fn copy_stamp() -> Option<(SystemTime, u64)> {
+    let dst = copy_path()?;
+    let m = std::fs::metadata(&dst).ok()?;
+    Some((m.modified().ok()?, m.len()))
+}
+
+/// Whether the converted copy already shows `src`: same size and not older. `changed` (the picture was
+/// just switched) always wins, even when the new file is older than the copy.
+fn copy_fresh(changed: bool, dst: Option<(u64, Option<SystemTime>)>, src: (u64, Option<SystemTime>)) -> bool {
+    !changed && dst.is_some_and(|(len, mtime)| len == src.0 && mtime >= src.1)
+}
+
+/// Whether the copy must be converted again from `src`.
+fn needs_conversion(changed: bool, dst: Option<SystemTime>, src: Option<SystemTime>) -> bool {
+    changed || dst.is_none() || dst < src
+}
+
+/// Puts `tmp` in place as `dst` in one rename, so the desktop never loads a half-written picture and the
+/// previous one stays paintable while the next converts (the desktop now starts beside the conversion).
+fn replace(tmp: &Path, dst: &Path) -> bool {
+    if std::fs::rename(tmp, dst).is_ok() {
+        return true;
+    }
+    // a reader may hold the old file for a moment: one retry after removing it
+    let _ = std::fs::remove_file(dst);
+    std::fs::rename(tmp, dst).is_ok()
+}
+
 /// Makes the BMP and returns the file to show. A failed conversion leaves no stale or missing path behind: the old code
 /// then pointed Windows at a file that did not exist, and the desktop went black until the next reboot (#108, #111).
 /// `changed`: the wallpaper was just switched, so the copy is stale even if the new picture is an older file.
@@ -175,110 +205,26 @@ pub fn bmp(changed: bool) -> Option<PathBuf> {
         return Some(src);
     }
     std::fs::create_dir_all(dst.parent()?).ok()?;
+    let tmp = dst.with_extension(format!("bmp.tmp-{}", std::process::id()));
     if src.extension().is_some_and(|e| e.eq_ignore_ascii_case("bmp")) {
-        let _ = std::fs::remove_file(&dst); // the desktop must not keep painting an old conversion
-        let _ = std::fs::copy(&src, &dst);
+        // already a BMP: copy it over only when it actually differs, not on every sign-in
+        let meta = |p: &Path| std::fs::metadata(p).ok().map(|m| (m.len(), m.modified().ok()));
+        let fresh = meta(&src).is_some_and(|s| copy_fresh(changed, meta(&dst), s));
+        if !fresh && std::fs::copy(&src, &tmp).is_ok() {
+            replace(&tmp, &dst);
+        }
+        let _ = std::fs::remove_file(&tmp);
         return Some(src);
     }
-    if changed || !dst.is_file() || modified(&dst) < modified(&src) {
-        let _ = std::fs::remove_file(&dst);
-        to_bmp(&src.to_string_lossy(), &dst);
+    if needs_conversion(changed, dst.is_file().then(|| modified(&dst)).flatten(), modified(&src)) {
+        let _ = std::fs::remove_file(&tmp); // a crashed run's leftover: GDI+ will not overwrite it
+        to_bmp(&src.to_string_lossy(), &tmp);
+        if tmp.is_file() {
+            replace(&tmp, &dst);
+        }
+        let _ = std::fs::remove_file(&tmp);
     }
     dst.is_file().then_some(dst)
-}
-
-/// The wallpaper's own colour as a COLORREF: sampled on a grid, saturated pixels weigh most, so a
-/// grey photo gives its one coloured subject and a plain grey one gives None. Cached by the
-/// picture's stamp, so calling it on every paint costs a registry read at most.
-pub fn accent() -> Option<u32> {
-    use std::sync::Mutex;
-    static CACHE: Mutex<Option<((Option<PathBuf>, Option<SystemTime>), Option<u32>)>> = Mutex::new(None);
-    static CHECKED: Mutex<Option<std::time::Instant>> = Mutex::new(None);
-    if let Ok(mut at) = CHECKED.lock() {
-        // pal() asks on every paint: re-read the stamp at most every two seconds
-        if at.is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(2)) {
-            if let Ok(c) = CACHE.lock() {
-                if let Some((_, v)) = &*c {
-                    return *v;
-                }
-            }
-        }
-        *at = Some(std::time::Instant::now());
-    }
-    let stamp = stamp();
-    if let Ok(c) = CACHE.lock() {
-        if let Some((s, v)) = &*c {
-            if *s == stamp {
-                return *v;
-            }
-        }
-    }
-    let v = stamp.0.as_deref().and_then(sample_accent);
-    if let Ok(mut c) = CACHE.lock() {
-        *c = Some((stamp, v));
-    }
-    v
-}
-
-fn sample_accent(p: &Path) -> Option<u32> {
-    use windows_sys::Win32::Graphics::GdiPlus::*;
-    unsafe {
-        let (mut token, mut input): (usize, GdiplusStartupInput) = (0, std::mem::zeroed());
-        input.GdiplusVersion = 1;
-        if GdiplusStartup(&mut token, &input, ptr::null_mut()) != 0 {
-            return None;
-        }
-        let mut img = ptr::null_mut();
-        let mut out = None;
-        if GdipCreateBitmapFromFile(wide(&p.to_string_lossy()).as_ptr(), &mut img) == 0 && !img.is_null() {
-            let (mut w, mut h) = (0u32, 0u32);
-            GdipGetImageWidth(img.cast(), &mut w);
-            GdipGetImageHeight(img.cast(), &mut h);
-            if w > 0 && h > 0 {
-                let mut px = Vec::with_capacity(32 * 32);
-                for gy in 0..32 {
-                    for gx in 0..32 {
-                        let mut argb = 0u32;
-                        if GdipBitmapGetPixel(img, (gx * w / 32) as i32, (gy * h / 32) as i32, &mut argb) == 0 {
-                            px.push(argb);
-                        }
-                    }
-                }
-                out = accent_of(&px);
-            }
-            GdipDisposeImage(img.cast());
-        }
-        GdiplusShutdown(token);
-        out
-    }
-}
-
-/// Saturation-weighted average of ARGB pixels, lifted to a readable accent; None when the picture
-/// is (nearly) grey. Pure, so it is tested on any host.
-fn accent_of(px: &[u32]) -> Option<u32> {
-    let (mut r, mut g, mut b, mut wsum) = (0f64, 0f64, 0f64, 0f64);
-    for &p in px {
-        let (pr, pg, pb) = ((p >> 16 & 255) as f64, (p >> 8 & 255) as f64, (p & 255) as f64);
-        let (hi, lo) = (pr.max(pg).max(pb), pr.min(pg).min(pb));
-        let sat = if hi > 0.0 { (hi - lo) / hi } else { 0.0 };
-        let w = sat * sat;
-        if w < 0.02 {
-            continue;
-        }
-        r += pr * w;
-        g += pg * w;
-        b += pb * w;
-        wsum += w;
-    }
-    if wsum < 1.0 {
-        return None;
-    }
-    let (r, g, b) = (r / wsum, g / wsum, b / wsum);
-    // lift toward a bright accent while keeping the hue: scale so the strongest channel is 235
-    let hi = r.max(g).max(b).max(1.0);
-    let k = 235.0 / hi;
-    let c = |v: f64| (v * k).clamp(0.0, 255.0) as u32;
-    Some(c(r) | c(g) << 8 | c(b) << 16)
 }
 
 #[cfg(test)]
@@ -293,15 +239,21 @@ mod tests {
     }
 
     #[test]
-    fn the_accent_follows_the_coloured_part_of_the_wallpaper() {
-        let blue = 0xFF20_60C0u32;
-        let grey = 0xFF80_8080u32;
-        let px: Vec<u32> = std::iter::repeat_n(grey, 900).chain(std::iter::repeat_n(blue, 124)).collect();
-        let a = super::accent_of(&px).unwrap();
-        let (r, g, b) = (a & 255, a >> 8 & 255, a >> 16 & 255);
-        assert!(b > g && g > r && b >= 230, "blue lifted: {r} {g} {b}");
-        assert_eq!(super::accent_of(&[grey; 64]), None); // a grey picture keeps the style accent
-        assert_eq!(super::accent_of(&[]), None);
+    fn the_copy_is_redone_only_when_the_picture_actually_changed() {
+        use std::time::{Duration, SystemTime};
+        let (old, new) = (SystemTime::UNIX_EPOCH, SystemTime::UNIX_EPOCH + Duration::from_secs(60));
+        // BMP source: same size, copy not older -> no copy on every sign-in
+        assert!(super::copy_fresh(false, Some((10, Some(new))), (10, Some(old))));
+        assert!(!super::copy_fresh(false, Some((10, Some(old))), (10, Some(new))), "source rewritten");
+        assert!(!super::copy_fresh(false, Some((9, Some(new))), (10, Some(old))), "different picture, same name");
+        assert!(!super::copy_fresh(false, None, (10, Some(old))), "no copy yet");
+        assert!(!super::copy_fresh(true, Some((10, Some(new))), (10, Some(old))), "just switched: always redo");
+        // conversion: missing or older copy, or a switch, converts; a current copy does not
+        assert!(super::needs_conversion(false, None, Some(old)));
+        assert!(super::needs_conversion(false, Some(old), Some(new)));
+        assert!(super::needs_conversion(true, Some(new), Some(old)));
+        assert!(!super::needs_conversion(false, Some(new), Some(old)));
+        assert!(!super::needs_conversion(false, Some(old), Some(old)), "same instant: already converted");
     }
 
     #[test]

@@ -71,9 +71,11 @@ Used by `plugins/topbar/src/run.rs`.
 - **Never touch the filesystem inside `kb_hook`.** Read only `shortcuts::cached(action)` / `shortcuts::cached_table()`.
 - On the UI thread, call `shortcuts::allow_broadcast(hwnd as _)` at startup and `shortcuts::reload()` on startup, on
   `shortcuts::msg()`, and on a periodic fallback timer.
-- For Explorer-owned defaults (`BarClip`, `BarEmoji`, `BarSnap*`, `BarMinimize*`, `BarTaskView`, `BarQuickSettings`,
+- For Explorer-owned defaults (`BarEmoji`, `BarSnap*`, `BarMinimize*`, `BarTaskView`, `BarQuickSettings`,
   `BarNotifications`, `BarProject`), defer to Explorer while Explorer is running and
-  the binding is still the default; take over when Explorer is down or when the user remaps the shortcut:
+  the binding is still the default; take over when Explorer is down or when the user remaps the shortcut.
+  `BarClip` is the exception: its default is Alt+V (DeskBox, ours also next to Explorer), Win+V is a guarded
+  fallback while Explorer is down, and a remap onto Win+V defers to Explorer again (`matches_clipboard`):
 
   ```rust
   if (!explorer_up || configured != act.default()) && configured.matches(cur, vk) {

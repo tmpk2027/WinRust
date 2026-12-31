@@ -115,7 +115,7 @@ unsafe fn fly_layout(w: HWND, start: u64) -> (i32, i32, i32, i32) {
     let (_, fw, fh) = fly_size();
     let (x, y) = fly_pos(fw, fh);
     TF_ANIM.set((start, x, y));
-    let radius = rr(12).min(fly_px(12));
+    let radius = if crate::smooth_style() { fly_px(40) } else { rr(12).min(fly_px(12)) }; // diameter, matching the capsule radius
     SetWindowRgn(w, CreateRoundRectRgn(0, 0, fw + 1, fh + 1, radius, radius), 1);
     (x, y, fw, fh)
 }

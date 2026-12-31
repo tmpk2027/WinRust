@@ -131,8 +131,13 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             if paint::flowing(hwnd) {
                 let mut cr: RECT = zeroed();
                 GetClientRect(hwnd, &mut cr);
-                InvalidateRect(hwnd, &RECT { bottom: sc(9), ..cr }, 0);
-                InvalidateRect(hwnd, &RECT { top: cr.bottom - sc(9), ..cr }, 0);
+                if vert() {
+                    InvalidateRect(hwnd, &RECT { right: sc(9), ..cr }, 0);
+                    InvalidateRect(hwnd, &RECT { left: cr.right - sc(9), ..cr }, 0);
+                } else {
+                    InvalidateRect(hwnd, &RECT { bottom: sc(9), ..cr }, 0);
+                    InvalidateRect(hwnd, &RECT { top: cr.bottom - sc(9), ..cr }, 0);
+                }
             } else {
                 KillTimer(hwnd, 51);
             }

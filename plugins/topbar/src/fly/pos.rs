@@ -220,7 +220,7 @@ unsafe fn settle(x: i32, y: i32, w: i32, h: i32) {
     let (dx, dy) = cur_offset(); // where the slide-in is now, the same offset anim_step uses
     SetWindowPos(hw, null_mut(), x + dx, y + dy, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
     if !glass {
-        SetWindowRgn(hw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(16), rr(16)), 1);
+        SetWindowRgn(hw, panel_region(w, h), 1);
     }
     InvalidateRect(hw, null(), 0);
 }
@@ -257,7 +257,7 @@ pub(super) unsafe fn resize_state_panel(hw: HWND, k: Kind) {
     let (dx, dy) = cur_offset();
     SetWindowPos(hw, null_mut(), x + dx, y + dy, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
     if !crate::mac() {
-        SetWindowRgn(hw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(16), rr(16)), 1);
+        SetWindowRgn(hw, panel_region(w, h), 1);
     }
 }
 

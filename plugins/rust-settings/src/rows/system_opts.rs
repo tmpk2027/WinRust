@@ -45,8 +45,9 @@ unsafe fn spi(action: u32, a: u32, b: *mut core::ffi::c_void) -> bool {
 // ids of Op::SysOpt: 0 mouse speed, 1 swap buttons, 2 pointer precision, 3 repeat delay,
 // 4 repeat rate, 5..7 camera/microphone/location permission, 8 hidden files, 9 Explorer start,
 // 10 Remote Desktop, 11..=26 the remaining permissions, 27 text size, 28 animation effects
-// (see system_more.rs), 29..=31 the Storage Sense details (see storage_sense.rs).
-// The pickers are 0, 3, 4, 9, 27, 29, 30, 31 (see labels/picker.rs).
+// (see system_more.rs), 29..=31 the Storage Sense details (see storage_sense.rs),
+// 32 touchpad cursor speed, 33 touchpad sensitivity (see touchpad.rs).
+// The pickers are 0, 3, 4, 9, 27, 29, 30, 31, 32, 33 (see labels/picker.rs).
 pub(crate) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
     match id {
         0 => ((1..=20).map(|n| n.to_string()).collect(), Some((num(MOUSE, "MouseSensitivity", 10, 1, 20) - 1) as usize)),
@@ -54,6 +55,7 @@ pub(crate) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
         4 => ((0..=31).map(|n| n.to_string()).collect(), Some(num(KBD, "KeyboardSpeed", 31, 0, 31) as usize)),
         27 => system_more::text_choices(),
         29..=31 => storage_sense::choices(id),
+        32 | 33 => touchpad::choices(id),
         _ => (
             vec![
                 t!("Этот компьютер", "This PC", zh: "此电脑", tw: "本機", uk: "Цей комп'ютер").into(),
@@ -72,6 +74,7 @@ pub(crate) fn apply_choice(id: u8, i: usize) -> Option<String> {
         4 => set_num(KBD, "KeyboardSpeed", i as u32) && unsafe { spi(SPI_SETKEYBOARDSPEED, i as u32, null_mut()) },
         27 => system_more::apply_text(i),
         29..=31 => storage_sense::apply(id, i),
+        32 | 33 => touchpad::apply(id, i),
         _ => sys::set_hkcu_dword(ADV, "LaunchTo", if i == 0 { 1 } else { 2 }),
     };
     (!ok).then(failed)
@@ -191,7 +194,8 @@ pub(crate) fn toggle_startup(key: &str) -> String {
 pub(crate) fn rows() -> Vec<Row> {
     let head = |s: &str| Row::Header(s.into());
     let jump = |label: &str, uri: &'static str| Row::Item(label.into(), in_windows(), Cmd::NativeSettings(uri));
-    let mut rows = vec![
+    let mut rows = super::optimize::rows();
+    rows.extend([
         head(t!("Уведомления и буфер обмена", "Notifications & clipboard", zh: "通知和剪贴板", tw: "通知與剪貼簿", uk: "Сповіщення та буфер обміну")),
         toggle_row(t!("Уведомления приложений", "App notifications", zh: "应用通知", tw: "應用程式通知", uk: "Сповіщення програм"), PUSH, "ToastEnabled", 1, 1),
         toggle_row(t!("Журнал буфера обмена (Win+V)", "Clipboard history (Win+V)", zh: "剪贴板历史记录 (Win+V)", tw: "剪貼簿歷程記錄 (Win+V)", uk: "Журнал буфера обміну (Win+V)"), CLIP, "EnableClipboardHistory", 1, 0),
@@ -203,11 +207,16 @@ pub(crate) fn rows() -> Vec<Row> {
         Row::Switch(t!("Повышенная точность указателя", "Enhance pointer precision", zh: "提高指针精确度", tw: "增強指標精確度", uk: "Підвищена точність вказівника").into(), precision_on, Op::SysOpt(2)),
         Row::Cycle(t!("Задержка перед повтором клавиши (0–3)", "Keyboard repeat delay (0–3)", zh: "键盘重复延迟 (0–3)", tw: "鍵盤重複延遲 (0–3)", uk: "Затримка перед повтором клавіші (0–3)").into(), delay_text, Op::SysOpt(3)),
         Row::Cycle(t!("Скорость повтора клавиши (0–31)", "Keyboard repeat rate (0–31)", zh: "键盘重复速度 (0–31)", tw: "鍵盤重複速度 (0–31)", uk: "Швидкість повтору клавіші (0–31)").into(), rate_text, Op::SysOpt(4)),
+    ]);
+    rows.push(head(t!("Сенсорная панель", "Touchpad", zh: "触控板", tw: "觸控板", uk: "Сенсорна панель")));
+    rows.extend(touchpad::rows());
+    rows.extend([
+        jump(t!("Жесты тремя и четырьмя пальцами…", "Three- and four-finger gestures…", zh: "三指/四指手势…", tw: "三指/四指手勢…", uk: "Жести трьома й чотирма пальцями…"), "ms-settings:devices-touchpad"),
         head(t!("Разрешения приложений", "App permissions", zh: "应用权限", tw: "應用程式權限", uk: "Дозволи програм")),
         Row::Switch(t!("Камера", "Camera", zh: "相机", tw: "相機", uk: "Камера").into(), cam_on, Op::SysOpt(5)),
         Row::Switch(t!("Микрофон", "Microphone", zh: "麦克风", tw: "麥克風", uk: "Мікрофон").into(), mic_on, Op::SysOpt(6)),
         Row::Switch(t!("Расположение", "Location", zh: "位置", tw: "位置", uk: "Розташування").into(), loc_on, Op::SysOpt(7)),
-    ];
+    ]);
     rows.extend(system_more::privacy_rows());
     rows.extend([
         jump(t!("Разрешения по приложениям…", "Permissions per app…", zh: "按应用查看权限…", tw: "依應用程式查看權限…", uk: "Дозволи за програмами…"), "ms-settings:privacy"),

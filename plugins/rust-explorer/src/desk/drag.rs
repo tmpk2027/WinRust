@@ -214,11 +214,19 @@ pub fn drag_end(h: HWND, list: HWND) -> bool {
     // assignment wins over rules); the computed layout then reflows. Original
     // positions stay untouched, so turning grouping off restores the desktop.
     if crate::desktop::groups::groups_enabled() {
-        if let Some(group) = super::group_at((pt.x, pt.y)) {
-            let mut cfg = crate::desktop::groups::load_cfg();
-            let names = ST.with_borrow(|st| sel.iter().filter_map(|&i| st.rows.get(i).map(|r| r.name.clone())).collect::<Vec<_>>());
-            for n in names { cfg.manual.insert(n.to_lowercase(), group.clone()); }
-            crate::desktop::groups::save_cfg(&cfg);
+        if let Some((folder, group)) = super::box_drop_at((pt.x, pt.y)) {
+            if let Some(folder) = folder.filter(|f| f.is_dir() && !paths.is_empty()) {
+                // onto a mapped-folder box: the real files move in (Ctrl copies), like a folder icon
+                use winrust_common::shortcuts::{current_mods, MOD_CONTROL};
+                start_paste(h, current_mods() & MOD_CONTROL == 0, &paths, &folder, 0);
+                return true;
+            }
+            if let Some(group) = group {
+                let mut cfg = crate::desktop::groups::load_cfg();
+                let names = ST.with_borrow(|st| sel.iter().filter_map(|&i| st.rows.get(i).map(|r| r.name.clone())).collect::<Vec<_>>());
+                for n in names { cfg.manual.insert(n.to_lowercase(), group.clone()); }
+                crate::desktop::groups::save_cfg(&cfg);
+            }
         }
         super::relayout(list);
         unsafe { desk_alpha::request_render(list) };

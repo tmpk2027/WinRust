@@ -203,6 +203,16 @@ Windows 搜尋是可選項：在精簡過的 Windows 上（例如已移除 Windo
 </details>
 
 <details>
+<summary><b>rustrar</b> · 壓縮工具（可選插件：不屬於「全部安裝」）</summary>
+<br>
+
+可建立 ZIP、7z、TAR、TAR.GZ；可解壓縮 ZIP、7z、RAR、TAR、TAR.GZ、TAR.BZ2、TAR.XZ、TAR.ZST。在檔案或資料夾上按右鍵即可壓縮，在壓縮檔上按右鍵可解壓縮到此處或到資料夾，雙擊（需先在「預設應用程式」裡選它）可看裡面有什麼。格式邊界說清楚：RAR 只能解壓縮——格式是專有的，只有 WinRAR 能建立；此版本不開啟有密碼或分卷的壓縮檔；一次選取多個檔案壓縮時，每個檔案各產生一個壓縮檔（多個打成一個用 `rustrar --pack out.zip a b`）。
+
+**對 Windows 的變更：** 一個檔案和開始功能表捷徑、右鍵壓縮/解壓縮選單項目、壓縮檔的「開啟檔案」入口（不會成為預設程式）。解除安裝會全部清掉。
+
+</details>
+
+<details>
 <summary><b>wintools</b> · 內建的記事本、計算機、登錄檔編輯器、事件檢視器、裝置管理員、磁碟管理、播放器和通知快顯視窗</summary>
 <br>
 

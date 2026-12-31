@@ -1,0 +1,24 @@
+[package]
+name = "rustrar"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "Archive manager: create ZIP/7z/TAR, extract ZIP/7z/TAR/RAR (RAR is extract-only)"
+
+# The engine (src/lib.rs and its modules) is pure std + archive crates: no window, no registry,
+# no WinRust state. The binary is a thin shell over it, so the engine is unit-tested on its own.
+[dependencies]
+zip = { version = "9.8.1", default-features = false, features = ["deflate"] }
+sevenz-rust2 = { version = "0.25.0", default-features = false, features = ["util", "compress", "ppmd", "bzip2", "deflate"] }
+flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
+bzip2 = "0.6.1"
+
+[target.'cfg(windows)'.dependencies]
+winrust-common = { path = "../../common" }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_UI_Controls", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[build-dependencies]
+embed-resource = "3"
+
+[lints]
+workspace = true

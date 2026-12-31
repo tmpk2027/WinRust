@@ -28,7 +28,7 @@ pub(crate) fn c_dim() -> Rgb {
     cr(pal().dim)
 }
 pub(crate) fn c_faint() -> Rgb {
-    cr(mixc(pal().dim, pal().bg, 0.4))
+    cr(pal().dim) // was dim faded toward the ground: the 11 px hints fell under AA contrast
 }
 pub(crate) fn c_menu_bg() -> Rgb {
     cr(mixc(pal().bg, pal().line, 0.5))
@@ -44,7 +44,7 @@ pub(crate) const ROW_H: i32 = 52;
 pub(crate) const PAD: i32 = 8;
 pub(crate) const FOOT_H: i32 = 34;
 pub(crate) const MAX_ROWS: usize = 7;
-pub(crate) const RADIUS: i32 = 14;
+pub(crate) const RADIUS: i32 = 18; // Smooth panel corner; the window region reads the same const, so paint and clicks agree
 
 pub(crate) const T_DEBOUNCE: usize = 1;
 pub(crate) const T_ANIM: usize = 2;

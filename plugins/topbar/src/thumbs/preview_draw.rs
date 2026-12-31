@@ -95,6 +95,9 @@ pub(super) unsafe fn paint_pv(host: HWND, p: &PvState) {
     fill(mem, r, pal().line, sc(18));
     fill(mem, RECT { left: 1, top: 1, right: r.right - 1, bottom: r.bottom - 1 }, pal().bg, sc(18));
     winrust_common::style::backdrop(mem, RECT { left: 1, top: 1, right: r.right - 1, bottom: r.bottom - 1 }, sc(100) as f32 / 100.0); // colour-glow gradient under the cards
+    if crate::smooth_style() {
+        crate::panel_surface(mem, RECT { left: 1, top: 1, right: r.right - 1, bottom: r.bottom - 1 }, sc(24));
+    }
     let f = CreateFontW(-sc(12), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(ui_face()).as_ptr());
     let of = SelectObject(mem, f);
     SetBkMode(mem, TRANSPARENT as i32);

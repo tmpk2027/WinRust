@@ -23,27 +23,27 @@ pub const PALS: [Pal; 15] = [
     // normal: graphite with the Apple system blue
     Pal { bg: rgb(22, 22, 24), line: rgb(46, 46, 50), hover: rgb(36, 36, 40), active: rgb(44, 44, 49), accent: rgb(10, 132, 255), text: rgb(245, 245, 247), dim: rgb(142, 142, 147) },
     // terminal: green on black
-    Pal { bg: rgb(8, 11, 9), line: rgb(30, 48, 35), hover: rgb(16, 28, 20), active: rgb(22, 38, 27), accent: rgb(74, 222, 128), text: rgb(204, 232, 212), dim: rgb(98, 132, 108) },
+    Pal { bg: rgb(8, 11, 9), line: rgb(30, 48, 35), hover: rgb(16, 28, 20), active: rgb(22, 38, 27), accent: rgb(74, 222, 128), text: rgb(204, 232, 212), dim: rgb(104, 138, 114) },
     // dock: midnight ink with indigo
     Pal { bg: rgb(17, 18, 25), line: rgb(40, 42, 56), hover: rgb(29, 31, 42), active: rgb(37, 40, 54), accent: rgb(124, 134, 255), text: rgb(240, 241, 246), dim: rgb(138, 142, 160) },
     // tiling: dark with amber
-    Pal { bg: rgb(16, 17, 20), line: rgb(38, 40, 46), hover: rgb(27, 29, 34), active: rgb(35, 37, 43), accent: rgb(245, 182, 82), text: rgb(224, 226, 231), dim: rgb(120, 125, 138) },
+    Pal { bg: rgb(16, 17, 20), line: rgb(38, 40, 46), hover: rgb(27, 29, 34), active: rgb(35, 37, 43), accent: rgb(245, 182, 82), text: rgb(224, 226, 231), dim: rgb(129, 134, 146) },
     // white road: warm ivory with gold
-    Pal { bg: rgb(247, 245, 240), line: rgb(226, 220, 207), hover: rgb(238, 233, 222), active: rgb(232, 225, 210), accent: rgb(176, 134, 52), text: rgb(28, 26, 22), dim: rgb(124, 117, 104) },
+    Pal { bg: rgb(247, 245, 240), line: rgb(226, 220, 207), hover: rgb(238, 233, 222), active: rgb(232, 225, 210), accent: rgb(176, 134, 52), text: rgb(28, 26, 22), dim: rgb(110, 103, 92) },
     // ruby: deep garnet surfaces, a bright ruby accent, warm rose-white text
     Pal { bg: rgb(26, 7, 13), line: rgb(72, 22, 36), hover: rgb(46, 13, 24), active: rgb(60, 17, 31), accent: rgb(232, 52, 84), text: rgb(252, 238, 241), dim: rgb(178, 126, 139) },
     // win98: button-face grey, navy title colour
     Pal { bg: rgb(192, 192, 192), line: rgb(128, 128, 128), hover: rgb(212, 208, 200), active: rgb(160, 160, 160), accent: rgb(0, 0, 128), text: rgb(0, 0, 0), dim: rgb(64, 64, 64) },
     // win7: Aero glass blue
-    Pal { bg: rgb(38, 62, 92), line: rgb(92, 122, 158), hover: rgb(58, 90, 128), active: rgb(78, 115, 158), accent: rgb(112, 200, 255), text: rgb(255, 255, 255), dim: rgb(184, 201, 222) },
+    Pal { bg: rgb(38, 62, 92), line: rgb(92, 122, 158), hover: rgb(58, 90, 128), active: rgb(78, 115, 158), accent: rgb(112, 200, 255), text: rgb(255, 255, 255), dim: rgb(194, 209, 227) },
     // Windows 11 light: neutral surfaces, subtle borders, and the system blue accent
     Pal { bg: rgb(243, 243, 243), line: rgb(229, 229, 229), hover: rgb(234, 234, 234), active: rgb(214, 214, 214), accent: rgb(0, 103, 192), text: rgb(26, 26, 26), dim: rgb(97, 97, 97) },
     // Windows 11 dark: charcoal surfaces and the brighter dark-mode system accent
     Pal { bg: rgb(32, 32, 32), line: rgb(59, 59, 59), hover: rgb(42, 42, 42), active: rgb(51, 51, 51), accent: rgb(96, 205, 255), text: rgb(255, 255, 255), dim: rgb(157, 157, 157) },
     // macos: dark vibrancy. Window graphite, separator grey, the system blue, label white and secondary label grey
-    Pal { bg: rgb(30, 30, 32), line: rgb(62, 62, 66), hover: rgb(50, 50, 54), active: rgb(64, 64, 68), accent: rgb(10, 132, 255), text: rgb(242, 242, 247), dim: rgb(152, 152, 158) },
+    Pal { bg: rgb(30, 30, 32), line: rgb(62, 62, 66), hover: rgb(50, 50, 54), active: rgb(64, 64, 68), accent: rgb(10, 132, 255), text: rgb(242, 242, 247), dim: rgb(154, 154, 160) },
     // sakura: blush paper, raspberry accent, plum-brown text
-    Pal { bg: rgb(253, 240, 245), line: rgb(243, 205, 220), hover: rgb(249, 226, 236), active: rgb(244, 212, 226), accent: rgb(214, 51, 121), text: rgb(58, 24, 40), dim: rgb(142, 92, 112) },
+    Pal { bg: rgb(253, 240, 245), line: rgb(243, 205, 220), hover: rgb(249, 226, 236), active: rgb(244, 212, 226), accent: rgb(214, 51, 121), text: rgb(58, 24, 40), dim: rgb(139, 89, 109) },
     // lagoon: deep sea green, a bright turquoise accent, foam-white text
     Pal { bg: rgb(6, 30, 34), line: rgb(24, 74, 80), hover: rgb(12, 48, 54), active: rgb(18, 62, 69), accent: rgb(45, 212, 191), text: rgb(226, 250, 247), dim: rgb(128, 176, 178) },
     // smooth: dark glass over the wallpaper, teal-violet accent, near-white text
@@ -59,16 +59,7 @@ pub const BAD: u32 = rgb(255, 69, 58);
 
 pub fn pal() -> &'static Pal {
     let base = if style() == Style::Mac && mac_light() { &MAC_LIGHT } else { &PALS[ALL.iter().position(|&s| s == style()).unwrap_or(0)] };
-    // the Smooth family takes its accent from the wallpaper, unless the user picked a colour
-    let mut o = custom_colors().unwrap_or([u32::MAX; 7]);
-    if matches!(style(), Style::Smooth | Style::Glow) && o[4] == u32::MAX {
-        if let Some(a) = crate::wallpaper::accent() {
-            o[4] = a;
-        }
-    }
-    if o.iter().all(|&v| v == u32::MAX) {
-        return base;
-    }
+    let Some(o) = custom_colors() else { return base };
     // one leaked copy per (style, overrides): a handful at most, and pal() has to hand out a reference
     static CACHE: std::sync::Mutex<Vec<(usize, [u32; 7], &'static Pal)>> = std::sync::Mutex::new(Vec::new());
     let key = base as *const Pal as usize;
@@ -175,18 +166,38 @@ pub(super) fn save_colors(c: [u32; 7]) -> io::Result<()> {
 
 /// A raised surface (a card, a tile): pure white on the light style, a step up from the background on the dark ones.
 pub fn card() -> u32 {
-    if style().light() { rgb(255, 255, 255) } else { mix(pal().bg, pal().text, 0.06) }
+    if style().light() {
+        rgb(255, 255, 255)
+    } else if style().smooth_family() {
+        mix(pal().bg, pal().text, 0.09) // the glass capsule lifts a step more off the deep ground
+    } else {
+        mix(pal().bg, pal().text, 0.06)
+    }
+}
+
+/// WCAG contrast ratio (1..21) between two COLORREFs.
+pub fn contrast(a: u32, b: u32) -> f32 {
+    let lum = |c: u32| {
+        let part = |shift: u32| {
+            let v = ((c >> shift) & 255) as f32 / 255.0;
+            if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+        };
+        0.2126 * part(0) + 0.7152 * part(8) + 0.0722 * part(16)
+    };
+    let (x, y) = (lum(a), lum(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+}
+
+/// Ink that reads on `fill`: whichever of white and near-black contrasts more. The old rule
+/// (white on the Smooth/Mac/Ruby accents) put white on Smooth's teal at 1.5:1 and on Glow's
+/// violet at 2.7:1; the bright accents take dark ink instead, navy/grey fills keep white.
+pub fn readable_on(fill: u32) -> u32 {
+    if contrast(rgb(255, 255, 255), fill) >= contrast(rgb(10, 10, 12), fill) { rgb(255, 255, 255) } else { rgb(10, 10, 12) }
 }
 
 /// Text and glyphs drawn on an accent fill.
 pub fn on_accent() -> u32 {
-    if style().light() || matches!(style(), Style::Ruby | Style::Mac | Style::Smooth | Style::Glow) || dark(pal().accent) { rgb(255, 255, 255) } else { pal().bg }
-}
-
-/// Too dark for dark text on it: only an accent the user picked is.
-fn dark(accent: u32) -> bool {
-    let [r, g, b, _] = accent.to_le_bytes().map(u32::from);
-    r * 299 + g * 587 + b * 114 < 90_000
+    readable_on(pal().accent)
 }
 
 /// `a` moved toward `b` by `t` (0..1), per channel.
@@ -209,11 +220,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_picked_accent_is_too_dark_for_dark_text() {
-        for (style, p) in ALL.iter().zip(&PALS).filter(|(s, _)| !s.light()) {
-            assert!(!dark(p.accent), "{}", style.name());
+    fn ink_on_every_accent_and_dim_text_read_at_wcag_aa() {
+        for (style, p) in ALL.into_iter().zip(&PALS).chain([(Style::Mac, &MAC_LIGHT)]) {
+            assert!(contrast(readable_on(p.accent), p.accent) >= 4.5, "{} accent ink", style.name());
+            let card = if style.light() { rgb(255, 255, 255) } else { mix(p.bg, p.text, if style.smooth_family() { 0.09 } else { 0.06 }) };
+            for (what, ground) in [("bg", p.bg), ("card", card), ("hover", p.hover)] {
+                assert!(contrast(p.dim, ground) >= 4.5, "{} dim on {what}: {:.2}", style.name(), contrast(p.dim, ground));
+            }
+            assert!(contrast(p.text, p.bg) >= 7.0, "{} text", style.name());
         }
-        assert!(dark(rgb(0, 0, 160)) && dark(rgb(120, 20, 40)) && dark(rgb(90, 90, 80)));
-        assert!(!dark(rgb(0, 200, 0)) && !dark(rgb(255, 255, 255)));
+        // the two that used to fail hardest: white was 1.5:1 / 2.7:1 on these accents
+        assert_eq!(readable_on(rgb(94, 234, 212)), rgb(10, 10, 12));
+        assert_eq!(readable_on(rgb(167, 139, 250)), rgb(10, 10, 12));
+        assert_eq!(readable_on(rgb(0, 0, 128)), rgb(255, 255, 255));
     }
 }

@@ -128,14 +128,11 @@ pub(crate) fn set_autoupdate(_on: bool) -> Result<String, String> {
 /// Stops and deletes the legacy hourly `WinRust-update` task if present.
 /// A missing task is success; a present one that cannot be deleted is an error.
 pub(super) fn remove_hourly_task() -> Result<(), String> {
-    // exists() answers false while Task Scheduler is resting after a timeout,
-    // so deletion is attempted and only a task still there afterwards fails
-    let _ = crate::task::stop(TASK); // a running copy must not survive deletion
-    match crate::task::delete(TASK) {
-        Ok(()) => Ok(()),
-        Err(e) if crate::task::exists(TASK) => Err(e),
-        Err(_) => Ok(()), // already gone
+    if !crate::task::exists(TASK) {
+        return Ok(());
     }
+    let _ = crate::task::stop(TASK); // a running copy must not survive deletion
+    crate::task::delete(TASK)
 }
 
 /// Keeps `WinRust Updater.exe` and its Start Menu shortcut mutually exclusive with `rust-settings`:
@@ -195,11 +192,11 @@ pub(super) fn enable() -> Result<(), String> {
     let unified = unified_version();
     let newer = (self_exe().is_file() && marker_outdated(current(), &unified)).then(|| unified.clone());
     if !same && newer.is_none() {
-        soft("WinRust.exe", place_own(&me, &self_exe(), &put)); // version/ARP below still land
+        place_own(&me, &self_exe(), &put)?;
     }
     // version.txt is the single source of truth and always names the unified
     // version, or About/taskbar keep showing the old number (#836, 129 -> 119).
-    soft("version.txt", winrust_common::style::write_atomic_bytes(&version_file(), unified.as_bytes()).map_err(|e| e.to_string()));
+    soft("version.txt", fs::write(version_file(), &unified).map_err(|e| e.to_string()));
     let exe = self_exe().display().to_string();
     let uninstall = format!("\"{exe}\" rollback --yes");
     let display = unified.trim_start_matches('v').to_string();
@@ -233,7 +230,7 @@ pub(crate) fn sync_version_markers() {
     }
     let unified = unified_version();
     let _ = fs::create_dir_all(home());
-    soft("version.txt", winrust_common::style::write_atomic_bytes(&version_file(), unified.as_bytes()).map_err(|e| e.to_string()));
+    soft("version.txt", fs::write(version_file(), &unified).map_err(|e| e.to_string()));
     sync_arp_version(&unified);
     if marker_outdated(current(), &unified) {
         return; // older installer over a newer release: never touch its payload stamp
@@ -243,6 +240,6 @@ pub(crate) fn sync_version_markers() {
         targets(name).iter().any(|t| !matches!(needs_update(name, t, &sha), Ok(false)))
     });
     if !pending {
-        soft("plugins.txt", winrust_common::style::write_atomic_bytes(&home().join("plugins.txt"), current().as_bytes()).map_err(|e| e.to_string()));
+        soft("plugins.txt", fs::write(home().join("plugins.txt"), current()).map_err(|e| e.to_string()));
     }
 }

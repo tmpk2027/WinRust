@@ -162,7 +162,13 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
         WM_TIMER if wp == dock::EDGE_TIMER => update(BAR.load(Relaxed) as HWND),
         WM_TIMER if wp == dock::WALL_TIMER => dock::refresh(hwnd),
         WM_SETTINGCHANGE if wp == 0x14 && crate::mac_dock() => _ = SetTimer(hwnd, dock::WALL_TIMER, 700, None), // the wallpaper, once it is on screen
-        WM_DISPLAYCHANGE if crate::mac_dock() => dock::refresh(hwnd),
+        WM_DISPLAYCHANGE => {
+            // screens came/went/resized: reconcile by stable key (only the changed bars
+            // are made or destroyed), whatever the style — the main bar's place() does
+            // this too, but a secondary bar must not wait for it to notice its screen left
+            sync();
+            if crate::mac_dock() { dock::refresh(hwnd); }
+        }
         WM_MOUSEWHEEL if crate::mac_dock() => dock_mouse::wheel(hwnd, wp),
         WM_LBUTTONUP if crate::mac_dock() => dock_mouse::release_at(hwnd, x),
         WM_LBUTTONDOWN | WM_MBUTTONDOWN if crate::mac_dock() => dock_mouse::press_at(hwnd, x, msg, wp),

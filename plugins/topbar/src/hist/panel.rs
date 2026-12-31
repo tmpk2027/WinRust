@@ -144,7 +144,7 @@ pub(super) unsafe fn copy_index(idx: usize) {
     }
 }
 
-/// Win+V: opens (or toggles closed) the Windows 11-style clipboard history panel near the mouse cursor.
+/// Alt+V: opens (or toggles closed) the Windows 11-style clipboard history panel near the mouse cursor.
 pub unsafe fn show(bar: HWND, _cx: i32) {
     if PANEL.with_borrow(|p| p.is_some()) {
         close_panel();
@@ -185,7 +185,8 @@ pub unsafe fn show(bar: HWND, _cx: i32) {
     }
     apply_window_style(hw, pw_px, ph_px);
 
-    PANEL.set(Some(PanelState { hwnd: hw, bar, target, scroll: 0, sel: 0, hover: None, tracking: false, dragging: false, trash_view: false, filter: 0 }));
+    PANEL.set(Some(PanelState { hwnd: hw, bar, target, scroll: 0, sel: 0, hover: None, tracking: false, dragging: false, trash_view: false, filter: 0, query: String::new() }));
+    HIST.with_borrow(|v| super::ocr::queue_all(v)); // pictures copied before OCR existed get read now
     PANEL_HW.store(hw as isize, Ordering::SeqCst);
     ShowWindow(hw, SW_SHOWNOACTIVATE); // never take the foreground: Start (or any input window) stays active
     clicked(); // forget the clicks before

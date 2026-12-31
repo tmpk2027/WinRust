@@ -34,6 +34,13 @@ pub fn start(owner: HWND) {
     // window does not flash open and then closed while it is handed over. Only SHOW queues it for the handover,
     // so a window that is never shown is never given back either.
     unsafe { SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_SHOW, std::ptr::null_mut(), Some(shown), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS) };
+    // A native window opened while the desktop was down (or before this hook) must not stay on
+    // screen just because its CREATE/SHOW was missed: queue every existing one for handover.
+    unsafe extern "system" fn scan(h: HWND, _: isize) -> i32 {
+        if is_explorer_window(h) { unsafe { shown(std::ptr::null_mut(), EVENT_OBJECT_SHOW, h, OBJID_WINDOW, 0, 0, 0) }; }
+        1
+    }
+    unsafe { EnumWindows(Some(scan), 0) };
 }
 
 unsafe extern "system" fn shown(_: HWINEVENTHOOK, event: u32, hwnd: HWND, obj: i32, child: i32, _: u32, _: u32) {
@@ -63,7 +70,7 @@ fn is_explorer_window(hwnd: HWND) -> bool {
 /// What a hidden window shows so far.
 enum Seen {
     NotYet,
-    Namespace,
+    Namespace(String),
     Folder(PathBuf, Option<PathBuf>),
 }
 
@@ -79,7 +86,7 @@ fn look(h: isize) -> Seen {
             let Some(view) = b.Document().ok().and_then(|d| d.cast::<IShellFolderViewDual>().ok()) else { return Seen::NotYet };
             let Some(dir) = text(view.Folder().and_then(|f| f.cast::<Folder2>()).and_then(|f| f.Self_()).and_then(|s| s.Path())) else { return Seen::NotYet };
             if !dir.is_dir() {
-                return Seen::Namespace;
+                return Seen::Namespace(dir.to_string_lossy().into_owned());
             }
             let picked = view.SelectedItems().ok().filter(|s| s.Count().unwrap_or(0) > 0).and_then(|s| text(s.Item(&VARIANT::from(0)).and_then(|it| it.Path())));
             return Seen::Folder(dir, picked);
@@ -97,6 +104,57 @@ pub(crate) fn open_args(dir: &std::path::Path, file: Option<&std::path::Path>) -
             let d = dir.display().to_string();
             format!("\"{d}{}\"", if d.ends_with('\\') { "\\" } else { "" })
         }
+    }
+}
+
+/// The folder a folder-host process was started for, from its command line: the fallback when
+/// IShellWindows never reports the (hidden) window, which used to end in give_back after 5 s —
+/// the native window popping up by itself seconds after the user opened a folder.
+fn cmdline_target(h: isize) -> Option<(PathBuf, Option<PathBuf>)> {
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(h as HWND, &mut pid) };
+    let cmd = winrust_common::proc::cmdline(pid)?;
+    parse_explorer_cmdline(&cmd)
+}
+
+pub(crate) fn parse_explorer_cmdline(cmd: &str) -> Option<(PathBuf, Option<PathBuf>)> {
+    // Drop the exe token (quoted or not), then read explorer's own switches.
+    let rest = cmd.trim();
+    let rest = if let Some(r) = rest.strip_prefix('"') { r.split_once('"').map(|(_, r)| r).unwrap_or("") } else { rest.split_once(char::is_whitespace).map(|(_, r)| r).unwrap_or("") };
+    let mut arg = rest.trim().trim_matches('"').trim().to_string();
+    let low = arg.to_ascii_lowercase();
+    for sw in ["/n,", "/e,", "/separate,", "/reuse,", "/root,"] {
+        if low.starts_with(sw) { arg = arg[sw.len()..].trim().trim_matches('"').trim().to_string(); break; }
+    }
+    let low = arg.to_ascii_lowercase();
+    if let Some(after) = low.strip_prefix("/select,") {
+        let file = PathBuf::from(arg[arg.len() - after.len()..].trim().trim_matches('"'));
+        let dir = file.parent()?.to_path_buf();
+        return (!dir.as_os_str().is_empty()).then_some((dir, Some(file)));
+    }
+    if arg.is_empty() || arg.starts_with('/') || arg.to_ascii_lowercase().starts_with("ms-settings:") { return None; }
+    let p = PathBuf::from(&arg);
+    if p.is_dir() { Some((p, None)) } else if p.is_file() { p.parent().map(|d| (d.to_path_buf(), Some(p.clone()))) } else { None }
+}
+
+/// Namespace addresses our own file manager already opens (This PC, Recycle Bin, the known
+/// folders): hand those over too instead of showing the native window.
+fn own_namespace(addr: &str) -> bool {
+    let l = addr.to_ascii_lowercase();
+    winrust_common::is_this_pc_address(addr)
+        || l.contains("645ff040-5081-101b-9f08-00aa002f954e") || l.ends_with("recyclebinfolder")
+        || crate::main_helpers::namespace_folder(addr).is_some()
+}
+
+fn hand_over_addr(h: isize, addr: &str) {
+    let started = std::env::current_exe().and_then(|exe| std::process::Command::new(exe).arg(addr).spawn());
+    match started {
+        Ok(_) => {
+            let mut pid = 0u32;
+            unsafe { GetWindowThreadProcessId(h as HWND, &mut pid); PostMessageW(h as HWND, WM_CLOSE, 0, 0); }
+            end_host(h, pid);
+        }
+        Err(_) => give_back(h),
     }
 }
 
@@ -171,8 +229,13 @@ pub fn tick() -> bool {
         let waited = now.duration_since(since);
         match look(h) {
             Seen::Folder(dir, file) if file.is_some() || waited >= SELECT_WAIT => hand_over(h, dir, file),
-            Seen::Namespace => give_back(h),
-            _ if waited >= GIVE_UP => give_back(h),
+            Seen::Namespace(addr) if own_namespace(&addr) => hand_over_addr(h, &addr),
+            Seen::Namespace(_) => give_back(h), // a true namespace only Explorer shows (Control Panel...)
+            _ if waited >= GIVE_UP => match cmdline_target(h) {
+                Some((dir, file)) => hand_over(h, dir, file),
+                // Never pop the native window back up on its own: close it and open ours instead.
+                None => hand_over(h, PathBuf::from(r"C:\"), None),
+            },
             _ => left.push((h, since)),
         }
     }
@@ -183,8 +246,17 @@ pub fn tick() -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::open_args;
+    use super::{open_args, parse_explorer_cmdline};
     use std::path::Path;
+
+    #[test]
+    fn explorer_cmdline_targets() {
+        use std::path::PathBuf;
+        assert_eq!(parse_explorer_cmdline(r#"C:\Windows\explorer.exe /select,"C:\a b\f.txt""#), Some((PathBuf::from(r"C:\a b"), Some(PathBuf::from(r"C:\a b\f.txt")))));
+        assert_eq!(parse_explorer_cmdline(r#""C:\Windows\explorer.exe" /e,C:\Windows"#), Some((PathBuf::from(r"C:\Windows"), None)));
+        assert_eq!(parse_explorer_cmdline(r"C:\Windows\explorer.exe"), None);
+        assert_eq!(parse_explorer_cmdline(r"C:\Windows\explorer.exe ms-settings:"), None);
+    }
 
     #[test]
     fn hand_over_command_lines() {

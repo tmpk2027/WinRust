@@ -5,14 +5,10 @@ use super::{async_drop, fileop::{has_shell_items, has_virtual_files}, drop_util:
 #[implement(IDropTarget)]
 struct DropT { main: isize, own: isize, dragged: std::cell::RefCell<Vec<PathBuf>>, pin: std::cell::Cell<bool>, pin_ok: std::cell::Cell<bool>, lit: std::cell::Cell<isize>, right: std::cell::Cell<bool>, helper: Option<IDropTargetHelper>, virtual_files: std::cell::Cell<bool>, last_offer: std::cell::Cell<Option<(i32, i32, u32, u32, u32)>> }
 
-pub(super) fn transfer(keys: MODIFIERKEYS_FLAGS, allowed: DROPEFFECT, paths: &[PathBuf], to: &std::path::Path) -> DROPEFFECT {
-    DROPEFFECT(crate::drop_effect::choose(keys.0, allowed.0, paths, to))
-}
+pub(super) fn transfer(keys: MODIFIERKEYS_FLAGS, allowed: DROPEFFECT, paths: &[PathBuf], to: &std::path::Path) -> DROPEFFECT { DROPEFFECT(crate::drop_effect::choose(keys.0, allowed.0, paths, to)) }
 
 /// What a drop onto `to` really has to do: nothing for a folder onto itself, or a move into the folder it is in.
-pub(super) fn to_do(paths: Vec<PathBuf>, to: &std::path::Path, copy: bool) -> Vec<PathBuf> {
-    paths.into_iter().filter(|p| !to.starts_with(p) && (copy || p.parent() != Some(to))).collect()
-}
+pub(super) fn to_do(paths: Vec<PathBuf>, to: &std::path::Path, copy: bool) -> Vec<PathBuf> { paths.into_iter().filter(|p| !to.starts_with(p) && (copy || p.parent() != Some(to))).collect() }
 
 impl DropT {
     /// The folder a drop at screen point `pt` goes into, lighting what the pointer is over (#187): a folder of the
@@ -50,12 +46,13 @@ impl DropT {
         // an item that is being dragged is no target for itself
         let row = row.filter(|d| !self.dragged.borrow().iter().any(|p| p == d.path()));
         self.light(if row.is_some() { i } else { -1 });
+        // a desktop box takes the drop; the Recycle Bin icon inside a box still recycles
+        if crate::desk() && !matches!(row, Some(DropAt::Bin(_))) {
+            if let Some(dest) = crate::desktop::folderbox::box_drop_dest((p.x, p.y)) { self.light(-1); return Some(DropAt::Folder(dest)); }
+        }
         // nothing can be dropped into an archive, nor beside search hits: they are in many folders
         if crate::in_zip() || (row.is_none() && crate::ui::searching()) { return None; }
-        row.or_else(|| {
-            let dir = crate::cur_dir();
-            (!crate::this_pc(&dir)).then_some(DropAt::Folder(dir))
-        })
+        row.or_else(|| { let dir = crate::cur_dir(); (!crate::this_pc(&dir)).then_some(DropAt::Folder(dir)) })
     }
 
     fn light(&self, i: isize) {
@@ -65,17 +62,14 @@ impl DropT {
         for (row, state) in [(old, 0), (i, crate::LVIS_DROPHILITED)] {
             if row < 0 { continue; }
             let mut it: crate::LVITEMW = unsafe { std::mem::zeroed() };
-            it.stateMask = crate::LVIS_DROPHILITED;
-            it.state = state;
+            it.stateMask = crate::LVIS_DROPHILITED; it.state = state;
             crate::put(list, crate::LVM_SETITEMSTATE, row as usize, &it as *const _ as isize);
             if !crate::desk() { crate::put(list, crate::LVM_REDRAWITEMS, row as usize, row); } // desktop: set_drop_lit paints, a native redraw renders twice
         }
         if crate::desk() { unsafe { crate::desk_alpha::set_drop_lit(list, old, i) }; }
     }
 
-    fn unlight(&self) {
-        if self.own == crate::ui::nav_window() { crate::ui::nav_hot(-1); crate::ui::nav_pin_hot(false); } else { self.light(-1); }
-    }
+    fn unlight(&self) { if self.own == crate::ui::nav_window() { crate::ui::nav_hot(-1); crate::ui::nav_pin_hot(false); } else { self.light(-1); } }
 
     unsafe fn offer(&self, k: MODIFIERKEYS_FLAGS, pt: &POINTL, e: *mut DROPEFFECT) {
         if let Some((x, y, keys, allowed, eff)) = self.last_offer.get() { // OLE repeats DragOver at one point: same answer
@@ -89,9 +83,7 @@ impl DropT {
             } else {
             match to {
                 None => DROPEFFECT_NONE,
-                Some(DropAt::Bin(_)) => {
-                    if self.dragged.borrow().is_empty() { DROPEFFECT_NONE } else { DROPEFFECT(DROPEFFECT_MOVE.0 & (*e).0) }
-                }
+                Some(DropAt::Bin(_)) => if self.dragged.borrow().is_empty() { DROPEFFECT_NONE } else { DROPEFFECT(DROPEFFECT_MOVE.0 & (*e).0) },
                 Some(DropAt::File(_)) => {
                     if self.dragged.borrow().is_empty() { DROPEFFECT_NONE }
                     else if (*e).0 & DROPEFFECT_LINK.0 != 0 { DROPEFFECT_LINK }
@@ -108,10 +100,7 @@ impl DropT {
         self.last_offer.set(Some((pt.x, pt.y, keys, allowed, unsafe { (*e).0 })));
     }
     fn notify_drop(&self, o: &Ref<'_, IDataObject>, pt: &POINTL, eff: DROPEFFECT) {
-        if let (Some(h), Ok(obj)) = (&self.helper, o.ok()) {
-            let p = POINT { x: pt.x, y: pt.y };
-            unsafe { let _ = h.Drop(obj, &p, eff); }
-        }
+        if let (Some(h), Ok(obj)) = (&self.helper, o.ok()) { let p = POINT { x: pt.x, y: pt.y }; unsafe { let _ = h.Drop(obj, &p, eff); } }
     }
 }
 
@@ -119,7 +108,7 @@ impl IDropTarget_Impl for DropT_Impl {
     fn DragEnter(&self, o: Ref<'_, IDataObject>, k: MODIFIERKEYS_FLAGS, pt: &POINTL, e: *mut DROPEFFECT) -> Result<()> {
         let paths = o.ok().and_then(hdrop_paths).unwrap_or_default();
         self.pin_ok.set(!paths.is_empty() && paths.iter().all(|p| p.is_dir()));
-        self.virtual_files.set(paths.is_empty() && o.ok().is_ok_and(|d| has_virtual_files(d) || has_shell_items(d)));
+        self.virtual_files.set(paths.is_empty() && o.ok().is_ok_and(|d| has_virtual_files(d) || has_shell_items(d) || crate::desktop::boxdrop::has_box_data(d)));
         if let Ok(obj) = o.ok() { async_drop::allow(obj); } // every drop may land asynchronously: a long copy must not freeze this window
         *self.dragged.borrow_mut() = paths;
         self.right.set(k.contains(MK_RBUTTON));
@@ -134,9 +123,7 @@ impl IDropTarget_Impl for DropT_Impl {
         Ok(())
     }
     fn DragOver(&self, k: MODIFIERKEYS_FLAGS, pt: &POINTL, e: *mut DROPEFFECT) -> Result<()> {
-        if crate::desk::dragging() && self.own == crate::ST.with_borrow(|st| st.list as isize) {
-            crate::desk::drag_update_preview_at((pt.x, pt.y));
-        }
+        if crate::desk::dragging() && self.own == crate::ST.with_borrow(|st| st.list as isize) { crate::desk::drag_update_preview_at((pt.x, pt.y)); }
         unsafe {
             self.offer(k, pt, e);
             if let Some(h) = &self.helper { let p = POINT { x: pt.x, y: pt.y }; let _ = h.DragOver(&p, *e); }
@@ -197,7 +184,18 @@ impl IDropTarget_Impl for DropT_Impl {
             }
         }
         let paths = o.ok().and_then(hdrop_paths).unwrap_or_default();
+        if crate::desk() && !paths.is_empty() { crate::desktop::folderbox::assign_dropped_group((pt.x, pt.y), &paths); }
         if paths.is_empty() {
+            // a browser link / dragged picture / text: saved as a real file
+            if let DropAt::Folder(dir) = &to {
+                if let Some(saved) = o.ok().ok().and_then(|d| crate::desktop::boxdrop::save_data_object(self.main, d, dir)) {
+                    let eff = if !saved { DROPEFFECT_NONE } else if allowed.0 & DROPEFFECT_COPY.0 != 0 { DROPEFFECT_COPY } else { DROPEFFECT(allowed.0 & DROPEFFECT_MOVE.0) };
+                    unsafe { *e = eff };
+                    self.notify_drop(&o, pt, eff);
+                    if saved { unsafe { let _ = PostMessageW(Some(HWND(self.main as *mut c_void)), crate::WM_APP, WPARAM(0), LPARAM(0)); } }
+                    return Ok(());
+                }
+            }
             // pathless items, on a worker either way
             if let DropAt::Folder(dir) = &to {
                 let eff = async_drop::start(self.main, o.ok()?, dir, allowed)

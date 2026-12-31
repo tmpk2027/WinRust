@@ -49,7 +49,7 @@ pub(super) unsafe fn repaint(hwnd: HWND, wdc: HDC, dc: HDC, bits: *mut u32, cr: 
     if glass {
         if !liquid::repaint_strip(hwnd, bits, w, strip, draw) { return false; }
     } else if smooth_style() && !bits.is_null() {
-        // Frameless Smooth: clear the strip to nothing, redraw the island card under the widgets
+        // Frameless Smooth: clear the strip to nothing, redraw the widget capsule under the widgets
         // (clipped to the strip so the rest of the bar is untouched), then the widgets themselves.
         let pixels = || {
             GdiFlush();
@@ -59,7 +59,7 @@ pub(super) unsafe fn repaint(hwnd: HWND, wdc: HDC, dc: HDC, bits: *mut u32, cr: 
         pixels().for_each(|p| *p = 0);
         let saved = SaveDC(dc);
         IntersectClipRect(dc, left, 0, right, h);
-        super::smooth::islands(dc, &layout(w), w, h);
+        super::smooth::islands_in(dc, &layout(w), w, h, Some((left, right))); // only the capsules the strip touches
         RestoreDC(dc, saved);
         let bg: Vec<_> = pixels().map(|p| { *p &= 0x00FF_FFFF; *p }).collect();
         draw();

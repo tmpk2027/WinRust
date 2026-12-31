@@ -1,6 +1,26 @@
 //! GDI style backdrop painter and Win32 acrylic glass composition helper.
 use super::{Style, mix, pal, rgb, style};
 
+/// `backdrop` clipped to a rounded corner of diameter `radius_d` (device px): panels paint a
+/// capsule corner and set the same window region, but the backdrop itself is a rectangle and
+/// its square corners would glow past the capsule edge without the clip.
+///
+/// # Safety
+/// `dc` must be a valid device context for the whole call.
+pub unsafe fn backdrop_rounded(dc: windows_sys::Win32::Graphics::Gdi::HDC, r: windows_sys::Win32::Foundation::RECT, scale: f32, radius_d: i32) {
+    use windows_sys::Win32::Graphics::Gdi::{CreateRoundRectRgn, DeleteObject, ExtSelectClipRgn, RGN_AND, RestoreDC, SaveDC};
+    unsafe {
+        let saved = SaveDC(dc);
+        if radius_d > 0 {
+            let rgn = CreateRoundRectRgn(r.left, r.top, r.right + 1, r.bottom + 1, radius_d, radius_d);
+            ExtSelectClipRgn(dc, rgn, RGN_AND);
+            DeleteObject(rgn as _);
+        }
+        backdrop(dc, r, scale);
+        RestoreDC(dc, saved);
+    }
+}
+
 /// # Safety
 /// `dc` must be a valid device context for the whole call.
 pub unsafe fn backdrop(dc: windows_sys::Win32::Graphics::Gdi::HDC, r: windows_sys::Win32::Foundation::RECT, scale: f32) {
@@ -21,8 +41,10 @@ pub unsafe fn backdrop(dc: windows_sys::Win32::Graphics::Gdi::HDC, r: windows_sy
     if let Some(glows) = glows {
         unsafe {
             tinted(g, r, glows, argb);
-            if s == Style::Glow {
-                colour_flow(g, r, argb);
+            if s.smooth_family() {
+                // Smooth keeps its glass glows and Glow its deep black, but both get the dark
+                // scrim + flowing band: bare glows lifted the ground under dim text below AA.
+                colour_flow(g, r, argb, if s.glow() { 0.55 } else { 0.42 }, if s.glow() { 0.13 } else { 0.09 });
             }
             GdipDeleteGraphics(g);
         }
@@ -89,14 +111,14 @@ pub unsafe fn backdrop(dc: windows_sys::Win32::Graphics::Gdi::HDC, r: windows_sy
 /// Colour glow's surfaces: a black-to-charcoal diagonal gradient with a soft iridescent light band
 /// flowing across it (one slow pass, phase from the clock so repaints move it; still when Windows
 /// animations are off). Painted over the coloured glows `tinted` laid down; text stays on near-black.
-unsafe fn colour_flow(g: *mut windows_sys::Win32::Graphics::GdiPlus::GpGraphics, r: windows_sys::Win32::Foundation::RECT, argb: impl Fn(u32, f32) -> u32) {
+unsafe fn colour_flow(g: *mut windows_sys::Win32::Graphics::GdiPlus::GpGraphics, r: windows_sys::Win32::Foundation::RECT, argb: impl Fn(u32, f32) -> u32, scrim: f32, band_a: f32) {
     use windows_sys::Win32::Graphics::GdiPlus::*;
     let (x, y, w, h) = (r.left, r.top, (r.right - r.left).max(1), (r.bottom - r.top).max(1));
     unsafe {
         GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
         // diagonal fall: a touch of charcoal at the top-left, pure black at the bottom-right
         let mut br: *mut GpLineGradient = std::ptr::null_mut();
-        GdipCreateLineBrushI(&Point { X: x, Y: y }, &Point { X: x + w, Y: y + h }, argb(rgb(38, 38, 42), 0.55), argb(rgb(0, 0, 0), 0.55), WrapModeTileFlipXY, &mut br);
+        GdipCreateLineBrushI(&Point { X: x, Y: y }, &Point { X: x + w, Y: y + h }, argb(rgb(38, 38, 42), scrim), argb(rgb(0, 0, 0), scrim), WrapModeTileFlipXY, &mut br);
         if !br.is_null() {
             GdipFillRectangleI(g, br as *mut GpBrush, x, y, w, h);
             GdipDeleteBrush(br as *mut GpBrush);
@@ -123,7 +145,7 @@ unsafe fn colour_flow(g: *mut windows_sys::Win32::Graphics::GdiPlus::GpGraphics,
         let mut pbr: *mut GpPathGradient = std::ptr::null_mut();
         GdipCreatePathGradientFromPath(path, &mut pbr);
         if !pbr.is_null() {
-            GdipSetPathGradientCenterColor(pbr, argb(band_colour, 0.13));
+            GdipSetPathGradientCenterColor(pbr, argb(band_colour, band_a));
             let (edge, mut n) = (argb(band_colour, 0.0), 1);
             GdipSetPathGradientSurroundColorsWithCount(pbr, &edge, &mut n);
             GdipFillPath(g, pbr as *mut GpBrush, path);
@@ -147,8 +169,24 @@ unsafe fn tinted(g: *mut windows_sys::Win32::Graphics::GdiPlus::GpGraphics, r: w
     const PARGB32: i32 = 0x000E_200B;
     let (w, h) = ((r.right - r.left).max(1), (r.bottom - r.top).max(1));
     let (sw, sh) = ((w / 8).max(2), (h / 8).max(2));
+    // A large surface repaints on every hover/animation frame; rebuilding the glow bitmap each
+    // time was pure waste (same size, ground and glows). Keep the last one per thread and only
+    // stretch it instead of rebuilding it.
+    type Key = (i32, i32, u32, [u32; 3]);
+    // two slots: a panel and a thin strip alternate within one frame and must not evict each other
+    thread_local! { static GLOW_BMP: std::cell::Cell<[(Key, usize); 2]> = const { std::cell::Cell::new([((0, 0, 0, [0; 3]), 0); 2]) }; }
+    let key: Key = (sw, sh, pal().bg, glows);
+    let slot = usize::from(w >= 320 && h >= 200);
     unsafe {
         let mut bmp: *mut GpBitmap = std::ptr::null_mut();
+        let (k, ptr) = GLOW_BMP.get()[slot];
+        if k == key && ptr != 0 {
+            bmp = ptr as *mut GpBitmap;
+        }
+        if !bmp.is_null() {
+            stretch_glows(g, r, bmp, sw, sh);
+            return;
+        }
         let mut small: *mut GpGraphics = std::ptr::null_mut();
         if GdipCreateBitmapFromScan0(sw, sh, 0, PARGB32, std::ptr::null(), &mut bmp) != 0 {
             return;
@@ -180,15 +218,29 @@ unsafe fn tinted(g: *mut windows_sys::Win32::Graphics::GdiPlus::GpGraphics, r: w
             GdipDeletePath(path);
         }
         GdipDeleteGraphics(g);
+        stretch_glows(full, r, bmp, sw, sh);
+        let mut slots = GLOW_BMP.get();
+        let old = slots[slot].1;
+        slots[slot] = (key, bmp as usize);
+        GLOW_BMP.set(slots);
+        if old != 0 && old != bmp as usize {
+            GdipDisposeImage(old as *mut GpImage);
+        }
+    }
+}
+
+/// Stretches the eighth-size glow picture over `r` (shared by the cached and fresh paths).
+unsafe fn stretch_glows(g: *mut windows_sys::Win32::Graphics::GdiPlus::GpGraphics, r: windows_sys::Win32::Foundation::RECT, bmp: *mut windows_sys::Win32::Graphics::GdiPlus::GpBitmap, sw: i32, sh: i32) {
+    use windows_sys::Win32::Graphics::GdiPlus::*;
+    unsafe {
         let mut wrap: *mut GpImageAttributes = std::ptr::null_mut();
         GdipCreateImageAttributes(&mut wrap);
         GdipSetImageAttributesWrapMode(wrap, WrapModeTileFlipXY, 0, 0); // no fading toward the edges
-        GdipSetInterpolationMode(full, InterpolationModeBilinear);
-        GdipSetPixelOffsetMode(full, PixelOffsetModeHalf);
+        GdipSetInterpolationMode(g, InterpolationModeBilinear);
+        GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
         let (dw, dh) = ((r.right - r.left).max(1), (r.bottom - r.top).max(1));
-        GdipDrawImageRectRectI(full, bmp as *mut GpImage, r.left, r.top, dw, dh, 0, 0, sw, sh, UnitPixel, wrap, 0, std::ptr::null_mut());
+        GdipDrawImageRectRectI(g, bmp as *mut GpImage, r.left, r.top, dw, dh, 0, 0, sw, sh, UnitPixel, wrap, 0, std::ptr::null_mut());
         GdipDisposeImageAttributes(wrap);
-        GdipDisposeImage(bmp as *mut GpImage);
     }
 }
 

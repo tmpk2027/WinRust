@@ -11,9 +11,10 @@ use super::*;
 
 /// A raised rounded surface: a hairline edge (a soft shadow on the light style) around `base`.
 pub(super) unsafe fn surface(dc: HDC, rc: RECT, base: u32, rad: i32) {
+    let rad = if crate::smooth_style() { rad.max(sc(16)) } else { rad }; // Smooth: inner cards are capsules too
     let light = style().light();
     if light {
-        fill(dc, RECT { top: rc.top + sc(1), bottom: rc.bottom + sc(2), ..rc }, mix(pal().bg, pal().dim, 0.16), rad);
+        fill(dc, RECT { top: rc.top + sc(2), ..rc }, mix(pal().bg, pal().dim, 0.16), rad); // shadow stays inside the card: no spill past the panel edge
     }
     fill(dc, rc, if light { mix(pal().bg, pal().line, 0.9) } else { mix(base, pal().text, 0.07) }, rad);
     fill(dc, RECT { left: rc.left + 1, top: rc.top + 1, right: rc.right - 1, bottom: rc.bottom - 1 }, base, (rad - 2).max(0));
@@ -27,8 +28,9 @@ pub(super) fn edge(base: u32) -> u32 {
 /// A raised rounded surface with an explicit edge: the tiles of the quick panel turn their edge accent-coloured
 /// when the switch is on.
 pub(super) unsafe fn panel(dc: HDC, rc: RECT, base: u32, edge: u32, rad: i32) {
+    let rad = if crate::smooth_style() { rad.max(sc(16)) } else { rad };
     if style().light() {
-        fill(dc, RECT { top: rc.top + sc(1), bottom: rc.bottom + sc(2), ..rc }, mix(pal().bg, pal().dim, 0.16), rad);
+        fill(dc, RECT { top: rc.top + sc(2), ..rc }, mix(pal().bg, pal().dim, 0.16), rad); // shadow stays inside the card: no spill past the panel edge
     }
     fill(dc, rc, edge, rad);
     fill(dc, inset(rc, 1), base, (rad - 2).max(2));
@@ -125,18 +127,22 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
         IntersectClipRect(dc, ps.rcPaint.left, ps.rcPaint.top, ps.rcPaint.right, ps.rcPaint.bottom);
     }
     PatBlt(dc, 0, 0, cr.right, cr.bottom, BLACKNESS); // the smooth corners blend with what is under them
-    // rounded shapes go straight into the pixels: GDI+ took most of a frame for the tiles of the quick panel, which
-    // clips nothing (the direct fill knows no clip region)
+    // rounded shapes go straight into the pixels: GDI+ took most of a frame for the quick tiles, which clip nothing
     let _frame = (style().glass() || k == Kind::Quick).then(|| crate::liquid::frame(dc, bits, cr.right, cr.bottom));
     let _pb = crate::liquid::Span::new("  p-base");
     if style().glass() {
         crate::liquid::base(hw, bits, cr.right, cr.bottom, glass_radius(k), crate::liquid::Mat::Panel, false);
+    } else if crate::smooth_style() {
+        crate::panel_capsule(dc, inset(cr, 1), sc(24)); // Start/quick/calendar/wifi/bt/menu/tools: one capsule panel
     } else {
         fill(dc, cr, if style().light() { mix(pal().bg, pal().dim, 0.3) } else { mix(pal().bg, pal().text, 0.12) }, sc(16));
         fill(dc, inset(cr, 1), pal().bg, sc(16));
     }
     if !style().glass() {
-        winrust_common::style::backdrop(dc, inset(cr, 1), sc(100) as f32 / 100.0); // the style's pattern; glass has its own surface
+        winrust_common::style::backdrop_rounded(dc, inset(cr, 1), sc(100) as f32 / 100.0, if style().smooth_family() { sc(winrust_common::style::PANEL_RADIUS_D) } else { 0 });
+    }
+    if crate::smooth_style() && !style().glass() {
+        crate::panel_rim(dc, inset(cr, 1), sc(24)); // the flowing rim over the backdrop tint
     }
     drop(_pb);
     let _pc = crate::liquid::Span::new("  p-content");

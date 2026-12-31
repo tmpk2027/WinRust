@@ -254,3 +254,43 @@ fn a_held_win_shortcut_acts_once_per_press() {
     // UAC or the lock screen took the releases: the next Win press starts over
     assert_eq!(presses(&[win, one, win, one]), 2, "a lost release");
 }
+
+/// Clipboard history (DeskBox): default Alt+V, ours also next to Explorer (Explorer does not
+/// own Alt+V; the registry checked free of conflicts, and rust-shortcuts flags a user-made
+/// clash). Win+V stays a guarded fallback while Explorer is down and the binding is still the
+/// default; remapping onto Win+V hands it back to Explorer while Explorer runs. If another
+/// global action sits on the same key, the clipboard yields instead of fighting it silently.
+pub(super) fn matches_clipboard(table: &sc::Table, mods: u32, vk: u32, explorer_up: bool) -> bool {
+    let configured = table[Action::BarClip as usize];
+    if configured.is_none() || sc::ALL.iter().any(|&a| a != Action::BarClip && a.global() && table[a as usize].matches(mods, vk)) {
+        return false;
+    }
+    if configured.matches(mods, vk) {
+        return !(explorer_up && configured == sc::Shortcut::new(sc::MOD_WIN, 0x56));
+    }
+    !explorer_up && configured == Action::BarClip.default() && mods == sc::MOD_WIN && vk == 0x56
+}
+
+#[test]
+fn clipboard_alt_v_is_ours_and_win_v_is_the_guarded_fallback() {
+    let mut table = sc::ALL.map(|a| a.default());
+    assert_eq!(Action::BarClip.default(), sc::Shortcut::new(sc::MOD_ALT, 0x56), "DeskBox Alt+V");
+    assert!(matches_clipboard(&table, sc::MOD_ALT, 0x56, true), "Alt+V also next to Explorer");
+    assert!(matches_clipboard(&table, sc::MOD_ALT, 0x56, false));
+    assert!(matches_clipboard(&table, sc::MOD_WIN, 0x56, false), "Win+V fallback without Explorer");
+    assert!(!matches_clipboard(&table, sc::MOD_WIN, 0x56, true), "Win+V is Explorer's while it runs");
+    assert!(!matches_clipboard(&table, sc::MOD_ALT | sc::MOD_SHIFT, 0x56, false));
+    table[Action::BarClip as usize] = sc::Shortcut::new(sc::MOD_WIN, 0x56);
+    assert!(!matches_clipboard(&table, sc::MOD_WIN, 0x56, true), "remapped onto Win+V: Explorer's again");
+    assert!(matches_clipboard(&table, sc::MOD_WIN, 0x56, false));
+    assert!(!matches_clipboard(&table, sc::MOD_ALT, 0x56, false), "the old default stops matching");
+    table[Action::BarClip as usize] = sc::Shortcut::new(sc::MOD_CONTROL | sc::MOD_ALT, 0x56);
+    assert!(matches_clipboard(&table, sc::MOD_CONTROL | sc::MOD_ALT, 0x56, true), "a remap is ours");
+    assert!(!matches_clipboard(&table, sc::MOD_WIN, 0x56, false), "and the fallback goes with it");
+    table = sc::ALL.map(|a| a.default());
+    table[Action::BarEmoji as usize] = sc::Shortcut::new(sc::MOD_ALT, 0x56);
+    assert!(!matches_clipboard(&table, sc::MOD_ALT, 0x56, false), "a clash yields; rust-shortcuts flags it");
+    table[Action::BarClip as usize] = sc::NONE;
+    assert!(!matches_clipboard(&table, sc::MOD_ALT, 0x56, false), "disabled");
+    assert!(!matches_clipboard(&table, sc::MOD_WIN, 0x56, false), "disabled: no fallback either");
+}

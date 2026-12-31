@@ -1,9 +1,8 @@
 use super::*;
-use winrust_common::assoc::{PV_APP, PV_EXTS, PV_PROG};
+use winrust_common::assoc::{PV_APP, PV_EXTS, PV_PROG, RR_APP, RR_EXTS, RR_PROG};
 
 pub(crate) fn st_install() -> Result<(), String> {
-    let r = tool_install("rust-settings.exe", &st_dir(), Some("WinRust Settings"));
-    if r.is_ok() { soft("rs-wallpaper", tool_install("rs-wallpaper.exe", &st_dir(), None)); } // auxiliary player
+    let r = tool_install("rust-settings.exe", &st_dir(), Some("WinRust Settings")).and_then(|_| tool_install("rs-wallpaper.exe", &st_dir(), None));
     // the update ended a playing video wallpaper: start it again (it exits at once when none is chosen)
     let player = st_dir().join("rs-wallpaper.exe");
     if player.is_file() {
@@ -98,14 +97,10 @@ pub(crate) fn pv_install() -> Result<(), String> {
     }
     // the .reg lives next to the per-user exe, not %TEMP%
     let f = pv_dir().join("register.reg");
-    // .reg files with non-ASCII paths (a Chinese user name) must be UTF-16LE
-    // with a BOM, or reg import reads the path as noise and registers nothing
-    let bytes: Vec<u8> = [0xFF, 0xFE].into_iter().chain(reg.encode_utf16().flat_map(|u| u.to_le_bytes())).collect();
-    fs::write(&f, bytes).map_err(|e| format!("{}: {e}", f.display()))?;
+    fs::write(&f, reg).map_err(|e| format!("{}: {e}", f.display()))?;
     let r = run("reg", &["import", &f.display().to_string()]);
     let _ = fs::remove_file(&f);
-    soft("Photo viewer registration", r); // the exe and shortcut are in; associations can be redone by updating
-    Ok(())
+    r
 }
 
 pub(crate) fn pv_uninstall() -> Result<(), String> {
@@ -167,3 +162,115 @@ pub(crate) fn store_uninstall() -> Result<(), String> {
     tool_remove("rust-store.exe", &store_dir(), Some("WinRust Store"));
     Ok(())
 }
+
+/// RustRAR (optional, never part of "install everything"): one exe, a Start menu shortcut,
+/// "Open with" for archives and right-click verbs. Nothing is made the default: double-click
+/// opens RustRAR only if the user picks it in Default apps. RAR is extract-only (the format
+/// is proprietary); creating is ZIP/7z from the menu, TAR/TAR.GZ from the command line.
+pub(crate) fn rr_install() -> Result<(), String> {
+    tool_install("rustrar.exe", &rr_dir(), Some("WinRust RustRAR"))?;
+    let exe = rr_dir().join("rustrar.exe").display().to_string().replace('\\', r"\\");
+    let cmd = |args: &str| format!(r#"@="\"{exe}\" {args} \"%1\"""#);
+    let mut reg = format!(
+        "Windows Registry Editor Version 5.00\r\n\r\n[HKEY_CURRENT_USER\\Software\\Classes\\{RR_PROG}]\r\n@=\"Archive\"\r\n\r\n[HKEY_CURRENT_USER\\Software\\Classes\\{RR_PROG}\\DefaultIcon]\r\n@=\"{exe},0\"\r\n\r\n[HKEY_CURRENT_USER\\Software\\Classes\\{RR_PROG}\\shell\\open\\command]\r\n{}\r\n\r\n[HKEY_CURRENT_USER\\Software\\WinRust\\RustRAR\\Capabilities]\r\n\"ApplicationName\"=\"{RR_APP}\"\r\n\"ApplicationDescription\"=\"Archive manager: create ZIP/7z/TAR, extract ZIP/7z/RAR/TAR\"\r\n\r\n[HKEY_CURRENT_USER\\Software\\WinRust\\RustRAR\\Capabilities\\FileAssociations]\r\n",
+        cmd("")
+    );
+    for e in RR_EXTS {
+        reg += &format!("\".{e}\"=\"{RR_PROG}\"\r\n");
+    }
+    reg += &format!("\r\n[HKEY_CURRENT_USER\\Software\\RegisteredApplications]\r\n\"{RR_APP}\"=\"SOFTWARE\\\\WinRust\\\\RustRAR\\\\Capabilities\"\r\n");
+    for e in RR_EXTS {
+        reg += &format!("\r\n[HKEY_CURRENT_USER\\Software\\Classes\\.{e}\\OpenWithProgids]\r\n\"{RR_PROG}\"=hex(0):\r\n");
+    }
+    // One verb table for install, uninstall and the clean sweep, so they cannot drift.
+    for (key, label, args) in rr_verbs() {
+        reg += &format!("\r\n[HKEY_CURRENT_USER\\Software\\Classes\\{key}]\r\n@=\"{label}\"\r\n\"Icon\"=\"{exe},0\"\r\n\r\n[HKEY_CURRENT_USER\\Software\\Classes\\{key}\\command]\r\n{}\r\n", cmd(args));
+    }
+    let f = rr_dir().join("register.reg");
+    fs::write(&f, reg).map_err(|e| format!("{}: {e}", f.display()))?;
+    let r = run("reg", &["import", &f.display().to_string()]);
+    let _ = fs::remove_file(&f);
+    r
+}
+
+/// (registry key under HKCU\Software\Classes, menu label, rustrar arguments).
+/// A plain shell verb is invoked once per selected file, so compressing a multi-selection
+/// makes one archive per file; packing several into one is `--pack` on the command line.
+fn rr_verbs() -> Vec<(String, &'static str, &'static str)> {
+    let open = t!("Открыть в RustRAR", "Open with RustRAR", zh: "用 RustRAR 打开", tw: "用 RustRAR 開啟");
+    let here = t!("Распаковать сюда (RustRAR)", "Extract here (RustRAR)", zh: "解压到此处（RustRAR）", tw: "解壓縮到此處（RustRAR）");
+    let folder = t!("Распаковать в папку (RustRAR)", "Extract to folder (RustRAR)", zh: "解压到文件夹（RustRAR）", tw: "解壓縮到資料夾（RustRAR）");
+    let zip = t!("Сжать в ZIP (RustRAR)", "Compress to ZIP (RustRAR)", zh: "压缩为 ZIP（RustRAR）", tw: "壓縮為 ZIP（RustRAR）");
+    let seven = t!("Сжать в 7z (RustRAR)", "Compress to 7z (RustRAR)", zh: "压缩为 7z（RustRAR）", tw: "壓縮為 7z（RustRAR）");
+    let mut verbs = Vec::new();
+    for e in RR_EXTS {
+        for (verb, label, args) in [("WinRustOpen", open, ""), ("WinRustExtractHere", here, "--extract-here"), ("WinRustExtractToFolder", folder, "--extract-to-folder")] {
+            verbs.push((format!(r"SystemFileAssociations\.{e}\shell\{verb}"), label, args));
+        }
+    }
+    for root in ["*", "Directory"] {
+        verbs.push((format!(r"{root}\shell\WinRustCompressZip"), zip, "--compress-zip"));
+        verbs.push((format!(r"{root}\shell\WinRustCompress7z"), seven, "--compress-7z"));
+    }
+    verbs
+}
+
+/// Deletes every registry entry `rr_install` wrote, through the caller's deleter
+/// (uninstall ignores failures, the clean sweep reports them).
+pub(crate) fn rr_sweep(del: &mut dyn FnMut(&str, Option<&str>)) {
+    for (key, _, _) in rr_verbs() {
+        del(&format!(r"HKCU\Software\Classes\{key}"), None);
+    }
+    for e in RR_EXTS {
+        del(&format!(r"HKCU\Software\Classes\.{e}\OpenWithProgids"), Some(RR_PROG));
+    }
+    del(r"HKCU\Software\RegisteredApplications", Some(RR_APP));
+    del(&format!(r"HKCU\Software\Classes\{RR_PROG}"), None);
+    del(r"HKCU\Software\WinRust\RustRAR", None);
+}
+
+pub(crate) fn rr_uninstall() -> Result<(), String> {
+    rr_sweep(&mut |key, value| {
+        let mut args = vec!["delete", key];
+        if let Some(v) = value {
+            args.extend(["/v", v]);
+        }
+        args.push("/f");
+        let _ = run("reg", &args);
+    });
+    tool_remove("rustrar.exe", &rr_dir(), Some("WinRust RustRAR"));
+    Ok(())
+}
+
+/// Dual panels (DNR, optional, never part of "install everything"): the panel itself lives
+/// in the file manager; this component is its key and launcher, so without it the explorer
+/// stays single-pane and removing it takes the second pane away again.
+pub(crate) fn dnr_install() -> Result<(), String> {
+    tool_install("dnr.exe", &dnr_dir(), Some("WinRust DNR"))?;
+    // Folder right-click verb, same HKCU pattern as the archive manager.
+    let exe = dnr_dir().join("dnr.exe").display().to_string().replace('\\', r"\\");
+    let label = t!("Открыть в двух панелях (DNR)", "Open in dual panels (DNR)", zh: "用 DNR 双栏打开", tw: "用 DNR 雙欄開啟");
+    let reg = format!(
+        "Windows Registry Editor Version 5.00\r\n\r\n[HKEY_CURRENT_USER\\Software\\Classes\\Directory\\shell\\WinRustDnr]\r\n@=\"{label}\"\r\n\"Icon\"=\"{exe},0\"\r\n\r\n[HKEY_CURRENT_USER\\Software\\Classes\\Directory\\shell\\WinRustDnr\\command]\r\n@=\"\\\"{exe}\\\" \\\"%1\\\"\"\r\n"
+    );
+    let f = dnr_dir().join("register.reg");
+    fs::write(&f, reg).map_err(|e| format!("{}: {e}", f.display()))?;
+    let r = run("reg", &["import", &f.display().to_string()]);
+    let _ = fs::remove_file(&f);
+    if !any_component_file(r"rust-explorer\rust-explorer.exe") && !any_component_file(r"winrust-files\rs-files.exe") {
+        soft("dnr", Err(t!("файловый менеджер ещё не установлен: две панели появятся, когда он будет", "the file manager is not installed yet: the dual panels come with it", zh: "还没装文件管理器插件：装了它双栏才有", tw: "還沒裝檔案管理員插件：裝了它雙欄才有").to_string()));
+    }
+    r
+}
+
+pub(crate) fn dnr_uninstall() -> Result<(), String> {
+    let _ = run("reg", &["delete", r"HKCU\Software\Classes\Directory\shell\WinRustDnr", "/f"]);
+    tool_remove("dnr.exe", &dnr_dir(), Some("WinRust DNR"));
+    // Panel state goes with the plugin: reinstalling starts from defaults, and an explorer
+    // that is open right now drops back to one pane on its next tick.
+    if let Some(appdata) = std::env::var_os("APPDATA") {
+        let _ = fs::remove_file(PathBuf::from(appdata).join("rust-explorer").join("dnr.txt"));
+    }
+    Ok(())
+}
+

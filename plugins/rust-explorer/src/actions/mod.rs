@@ -143,6 +143,15 @@ pub(super) fn create_entry(h: HWND, dir: &PathBuf, folder: bool) {
     }
 }
 
+/// Makes a folder with exactly this name in `dir` (DNR F7 asks the name first). Err is ready to show.
+pub(crate) fn make_named_folder(dir: &Path, name: &str) -> Result<PathBuf, String> {
+    let path = dir.join(name);
+    match fs::create_dir(&path) {
+        Ok(()) => { record_created(&path, true); Ok(path) }
+        Err(e) => Err(creation_error(dir, name, &e)),
+    }
+}
+
 /// After the reload that shows it: selects the new entry `name` and opens the name box on it, as Explorer does.
 pub(super) fn rename_new(name: Option<String>) {
     let Some(name) = name else { return };
@@ -162,6 +171,8 @@ use from_zip::taken_by_job;
 #[cfg(test)]
 use from_zip::changed_after;
 mod paste;
+mod shortcut_paste;
+pub(super) use shortcut_paste::*;
 mod drop_paste;
 pub(super) use drop_paste::{start_drop_bin, start_drop_paste, start_drop_restore};
 mod pasted;

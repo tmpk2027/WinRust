@@ -832,6 +832,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "dnr"
+version = "0.1.0"
+dependencies = [
+ "windows-sys 0.61.2",
+ "winrust-common",
+]
+
+[[package]]
 name = "document-features"
 version = "0.2.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2554,6 +2562,19 @@ dependencies = [
  "libc",
  "linux-raw-sys 0.12.1",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "rustrar"
+version = "0.1.0"
+dependencies = [
+ "bzip2",
+ "embed-resource",
+ "flate2",
+ "sevenz-rust2",
+ "windows-sys 0.61.2",
+ "winrust-common",
+ "zip",
 ]
 
 [[package]]

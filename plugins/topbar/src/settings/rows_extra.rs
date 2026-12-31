@@ -19,7 +19,8 @@ pub(super) unsafe fn windows_rows() -> Vec<Row> {
         devs.push(dev);
         mons.push((i as u32, tf!("Экран {} — {} × {}", "Display {} — {} × {}", ja: "ディスプレイ {} — {} × {}", pt: "Tela {} — {} × {}", zh: "显示器 {} — {} × {}", es: "Pantalla {} — {} × {}", tw: "顯示器 {} — {} × {}", uk: "Екран {} — {} × {}", fr: "Écran {} — {} × {}", de: "Bildschirm {} — {} × {}", tr: "Ekran {} — {} × {}", i + 1, r[2] - r[0], r[3] - r[1])));
     }
-    let cur = crate::barmon::chosen().and_then(|c| devs.iter().position(|d| *d == c)).unwrap_or(primary as usize) as u32;
+    // the stored choice is a stable key (older files: a GDI name) — match either, or the chip sits on the wrong screen after a replug
+    let cur = crate::barmon::chosen().and_then(|c| devs.iter().position(|d| crate::barmon::matches(d, &c))).unwrap_or(primary as usize) as u32;
     let dev_row = devs.clone();
     let bar_mon = choice(t!("Монитор панели", "Bar's monitor", ja: "バーのモニター", pt: "Monitor da barra", zh: "任务栏所在的显示器", es: "Monitor de la barra", de: "Monitor der Leiste", fr: "Écran de la barre", tr: "Çubuğun ekranı", tw: "工作列所在顯示器", ko: "작업 표시줄 모니터", uk: "Монітор панелі"), &mons, cur, move |v| {
         let dev = dev_row.get(v as usize).cloned().unwrap_or_default();
@@ -155,7 +156,7 @@ pub(super) unsafe fn island_rows() -> Vec<Row> {
     let speeds = [(0u32, t!("Обычная", "Normal", ja: "標準", pt: "Normal", zh: "正常", cs: "Normální", es: "Normal", de: "Normal", fr: "Normale", tr: "Normal", tw: "正常", ko: "보통", uk: "Звичайна").to_string()), (1, t!("Быстрая", "Fast", ja: "速い", pt: "Rápida", zh: "快", cs: "Rychlá", es: "Rápida", de: "Schnell", fr: "Rapide", tr: "Hızlı", tw: "快", ko: "빠르게", uk: "Швидка").to_string()), (2, t!("Медленная", "Slow", ja: "遅い", pt: "Lenta", zh: "慢", cs: "Pomalá", es: "Lenta", de: "Langsam", fr: "Lente", tr: "Yavaş", tw: "慢", ko: "느리게", uk: "Повільна").to_string())];
     let delays = delay_names();
             let sizes = island::SIZES.map(|(id, percent)| (id, format!("{percent}%")));
-    vec![
+    let mut v = vec![
         head(t!("Остров", "Island", ja: "アイランド", pt: "Ilha", zh: "岛", es: "Isla", tw: "動態島", uk: "Острів", fr: "Île", de: "Insel", tr: "Ada")),
         toggle(t!("Показывать вверху экрана", "Show at the top of the screen", ja: "画面上部に表示", pt: "Mostrar no topo da tela", zh: "在屏幕顶部显示", es: "Mostrar en la parte superior de la pantalla", tw: "顯示於螢幕頂端", uk: "Показувати вгорі екрана", fr: "Afficher en haut de l’écran", de: "Oben auf dem Bildschirm anzeigen", tr: "Ekranın üstünde göster"), crate::opt_smooth(Opt::Island), || {
                     // Only the legacy default ties the two switches together.
@@ -210,7 +211,9 @@ pub(super) unsafe fn island_rows() -> Vec<Row> {
             island::update();
         }),
         Row::new(t!("Задержите указатель у верхнего края, чтобы раскрыть; колесо над островом — громкость, средняя кнопка — без звука, правый клик — меню острова", "Rest the pointer on the top edge to open it; the wheel over the island is the volume, middle click mutes, a right click is the island menu (keep open, notifications, settings, hide)", tw: "將游標停在螢幕頂端邊緣展開；島上滾輪調音量，中鍵靜音，右鍵開選單（保持展開、通知、設定、隱藏）", zh: "将指针停在屏幕顶部边缘展开；岛上滚轮调音量，中键静音，右键开菜单（保持展开、通知、设置、隐藏）", es: "Rueda sobre la isla: volumen; clic central: silencio; clic derecho: menú de la isla", uk: "Колесо над островом — гучність, середня кнопка — без звуку, правий клік — меню острова"), Kind::Note, |_| {}),
-    ]
+    ];
+    v.extend(super::island_rows::form_rows());
+    v
 }
 
 pub(super) unsafe fn language_rows() -> Vec<Row> {

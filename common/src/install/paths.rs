@@ -13,7 +13,7 @@ pub const LEGACY_ARP_KEY: &str = r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersio
 pub const COMPONENT_DIRS: &[&str] = &[
     "WinRust", "topbar", "rs-search", "rtaskmgr", "rust-explorer", "winrust-files",
     "winrust-disk", "photoview", "rust-settings", "rust-shortcuts", "wintools",
-    "debloat", "purge", "rust-store",
+    "debloat", "purge", "rust-store", "rustrar", "dnr",
 ];
 
 fn expand_profile(raw: &str) -> PathBuf {
@@ -61,11 +61,8 @@ pub fn roaming_app_data() -> Option<PathBuf> {
 
 /// `%LOCALAPPDATA%\Programs`: where a normal user installs and updates WinRust.
 pub fn user_base() -> PathBuf {
-    // never Program Files as a fallback: a per-user install cannot write
-    // there, so a broken LOCALAPPDATA turned into an access-denied failure
     local_app_data().map(|d| d.join("Programs"))
-        .or_else(|| user_profile_dir().map(|p| p.join(r"AppData\Local\Programs")))
-        .unwrap_or_else(|| std::env::temp_dir().join("WinRust-Programs"))
+        .unwrap_or_else(|| PathBuf::from(crate::launch::program_files_dir()))
 }
 
 /// The old administrator install base, still recognised for migration/cleanup.

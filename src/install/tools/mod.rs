@@ -90,6 +90,18 @@ pub(crate) fn store_dir() -> PathBuf {
     install_base().join("rust-store")
 }
 
+pub(crate) fn rr_dir() -> PathBuf {
+    install_base().join("rustrar")
+}
+
+pub(crate) fn li_dir() -> PathBuf {
+    install_base().join("liquid-island")
+}
+
+pub(crate) fn dnr_dir() -> PathBuf {
+    install_base().join("dnr")
+}
+
 /// Copies `exe` out of the payload into `dir` (an update: the running copy is killed first) and adds the Start Menu shortcut `lnk`.
 pub(crate) fn tool_install(exe: &str, dir: &Path, lnk: Option<&str>) -> Result<(), String> {
     with_payload(&[exe], |d| {

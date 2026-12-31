@@ -203,6 +203,17 @@ fn button_rows() -> Vec<Row> {
     rows
 }
 
+/// Fast Startup (hybrid shut down): the HKLM `HiberbootEnabled` switch. Without a hibernation file it is drawn
+/// disabled and the hint says why — the value alone does nothing then; a click still explains it (input/mod.rs).
+fn fast_startup_row() -> Row {
+    let hint = if winrust_common::power::fast_startup_switch().is_some() {
+        t!("Выключение сохраняет сеанс ядра, чтобы компьютер быстрее включался; для изменения нужны права администратора", "Shut down keeps the kernel session so the PC starts faster; changing it needs administrator rights", ja: "シャットダウン時にカーネル セッションを保持し、次回の起動を速くします。変更には管理者権限が必要です", pt: "O desligamento mantém a sessão do kernel para o PC iniciar mais rápido; alterar exige direitos de administrador", zh: "关机时保留内核会话以便更快开机；更改需要管理员权限", cs: "Vypnutí zachová relaci jádra, aby se počítač rychleji spustil; ke změně jsou potřeba práva správce", es: "Al apagar se conserva la sesión del núcleo para que el equipo arranque más rápido; cambiarlo requiere derechos de administrador", de: "Beim Herunterfahren bleibt die Kernelsitzung erhalten, damit der PC schneller startet; zum Ändern sind Administratorrechte nötig", fr: "L’arrêt conserve la session du noyau pour un démarrage plus rapide ; la modification exige les droits d’administrateur", tr: "Kapatma, bilgisayarın daha hızlı açılması için çekirdek oturumunu korur; değiştirmek yönetici hakkı ister", tw: "關機時保留核心工作階段以便更快開機；更改需要系統管理員權限", ko: "종료 시 커널 세션을 유지해 PC가 더 빨리 시작됩니다. 변경하려면 관리자 권한이 필요합니다", uk: "Вимкнення зберігає сеанс ядра, щоб комп’ютер швидше вмикався; для зміни потрібні права адміністратора")
+    } else {
+        t!("Гибернация не включена, быстрый запуск недоступен: сначала включите гибернацию", "Hibernation is off, so Fast Startup is unavailable: turn hibernation on first", ja: "休止状態が無効なため高速スタートアップは使えません。先に休止状態を有効にしてください", pt: "A hibernação está desligada, então a Inicialização Rápida está indisponível: ative a hibernação primeiro", zh: "休眠尚未启用，快速启动不可用；请先启用休眠", cs: "Hibernace je vypnutá, takže Rychlé spuštění není k dispozici: nejprve zapněte hibernaci", es: "La hibernación está desactivada, así que el inicio rápido no está disponible: activa primero la hibernación", de: "Der Ruhezustand ist aus, daher ist der Schnellstart nicht verfügbar: zuerst den Ruhezustand einschalten", fr: "La veille prolongée est désactivée, le démarrage rapide est donc indisponible : activez d’abord la veille prolongée", tr: "Hazırda bekletme kapalı, bu yüzden Hızlı Başlatma kullanılamaz: önce hazırda bekletmeyi açın", tw: "休眠尚未啟用，快速啟動不可用；請先啟用休眠", ko: "최대 절전 모드가 꺼져 있어 빠른 시작을 사용할 수 없습니다. 먼저 최대 절전 모드를 켜세요", uk: "Гібернацію вимкнено, тому швидкий запуск недоступний: спочатку ввімкніть гібернацію")
+    };
+    Row::Hint(Box::new(Row::Switch(t!("Быстрый запуск", "Fast Startup", ja: "高速スタートアップ", pt: "Inicialização Rápida", zh: "快速启动", cs: "Rychlé spuštění", es: "Inicio rápido", de: "Schnellstart", fr: "Démarrage rapide", tr: "Hızlı Başlatma", tw: "快速啟動", ko: "빠른 시작", uk: "Швидкий запуск").into(), winrust_common::power::fast_startup_switch, Op::FastStartup)), hint.into())
+}
+
 pub(crate) fn power_rows() -> Vec<Row> {
     let head = |s: &str| Row::Header(s.into());
     [
@@ -218,6 +229,7 @@ pub(crate) fn power_rows() -> Vec<Row> {
             Row::Cycle(t!("Включать экономию энергии при заряде", "Turn energy saver on at battery level", ja: "省エネを自動的にオンにするバッテリー残量", pt: "Ativar a economia de energia com a bateria em", cs: "Zapnout spořič energie při úrovni baterie", es: "Activar el modo ahorro con la batería al", de: "Energiesparmodus einschalten bei Akkustand", tr: "Enerji tasarrufunu şu pil düzeyinde aç", tw: "電量低於此值時開啟省電模式", ko: "에너지 절약 모드를 켤 배터리 수준", zh: "电量低于此值时开启节能模式", fr: "Activer l’économiseur d’énergie à partir de", uk: "Вмикати енергозбереження за рівня заряду").into(), power::saver_text, Op::SaverAt),
         ]),
         button_rows(),
+        vec![fast_startup_row()],
         vec![
             head(t!("Хранилище", "Storage", ja: "ストレージ", pt: "Armazenamento", zh: "存储", es: "Almacenamiento", de: "Speicher", fr: "Stockage", tr: "Depolama", tw: "儲存空間", uk: "Сховище")),
             toggle_row(t!("Контроль памяти (автоочистка)", "Storage Sense (auto cleanup)", ja: "ストレージ センサー (自動クリーンアップ)", pt: "Sensor de Armazenamento (limpeza automática)", zh: "存储感知（自动清理）", es: "Sensor de almacenamiento (limpieza automática)", de: "Speicheroptimierung (automatische Bereinigung)", fr: "Storage Sense (nettoyage automatique)", tr: "Akıllı Depolama (otomatik temizlik)", tw: "儲存空間感知器（自動清理）", uk: "Контроль пам'яті (автоочищення)"), STORAGE_SENSE, "01", 1, 0),

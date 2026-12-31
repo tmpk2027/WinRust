@@ -18,6 +18,7 @@ pub(crate) use dock_mouse::fly_pos;
 thread_local! {
     pub(super) static FRAMES: RefCell<HashMap<HWND, Cell<FrameBuf>>> = RefCell::new(HashMap::new());
     pub(super) static BARS: RefCell<Vec<(HWND, [i32; 4])>> = const { RefCell::new(Vec::new()) }; // window and its monitor (l, t, r, b)
+    pub(super) static KEYS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) }; // each bar's screen, stable key, same order as BARS
     // the scale the rest of the bar (and the shared icon caches) run at, noted while a bar is drawn at its own monitor's scale
     static BASE: Cell<f32> = const { Cell::new(1.0) };
     static DEPTH: Cell<u32> = const { Cell::new(0) };
@@ -213,6 +214,7 @@ mod clock_width;
 mod draw;
 mod layout;
 mod monitors;
+pub(crate) mod topology;
 mod vertical;
 mod wnd;
 #[cfg(test)]

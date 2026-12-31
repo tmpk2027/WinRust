@@ -69,6 +69,13 @@ pub(super) fn alert_percent(setting: u32) -> u32 {
 pub(super) fn alert_scale() -> f32 {
     alert_percent(crate::opt(Opt::IslandAlertSize)) as f32 / 100.0
 }
+/// Capsules and panel size on their own (LiquidNotch-style), ids ordered like SIZES; 0 is 100%, the old size.
+pub(crate) const CAPSULE_SIZES: [(u32, u32); 5] = [(1, 95), (0, 100), (2, 115), (3, 130), (4, 150)]; pub(crate) const PANEL_SIZES: [(u32, u32); 5] = [(1, 85), (0, 100), (2, 115), (3, 130), (4, 150)];
+fn form_scale(table: [(u32, u32); 5], o: Opt) -> f32 { table.iter().find(|v| v.0 == crate::opt(o)).map_or(100, |v| v.1) as f32 / 100.0 }
+fn capsule_scale() -> f32 { if super::screens::installed() { form_scale(CAPSULE_SIZES, Opt::IslandCapsuleSize) } else { 1.0 } } fn panel_scale() -> f32 { if super::screens::installed() { form_scale(PANEL_SIZES, Opt::IslandPanelSize) } else { 1.0 } }
+/// Each form at its own scale; heights keep a floor (the quick buttons / the panel controls), so
+/// below 100% mainly the width shrinks. Alerts and the agent pill/card keep their own sizes.
+pub(super) fn form_dims(s: Size, base: (f32, f32), capsule: f32, panel: f32) -> (f32, f32) { match s { Size::Compact => (base.0 * capsule, (base.1 * capsule).max(COMPACT.1)), Size::Expanded => (base.0 * panel, (base.1 * panel).max(92.0)), _ => base } }
 
 pub(crate) unsafe fn preview_size(value: u32) {
     let sample = format!("{}%", alert_percent(value));
@@ -173,31 +180,35 @@ pub(super) fn target(open: bool, hud: bool, rest: u32, timer: bool, covered: boo
     }
 }
 
-pub(super) fn dims(s: Size, wide: bool, has_media: bool) -> (f32, f32) {
-    dims_note(s, wide, has_media, false, false)
+/// The capsule plan for what is true right now: the one place the pure layout
+/// (capsules.rs) meets the live readings. Over a maximized window's title bar, or
+/// with the island off, only the countdown the user asked for may stand there.
+pub(super) unsafe fn capsule_plan(timer: bool, music: bool, covered: bool) -> Vec<capsules::Capsule> {
+    if covered || !on() {
+        return capsules::plan(capsules::Input { timer, ..Default::default() });
+    }
+    let privacy = home_on() && { let (mic, cam) = home::privacy(); mic || cam };
+    capsules::plan(capsules::Input { timer, music, stats: stats(), download: home_on() && home::download().is_some(), privacy, unread: home::unread() > 0, battery: BAT.get().0 >= 0, quick: true })
 }
 
-/// A notification push is wider than a volume readout, like a phone banner. The plain clock pill
-/// grows a bell badge beside the time while notifications wait unread (`badge`).
-pub(super) fn dims_note(s: Size, wide: bool, has_media: bool, note: bool, badge: bool) -> (f32, f32) {
+/// A notification push is wider than a volume readout, like a phone banner. The compact
+/// island is as wide as its Smooth capsules plus their gaps (capsules.rs).
+pub(super) fn dims_note(s: Size, caps: &[capsules::Capsule], has_media: bool, note: bool) -> (f32, f32) {
     let (w, h) = match s {
         Size::Hidden => (NUB.0, 2.0),
         Size::Nub => NUB,
-        Size::Compact if wide => COMPACT_WIDE,
-        Size::Compact if stats() => COMPACT_STATS,
-        Size::Compact if badge => (128.0, COMPACT.1),
-        Size::Compact => COMPACT,
-        Size::Hud if note => return (340.0 * alert_scale(), (HUD.1 + if notch() { NOTCH_EXTRA } else { 0.0 }) * alert_scale()),
+        Size::Compact => (capsules::total(caps), COMPACT.1),
+        Size::Hud if note => return (352.0 * alert_scale(), (HUD.1 + if notch() { NOTCH_EXTRA } else { 0.0 }) * alert_scale()),
         Size::Hud => return alert_dims(alert_scale(), notch()),
         Size::Expanded if has_media && home_on() => EXPANDED,
-        Size::Expanded if has_media => (304.0, 106.0),
+        Size::Expanded if has_media => (320.0, 112.0),
         Size::Expanded if home_on() => EXPANDED_IDLE,
-        Size::Expanded => (288.0, 82.0),
+        Size::Expanded => (304.0, 88.0),
         Size::Agent => COMPACT_AGENT,
         Size::Card => card::SIZE,
     };
     // the notch's extra height is for what it shows; the line at rest stays as thin as it is
-    (w, h + if notch() && !matches!(s, Size::Hidden | Size::Nub) { NOTCH_EXTRA } else { 0.0 })
+    let (w, h) = form_dims(s, (w, h), capsule_scale(), panel_scale()); (w, h + if notch() && !matches!(s, Size::Hidden | Size::Nub) { NOTCH_EXTRA } else { 0.0 })
 }
 
 /// One step of a critically-damped-ish spring toward `to` (Apple's island overshoots a touch: so does this).
@@ -265,7 +276,7 @@ pub(super) fn home_line_rect(w: i32, has_media: bool, i: usize) -> RECT {
 
 /// How far below the island's top the month from its date starts, logical px: clear of the clock pill at rest.
 pub(super) fn month_gap() -> i32 {
-    (COMPACT.1 + if notch() { NOTCH_EXTRA } else { 0.0 }) as i32 + 10
+    ((COMPACT.1 * capsule_scale()).max(COMPACT.1) + if notch() { NOTCH_EXTRA } else { 0.0 }) as i32 + 10
 }
 
 /// The open island is tall enough for its buttons (they appear once it has grown).

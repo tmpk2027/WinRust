@@ -31,9 +31,8 @@ pub(super) unsafe fn real_bar(m: [i32; 4]) -> [i32; 4] {
     }
 }
 
-/// Runs `f` in the per-monitor aware (v2) context: monitor, bar, window and cursor rectangles are real pixels there,
-/// whichever context the caller happened to be in. Every rectangle this module compares or hands to `set_work_area`
-/// has to come from one such run, or a mixed-DPI setup mixes physical and virtualized pixels.
+/// Runs `f` per-monitor aware (v2): rectangles are real pixels there. Every rectangle this
+/// module compares or hands to `set_work_area` must come from one such run (mixed DPI).
 unsafe fn per_monitor<R>(f: impl FnOnce() -> R) -> R {
     let ctx = SetThreadDpiAwarenessContext(PER_MONITOR_V2 as _);
     let out = f();
@@ -55,17 +54,19 @@ unsafe fn taskbar_monitors() -> Vec<[i32; 4]> {
     }).collect()
 }
 
-/// Monitors other than the bar's own that get no WinRust bar and no visible Explorer taskbar, with their current work
-/// area. Their work area must be the whole monitor: a stale smaller area would shrink their maximized windows.
+/// Monitors with no WinRust bar and no visible Explorer taskbar, with their work area:
+/// it must be the whole monitor, or a stale smaller area shrinks maximized windows.
 unsafe fn free_work_areas(barred: &[[i32; 4]]) -> Vec<([i32; 4], [i32; 4])> {
     let taskbars = taskbar_monitors();
     monitors().into_iter().map(|(m, w, _)| (m, w)).filter(|(m, _)| workarea::free_monitor(*m, barred, &taskbars)).collect()
 }
 
-/// The other monitors that get a bar: all but the displays without a taskbar. (monitor rect, current work area)
-unsafe fn with_bar() -> Vec<([i32; 4], [i32; 4])> {
+/// The other monitors that get a bar: all but the displays without a taskbar.
+/// (monitor rect, current work area, the screen's stable key — topology.rs)
+unsafe fn with_bar() -> Vec<([i32; 4], [i32; 4], String)> {
     let list = hidden();
-    monitors().into_iter().filter(|(.., dev)| !hidden_display(&list, dev)).map(|(m, w, _)| (m, w)).collect()
+    monitors().into_iter().filter(|(.., dev)| !hidden_display(&list, dev))
+        .map(|(m, w, dev)| (m, w, crate::barmon::key_of(&dev))).collect()
 }
 
 pub(super) type Monitor = ([i32; 4], [i32; 4], [u16; 32]);
@@ -96,11 +97,7 @@ pub(super) unsafe fn monitors() -> Vec<Monitor> {
 
 /// The strip of the monitor `m` its bar `b` reserves on `edge`, the gap under a dock too.
 fn strip(m: [i32; 4], b: [i32; 4], edge: workarea::Edge) -> i32 {
-    if i18n::style::autohide() || (crate::mac_dock() && i18n::style::glass_cfg().fill) {
-        0
-    } else {
-        workarea::strip_on_edge(m, b, edge)
-    }
+    if i18n::style::autohide() || (crate::mac_dock() && i18n::style::glass_cfg().fill) { 0 } else { workarea::strip_on_edge(m, b, edge) }
 }
 
 /// True when the bar has to place itself again: some other monitor's work area is not what its bar reserves (#601).
@@ -109,11 +106,9 @@ pub(crate) unsafe fn drifted(primary: Option<([i32; 4], [i32; 4])>) -> bool {
     per_monitor(|| {
         let edge = current_edge();
         let bar_list = if enabled() { with_bar() } else { Vec::new() };
-        let barred: Vec<[i32; 4]> = bar_list.iter().map(|&(m, _)| m).collect();
-        let mut others: Vec<([i32; 4], [i32; 4], i32)> = bar_list
-            .into_iter()
-            .map(|(m, w)| (m, w, strip(m, real_bar(m), edge)))
-            .collect();
+        let barred: Vec<[i32; 4]> = bar_list.iter().map(|&(m, ..)| m).collect();
+        let mut others: Vec<([i32; 4], [i32; 4], i32)> =
+            bar_list.into_iter().map(|(m, w, _)| (m, w, strip(m, real_bar(m), edge))).collect();
         for (m, w) in free_work_areas(&barred) {
             others.push((m, w, 0)); // whole monitor: nothing reserves a strip there
         }
@@ -131,7 +126,7 @@ pub(crate) unsafe fn repair_work_areas() {
             sync();
             return;
         }
-        for (m, current) in list {
+        for (m, current, _) in list {
             let b = real_bar(m);
             let want = work_edge(m, strip(m, b, edge), edge);
             if current != want { set_work_area(rect(want)); }
@@ -144,27 +139,28 @@ pub(crate) unsafe fn repair_work_areas() {
 
 /// Creates, moves or removes the bars to match the monitors and settings. Called whenever the main bar is placed.
 pub(crate) unsafe fn sync() {
+    // a bar moved by this sync can answer with WM_DPICHANGED, whose handler syncs again
+    thread_local! { static BUSY: Cell<bool> = const { Cell::new(false) }; }
+    if BUSY.replace(true) { return; }
     per_monitor(|| {
         APPLIED.set(Some(hidden()));
-        let want: Vec<[i32; 4]> = if enabled() { with_bar().into_iter().map(|(m, _)| m).collect() } else { Vec::new() };
-        if bars().iter().map(|b| b.1).ne(want.iter().copied()) {
-            release();
+        let want: Vec<([i32; 4], String)> = if enabled() { with_bar().into_iter().map(|(m, _, k)| (m, k)).collect() } else { Vec::new() };
+        // matched by stable key, not rectangle (topology::reconcile_bars)
+        topology::reconcile_bars(&want, |m| {
             let hi = GetModuleHandleW(null());
             let class = wide("topbar_second");
             RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: hi, hCursor: LoadCursorW(null_mut(), IDC_ARROW), lpszClassName: class.as_ptr(), ..zeroed() });
             // made in this per-monitor aware context: at the monitor's real top left, placed in real pixels below
-            let made = want.iter().map(|&m| {
-                let at = real_bar(m);
-                (CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_LAYERED, class.as_ptr(), null(), WS_POPUP, at[0], at[1], 1, 1, null_mut(), null_mut(), hi, null()), m)
-            }).collect();
-            BARS.set(made);
-            for (w, _) in bars() {
-                crate::drop_target::install(w);
-            }
-        }
+            let at = real_bar(m);
+            let w = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_LAYERED, class.as_ptr(), null(), WS_POPUP, at[0], at[1], 1, 1, null_mut(), null_mut(), hi, null());
+            crate::drop_target::install(w);
+            w
+        }, destroy_bar);
+        topology::note(topology::present(&want.iter().map(|w| w.0).collect::<Vec<_>>()));
+        let want: Vec<[i32; 4]> = want.into_iter().map(|w| w.0).collect();
         let edge = current_edge();
         for (w, m) in bars() {
-            if crate::mac_dock() || (crate::smooth_style() && !crate::vert()) {
+            if crate::mac_dock() || crate::smooth_style() {
                 crate::mac_glass(w); // frameless islands: also drops DWM's outer border here
             } else {
                 crate::liquid::release(w); // nothing to undo on a bar that had no glass
@@ -175,13 +171,13 @@ pub(crate) unsafe fn sync() {
             set_work_area(rect(work_edge(m, strip(m, b, edge), edge)));
             InvalidateRect(w, null(), 0);
         }
-        // Monitors without a WinRust bar and without a visible Explorer taskbar (the primary with the main bar on another
-        // monitor and "A bar on every monitor" off, or a display set to have no taskbar): give them their whole area back.
+        // monitors without a WinRust bar or a visible Explorer taskbar get their whole area back
         for (m, _) in free_work_areas(&want) {
             set_work_area(rect(m));
         }
         update(BAR.load(Relaxed) as HWND);
     });
+    BUSY.set(false);
 }
 
 /// The work area reserved by a secondary bar, if the monitor has one.
@@ -275,17 +271,21 @@ pub(crate) unsafe fn invalidate_widgets() {
     }
 }
 
-/// Removes the bars and gives their strips back.
-pub(crate) unsafe fn release() {
-    for (w, _) in BARS.take() {
-        crate::drop_target::uninstall(w);
-        KEPT.with_borrow_mut(|k| k.remove(&(w as isize)));
-        dock::forget(w);
-        DestroyWindow(w);
-        if let Some(slot) = FRAMES.with_borrow_mut(|frames| frames.remove(&w)) {
-            slot.get().release();
-        }
+/// One bar window goes (its screen left, or all of them on release).
+unsafe fn destroy_bar(w: HWND) {
+    crate::drop_target::uninstall(w);
+    KEPT.with_borrow_mut(|k| k.remove(&(w as isize)));
+    dock::forget(w);
+    DestroyWindow(w);
+    if let Some(slot) = FRAMES.with_borrow_mut(|frames| frames.remove(&w)) {
+        slot.get().release();
     }
+}
+
+/// Removes the bars and gives their strips back. The topology stays remembered.
+pub(crate) unsafe fn release() {
+    KEYS.take();
+    for (w, _) in BARS.take() { destroy_bar(w); }
     restore_work_areas();
 }
 

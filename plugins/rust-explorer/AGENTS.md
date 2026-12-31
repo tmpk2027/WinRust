@@ -15,6 +15,7 @@ The file manager, Recycle Bin and desktop. `main.rs` wires modules, re-exports s
 | `desk_icons.rs` | High-DPI desktop shell icon extraction (SHIL_LARGE / EXTRALARGE / JUMBO with GDI+ bicubic scaling) and translucent drag ghost bitmaps. |
 | `desk_metrics.rs` | Desktop icon metrics: the icon size, the grid cell and the label font, in DIP. |
 | `desktop/` | the desktop: icon options and its background menu. |
+| `dnr/` | DOS Navigator style dual panels (optional dnr plugin: no component, no second pane; View menu / Ctrl+O toggles, `--dnr` from dnr.exe): right orthodox panel, F1-F10, Insert marking, Alt+F1/F2 drives, Ctrl+U/=, Ctrl+Q quick view, command line; left panel stays the full list. |
 | `details/` | the details pane on the right of the list (`mod.rs`, `snapshot.rs`, `layout.rs`, `paint.rs`, `window.rs`). |
 | `file_lock/` | "Who is using this file" (right-click, one file/folder): Restart Manager owners via `in_use`, deep-black window on its own thread, end a confirmed ordinary process (`in_use/end.rs` revalidates). No shortcut. |
 | `edits.rs` | the subclassed edit boxes. |
@@ -42,6 +43,7 @@ The file manager, Recycle Bin and desktop. `main.rs` wires modules, re-exports s
 | `preview.rs` | A bigger picture next to the pointer while it rests on a picture or a video (#139). |
 | `progress/` | Windows 11 style file-operation progress dialog and `panel.rs`. |
 | `recycle/` | rust-explorer --bin: the Recycle Bin window (reads `$Recycle.Bin\<SID>\$I*`; `follow.rs`: the open window follows the bin). |
+| `shelf.rs` | the shelf: files picked in different folders (right-click, "Add to shelf"), pasted together from the folder menu; pure list logic (injected path rules, unit-tested) + text-file store beside Quick access, menu/clipboard adapter in `menus/shelf_menu.rs`, paste goes through the ordinary paste. |
 | `rowicons.rs` | the icons of the file list: the general icon at once, a file's own read by background threads, the row drawn last first. |
 | `sh/` | Shell COM integration: file ops, portable/MTP, clipboard/thumbs, context menu, drag-and-drop (`mod.rs`, `portable.rs`, `fileop.rs`, `rename_sink.rs`, `clip.rs`, `menu_util.rs` = path rules for verbs (working folder, missing files, printing), `verb_guard.rs` = what is answered before a verb runs, `menu.rs`, `bg_menu.rs`, `drop_util.rs`, `drop.rs`, `tab_drop.rs`, `async_drop.rs` = pathless items — a phone, virtual files — transferred on a worker via IAsyncOperation). |
 | `share/` | Windows share dialog integration. |

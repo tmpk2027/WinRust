@@ -247,7 +247,7 @@ fn layout_grid(list: HWND, persist_new: bool) {
         unsafe { desk_alpha::request_render(list) };
         return;
     }
-    GROUP_BOXES.with_borrow_mut(|b| b.clear());
+    GROUP_BOXES.with_borrow_mut(|b| b.clear()); grouped::BOX_VIEWS.with_borrow_mut(|b| b.clear());
     let (g, mut old) = (Grid::of(list), saved());
     // just created here: a saved cell under its name is a deleted file's
     let pending = place::take_pending_area_pt(list, &names);
@@ -277,7 +277,7 @@ fn layout_grid(list: HWND, persist_new: bool) {
 
 mod drag; mod fill; mod grouped; mod place; mod wallpaper; mod wallpaper_we;
 pub use fill::fill;
-pub(crate) use grouped::{box_drag_begin, box_drag_cancel, box_drag_end, box_drag_move, box_dragging, group_at}; use grouped::layout_grouped;
+pub(crate) use grouped::{box_click, box_drop_at, box_dblclick, box_drag_begin, box_drag_cancel, box_drag_end, box_drag_move, box_dragging, selected_item, BOX_VIEWS}; use grouped::layout_grouped;
 pub use drag::{drag_end, drag_icon, drag_preview_begin, drag_start, dragging, dropped_here, forget_if_cancelled};
 pub(super) use drag::{drag_update_preview_at, hide_preview_ghost}; pub(crate) use place::expect_new_at;
 pub use wallpaper::{check_live, check_work_area, context_key, context_menu, defview_proc, erase, list_offset, place_list, spawn_workerw, work_area_changed, workerw_proc};

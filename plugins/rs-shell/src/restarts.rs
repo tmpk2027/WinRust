@@ -21,38 +21,28 @@ impl Restarts {
 }
 
 /// A shell Explorer that keeps coming back after we end it (Winlogon AutoRestartShell still on because a per-user
-/// install could not clear it, or an app that restarts it): ending it every poll tick made the native desktop and
-/// taskbar flash open and closed about once a second. Two returns inside half a minute mean something respawns it,
-/// so it is left alone for a long pause instead of fighting it; one stray is still ended at once.
-pub(crate) struct StrayGuard { kills: u32, since: Instant, paused_until: Option<Instant>, logged: bool }
+/// install could not clear it, or an app that restarts it). It is NEVER left alone visible — that was the native
+/// desktop/taskbar popping up by itself and staying. Its windows are hidden at creation (shell::watch_stray_windows)
+/// and it is ended again here, with a growing gap so a respawn loop cannot spin the CPU: 0 s, 1 s, 2 s, then 5 s.
+pub(crate) struct StrayGuard { kills: u32, last_kill: Option<Instant>, logged: bool }
 
 impl StrayGuard {
-    pub(crate) fn new(now: Instant) -> Self { Self { kills: 0, since: now, paused_until: None, logged: false } }
+    pub(crate) fn new(_now: Instant) -> Self { Self { kills: 0, last_kill: None, logged: false } }
 
-    /// A stray shell Explorer is present: true = end it now, false = leave it (it keeps coming back).
-    /// `log_once` is set on the first refused tick of a pause, so the caller can say why once.
+    /// A stray shell Explorer is present: true = end it now, false = wait out the backoff gap (it stays hidden).
+    /// `log_once` is set once when the respawn loop is first noticed.
     pub(crate) fn may_kill(&mut self, now: Instant, log_once: &mut bool) -> bool {
-        if let Some(until) = self.paused_until {
-            if now < until {
-                *log_once = !self.logged;
-                self.logged = true;
-                return false;
-            }
-            *self = Self::new(now);
-        }
-        if now.duration_since(self.since) > Duration::from_secs(30) { *self = Self::new(now); }
+        let gap = match self.kills { 0 | 1 => Duration::ZERO, 2 => Duration::from_secs(1), 3 => Duration::from_secs(2), _ => Duration::from_secs(5) };
+        if self.last_kill.is_some_and(|t| now.duration_since(t) < gap) { return false; }
         self.kills += 1;
-        if self.kills > 2 {
-            self.paused_until = Some(now + Duration::from_secs(900));
-            self.logged = false;
-            return self.may_kill(now, log_once);
-        }
+        self.last_kill = Some(now);
+        if self.kills == 3 { *log_once = !self.logged; self.logged = true; }
         true
     }
 
-    /// No stray present: a quiet spell clears the count, so rare strays never add up to a pause.
+    /// No stray present for a while: a quiet spell clears the count, so rare strays never add up to a backoff.
     pub(crate) fn absent(&mut self, now: Instant) {
-        if self.paused_until.is_none() && now.duration_since(self.since) > Duration::from_secs(30) { *self = Self::new(now); }
+        if self.last_kill.is_some_and(|t| now.duration_since(t) > Duration::from_secs(30)) { *self = Self::new(now); }
     }
 }
 
@@ -71,15 +61,15 @@ mod tests {
     }
 
     #[test]
-    fn a_respawning_shell_explorer_is_left_alone_instead_of_flashing() {
+    fn a_respawning_shell_explorer_is_never_left_visible() {
         let t = Instant::now();
         let at = |s| t + Duration::from_secs(s);
         let (mut g, mut log) = (StrayGuard::new(t), false);
-        assert!(g.may_kill(at(1), &mut log) && g.may_kill(at(3), &mut log), "the first strays are ended at once");
-        assert!(!g.may_kill(at(5), &mut log) && log, "the third return in half a minute starts the pause, logged once");
-        log = false;
-        assert!(!g.may_kill(at(60), &mut log) && !log, "still paused, not logged again");
-        assert!(g.may_kill(at(5 + 901), &mut log), "after the pause it is tried again");
+        assert!(g.may_kill(at(1), &mut log) && g.may_kill(at(2), &mut log), "the first strays are ended at once");
+        assert!(g.may_kill(at(3), &mut log) && log, "the third return is logged once and still ended");
+        assert!(!g.may_kill(at(4), &mut log), "backoff gap: hidden, not left visible");
+        assert!(g.may_kill(at(5), &mut log), "ended again after the gap, never a 15-minute leave-alone");
+        assert!(g.may_kill(at(10), &mut log) && g.may_kill(at(15), &mut log), "keeps ending it every 5 s at most");
     }
 
     #[test]

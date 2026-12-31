@@ -6,9 +6,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-pub(super) fn weather_file() -> PathBuf { crate::appdata_file("topbar-weather.txt") }
-pub(super) fn todo_file() -> PathBuf { crate::appdata_file("topbar-todo.txt") }
-pub(super) fn countdown_file() -> PathBuf { crate::appdata_file("topbar-countdown.txt") }
+pub(super) fn weather_file() -> PathBuf { crate::appdata_file("topbar-weather.txt") } pub(super) fn todo_file() -> PathBuf { crate::appdata_file("topbar-todo.txt") } pub(super) fn countdown_file() -> PathBuf { crate::appdata_file("topbar-countdown.txt") }
 
 /// The sun by day, the moon by night, and how much of the day is gone: "☀ 62%".
 pub(super) fn day_text() -> String {
@@ -19,8 +17,7 @@ pub(super) fn day_text() -> String {
 
 fn day_progress(hour: u16, minute: u16) -> (&'static str, u32) {
     let mins = (hour.min(23) as u32) * 60 + minute.min(59) as u32;
-    (if (6..18).contains(&hour) { "☀" } else { "🌙" }, mins * 100 / 1440)
-}
+    (if (6..18).contains(&hour) { "☀" } else { "🌙" }, mins * 100 / 1440) }
 
 /// Open items in the to-do file: a line each; blank lines, `#` notes and done lines
 /// (`[x]`, `✓`, `done:`) do not count. Read at most once in 5 s (the bar polls every second).
@@ -45,12 +42,24 @@ fn count_todo(s: &str) -> usize {
 
 /// The weather pill: "☀ 26°" for the city (or `lat,lon`) in `topbar-weather.txt`. The fetch runs on
 /// a worker and the answer is kept 30 minutes; until the first one lands, or without a city, a dash.
+static WEATHER_CITY: Mutex<Option<(Instant, String)>> = Mutex::new(None);
+static WEATHER: Mutex<Option<(Instant, String, String, bool)>> = Mutex::new(None); // (when, city, text, fetched ok)
+
+/// (city, pill text, last fetch ok) for the weather menu: a failure is said, never dressed as data.
+pub(super) fn weather_state() -> (String, String, bool) {
+    let city = std::fs::read_to_string(weather_file()).unwrap_or_default()
+        .lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('#')).unwrap_or("").to_string();
+    let ok = WEATHER.lock().unwrap().as_ref().is_some_and(|(_, c, _, ok)| *c == city && *ok);
+    (city, weather_text(), ok)
+}
+
+/// Drops the cached answer so the next poll fetches again (the menu's Refresh / a new city).
+pub(super) fn weather_refresh() { *WEATHER.lock().unwrap() = None; *WEATHER_CITY.lock().unwrap() = None; }
+
 pub(super) fn weather_text() -> String {
-    static LAST: Mutex<Option<(Instant, String, String, bool)>> = Mutex::new(None); // (when, city, text, fetched ok)
     static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     let city = {
-        static CITY: Mutex<Option<(Instant, String)>> = Mutex::new(None);
-        let mut cached = CITY.lock().unwrap();
+        let mut cached = WEATHER_CITY.lock().unwrap();
         if cached.as_ref().is_none_or(|(at, _)| at.elapsed() >= Duration::from_secs(5)) {
             let city = std::fs::read_to_string(weather_file()).unwrap_or_default()
                 .lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('#')).unwrap_or("").to_string();
@@ -58,11 +67,9 @@ pub(super) fn weather_text() -> String {
         }
         cached.as_ref().unwrap().1.clone()
     };
-    if city.is_empty() {
-        return "☁ –".into();
-    }
+    if city.is_empty() { return "☁ –".into(); }
     {
-        let last = LAST.lock().unwrap();
+        let last = WEATHER.lock().unwrap();
         if let Some((at, c, s, ok)) = &*last && *c == city && at.elapsed() < Duration::from_secs(if *ok { 1800 } else { 300 }) {
             return s.clone();
         }
@@ -70,17 +77,17 @@ pub(super) fn weather_text() -> String {
     let want = city.clone();
     crate::shared::spawn_one(&BUSY, move || {
         if let Some(s) = fetch_weather(&want) {
-            *LAST.lock().unwrap() = Some((Instant::now(), want, s, true));
+            *WEATHER.lock().unwrap() = Some((Instant::now(), want, s, true));
         } else {
             // keep the old text; retry in 5 minutes, not every second and not in half an hour
-            let mut last = LAST.lock().unwrap();
+            let mut last = WEATHER.lock().unwrap();
             match &mut *last {
                 Some((at, c, _, ok)) if *c == want => { *at = Instant::now(); *ok = false; }
-                _ => *last = Some((Instant::now(), want, "☁ –".into(), false)),
+                _ => *last = Some((Instant::now(), want, "☁ !".into(), false)), // failed, said out loud
             }
         }
     });
-    LAST.lock().unwrap().as_ref().filter(|(_, c, _, _)| *c == city).map_or_else(|| "☁ –".into(), |(_, _, s, _)| s.clone())
+    WEATHER.lock().unwrap().as_ref().filter(|(_, c, _, _)| *c == city).map_or_else(|| "☁ –".into(), |(_, _, s, _)| s.clone())
 }
 
 /// City name to coordinates, then the current temperature and WMO weather code (Open-Meteo, no key).
@@ -100,8 +107,7 @@ fn fetch_weather(city: &str) -> Option<String> {
     Some(format!("{} {}°", weather_icon(code), temp.round() as i32))
 }
 
-fn weather_icon(code: i32) -> &'static str {
-    match code {
+fn weather_icon(code: i32) -> &'static str { match code {
         0 => "☀",
         1 | 2 => "🌤",
         3 => "☁",
@@ -110,8 +116,7 @@ fn weather_icon(code: i32) -> &'static str {
         71..=77 | 85 | 86 => "🌨",
         95..=99 => "⛈",
         _ => "☁",
-    }
-}
+    } }
 
 /// The first `"key": number` in a JSON text.
 pub(crate) fn json_num(json: &str, key: &str) -> Option<f64> {
@@ -120,8 +125,7 @@ pub(crate) fn json_num(json: &str, key: &str) -> Option<f64> {
     rest[..end].parse().ok()
 }
 
-fn encode(s: &str) -> String {
-    let mut out = String::new();
+fn encode(s: &str) -> String { let mut out = String::new();
     for b in s.bytes() {
         match b {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
@@ -238,8 +242,7 @@ fn parse_countdown(s: &str, today: (i32, u32, u32)) -> Vec<(String, i32)> {
     }).collect()
 }
 
-fn days_in_month(y: i32, m: u32) -> Option<u32> {
-    Some(match m {
+fn days_in_month(y: i32, m: u32) -> Option<u32> { Some(match m {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
         4 | 6 | 9 | 11 => 30,
         2 if (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 => 29,

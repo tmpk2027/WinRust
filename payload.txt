@@ -20,3 +20,5 @@ wintools.exe = target/release/wintools.exe
 debloat.exe = target/release/debloat.exe
 purge.exe = target/release/purge.exe
 rust-store.exe = target/release/rust-store.exe
+rustrar.exe = target/release/rustrar.exe
+dnr.exe = target/release/dnr.exe

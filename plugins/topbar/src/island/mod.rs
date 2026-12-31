@@ -18,7 +18,9 @@ use crate::agent;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeyState};
 
+mod capsules;
 mod card;
+mod compact;
 mod drag;
 mod home;
 mod input;
@@ -36,7 +38,8 @@ pub(crate) use feed::{keys, natural_reminder, note, remind, set_timer, shot_file
 use feed::{covered, poll_media, vol_glyph};
 use gfx::*;
 use layout::*;
-pub(crate) use layout::{alerting, alerts_enabled, hud_on, preview_size, SIZES};
+pub(crate) use layout::{alerting, alerts_enabled, hud_on, preview_size, CAPSULE_SIZES, PANEL_SIZES, SIZES};
+pub(crate) use screens::{installed, screen_choice, set_screen_choice};
 use layout::hit;
 use tick::*;
 pub(crate) use wnd::wake;
@@ -70,13 +73,11 @@ const WM_AGENT: u32 = WM_APP + 44; // Claude Code said something (agent::pipe)
 
 // sizes in logical px (width, height)
 const NUB: (f32, f32) = (36.0, 4.0); // at rest
-const COMPACT: (f32, f32) = (92.0, 24.0); // the clock (when asked for), a running timer
-const COMPACT_WIDE: (f32, f32) = (172.0, 24.0); // the clock pill while music plays: the equalizer and the title
-const COMPACT_STATS: (f32, f32) = (360.0, 24.0); // the clock pill with the PC's stats (IslandStats): wide enough for CPU, RAM, GPU and the network at their widest
-const COMPACT_AGENT: (f32, f32) = (300.0, 24.0); // the Claude Code status pill: its own width, not the stats pill's
-const HUD: (f32, f32) = (196.0, 28.0); // a change, shown for a moment
-const EXPANDED: (f32, f32) = (340.0, 168.0); // with a player: track, waveform, home lines, position, controls
-const EXPANDED_IDLE: (f32, f32) = (324.0, 146.0); // nothing playing: the time, the home lines, the buttons, the date
+const COMPACT: (f32, f32) = (182.0, 28.0); // the Smooth capsules at rest: clock + quick buttons (wider with music/status, capsules.rs)
+const COMPACT_AGENT: (f32, f32) = (300.0, 28.0); // the Claude Code status pill: its own width, not the stats pill's
+const HUD: (f32, f32) = (208.0, 32.0); // a change, shown for a moment
+const EXPANDED: (f32, f32) = (360.0, 176.0); // with a player: track, waveform, home lines, position, controls
+const EXPANDED_IDLE: (f32, f32) = (344.0, 154.0); // nothing playing: the time, the home lines, the buttons, the date
 const TOP_GAP: f32 = 5.0; // above a floating island
 const NOTCH_EXTRA: f32 = 4.0; // a notch is a little taller: its top half sits under the screen edge
 const NUB_ALPHA: f32 = 0.5;
@@ -178,6 +179,8 @@ struct State {
     h: f32,
     vw: f32,
     vh: f32,
+    split: f32,  // 0 merged into one pill/panel, 1 the Smooth capsules fully apart (compact only)
+    vsplit: f32,
     alpha: f32,       // the line at rest is dim, the rest opaque; 0 = off, hidden, or a fullscreen app
     hover: bool,      // the pointer opened it (after resting on the edge) and is still there
     pinned: bool,     // a click keeps it open, for PIN_MS
@@ -216,7 +219,7 @@ struct State {
 
 thread_local! {
     static ST: RefCell<State> = const { RefCell::new(State {
-        hwnd: null_mut(), w: 0.0, h: 0.0, vw: 0.0, vh: 0.0, alpha: 0.0, hover: false, pinned: false, block: false, enter: 0, left: 0, pt: (0, 0), moved: 0,
+        hwnd: null_mut(), w: 0.0, h: 0.0, vw: 0.0, vh: 0.0, split: 0.0, vsplit: 0.0, alpha: 0.0, hover: false, pinned: false, block: false, enter: 0, left: 0, pt: (0, 0), moved: 0,
         hot: None, hud: None, note_queue: std::collections::VecDeque::new(), track: String::new(), phase: 0.0, shown: false, through: true, dirty: false, last_frame: None, last_draw: 0,
         last_poll: 0, last_watch: 0, last_top: 0, burst: 0, timer_end: 0, priv_seen: (false, false), drag: None, seek_drag: false, wheel_until: 0, vol: None, out: String::new(), ac: None, bright: None,
         last_bright: 0, out_until: 0,
@@ -380,5 +383,24 @@ mod tests {
     #[test]
     fn minutes_and_seconds() {
         assert_eq!((mmss(0), mmss(59_999), mmss(600_000), mmss(-5)), ("0:00".into(), "0:59".into(), "10:00".into(), "0:00".into()));
+    }
+
+    #[test]
+    fn capsule_and_panel_sizes_are_independent_and_default_to_the_old_size() {
+        assert_eq!(CAPSULE_SIZES.iter().find(|v| v.0 == 0).unwrap().1, 100);
+        assert_eq!(PANEL_SIZES.iter().find(|v| v.0 == 0).unwrap().1, 100);
+        // 100% is exactly the size every island had; each form ignores the other's scale
+        assert_eq!(form_dims(Size::Compact, (182.0, COMPACT.1), 1.0, 1.5), (182.0, COMPACT.1));
+        assert_eq!(form_dims(Size::Expanded, EXPANDED_IDLE, 1.5, 1.0), EXPANDED_IDLE);
+        let (w, h) = form_dims(Size::Compact, (182.0, COMPACT.1), 1.3, 1.0);
+        assert!(w > 182.0 && h > COMPACT.1);
+        let (w, h) = form_dims(Size::Expanded, EXPANDED_IDLE, 1.0, 1.3);
+        assert!(w > EXPANDED_IDLE.0 && h > EXPANDED_IDLE.1);
+        // below 100% the heights keep their floors: quick buttons and panel controls stay inside
+        assert_eq!(form_dims(Size::Compact, (182.0, COMPACT.1), 0.95, 1.0).1, COMPACT.1);
+        assert_eq!(form_dims(Size::Expanded, (304.0, 88.0), 1.0, 0.85), (304.0 * 0.85, 92.0));
+        // alerts, the agent pill and the card are not resized by either form size
+        assert_eq!(form_dims(Size::Hud, HUD, 1.5, 1.5), HUD);
+        assert_eq!(form_dims(Size::Agent, COMPACT_AGENT, 1.5, 1.5), COMPACT_AGENT);
     }
 }

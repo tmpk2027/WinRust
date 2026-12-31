@@ -52,7 +52,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `geometry.rs` | where the bar and its parts go: sides, floating mode, DPI scaling and widths. |
 | `grouping.rs` | Which taskbar buttons windows share. One button per app, but a generic host process (Store apps in Application |
 | `launchpad/` | Launchpad (Ctrl+Alt+L, `BarLaunchpad`): a full-screen app grid over Start's own app list and icon cache (`fly::pad_apps`), typing filters with Start's ranking; `grid.rs` is pure. Ctrl+Alt+H (`BarDesktopIcons`) hides/shows Explorer's desktop icons (`desk_icons::toggle_icons`). The countdown pill is a life widget (`widgets/life.rs`, `topbar-countdown.txt`). |
-| `hist/` | Win+V without Explorer (#171): the bar listens to the clipboard and keeps the last texts and images copied (`mod.rs`, `clipboard.rs`, `draw.rs`, `layout.rs`, `pack.rs` (images packed without loss, their previews), `panel.rs`, `store.rs`, `wnd.rs`, `hist_tests.rs`). |
+| `hist/` | Clipboard history, Alt+V (DeskBox; Win+V fallback while Explorer is down, #171): texts, images and copied files (`CF_HDROP`), typing searches text/paths and pictures by offline-OCR words (`Windows.Media.Ocr`, index in `%APPDATA%\topbar-clip-ocr.txt`, sensitive reads masked and unsearchable). Files: `mod.rs`, `clipboard.rs`, `files.rs`, `ocr.rs`, `search.rs`, `keys.rs`, `card.rs`, `draw.rs`, `layout.rs`, `pack.rs`, `panel.rs`, `store.rs`, `trash.rs`, `wnd.rs`, `hist_tests.rs`. |
 | `icon_contrast.rs` | readable variants of tray and app icons |
 | `island/` | the Dynamic Island (`mod.rs`, `draw.rs`, `feed.rs`, `gfx.rs`, `layout.rs`, `tick.rs`, `wnd.rs`): a pill (or a notch hanging from the top edge) in the middle of the top of the primary screen. HUD changes carry a priority (`Prio` in `mod.rs`): reminder / verification code > screenshot > notification > volume / brightness; a lower one never covers a higher one still showing |
 | `lang.rs` | the keyboard layout button |
@@ -112,6 +112,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `tray/proc.rs` | tray host window procedure, appbar queries, and icon bounds. |
 | `tray_icon.rs` | The rule for a tray icon update (NIF_ICON), kept free of Windows types so it can be tested on any host. |
 | `week.rs` | the week number of a date by the region's rule (pure, tested) |
+| `widgets/desk.rs` | DeskBox-style desk widgets (ideas only, GPL): to-do checklist menu (add/tick/delete, `topbar-todo.txt`), sticky note (`topbar-note.txt`), weather/music menus (real Open-Meteo state, SMTC controls), and folding all life pills into one capsule pill (`topbar-widget-capsule.txt`, click unfolds). |
 | `widgets/muelle.rs` | Muelle extras on the widget poll: break reminder (45 active min), wallpaper rotation (30 min), accessory low-battery note; each off by default. |
 | `widgets/net.rs` | the network speed: adapter counters read on a worker. |
 | `widgets.rs` | widgets: the built-in processor and memory ones (#205) and the mods'. The `widget` blocks of the mods run in r |

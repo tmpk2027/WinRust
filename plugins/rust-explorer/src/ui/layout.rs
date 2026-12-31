@@ -31,9 +31,16 @@ pub(crate) fn new_button_w() -> i32 {
     })
 }
 
+/// Tab width: capsules share the row with the + button. The old 44 px floor pushed the last
+/// tabs (and +) off the right edge once enough were open, clipped and unclickable; tabs now
+/// shrink below it instead of overflowing, down to a sliver that still takes a click.
+pub(crate) fn tab_width(cw: i32, n: usize) -> i32 {
+    ((cw - sc(12) * 2 - sc(36)) / n.max(1) as i32 - sc(4)).clamp(sc(12), sc(220))
+}
+
 pub(crate) fn layout(cw: i32, n: usize) -> Layout {
     let (ty0, ty1) = (sc(8), sc(36));
-    let tw = ((cw - sc(12) * 2 - sc(36)) / n.max(1) as i32 - sc(4)).clamp(sc(44), sc(220));
+    let tw = tab_width(cw, n);
     let tabs: Vec<RECT> = (0..n as i32).map(|i| { let l = sc(12) + i * (tw + sc(4)); rc(l, ty0, l + tw, ty1) }).collect();
     // a tab too narrow for a name beside the cross has one only while it is the active one, as in browsers
     let active = ST.with(|s| s.try_borrow().map_or(0, |s| s.active));
@@ -192,5 +199,20 @@ pub fn place_edit(chrome: HWND) {
         };
         MoveWindow(edit, p.left + sc(40), (p.top + p.bottom - eh) / 2, (p.right - p.left - sc(40) - right_pad).max(0), eh, 1);
         if GetFocus() != edit { ShowWindow(edit, SW_HIDE); } // the path parts are painted instead until the pill is clicked
+    }
+}
+
+#[cfg(test)]
+mod tab_width_tests {
+    use super::{sc, tab_width};
+    #[test]
+    fn many_tabs_shrink_instead_of_overflowing() {
+        for (cw, n) in [(800, 1), (800, 5), (800, 20), (1200, 30), (640, 12)] {
+            let cw = sc(cw);
+            let tw = tab_width(cw, n);
+            let right = sc(12) + n as i32 * (tw + sc(4)) + sc(36); // tabs, gaps and the + button
+            assert!(right <= cw + sc(4), "cw={cw} n={n} tw={tw} right={right}");
+        }
+        assert_eq!(tab_width(sc(2000), 1), sc(220));
     }
 }

@@ -150,6 +150,9 @@ pub(crate) fn tile_color(name: &str) -> u32 {
         "wintools" => rgb(48, 176, 199),
         "debloat" => rgb(100, 210, 255),
         "purge" => rgb(255, 69, 58),
+        "rustrar" => rgb(255, 149, 0),
+        "dnr" => rgb(64, 156, 255),
+        "liquid-island" => rgb(94, 234, 212),
         _ => rgb(142, 142, 147),
     }
 }

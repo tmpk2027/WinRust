@@ -25,8 +25,8 @@ fn wt_redirect() -> Result<(), String> {
         }
         // Windows 11 filters notepad.exe to its Store app, which skips the Debugger above
         if reg_dword(&key, "UseFilter") == Some(1) {
-            soft(name, run("reg", &["add", &key, "/v", "WinRustUseFilter", "/t", "REG_DWORD", "/d", "1", "/f"]));
-            soft(name, run("reg", &["add", &key, "/v", "UseFilter", "/t", "REG_DWORD", "/d", "0", "/f"]));
+            run("reg", &["add", &key, "/v", "WinRustUseFilter", "/t", "REG_DWORD", "/d", "1", "/f"])?;
+            run("reg", &["add", &key, "/v", "UseFilter", "/t", "REG_DWORD", "/d", "0", "/f"])?;
         }
         // one refused IFEO key warns and the rest still redirect, instead of failing all
         soft(name, run("reg", &["add", &key, "/v", "Debugger", "/t", "REG_SZ", "/d", &exe, "/f"]));
@@ -109,20 +109,20 @@ fn wt_open_with() -> Result<(), String> {
             Some(n) => a.extend(["/v", n]),
             None => a.push("/ve"),
         }
-        soft(key, run("reg", &a));
+        run("reg", &a)
     };
     for (prog, app, tool, what, exts) in WT_TYPES {
         let what = i18n::tables::extra(what, what);
-        add(&format!(r"HKCU\Software\Classes\{prog}"), None, what);
-        add(&format!(r"HKCU\Software\Classes\{prog}\shell\open\command"), None, &format!("\"{exe}\" {tool} \"%1\""));
+        add(&format!(r"HKCU\Software\Classes\{prog}"), None, what)?;
+        add(&format!(r"HKCU\Software\Classes\{prog}\shell\open\command"), None, &format!("\"{exe}\" {tool} \"%1\""))?;
         let caps = format!(r"Software\WinRust\wintools\{tool}\Capabilities");
-        add(&format!(r"HKCU\{caps}"), Some("ApplicationName"), i18n::tables::extra(app, app));
-        add(&format!(r"HKCU\{caps}"), Some("ApplicationDescription"), what);
+        add(&format!(r"HKCU\{caps}"), Some("ApplicationName"), i18n::tables::extra(app, app))?;
+        add(&format!(r"HKCU\{caps}"), Some("ApplicationDescription"), what)?;
         for e in exts {
-            add(&format!(r"HKCU\{caps}\FileAssociations"), Some(&format!(".{e}")), prog);
-            add(&format!(r"HKCU\Software\Classes\.{e}\OpenWithProgids"), Some(prog), "");
+            add(&format!(r"HKCU\{caps}\FileAssociations"), Some(&format!(".{e}")), prog)?;
+            add(&format!(r"HKCU\Software\Classes\.{e}\OpenWithProgids"), Some(prog), "")?;
         }
-        add(r"HKCU\Software\RegisteredApplications", Some(app), &caps);
+        add(r"HKCU\Software\RegisteredApplications", Some(app), &caps)?;
     }
     Ok(())
 }

@@ -4,6 +4,21 @@ use crate::shell::{bar_up, find_exe, log, wide};
 use crate::{NO_WINDOW, quiet};
 use std::os::windows::process::CommandExt;
 
+/// Wallpaper/desktop organisers need Explorer's actual shell, not a second Progman
+/// painted over it. NativeDesktop overrides replacement AND suppresses our desktop.
+/// Keeping Explorer alive alone would still leave two competing desktop surfaces.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct DesktopPolicy {
+    pub(crate) replace: bool,
+    pub(crate) custom_desktop: bool,
+}
+
+impl DesktopPolicy {
+    pub(crate) fn new(replace: bool, native: bool) -> Self {
+        Self { replace: replace && !native, custom_desktop: !native }
+    }
+}
+
 /// One overlay per session: started fast from the user's Run key at logon, while the "rs-overlay" scheduled task
 /// (LogonTrigger can lag by 30-60 s) and manual restarts would otherwise run a second watchdog over the same desktop.
 pub(crate) fn claim_overlay_singleton() -> bool {
@@ -53,9 +68,32 @@ pub(crate) fn raise_priority() {
 }
 
 /// How long the bar and the desktop must both be up, without a gap, before the shell Explorer is ended.
-/// Long enough that a window which dies on its first paint does not count, short enough that the native
-/// desktop is not left standing next to ours for seconds (the old three 1 s polls cost ~3 s of flash).
-pub(crate) const HANDOFF_STABLE_MS: u64 = 700;
+/// 300 ms of both windows existing is several frames of first paint; a surface that still dies right after
+/// is caught by the respawn gates (and Explorer is handed back if the bar keeps dying), so a longer wait
+/// only left the native desktop standing over ours (it sits above our HWND_BOTTOM desktop until it ends).
+pub(crate) const HANDOFF_STABLE_MS: u64 = 300;
+
+/// Watch poll while the native desktop still stands over ours, and after the handoff. The fast poll is
+/// two `FindWindow` calls; the slow one is the steady-state guardian tick.
+pub(crate) const HANDOFF_POLL_MS: u64 = 50;
+pub(crate) const WATCH_POLL_MS: u64 = 1_000;
+const _: () = assert!(HANDOFF_POLL_MS < HANDOFF_STABLE_MS, "the stable window must span several polls");
+
+pub(crate) fn watch_poll_ms(replace: bool, killed: bool) -> u64 {
+    if replace && !killed { HANDOFF_POLL_MS } else { WATCH_POLL_MS }
+}
+
+/// How long the desktop spawn may wait for the wallpaper conversion: a quick one still beats the first
+/// paint, a slow one (big picture) must not hold the surface back — it reloads when the file lands.
+pub(crate) const WALLPAPER_WAIT_MS: u64 = 200;
+
+/// Shell mode: autostart waits for both surfaces, but never longer than this — a surface that will not
+/// come up must not hold the user's Run entries back with it.
+pub(crate) const AUTOSTART_WAIT_MS: u64 = 5_000;
+
+pub(crate) fn autostart_due(elapsed_ms: u64, bar: bool, desktop: bool) -> bool {
+    (bar && desktop) || elapsed_ms >= AUTOSTART_WAIT_MS
+}
 
 #[derive(Default)]
 pub(crate) struct Handoff {
@@ -114,7 +152,22 @@ impl Respawn {
 
 #[cfg(test)]
 mod tests {
-    use super::{HANDOFF_STABLE_MS, Handoff, Respawn};
+    use super::{AUTOSTART_WAIT_MS, HANDOFF_POLL_MS, HANDOFF_STABLE_MS, Handoff, Respawn, WATCH_POLL_MS, autostart_due, watch_poll_ms};
+
+    #[test]
+    fn the_watch_polls_fast_only_until_the_handoff() {
+        assert_eq!(watch_poll_ms(true, false), HANDOFF_POLL_MS, "native desktop still up: notice ours at once");
+        assert_eq!(watch_poll_ms(true, true), WATCH_POLL_MS, "handed over: steady guardian tick");
+        assert_eq!(watch_poll_ms(false, false), WATCH_POLL_MS, "Explorer stays the shell: no race to win");
+    }
+
+    #[test]
+    fn autostart_waits_for_both_surfaces_but_not_forever() {
+        assert!(autostart_due(0, true, true), "both up: go at once");
+        assert!(!autostart_due(0, true, false) && !autostart_due(0, false, true), "one surface missing: wait");
+        assert!(!autostart_due(AUTOSTART_WAIT_MS - 1, false, false), "still inside the bound");
+        assert!(autostart_due(AUTOSTART_WAIT_MS, false, false), "bound reached: autostart is not held hostage");
+    }
 
     #[test]
     fn handoff_needs_both_surfaces_stable_without_a_gap() {

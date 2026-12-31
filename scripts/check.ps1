@@ -20,8 +20,8 @@ function Invoke-Cargo([string[]]$CargoArgs) {
     & cargo @CargoArgs 2>&1 | Tee-Object -FilePath $log | Out-Host
     $code = $LASTEXITCODE
     if ($code -and $env:GITHUB_ACTIONS) {
-        Get-Content $log | Select-String -Pattern 'FAILED|panicked|assertion|error(\[|:)|failures:|test result: FAILED' |
-            Select-Object -First 20 | ForEach-Object {
+        Get-Content $log | Select-String -Pattern '\.\.\. FAILED|panicked at|assertion|error(\[|:)|^failures:|test result: FAILED|left:|right:' |
+            Select-Object -Last 20 | ForEach-Object {
                 $msg = ($_.Line -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A')
                 Write-Host "::error::$msg"
             }

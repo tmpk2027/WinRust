@@ -102,6 +102,13 @@ pub fn delete_value(path: &str, name: &str) -> bool {
     delete_existing_value(path, name).is_ok()
 }
 
+/// Deletes a whole key tree natively. true when it is gone (also when it never existed).
+pub fn delete_tree(path: &str) -> bool {
+    use windows_sys::Win32::{Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND}, System::Registry::RegDeleteTreeW};
+    let Some((root, sub)) = split(path) else { return false };
+    matches!(unsafe { RegDeleteTreeW(root, sub.as_ptr()) }, 0 | ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND)
+}
+
 /// Every value of a key as (name, type, data); empty when the key is missing.
 pub fn values(path: &str) -> Vec<(String, u32, Vec<u8>)> {
     use windows_sys::Win32::{Foundation::ERROR_MORE_DATA, System::Registry::*};

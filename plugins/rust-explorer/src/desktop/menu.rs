@@ -23,7 +23,7 @@ unsafe fn try_shell_bg(h: HWND, dir: &Path, desktop: bool, at: Option<POINT>) ->
     let extra = [(MENU_BG_FULL, full_menu_label())];
     let picked = if desktop { sh::show(h, &[], &extra, at, false) } else { sh::show_folder_bg(h, dir, &extra, at) };
     match picked {
-        Ok(sh::MenuChoice::Custom(id)) if id == MENU_BG_FULL => flip_marker(&full_menu_marker()),
+        Ok(sh::MenuChoice::Custom(id)) if id == MENU_BG_FULL => flip_full_menu(),
         Ok(sh::MenuChoice::Custom(id)) if id == MENU_PROPERTIES => properties(&dir.to_path_buf()),
         Ok(sh::MenuChoice::Paste) => { paste(h, &dir.to_path_buf()); reload(h); }
         Ok(sh::MenuChoice::Shell { mutates }) if !desktop => {
@@ -56,7 +56,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
     }
     let real_dir = is_real_folder_bg(&dir, ui::searching());
     let from_right_click = at.is_some();
-    if use_shell_bg(desk(), full_menu_marker().exists(), from_right_click, real_dir) && try_shell_bg(h, &dir, desk(), at) {
+    if use_shell_bg(desk(), full_menu_on(), from_right_click, real_dir) && try_shell_bg(h, &dir, desk(), at) {
         return;
     }
     let menu_at = at.or_else(|| { let mut pt = POINT::default(); GetCursorPos(&mut pt); Some(pt) });
@@ -121,7 +121,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         menu::item(m, 47, "\u{E9D9}", t!("Автовычисление размеров папок", "Auto-calculate folder sizes", ja: "フォルダーサイズを自動計算", pt: "Calcular tamanho das pastas automaticamente", zh: "自动计算文件夹大小", es: "Calcular tamaño de carpetas automáticamente", de: "Ordnergrößen automatisch berechnen", fr: "Calculer automatiquement la taille des dossiers", tr: "Klasör boyutlarını otomatik hesapla", tw: "自動計算資料夾大小", ko: "폴더 크기 자동 계산", cs: "Automaticky počítat velikost složek", uk: "Автоматично обчислювати розміри тек"), auto_sizes_marker().exists());
         menu::item(m, 49, "\u{E8B7}", t!("Открывать .zip файлы приложением по умолчанию", "Open .zip files with the default app", ja: ".zip ファイルを既定のアプリで開く", pt: "Abrir arquivos .zip com o aplicativo padrão", zh: "使用默认应用打开 .zip 文件", cs: "Otevírat soubory .zip ve výchozí aplikaci", es: "Abrir archivos .zip con la aplicación predeterminada", de: ".zip-Dateien mit der Standard-App öffnen", fr: "Ouvrir les fichiers .zip avec l’application par défaut", tr: ".zip dosyalarını varsayılan uygulamayla aç", tw: "使用預設應用程式開啟 .zip 檔案", ko: "기본 앱으로 .zip 파일 열기", uk: "Відкривати .zip файли програмою за замовчуванням"), zip_default_app());
         menu::item(m, 63, "\u{E74D}", ask_delete::label(), ask_delete::on());
-        menu::item(m, 57, "\u{E712}", full_menu_label(), full_menu_marker().exists());
+        menu::item(m, 57, "\u{E712}", full_menu_label(), full_menu_on());
         menu::sep(m);
         if can_calc_folder_sizes(&cur_dir()) && ST.with_borrow(|st| st.rows.iter().chain(st.hidden.iter().flatten()).any(|r| r.dir && !r.hdr)) {
             menu::item(m, 46, "\u{E9D9}", calc_all_sizes_label(), false);
@@ -186,7 +186,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
             ko: "아이콘 메뉴에 WinRust 테마 사용", uk: "Стиль WinRust для меню значків"), desktop_menu_theme().exists());
         let program = folder_program();
         menu::item(view, 64, "\u{E8B7}", &folder_program_label(program.as_deref()), program.is_some());
-        menu::item(view, 57, "\u{E712}", full_menu_label(), full_menu_marker().exists());
+        menu::item(view, 57, "\u{E712}", full_menu_label(), full_menu_on());
         super::groups::menu_append(view);
         menu::submenu(m, "\u{E890}", t!("Просмотр", "View", ja: "表示", pt: "Exibir", zh: "查看", es: "Ver", de: "Ansicht", fr: "Affichage", tr: "Görünüm", tw: "檢視", uk: "Перегляд"), view);
         layouts_menu.append(m, layouts::Store::local());
@@ -222,7 +222,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         44 => return flip_marker(&desktop_menu_theme()),
         49 => return flip_marker(&zip_default_marker()),
         63 => return ask_delete::flip(),
-        57 => return flip_marker(&full_menu_marker()),
+        57 => return flip_full_menu(),
         64 => return switch_folder_program(h),
         16 => toggle_show_hidden(), // the reload below lists them
         66 => toggle_show_system(),

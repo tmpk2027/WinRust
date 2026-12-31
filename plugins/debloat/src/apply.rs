@@ -77,6 +77,16 @@ struct Outcome {
 /// Standard user: the per-user (HKCU) items now, system items counted and
 /// named for the elevated re-run — never silently dropped. `system_only` is
 /// that re-run: only the system items, no per-user rescan.
+/// One slimming group (slim.rs): its services (system items) plus its
+/// registry values; a system-only re-run skips the per-user values the
+/// unelevated run already applied.
+fn apply_slim(svcs: Vec<(&str, &str)>, regs: Vec<crate::slim::Reg>, log: &mut Log, admin: bool, system_only: bool) -> Result<(u32, u32), String> {
+    let (f1, s1) = apply_services(&svcs, log, admin)?;
+    let list: Vec<_> = if system_only { regs.into_iter().filter(|r| !reg_is_user(r.0)).collect() } else { regs };
+    let (f2, s2) = apply_regs(&list, log, admin)?;
+    Ok((f1 + f2, s1 + s2))
+}
+
 fn apply_one(g: Group, system_only: bool) -> Result<Outcome, String> {
     let admin = elevated();
     if system_only && !admin {
@@ -94,7 +104,7 @@ fn apply_one(g: Group, system_only: bool) -> Result<Outcome, String> {
     let mut log = Log { user, system };
     // slow enumeration (schtasks) runs in the background while the fast
     // per-user and registry items are applied in the foreground
-    let telemetry = (g == Group::Base).then(|| std::thread::spawn(|| tasks(TELEMETRY_TASKS)));
+    let telemetry = matches!(g, Group::Base | Group::Telemetry).then(|| std::thread::spawn(|| tasks(TELEMETRY_TASKS)));
     let result = (|| -> Result<(u32, u32), String> {
         Ok(match g {
             Group::Base => {
@@ -128,6 +138,15 @@ fn apply_one(g: Group, system_only: bool) -> Result<Outcome, String> {
                 apply_regs(&list, &mut log, admin)?
             }
             Group::Vbs => apply_regs(&vbs_regs(), &mut log, admin)?,
+            Group::Promo => apply_slim(vec![], crate::slim::promo_regs(), &mut log, admin, system_only)?,
+            Group::Telemetry => {
+                let (f1, s1) = apply_slim(crate::slim::telemetry_services(), crate::slim::telemetry_regs(), &mut log, admin, system_only)?;
+                let found = telemetry.map(|h| h.join().unwrap_or_default()).unwrap_or_default();
+                let (_, s3) = apply_tasks_found(found, &mut log, admin)?;
+                (f1, s1 + s3)
+            }
+            Group::Ai => apply_slim(crate::slim::ai_services(), crate::slim::ai_regs(), &mut log, admin, system_only)?,
+            Group::Bing => apply_slim(vec![], crate::slim::bing_regs(), &mut log, admin, system_only)?,
         })
     })();
     drop(log);

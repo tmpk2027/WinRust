@@ -88,6 +88,32 @@ pub fn utf8_console() {
     }
 }
 
+/// A windows-subsystem program that also has a command line (rs-shell, reshell, rs --serve's query mode) gets no
+/// console of its own, so a logon task or Run entry starting it opens no cmd window at sign-in. When it is run
+/// from a terminal for its printed output, call this first: it attaches to the parent's console (unless stdout
+/// was redirected to a pipe or file, which is left alone) and points the std handles at it, so `println!` works.
+pub fn attach_parent_console() {
+    use std::os::windows::io::IntoRawHandle;
+    use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle};
+    unsafe {
+        let out = GetStdHandle(STD_OUTPUT_HANDLE);
+        if out.is_null() || out == windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE {
+            if AttachConsole(ATTACH_PARENT_PROCESS) != 0 {
+                // AttachConsole does not always fill std handles a GUI process started without; CONOUT$/CONIN$ do.
+                if let Ok(f) = std::fs::OpenOptions::new().write(true).open("CONOUT$") {
+                    let h = f.into_raw_handle();
+                    SetStdHandle(STD_OUTPUT_HANDLE, h as _);
+                    SetStdHandle(STD_ERROR_HANDLE, h as _);
+                }
+                if let Ok(f) = std::fs::OpenOptions::new().read(true).open("CONIN$") {
+                    SetStdHandle(STD_INPUT_HANDLE, f.into_raw_handle() as _);
+                }
+            }
+        }
+    }
+    utf8_console();
+}
+
 /// wlanapi.dll exists. Windows Server without the Wireless LAN Service feature has none; topbar and rust-settings load it
 /// only on first use (/DELAYLOAD in their build.rs) so they start there anyway (#390). Ask this before any Wlan* call:
 /// a delay-loaded call into a missing DLL ends the process.

@@ -27,12 +27,16 @@ pub(crate) fn plan(g: Group) {
         Group::Ntfs => (vec![], ntfs_regs()),
         Group::Background => (vec![], bg_regs()),
         Group::Vbs => (vec![], vbs_regs()),
+        Group::Promo => (vec![], crate::slim::promo_regs()),
+        Group::Telemetry => (crate::slim::telemetry_services(), crate::slim::telemetry_regs()),
+        Group::Ai => (crate::slim::ai_services(), crate::slim::ai_regs()),
+        Group::Bing => (vec![], crate::slim::bing_regs()),
         _ => (vec![], vec![]),
     };
     // slow enumeration (schtasks) in the background while services and
     // registry items are listed in the foreground, incrementally
     let task_list = match g {
-        Group::Base => Some(std::thread::spawn(|| tasks(TELEMETRY_TASKS))),
+        Group::Base | Group::Telemetry => Some(std::thread::spawn(|| tasks(TELEMETRY_TASKS))),
         Group::Updaters => Some(std::thread::spawn(|| tasks(UPD_TASKS))),
         _ => None,
     };

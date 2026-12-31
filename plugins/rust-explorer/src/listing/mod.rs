@@ -113,8 +113,39 @@ pub(super) fn zip_default_marker() -> PathBuf { mixed_marker().with_file_name("z
 
 pub(super) fn zip_default_app() -> bool { zip_default_marker().exists() }
 
-/// "Show the full Windows menu on right-click" (#1425): the marker is absent by default, so the short menu comes first.
-pub(super) fn full_menu_marker() -> PathBuf { mixed_marker().with_file_name("full-menu") }
+/// "Show the full Windows menu on right-click" (#1425): the full classic
+/// menu is the default now, so only opting out leaves a marker
+/// ("short-menu"); the old opt-in "full-menu" marker is ignored and left alone.
+pub(super) fn short_menu_marker() -> PathBuf { mixed_marker().with_file_name("short-menu") }
+
+pub(super) fn full_menu_on() -> bool { !short_menu_marker().exists() }
+
+/// The native Explorer side of the same choice: an empty default value
+/// under this CLSID makes Windows 11 open the classic full menu at once
+/// instead of the compact menu with "Show more options".
+pub(super) const CLASSIC_MENU_KEY: &str = r"HKCU\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32";
+
+/// Writes the native side and reads it back; false when Windows refused,
+/// so a flip can say so instead of pretending the native menu changed.
+pub(super) fn sync_classic_menu_registry() -> bool {
+    if full_menu_on() {
+        winrust_common::reg::get_text(CLASSIC_MENU_KEY, "").as_deref() == Some("")
+            || (winrust_common::reg::set_text(CLASSIC_MENU_KEY, "", "")
+                && winrust_common::reg::get_text(CLASSIC_MENU_KEY, "").as_deref() == Some(""))
+    } else {
+        // the whole CLSID override goes, not just its default value:
+        // an empty InprocServer32 key left behind can keep the classic menu
+        winrust_common::reg::delete_tree(CLASSIC_MENU_KEY.trim_end_matches(r"\InprocServer32"))
+            && winrust_common::reg::get_text(CLASSIC_MENU_KEY, "").is_none()
+    }
+}
+
+pub(super) fn flip_full_menu() {
+    flip_marker(&short_menu_marker());
+    if !sync_classic_menu_registry() {
+        crate::actions::warn(std::ptr::null_mut(), t!("WinRust 这边已切换，但原生资源管理器的右键菜单没改成", "Switched here, but native Explorer's right-click menu was not changed", zh: "WinRust 这边已切换，但原生资源管理器的右键菜单没改成", tw: "WinRust 這邊已切換，但原生檔案總管的右鍵功能表沒改成", uk: "Тут перемкнено, але меню рідного Провідника не змінено"));
+    }
+}
 
 pub(super) fn group_marker() -> PathBuf { PathBuf::from(env::var_os("APPDATA").unwrap_or_default()).join(r"rust-explorer\group-by-date") }
 

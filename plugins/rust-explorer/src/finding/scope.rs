@@ -57,6 +57,11 @@ pub(crate) fn next_scope(current: SearchScope, dir: &Path) -> SearchScope {
 }
 
 pub(crate) fn search_hint(scope: SearchScope, dir: &Path) -> String {
+    let hint = search_hint_scope(scope, dir);
+    format!("{hint} · {}", t!("text: внутри файлов · all: имена+внутри", "text: inside files · all: names+inside", zh: "text:全文 · all:文件名+全文", tw: "text:全文 · all:檔名+全文", uk: "text: всередині файлів · all: назви+всередині"))
+}
+
+fn search_hint_scope(scope: SearchScope, dir: &Path) -> String {
     match effective_scope(scope, dir) {
         SearchScope::Folder => {
             let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();

@@ -234,7 +234,9 @@ pub fn tick() -> bool {
             _ if waited >= GIVE_UP => match cmdline_target(h) {
                 Some((dir, file)) => hand_over(h, dir, file),
                 // Never pop the native window back up on its own: close it and open ours instead.
-                None => hand_over(h, PathBuf::from(r"C:\"), None),
+                None => hand_over(h, std::env::var_os("SystemDrive")
+                    .map(|d| PathBuf::from(format!("{}\\", d.to_string_lossy())))
+                    .filter(|p| p.is_dir()).unwrap_or_else(|| PathBuf::from(r"C:\")), None),
             },
             _ => left.push((h, since)),
         }

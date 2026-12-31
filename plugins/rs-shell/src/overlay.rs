@@ -92,7 +92,7 @@ pub(crate) fn overlay() {
     // Win+I / Win+E / Win+D live in reshell: its Run entry may be missing (another account's HKCU), and without it Explorer's own Win+I
     // fails once the shell is gone. A second copy exits at once (one hook per session). After the surfaces: hotkeys are not the first frame.
     let hk = find_exe("reshell.exe");
-    if hk.exists() { log(&format!("reshell spawn -> {:?}", quiet(&hk).spawn().map(|_| ()))); }
+    if hk.exists() { log(&format!("reshell spawn -> {:?}", quiet(&hk).creation_flags(NO_WINDOW).spawn().map(|_| ()))); }
     // Night Light and its schedule (#1831) touch the registry and gamma, not the first frame: off the
     // handoff path, so a slow read there cannot delay the watch that ends the native desktop.
     thread::spawn(|| { start_night_light(); schedule::apply(); });
@@ -280,7 +280,7 @@ pub(crate) fn bootstrap() -> bool {
         return false;
     }
     let t = Instant::now();
-    match quiet(&real).spawn() {
+    match quiet(&real).creation_flags(NO_WINDOW).spawn() {
         Ok(mut child) => {
             log(&format!("loader: started {}", real.display()));
             let _ = child.wait();

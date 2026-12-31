@@ -67,7 +67,7 @@ mod clipboard_file;
 mod clipcue; // the cue on files waiting on the clipboard: cut = dimmed icon, copy = outline (#681)
 mod share; mod ownstyle; // ownstyle: the file manager's own theme (#1426)
 mod thumbq; // which picture is made next: the rows on screen first
-mod viewmode; mod compact; mod dnr; // dnr: DOS Navigator style dual panels (right panel, F keys, command line) // compact (#1786): "Decrease space between items", spacing numbers, pure and tested
+mod viewmode; mod compact; mod dnr; // dnr: fixed drive rail + file list (F keys, command line) // compact (#1786): "Decrease space between items", spacing numbers, pure and tested
 mod folder_dates; mod folders; // each folder's sort order, view and how often it is opened
 mod wm; mod runtime_guard; // custom: crash breadcrumbs and a message pump that survives GetMessageW errors
 use wm::{WM_DESKCHANGED, WM_DESTHUMB, WM_DIRSIZE, WM_GO, WM_JOB, WM_LABEL_FULL, WM_LOOK, WM_NAV, WM_NET, WM_RENAMED, WM_RETRY, WM_SEARCH, WM_SELECT, WM_TAB, WM_TAB_DRAG, WM_TAB_DRAG_LEAVE, WM_TAB_MOVE, WM_THUMB};
@@ -125,6 +125,7 @@ fn main() {
     let new_window = winrust_common::launch::args().skip(1).any(|arg| arg == "--new-window");
     if !bin && !new_window && !desktop && single_marker().exists() && startup::hand_over_start() { return; }
     sh::init();
+    let _ = sync_classic_menu_registry(); // classic full right-click menu by default (opt-out marker in listing)
     if !bin { pins::import_explorer_once(&pins::known_folders()); }
     unsafe {
         // DPI awareness is declared in the manifest. The screen DPI is just the startup default.

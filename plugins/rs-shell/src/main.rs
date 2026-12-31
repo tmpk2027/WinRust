@@ -1,3 +1,4 @@
+#![windows_subsystem = "windows"] // a logon task/Run entry must not open a cmd window; CLI modes attach to the parent console
 // rs-shell              run as the user's shell: wallpaper, Run keys + Startup folders, topbar (restarted when it dies),
 //                       explorer.exe as the fallback shell if topbar keeps dying
 // rs-shell --enable     make it THIS user's shell (HKCU Winlogon\Shell; other users and the system are untouched)
@@ -45,6 +46,7 @@ fn reg(args: &[&str]) -> Option<String> {
 
 fn main() {
     let a: Vec<String> = winrust_common::launch::args().skip(1).collect();
+    if !a.is_empty() && a[0] != "--overlay" { winrust_common::attach_parent_console(); } // --dry-run/--enable/--disable print
     let code = match a.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         [] => { if !bootstrap() { run_shell(); } 0 }
         ["--overlay"] => { if !winrust_common::launch::leave_job() { overlay(); } 0 }

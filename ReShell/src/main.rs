@@ -1,9 +1,11 @@
+#![windows_subsystem = "windows"] // started at logon: no cmd window; saver/usage attach to the parent console
 mod hang;
 mod saver;
 mod watchdog;
 
 fn main() {
     let a: Vec<String> = winrust_common::launch::args().skip(1).collect();
+    if matches!(a.first().map(String::as_str), Some("saver")) || a.len() > 1 { winrust_common::attach_parent_console(); }
     let code = match a.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         ["saver", m @ ("on" | "off")] => saver::run(*m == "on"),
         ["hotkeys"] | [] => {
@@ -33,7 +35,7 @@ fn data_dir() -> std::path::PathBuf {
     dir
 }
 
-/// Leaves the console reshell was started with (the logon task and `launch::program` give a console exe one of its own).
+/// Leaves any console reshell was started with (a windows-subsystem exe normally has none; a terminal start may).
 /// FreeConsole closes the console's handles but leaves them set as the std handles, and `Command` hands the std handles to
 /// every child: each start failed with "The handle is invalid" (os error 6), so the watchdog never brought anything back.
 /// With no std handles a child simply gets none.

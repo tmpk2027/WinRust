@@ -8,6 +8,7 @@ mod net;
 mod recent;
 mod scope;
 mod sizes;
+mod unified;
 
 use super::*;
 use gone::{drop_waiting, show_title};
@@ -20,6 +21,7 @@ pub(super) use local::{flip_layout, local_search};
 pub(super) use net::{clear_shares, map_drive_dialog, net_connect, net_list_shares, shares_of_cached, unc_root_server, unc_server, unc_share};
 pub(crate) use recent::{Recent, opened_label, recent_allowed, recent_answered, recent_label, remote, show_recent};
 pub(crate) use scope::{SearchScope, drive_of, effective_scope, is_drive_root, next_scope, scope_chip_label, search_hint};
+pub(crate) use unified::hit_note;
 pub(super) use sizes::{AUTO_SIZE_MAX_DIRS, can_calc_folder_sizes, cancel_dir_sizes, dir_size_era, fill_known_sizes, folder_sizes, forget_sizes, remember_size, should_auto_calc_folder_sizes};
 #[cfg(test)]
 use sizes::{Flight, can_spill, claim_inflight, clear_inflight, dir_count_within_limit, MAX_QUEUED_CHUNKS, SPILL};
@@ -47,6 +49,8 @@ pub(super) struct SearchStep {
     pub q: String,
     pub where_: String,
     pub rows: Vec<Row>,
+    pub notes: Vec<(String, String)>, // content-hit notes (path -> line + snippet), unified search
+    pub note: String, // what to add to the title when done (e.g. content search unavailable)
     pub done: bool,
     pub cut: bool,
     pub flipped: bool,
@@ -85,6 +89,7 @@ fn search_title(q: &str, n: usize, where_: &str, more: &str, live: bool) -> Stri
 }
 
 fn prepare_search_list(h: HWND, q: &str, rows: Vec<Row>, where_: &str, more: &str, live: bool) {
+    unified::clear_notes();
     SEARCH_LIVE.store(live, Relaxed);
     ui::set_search(Some(q.to_string()));
     drop_waiting(None);
@@ -125,15 +130,24 @@ fn start_local_search(h: HWND, root: PathBuf, q: String, where_: String) {
         let send = |step: SearchStep| { let _ = wm::SEARCH.post(hw, step); };
         const MOST: usize = 2000;
         let gone = || !wm::LISTING.is_live(era);
-        let found = |rows| send(SearchStep { era, q: q.clone(), where_: where_.clone(), rows, done: false, cut: false, flipped: false });
-        let (given, end) = indexed::search_folder(&root, &q, MOST, gone, found);
+        let found = |rows| send(SearchStep { era, q: q.clone(), where_: where_.clone(), rows, notes: Vec::new(), note: String::new(), done: false, cut: false, flipped: false });
+        let (mut given, mut end) = indexed::search_folder(&root, &q, MOST, gone, &found);
+        if end.is_none() {
+            // the Everything SDK, when present, answers the folder at once; a complete answer
+            // (nothing left out) makes the walk unnecessary
+            if let Some((rows, complete)) = indexed::everything_hits(std::slice::from_ref(&root), &q, MOST) {
+                let rows: Vec<Row> = rows.into_iter().filter(|r| given.insert(r.name.to_lowercase())).collect();
+                if !rows.is_empty() { found(rows); }
+                if complete && !given.is_empty() { end = Some((Vec::new(), given.len() >= MOST, false)); }
+            }
+        }
         let new = |mut rows: Vec<Row>| {
             rows.retain(|r| !given.contains(&r.name.to_lowercase()));
             if !rows.is_empty() { found(rows); }
         };
         let (fallback, cut, flipped) = end.unwrap_or_else(|| walk_local_search(&root, &q, MOST, None, gone, new));
         if wm::LISTING.is_live(era) {
-            send(SearchStep { era, q, where_, rows: fallback, done: true, cut, flipped });
+            send(SearchStep { era, q, where_, rows: fallback, notes: Vec::new(), note: String::new(), done: true, cut, flipped });
         }
     });
 }
@@ -142,6 +156,7 @@ pub(super) fn on_search_step(h: HWND, step: SearchStep) {
     if !wm::LISTING.is_live(step.era) {
         return;
     }
+    unified::add_notes(step.notes);
     let (list, n, first) = ST.with_borrow_mut(|st| {
         let first = st.rows.is_empty() && !step.rows.is_empty();
         if !step.rows.is_empty() {
@@ -155,7 +170,7 @@ pub(super) fn on_search_step(h: HWND, step: SearchStep) {
     if first || step.done { unsafe { ui::measure_columns(list, true) }; }
     if step.done {
         SEARCH_LIVE.store(false, Relaxed);
-        let more = local_search_note(&step.q, step.cut, step.flipped);
+        let more = local_search_note(&step.q, step.cut, step.flipped) + &step.note;
         show_title(h, &step.q, n, &step.where_, &more, false);
         unsafe { InvalidateRect(list, ptr::null(), 1) };
         drop_waiting(Some(h));
@@ -172,6 +187,13 @@ pub(super) fn search(h: HWND, q: &str) {
     let request = wm::NETWORK_NAV.bump();
     let dir = cur_dir();
     let scope = effective_scope(ui::search_scope(), &dir);
+    // one box, two engines: text: = AnyTXT content, all: = names + content, plain = names
+    if let Some(body) = unified::strip_all(q) {
+        return unified::start(h, q, body, true, scope, dir, String::new());
+    }
+    if let Some(body) = winrust_common::content::strip_prefix(q) {
+        return unified::start(h, q, body.trim().to_string(), false, scope, dir, String::new());
+    }
     let folder_where = || t!(" в этой папке", " in this folder", ja: "（このフォルダー内）", pt: " nesta pasta", zh: "（仅此文件夹）", es: " en esta carpeta", de: " in diesem Ordner", fr: " dans ce dossier", tr: "  bu klasörde", tw: "（僅此資料夾）", ko: " (이 폴더)", uk: " у цій теці").to_string();
     // the drives whose index is asked, and the folder walked when they have none
     let (drives, root, where_, walked) = match (scope, drive_of(&dir)) {
@@ -185,7 +207,13 @@ pub(super) fn search(h: HWND, q: &str) {
         }
         _ => return start_local_search(h, dir, q.to_string(), folder_where()),
     };
-    let work = { let q = q.to_string(); move || Found { request, hits: indexed::query_pipes(&drives, &q), q, root, where_, walked } };
+    let work = { let q = q.to_string(); move || {
+        let hits = indexed::query_pipes(&drives, &q).or_else(|| {
+            let roots: Vec<PathBuf> = drives.iter().map(|d| PathBuf::from(format!("{d}:\\"))).collect();
+            indexed::everything_hits(&roots, &q, 2000).filter(|(rows, complete)| *complete || !rows.is_empty()).map(|(rows, _)| indexed::Hits { rows, more: String::new() })
+        });
+        Found { request, hits, q, root, where_, walked }
+    } };
     match listing::on_worker(h, work, listing::Answer::Found) {
         Ok(Some(found)) => drives_searched(h, found),
         Ok(None) => prepare_search_list(h, q, Vec::new(), "", "", true), // it takes a while: the title says so

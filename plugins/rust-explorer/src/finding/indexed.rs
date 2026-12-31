@@ -101,3 +101,42 @@ fn every_match_has_the_literal_part() {
     assert!(matcher("*.txt")("A.TXT") && !matcher("*.txt")("a.txt.bak"));
     assert!(matcher("y r")("My Report") && !matcher("y r")("myreport"));
 }
+
+/// The Everything SDK (when its DLL sits beside the exe and Everything is running) as another
+/// name engine: hits under `roots` only, at most `max`, and whether nothing was left out.
+/// None: no SDK / no answer — the MFT service and the walk remain the engines then.
+pub(super) fn everything_hits(roots: &[PathBuf], q: &str, max: usize) -> Option<(Vec<Row>, bool)> {
+    let res = crate::everything::query(q, (max as u32).saturating_mul(4).max(2000), true, 1)?;
+    let complete = res.total as usize <= res.items.len();
+    let mut rows = Vec::new();
+    for (path, size) in res.items {
+        let shown = path.to_string_lossy().into_owned();
+        if in_recycle_bin(&shown) || !under_roots(&shown, roots) { continue; }
+        let m = fs::metadata(&path).ok();
+        let mut r = row(shown, m.as_ref());
+        r.dir = m.as_ref().is_some_and(|m| m.is_dir());
+        if !r.dir { if let Some(size) = size { r.size = size; } }
+        rows.push(r);
+        if rows.len() >= max { break; }
+    }
+    Some((rows, complete))
+}
+
+fn under_roots(path: &str, roots: &[PathBuf]) -> bool {
+    let path = path.to_lowercase();
+    roots.iter().any(|r| {
+        let root = r.to_string_lossy().to_lowercase();
+        let root = root.trim_end_matches('\\');
+        path == root || path.strip_prefix(root).is_some_and(|rest| rest.starts_with('\\'))
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn everything_hits_stay_under_their_roots() {
+    let roots = vec![PathBuf::from(r"C:\Docs"), PathBuf::from(r"D:\")];
+    assert!(under_roots(r"c:\docs\a.txt", &roots));
+    assert!(under_roots(r"D:\x\y.txt", &roots));
+    assert!(!under_roots(r"C:\Docs2\a.txt", &roots));
+    assert!(!under_roots(r"E:\a.txt", &roots));
+}

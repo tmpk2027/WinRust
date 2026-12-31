@@ -156,7 +156,7 @@ pub(crate) fn run_shell() {
     // already started one. Normal rights, like the logon task.
     if !bar_up() { log(&format!("topbar spawn -> {:?}", quiet(find_exe("topbar.exe")).spawn().map(|_| ()))); }
     let hotkeys = find_exe("reshell.exe"); // lives in topbar's folder, not ours
-    if hotkeys.exists() { log(&format!("reshell spawn -> {:?}", quiet(&hotkeys).spawn().map(|_| ()))); }
+    if hotkeys.exists() { log(&format!("reshell spawn -> {:?}", quiet(&hotkeys).creation_flags(NO_WINDOW).spawn().map(|_| ()))); }
     start_app_runtime(); // Store apps need it, but not before the surfaces: its process scan is not the first frame
     // Autostart after the surfaces, spaced out: firing every Run entry at once made them fight the bar and
     // desktop for CPU/disk in exactly the seconds of the first paint (the overlay already spreads its

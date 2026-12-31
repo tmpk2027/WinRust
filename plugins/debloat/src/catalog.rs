@@ -143,6 +143,11 @@ pub(crate) enum Group {
     Dns,
     Background,
     Vbs,
+    // the four switchable slimming groups (slim.rs)
+    Promo,
+    Telemetry,
+    Ai,
+    Bing,
 }
 
 impl Group {
@@ -154,6 +159,10 @@ impl Group {
             "dns" => Group::Dns,
             "background" => Group::Background,
             "vbs" => Group::Vbs,
+            "promo" => Group::Promo,
+            "telemetry" => Group::Telemetry,
+            "ai" => Group::Ai,
+            "bing" => Group::Bing,
             _ => return None,
         })
     }
@@ -166,11 +175,15 @@ impl Group {
             Group::Dns => "dns",
             Group::Background => "background",
             Group::Vbs => "vbs",
+            Group::Promo => "promo",
+            Group::Telemetry => "telemetry",
+            Group::Ai => "ai",
+            Group::Bing => "bing",
         }
     }
     /// Per-user (HKCU) items a standard user can apply and undo alone.
     pub(crate) fn has_user_items(self) -> bool {
-        matches!(self, Group::Base | Group::Background)
+        matches!(self, Group::Base | Group::Background | Group::Promo | Group::Telemetry | Group::Ai | Group::Bing)
     }
     /// System items (services, HKLM, tasks, hosts, Defender): only an
     /// elevated re-run (one UAC prompt) applies or undoes them. Every group has some.
@@ -186,6 +199,10 @@ impl Group {
             Group::Dns => "undo-dns.txt",
             Group::Background => "undo-background.txt",
             Group::Vbs => "undo-vbs.txt",
+            Group::Promo => "undo-promo.txt",
+            Group::Telemetry => "undo-telemetry.txt",
+            Group::Ai => "undo-ai.txt",
+            Group::Bing => "undo-bing.txt",
         }
     }
 }

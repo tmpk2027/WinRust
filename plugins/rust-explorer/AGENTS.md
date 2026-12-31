@@ -15,7 +15,7 @@ The file manager, Recycle Bin and desktop. `main.rs` wires modules, re-exports s
 | `desk_icons.rs` | High-DPI desktop shell icon extraction (SHIL_LARGE / EXTRALARGE / JUMBO with GDI+ bicubic scaling) and translucent drag ghost bitmaps. |
 | `desk_metrics.rs` | Desktop icon metrics: the icon size, the grid cell and the label font, in DIP. |
 | `desktop/` | the desktop: icon options and its background menu. |
-| `dnr/` | DOS Navigator style dual panels (optional dnr plugin: no component, no second pane; View menu / Ctrl+O toggles, `--dnr` from dnr.exe): right orthodox panel, F1-F10, Insert marking, Alt+F1/F2 drives, Ctrl+U/=, Ctrl+Q quick view, command line; left panel stays the full list. |
+| `dnr/` | fixed drive rail on the left + the full file list on the right (optional dnr plugin: no component, no rail; View menu / Ctrl+O toggles, `--dnr` from dnr.exe): click a drive to open it on the right, F1-F10, Insert marking, Alt+F1/F2 drives, Alt+F7 top search (`text:` content, `all:` names+content), command line. |
 | `details/` | the details pane on the right of the list (`mod.rs`, `snapshot.rs`, `layout.rs`, `paint.rs`, `window.rs`). |
 | `file_lock/` | "Who is using this file" (right-click, one file/folder): Restart Manager owners via `in_use`, deep-black window on its own thread, end a confirmed ordinary process (`in_use/end.rs` revalidates). No shortcut. |
 | `edits.rs` | the subclassed edit boxes. |

@@ -16,6 +16,10 @@
 //   background Store apps kept out of the background, no peer-to-peer update sharing, startup apps without Explorer's delay,
 //              Defender's scheduled scans at low CPU priority
 //   vbs        virtualization-based security and memory integrity off (opt-in: faster games, weaker protection; after a reboot)
+//   promo      no silently preinstalled/promoted apps, Start/Settings/lock-screen/Explorer ads or Widgets news
+//   telemetry  telemetry services and tasks off, advertising ID and personalised tracking off
+//   ai         Copilot, Recall (no snapshots, cannot be enabled) and Click to Do off, AI Fabric service off
+//   bing       no Bing web results in Windows Search, Edge sidebar/Copilot entry points and page context off
 // debloat --status <group>...  prints on/off; exit code 0 = on (an undo journal, per-user or system, exists;
 //                              a per-user-only apply of a mixed group therefore reads as on)
 //
@@ -30,6 +34,7 @@ mod journal;
 mod plan;
 mod probe;
 mod restore;
+mod slim;
 mod undo;
 
 use apply::{apply_many, apply_system};
@@ -64,7 +69,7 @@ fn main() {
     let mut groups = vec![];
     for g in &names {
         let Some(group) = Group::parse(g).or_else(|| (system_run && g.eq_ignore_ascii_case("base")).then_some(Group::Base)) else {
-            eprintln!("{}", tf!("неизвестная группа '{g}' (updaters, defender, ntfs, dns, background, vbs)", "unknown group '{g}' (updaters, defender, ntfs, dns, background, vbs)", ja: "不明なグループ '{g}' (updaters、defender、ntfs、dns、background、vbs)", pt: "grupo desconhecido '{g}' (updaters, defender, ntfs, dns, background, vbs)", zh: "未知的组 '{g}'（updaters、defender、ntfs、dns、background、vbs）", es: "grupo desconocido '{g}' (updaters, defender, ntfs, dns, background, vbs)", de: "unbekannte Gruppe '{g}' (updaters, defender, ntfs, dns, background, vbs)", fr: "groupe inconnu '{g}' (updaters, defender, ntfs, dns, background, vbs)", tr: "'{g}' grubu bilinmiyor (updaters, defender, ntfs, dns, background, vbs)", tw: "未知的群組 '{g}'（updaters、defender、ntfs、dns、background、vbs）", uk: "невідома група '{g}' (updaters, defender, ntfs, dns, background, vbs)"));
+            eprintln!("{}", tf!("неизвестная группа '{g}' (updaters, defender, ntfs, dns, background, vbs, promo, telemetry, ai, bing)", "unknown group '{g}' (updaters, defender, ntfs, dns, background, vbs, promo, telemetry, ai, bing)", ja: "不明なグループ '{g}' (updaters、defender、ntfs、dns、background、vbs)", pt: "grupo desconhecido '{g}' (updaters, defender, ntfs, dns, background, vbs, promo, telemetry, ai, bing)", zh: "未知的组 '{g}'（updaters、defender、ntfs、dns、background、vbs、promo、telemetry、ai、bing）", es: "grupo desconocido '{g}' (updaters, defender, ntfs, dns, background, vbs, promo, telemetry, ai, bing)", de: "unbekannte Gruppe '{g}' (updaters, defender, ntfs, dns, background, vbs, promo, telemetry, ai, bing)", fr: "groupe inconnu '{g}' (updaters, defender, ntfs, dns, background, vbs, promo, telemetry, ai, bing)", tr: "'{g}' grubu bilinmiyor (updaters, defender, ntfs, dns, background, vbs, promo, telemetry, ai, bing)", tw: "未知的群組 '{g}'（updaters、defender、ntfs、dns、background、vbs、promo、telemetry、ai、bing）", uk: "невідома група '{g}' (updaters, defender, ntfs, dns, background, vbs, promo, telemetry, ai, bing)"));
             std::process::exit(2); // before anything is changed
         };
         groups.push(group);
@@ -320,9 +325,9 @@ mod tests {
 
     #[test]
     fn groups_parse_and_have_own_files() {
-        let gs = ["updaters", "defender", "ntfs", "dns", "background", "vbs"].map(|g| Group::parse(g).unwrap());
+        let gs = ["updaters", "defender", "ntfs", "dns", "background", "vbs", "promo", "telemetry", "ai", "bing"].map(|g| Group::parse(g).unwrap());
         let files: std::collections::HashSet<_> = gs.iter().map(|g| g.file()).chain([Group::Base.file()]).collect();
-        assert_eq!(files.len(), 7);
+        assert_eq!(files.len(), 11);
         assert_eq!((Group::parse("x"), Group::parse("DEFENDER")), (None, Some(Group::Defender)));
     }
 
@@ -341,6 +346,9 @@ mod tests {
     #[test]
     fn group_scopes_match_their_items() {
         assert!(Group::Base.has_user_items() && Group::Background.has_user_items());
+        for g in [Group::Promo, Group::Telemetry, Group::Ai, Group::Bing] {
+            assert!(g.has_user_items() && g.has_system_items(), "{}", g.name());
+        }
         for g in [Group::Updaters, Group::Defender, Group::Ntfs, Group::Dns, Group::Vbs] {
             assert!(!g.has_user_items() && g.has_system_items(), "{}", g.name());
         }
@@ -348,6 +356,13 @@ mod tests {
         assert!(regs().iter().any(|r| reg_is_user(r.0)));
         assert!(bg_regs().iter().any(|r| reg_is_user(r.0)));
         assert!(ntfs_regs().iter().chain(&vbs_regs()).all(|r| !reg_is_user(r.0)));
+        for list in [crate::slim::promo_regs(), crate::slim::telemetry_regs(), crate::slim::ai_regs(), crate::slim::bing_regs()] {
+            assert!(list.iter().any(|r| reg_is_user(r.0)) && list.iter().any(|r| !reg_is_user(r.0)));
+            let mut seen = std::collections::HashSet::new();
+            assert!(list.iter().all(|r| seen.insert((r.0.to_lowercase(), r.1.to_lowercase()))), "duplicate target");
+        }
+        assert_eq!(crate::slim::telemetry_services().len(), 7);
+        assert_eq!(crate::slim::ai_services().len(), 1);
     }
 
     #[test]

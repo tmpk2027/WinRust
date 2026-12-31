@@ -1,5 +1,7 @@
 //! Replacement for SuperSaver.ps1: 60 Hz, Power Saver-based scheme, launchers closed.
-use std::{fs, path::PathBuf, process::Command};
+use std::{fs, os::windows::process::CommandExt, path::PathBuf, process::Command};
+
+const NO_WINDOW: u32 = 0x0800_0000; // CREATE_NO_WINDOW: reshell is a windows-subsystem exe, its console helpers must not flash a cmd window
 use windows_sys::Win32::Graphics::Gdi::*;
 
 const NAME: &str = "SuperSaver";
@@ -31,7 +33,7 @@ fn set_hz(hz: u32) -> bool {
 }
 
 fn powercfg(args: &[&str]) -> String {
-    Command::new(winrust_common::launch::system_program("powercfg")).args(args).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default()
+    Command::new(winrust_common::launch::system_program("powercfg")).args(args).creation_flags(NO_WINDOW).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default()
 }
 
 /// GUID of our scheme from `powercfg /l`, if it exists.
@@ -63,7 +65,7 @@ pub fn run(on: bool) -> i32 {
     let mut kill = Command::new(winrust_common::launch::system_program("taskkill"));
     kill.arg("/F");
     for n in LAUNCHERS { kill.args(["/IM", &format!("{n}.exe")]); }
-    let _ = kill.output(); // not running -> error exit, ignored on purpose
+    let _ = kill.creation_flags(NO_WINDOW).output(); // not running -> error exit, ignored on purpose
 
     let g = match existing.or_else(|| guid_in(&powercfg(&["/duplicatescheme", SAVER]))) {
         Some(g) => g,

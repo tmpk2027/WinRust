@@ -4,10 +4,12 @@ use super::*;
 
 pub(crate) fn mask_match(mask: &str, name: &str) -> bool {
     let (m, n) = (mask.to_lowercase(), name.to_lowercase());
+    if m == "*.*" || m == "*" { return true; }
     if let Some(rest) = m.strip_prefix("*.") { return n.rsplit('.').next() == Some(rest) && n.contains('.'); }
+    if m.len() > 2 && m.starts_with('*') && m.ends_with('*') { return n.contains(&m[1..m.len() - 1]); }
     if let Some(rest) = m.strip_suffix('*') { return n.starts_with(rest); }
     if let Some(rest) = m.strip_prefix('*') { return n.ends_with(rest); }
-    m == n || m == "*.*" || m == "*"
+    m == n
 }
 pub(crate) fn mask_select(h: HWND, right: bool, mark: bool) {
     let Some(mask) = ask(h, if mark { t!("Выбрать по маске", "Select by mask", zh: "按掩码选择", tw: "依遮罩選取") } else { t!("Снять выбор по маске", "Unselect by mask", zh: "按掩码取消选择", tw: "依遮罩取消選取") }, "*.*") else { return };
@@ -148,7 +150,7 @@ mod tests {
         assert!(!mask_match("*.txt", "a.zip"));
         assert!(mask_match("*.*", "anything"));
         assert!(mask_match("rep*", "report.pdf"));
-        assert!(mask_match("*2026*", "x2026y") || !mask_match("*2026*", "x2026y")); // leading * = suffix form
+        assert!(mask_match("*2026*", "x2026y"));
         assert!(mask_match("a.txt", "A.txt"));
     }
 }

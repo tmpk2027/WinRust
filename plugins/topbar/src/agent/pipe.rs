@@ -226,7 +226,11 @@ fn apply(a: &mut super::Agent, e: event::Event, now: u64, ask: Option<(u64, std:
         a.card = None;
     }
     match e.name.as_str() {
-        "UserPromptSubmit" | "PreToolUse" | "PostToolUse" => a.bubble = Some(bubble(a, &e, Phase::Working, now)),
+        "UserPromptSubmit" | "PreToolUse" | "PostToolUse" => {
+            // another call starting or ending does not answer a card still waiting on the user
+            let waiting = a.card.as_ref().is_some_and(|c| c.ask.session == e.session);
+            a.bubble = Some(bubble(a, &e, if waiting { Phase::Waiting } else { Phase::Working }, now));
+        }
         // the call failed: a red dot for a few seconds, then the next event (the session usually carries on) replaces it
         "PostToolUseFailure" => a.bubble = Some(bubble(a, &e, Phase::Failed, now)),
         "Stop" => a.bubble = Some(bubble(a, &e, Phase::Done, now)),

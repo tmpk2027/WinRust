@@ -46,8 +46,9 @@ unsafe fn spi(action: u32, a: u32, b: *mut core::ffi::c_void) -> bool {
 // 4 repeat rate, 5..7 camera/microphone/location permission, 8 hidden files, 9 Explorer start,
 // 10 Remote Desktop, 11..=26 the remaining permissions, 27 text size, 28 animation effects
 // (see system_more.rs), 29..=31 the Storage Sense details (see storage_sense.rs),
-// 32 touchpad cursor speed, 33 touchpad sensitivity (see touchpad.rs).
-// The pickers are 0, 3, 4, 9, 27, 29, 30, 31, 32, 33 (see labels/picker.rs).
+// 32 touchpad cursor speed, 33 touchpad sensitivity (see touchpad.rs),
+// 34 pause Windows Update (see pause_updates.rs, on the Update page).
+// The pickers are 0, 3, 4, 9, 27, 29, 30, 31, 32, 33, 34 (see labels/picker.rs).
 pub(crate) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
     match id {
         0 => ((1..=20).map(|n| n.to_string()).collect(), Some((num(MOUSE, "MouseSensitivity", 10, 1, 20) - 1) as usize)),
@@ -56,6 +57,7 @@ pub(crate) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
         27 => system_more::text_choices(),
         29..=31 => storage_sense::choices(id),
         32 | 33 => touchpad::choices(id),
+        34 => super::pause_updates::choices(),
         _ => (
             vec![
                 t!("Этот компьютер", "This PC", zh: "此电脑", tw: "本機", uk: "Цей комп'ютер").into(),
@@ -68,6 +70,9 @@ pub(crate) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
 
 /// Applies picker entry `i`; Some(message) when it could not be saved.
 pub(crate) fn apply_choice(id: u8, i: usize) -> Option<String> {
+    if id == 34 {
+        return super::pause_updates::apply(i); // HKLM: its own UAC prompt and message
+    }
     let ok = match id {
         0 => set_num(MOUSE, "MouseSensitivity", i as u32 + 1) && unsafe { spi(SPI_SETMOUSESPEED, 0, (i + 1) as *mut _) },
         3 => set_num(KBD, "KeyboardDelay", i as u32) && unsafe { spi(SPI_SETKEYBOARDDELAY, i as u32, null_mut()) },

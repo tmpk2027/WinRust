@@ -5,7 +5,7 @@ use crate::*;
 
 /// Rows whose value is picked from a list (the others act on a click). Screen modes need a second screen.
 pub(crate) fn listed(op: Op) -> bool {
-    matches!(op, Op::SysOpt(0 | 3 | 4 | 9 | 27 | 29 | 30 | 31 | 32 | 33) | Op::Res | Op::Hz | Op::Orient | Op::Scale | Op::Monitor | Op::Plan | Op::PowerMode | Op::Screen | Op::Sleep | Op::Button { .. } | Op::SaverAt | Op::OutDev | Op::InDev | Op::AppOut(_) | Op::Night | Op::UiLang | Op::Region | Op::DeskIcon(_) | Op::Look(_) | Op::BarOpt(_) | Op::PictureScreen | Op::LiveScreen)
+    matches!(op, Op::SysOpt(0 | 3 | 4 | 9 | 27 | 29 | 30 | 31 | 32 | 33 | 34) | Op::Res | Op::Hz | Op::Orient | Op::Scale | Op::Monitor | Op::Plan | Op::PowerMode | Op::Screen | Op::Sleep | Op::Button { .. } | Op::SaverAt | Op::OutDev | Op::InDev | Op::AppOut(_) | Op::Night | Op::UiLang | Op::Region | Op::DeskIcon(_) | Op::Look(_) | Op::BarOpt(_) | Op::PictureScreen | Op::LiveScreen)
         || (matches!(op, Op::Topology) && display::connected() > 1)
 }
 

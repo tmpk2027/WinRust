@@ -15,7 +15,7 @@
 // copied by the user: see wall/link.rs), the proxy values, the display mode and layout, the audio volume/mute/default device,
 // Wi-Fi profiles through the WLAN API (a password typed here goes only into the profile Windows stores), the night-light setting;
 // started: a program's own uninstaller after a second click, this exe again for the night-light filter and (elevated, one UAC
-// prompt) for Security/Network writes, on the Security page Defender's MpCmdRun.exe and wevtutil.exe with fixed arguments (plus
+// prompt) for Security/Network/pause-updates writes, on the Security page Defender's MpCmdRun.exe and wevtutil.exe with fixed arguments (plus
 // the folder picked for a scan), and netsh.exe with fixed argument arrays for adapter enable/disable and IP/DNS changes
 // (netops.rs). No shell, no strings run as commands.
 // Display: resolution, refresh rate, scale (undocumented DisplayConfig type -4, the one Windows' Settings uses), orientation, HDR.
@@ -112,6 +112,9 @@ fn main() {
     }
     if args.get(1).map(String::as_str) == Some("--net") {
         std::process::exit(netops::run_cli(&args[2..])); // elevated helper for network adapter actions
+    }
+    if args.get(1).map(String::as_str) == Some("--pause-updates") {
+        std::process::exit(rows::pause_updates::run_cli(&args[2..])); // elevated helper for the update pause (HKLM)
     }
     if args.get(1).map(String::as_str) == Some("--restart-component") {
         let target = args.get(2).map(String::as_str).unwrap_or("all");

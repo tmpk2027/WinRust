@@ -59,6 +59,7 @@ pub(crate) fn wu_rows() -> Vec<Row> {
     if !s.note.is_empty() {
         rows.push(Row::Info(t!("Результат", "Result", ja: "結果", pt: "Resultado", zh: "结果", es: "Resultado", de: "Ergebnis", fr: "Résultat", tr: "Sonuç", tw: "結果", uk: "Результат").into(), s.note.clone()));
     }
+    rows.push(super::pause_updates::row());
     for f in found.iter().filter(|f| !f.optional).take(30) {
         rows.push(Row::Info(t!("Обновление", "Update", ja: "更新", pt: "Atualizar", zh: "更新", es: "Actualizar", fr: "Mettre à jour", tr: "Güncelle", tw: "更新", uk: "Оновлення").into(), f.title.clone()));
     }

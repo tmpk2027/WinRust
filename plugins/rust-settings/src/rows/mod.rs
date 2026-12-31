@@ -10,6 +10,7 @@ mod elevate;
 pub(crate) mod fonts;
 pub(crate) mod optimize;
 mod pages;
+pub(crate) mod pause_updates;
 pub(crate) mod storage_sense;
 mod system;
 pub(crate) mod system_more;

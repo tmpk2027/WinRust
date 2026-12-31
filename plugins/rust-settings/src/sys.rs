@@ -34,6 +34,13 @@ pub fn set_hklm_string(key: &str, name: &str, v: &str) -> bool {
     unsafe { RegSetKeyValueW(HKEY_LOCAL_MACHINE, wide(key).as_ptr(), wide(name).as_ptr(), REG_SZ, w.as_ptr() as _, (w.len() * 2) as u32) == ERROR_SUCCESS }
 }
 
+/// Deletes a value under HKLM (requires administrator privileges); a value
+/// that is already gone counts as deleted.
+pub fn delete_hklm_value(key: &str, name: &str) -> bool {
+    let rc = unsafe { RegDeleteKeyValueW(HKEY_LOCAL_MACHINE, wide(key).as_ptr(), wide(name).as_ptr()) };
+    rc == ERROR_SUCCESS || rc == ERROR_FILE_NOT_FOUND
+}
+
 /// Tells running programs the theme changed. In a thread: a hung window can hold the broadcast for seconds.
 pub fn announce_theme() {
     std::thread::spawn(|| {

@@ -223,7 +223,8 @@ mod tests {
     fn ink_on_every_accent_and_dim_text_read_at_wcag_aa() {
         for (style, p) in ALL.into_iter().zip(&PALS).chain([(Style::Mac, &MAC_LIGHT)]) {
             assert!(contrast(readable_on(p.accent), p.accent) >= 4.5, "{} accent ink", style.name());
-            let card = if style.light() { rgb(255, 255, 255) } else { mix(p.bg, p.text, if style.smooth_family() { 0.09 } else { 0.06 }) };
+            let light_bg = contrast(p.bg, rgb(255, 255, 255)) < contrast(p.bg, rgb(0, 0, 0)); // not style.light(): Mac follows the machine setting
+            let card = if light_bg { rgb(255, 255, 255) } else { mix(p.bg, p.text, if style.smooth_family() { 0.09 } else { 0.06 }) };
             for (what, ground) in [("bg", p.bg), ("card", card), ("hover", p.hover)] {
                 assert!(contrast(p.dim, ground) >= 4.5, "{} dim on {what}: {:.2}", style.name(), contrast(p.dim, ground));
             }

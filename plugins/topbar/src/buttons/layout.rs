@@ -82,7 +82,7 @@ pub(crate) fn layout_with_inset(w: i32, inset: i32) -> Layout {
             btn_w.push(w_i);
             cur += w_i + gap;
         }
-        return compact(Layout { lead, gear_x, start_x, x0, bw, gap, power, apps, sys, wid, clock, showdesk_x, btn_x, btn_w, edge }, w, x0 + row_w);
+        return compact(Layout { lead, gear_x, start_x, x0, bw, gap, power, apps, sys, wid, clock, showdesk_x, btn_x, btn_w, edge }, w, inset, x0 + row_w);
     }
     // A Win 11 taskbar button has one fixed width: the icon plus the same air on both sides. Deriving it from "whatever is
     // left" made the whole row breathe with the tray, the clock and the widgets, so one digit more in "CPU 100%" shrank
@@ -104,7 +104,7 @@ pub(crate) fn layout_with_inset(w: i32, inset: i32) -> Layout {
     let gear_x = if sl { sc(GEAR_X.0) + bw + gap } else { sc(GEAR_X.0) };
     let x0 = if i18n::style::align_left() { left_min } else { ((w - group_w) / 2).clamp(left_min, right_limit) };
     let start_x = if sl { start_left_x } else { x0 + if opt(Opt::StartFirst) != 0 { 0 } else { lead * (bw + gap) } };
-    compact(Layout { lead, gear_x, start_x, x0, bw, gap, power, apps, sys, wid, clock, showdesk_x, btn_x: Vec::new(), btn_w: Vec::new(), edge: x0 == left_min }, w, x0 + group_w)
+    compact(Layout { lead, gear_x, start_x, x0, bw, gap, power, apps, sys, wid, clock, showdesk_x, btn_x: Vec::new(), btn_w: Vec::new(), edge: x0 == left_min }, w, inset, x0 + group_w)
 }
 
 /// Island alignment (Smooth/Glow): the groups are compacted into one row — gear/start
@@ -112,7 +112,7 @@ pub(crate) fn layout_with_inset(w: i32, inset: i32) -> Layout {
 /// between them — and the whole row is put left, centred or right. Spread (and every
 /// other style) keeps the layout above exactly: gear at one end, apps centred, clock
 /// at the other. Hit testing and painting read the same Layout, so clicks follow.
-fn compact(mut l: Layout, w: i32, row_end: i32) -> Layout {
+fn compact(mut l: Layout, w: i32, inset: i32, row_end: i32) -> Layout {
     let align = i18n::style::island_align();
     if !smooth_style() || align == i18n::style::BarAlign::Spread {
         return l;
@@ -128,7 +128,9 @@ fn compact(mut l: Layout, w: i32, row_end: i32) -> Layout {
     // compacted beside the right groups it can be wider than the bar, which pushed the
     // tray/system/clock off the end where they were clipped and invisible. Squeeze the
     // app row instead: the right-hand icons always stand whole inside the bar.
-    let avail = (w - 2 * edge - left_w - rights_w - if left_w > 0 { sc(6) } else { 0 }).max(sc(16));
+    // the player reservation (inset) is not ours: the row centres/squeezes in what is left of it
+    let usable = (w - inset).max(sc(16));
+    let avail = (usable - 2 * edge - left_w - rights_w - if left_w > 0 { sc(6) } else { 0 }).max(sc(16));
     let main_w = if main_w > avail {
         let f = avail as f32 / main_w as f32;
         let x0 = l.x0;
@@ -145,7 +147,7 @@ fn compact(mut l: Layout, w: i32, row_end: i32) -> Layout {
         avail
     } else { main_w };
     let total = left_w + main_w + if left_w > 0 && main_w > 0 { sc(6) } else { 0 } + rights_w;
-    let mut x = i18n::style::align_start(align, w, total, edge);
+    let mut x = i18n::style::align_start(align, usable, total, edge);
     if left_w > 0 {
         let dx = x - if sl { l.start_x } else { l.gear_x };
         l.gear_x += dx;
@@ -169,7 +171,7 @@ fn compact(mut l: Layout, w: i32, row_end: i32) -> Layout {
             x = seg.1;
         }
     }
-    l.showdesk_x = x;
+    l.showdesk_x = w - edge; // Show Desktop stays at the screen corner, past the player
     l.edge = l.x0 <= edge;
     l
 }

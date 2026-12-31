@@ -153,7 +153,7 @@ fn power_buttons_at_rest_keep_translucent_bar_background() {
         let _pm = winrust_common::dwrite::premultiplied_scope(true);
         SetBkMode(dc, TRANSPARENT as i32);
 
-        for style in [Style::Win11Light, Style::Win11Dark, Style::Normal] {
+        for style in [Style::Road, Style::Win11Dark, Style::Normal] {
             set_own_style(OwnStyle::Fixed(style));
             let f_glyph = bar_fonts()[2];
             let prev = SelectObject(dc, f_glyph);
@@ -233,7 +233,7 @@ fn widget_pills_respect_bar_opacity_and_glass() {
         let (mut tok, mut inp): (usize, GdiplusStartupInput) = (0, std::mem::zeroed());
         inp.GdiplusVersion = 1;
         assert_eq!(GdiplusStartup(&mut tok, &inp, null_mut()), 0);
-        set_own_style(OwnStyle::Fixed(Style::Win11Light));
+        set_own_style(OwnStyle::Fixed(Style::Road)); // the light style still on offer
 
         opt_vals()[Opt::CpuWidget as usize].store(1, Relaxed);
         widgets::poll();

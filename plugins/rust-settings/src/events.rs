@@ -101,10 +101,10 @@ pub(crate) unsafe fn on_refresh_timer(hwnd: HWND) -> LRESULT {
             if should_periodic_wifi_scan(iconic, home, page, n) {
                 wifi::scan(); // about every 32 s; the result arrives as an event
             }
-            if (page == BT_PAGE && !home) || n % 8 == 0 {
+            if (page == BT_PAGE && !home) || n.is_multiple_of(8) {
                 bt::refresh(ping);
             }
-            if page == NET_PAGE && !home && n % 2 == 0 {
+            if page == NET_PAGE && !home && n.is_multiple_of(2) {
                 hotspot::poll(ping);
             }
             overview::refresh();

@@ -349,10 +349,10 @@ mod tests {
         let mut c = [u32::MAX; 7];
         c[0] = rgb(1, 2, 3);
         c[4] = rgb(250, 128, 0);
-        let t = Theme { name: "Ночь\tтест".into(), style: Style::Ruby, colors: c, opacity: 70 };
+        let t = Theme { name: "Ночь\tтест".into(), style: Style::Lagoon, colors: c, opacity: 70 };
         let back = Theme::parse(&t.line()).unwrap();
         assert_eq!(back.name, "Ночь тест");
-        assert_eq!((back.style, back.colors, back.opacity), (Style::Ruby, c, 70));
+        assert_eq!((back.style, back.colors, back.opacity), (Style::Lagoon, c, 70));
         assert_eq!(Theme::parse("a\tnormal\t150\t").unwrap().opacity, 100);
         assert!(Theme::parse("").is_none() && Theme::parse("x\tnormal").is_none());
         let mut one = [u32::MAX; 7];
@@ -365,8 +365,8 @@ mod tests {
         let mut c = [u32::MAX; 7];
         c[4] = rgb(250, 128, 0);
         let looks = vec![
-            Theme { name: "Ночь".into(), style: Style::Ruby, colors: c, opacity: 70 },
-            Theme { name: "Day".into(), style: Style::Win11Light, colors: [u32::MAX; 7], opacity: 100 },
+            Theme { name: "Ночь".into(), style: Style::Lagoon, colors: c, opacity: 70 },
+            Theme { name: "Day".into(), style: Style::Road, colors: [u32::MAX; 7], opacity: 100 },
         ];
         let text = themes_text(&looks);
         assert_eq!(themes_from_text(&text), looks);

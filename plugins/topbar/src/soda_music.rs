@@ -225,9 +225,11 @@ mod tests {
             let before = layout(1920);
             SLOT.set((1920, reservation(BAR_RECT, PLAYER)));
             let moved = layout(1920);
-            assert_eq!(moved.clock.1, before.clock.1 - 400);
-            assert_eq!(moved.sys.0, before.sys.0 - 400);
-            assert_eq!(moved.apps.0, before.apps.0 - 400);
+            // Spread shifts the right groups the whole 400; a centred island row
+            // re-centres in the remaining width (half), right-aligned the whole 400.
+            // Either way the row ends clear of the player and never moves right.
+            assert!(moved.clock.1 <= before.clock.1 && moved.clock.1 <= 1920 - 400, "clock {} -> {}", before.clock.1, moved.clock.1);
+            assert!(moved.sys.0 <= before.sys.0 && moved.apps.0 <= before.apps.0);
             assert_eq!(moved.showdesk_x, before.showdesk_x);
             assert_eq!(hit(bar, moved.clock.1 - 1, 24), CLOCK);
             assert_eq!(hit(bar, 1600, 24), NONE);

@@ -29,7 +29,8 @@ impl OwnStyle {
     fn shown(self, light: impl FnOnce() -> bool) -> Option<Style> {
         match self {
             OwnStyle::Bar => None,
-            OwnStyle::Windows => Some(if light() { Style::Win11Light } else { Style::Win11Dark }),
+            // Win11 Light was removed from the gallery; White road is the light style still on offer
+            OwnStyle::Windows => Some(if light() { Style::Road } else { Style::Win11Dark }),
             OwnStyle::Fixed(s) => Some(s),
         }
     }
@@ -68,14 +69,14 @@ mod tests {
             assert_eq!(OwnStyle::parse(own.name()), own);
         }
         assert_eq!(OwnStyle::parse(" Windows\r\n"), OwnStyle::Windows);
-        assert_eq!(OwnStyle::parse("WIN98"), OwnStyle::Fixed(Style::Win98));
+        assert_eq!(OwnStyle::parse("WIN98"), OwnStyle::Bar); // removed style: falls back to the shared one
         assert_eq!(OwnStyle::parse(""), OwnStyle::Bar);
         assert_eq!(OwnStyle::parse("neon"), OwnStyle::Bar);
     }
 
     #[test]
     fn only_the_windows_choice_asks_for_the_app_mode() {
-        assert_eq!(OwnStyle::Windows.shown(|| true), Some(Style::Win11Light));
+        assert_eq!(OwnStyle::Windows.shown(|| true), Some(Style::Road));
         assert_eq!(OwnStyle::Windows.shown(|| false), Some(Style::Win11Dark));
         assert_eq!(OwnStyle::Bar.shown(|| unreachable!()), None);
         assert_eq!(OwnStyle::Fixed(Style::Road).shown(|| unreachable!()), Some(Style::Road));

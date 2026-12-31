@@ -69,7 +69,7 @@ pub(super) fn clock_w() -> i32 {
     super::clock_width::clock_cell() + sc(crate::BAR_EDGE)
 }
 pub(super) const CHEV: i32 = -20; // chooses the tray icons of this monitor
-const TRAY_W: i32 = 34; // one tray cell, logical px
+const TRAY_W: i32 = 36; // same cell as the main bar TRAY_SLOT // one tray cell, logical px
 /// topbar-tray-monitors.txt: one "left,top<TAB>icon key" line per icon kept on a monitor.
 pub(super) fn kept(file: &str, monitor: [i32; 4]) -> Vec<String> {
     let id = format!("{},{}\t", monitor[0], monitor[1]);

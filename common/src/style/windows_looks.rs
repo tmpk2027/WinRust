@@ -143,11 +143,11 @@ mod tests {
 
     #[test]
     fn builtins_need_no_saved_looks_and_can_pair_with_one() {
-        let day = WindowsLooks::builtin_key(Style::Win11Light);
+        let day = WindowsLooks::builtin_key(Style::Road);
         let night = WindowsLooks::builtin_key(Style::Win11Dark);
         let names = WindowsLooks::parse(&format!("light={day}\ndark={night}\n"));
         let pair = find_pair(&names, &[]).unwrap();
-        assert!(pair[0].style == Style::Win11Light && pair[1].style == Style::Win11Dark);
+        assert!(pair[0].style == Style::Road && pair[1].style == Style::Win11Dark);
         let saved = Theme { name: "night".into(), style: Style::Road, colors: [42; 7], opacity: 74 };
         let mixed = WindowsLooks { dark: saved.name.clone(), ..names };
         let pair = find_pair(&mixed, &[saved]).unwrap();

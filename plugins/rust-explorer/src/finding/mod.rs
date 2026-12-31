@@ -411,9 +411,9 @@ mod scope_tests {
         assert_eq!(scope_chip_label(SearchScope::Folder, folder), "Эта папка");
         assert_eq!(scope_chip_label(SearchScope::Drive, folder), "Диск D:");
         assert_eq!(scope_chip_label(SearchScope::All, folder), "Все диски");
-        assert_eq!(search_hint(SearchScope::Folder, folder), "Поиск в «10月份»");
-        assert_eq!(search_hint(SearchScope::Drive, folder), "Поиск на диске D:");
-        assert_eq!(search_hint(SearchScope::All, folder), "Поиск файлов на всех дисках");
+        assert_eq!(search_hint(SearchScope::Folder, folder), "Поиск в «10月份» · text: внутри файлов · all: имена+внутри");
+        assert_eq!(search_hint(SearchScope::Drive, folder), "Поиск на диске D: · text: внутри файлов · all: имена+внутри");
+        assert_eq!(search_hint(SearchScope::All, folder), "Поиск файлов на всех дисках · text: внутри файлов · all: имена+внутри");
     }
 
     #[test]

@@ -237,9 +237,10 @@ mod tests {
             assert!(winrust_common::style::contrast(t.dim, t.card) >= 4.5, "{} dim on card", style.name());
         }
 
-        let light = theme_for(pal(Style::Win11Light), Style::Win11Light, None, false, rgb(255, 255, 255));
+        // White road is the light style still on offer (Win11 Light was removed from ALL)
+        let light = theme_for(pal(Style::Road), Style::Road, None, false, rgb(255, 255, 255));
         assert!(!light.glass && light.light);
-        assert_eq!(light.bg, rgb(243, 243, 243));
+        assert_eq!(light.bg, rgb(247, 245, 240));
         assert_eq!(light.card, rgb(255, 255, 255));
     }
 }

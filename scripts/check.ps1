@@ -12,11 +12,27 @@ if (-not $Package -and -not (Test-Path "$root\payload\*.exe")) { & "$PSScriptRoo
 if ($Package) { $runs = , @($root, @('-p', $Package)) } else {
     $runs = @($root, @('--workspace')), @("$root\plugins\rust-search", @())
 }
+# Run cargo, keep its output, and on failure surface the failing lines as CI annotations
+# (the full log needs repository admin rights to download; annotations do not).
+function Invoke-Cargo([string[]]$CargoArgs) {
+    $ErrorActionPreference = 'Continue' # cargo writes progress to stderr; that is not a script error
+    $log = Join-Path $env:TEMP "winrust-check-$PID.log"
+    & cargo @CargoArgs 2>&1 | Tee-Object -FilePath $log | Out-Host
+    $code = $LASTEXITCODE
+    if ($code -and $env:GITHUB_ACTIONS) {
+        Get-Content $log | Select-String -Pattern 'FAILED|panicked|assertion|error(\[|:)|failures:|test result: FAILED' |
+            Select-Object -First 20 | ForEach-Object {
+                $msg = ($_.Line -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A')
+                Write-Host "::error::$msg"
+            }
+    }
+    return $code
+}
 foreach ($r in $runs) {
     Push-Location $r[0]
     $sel = $r[1]
-    cargo clippy --locked @sel --all-targets -- -D warnings; $c = $LASTEXITCODE
-    if (-not $c) { cargo test --locked @sel; $c = $LASTEXITCODE }
+    $c = Invoke-Cargo (@('clippy', '--locked') + $sel + @('--all-targets', '--', '-D', 'warnings'))
+    if (-not $c) { $c = Invoke-Cargo (@('test', '--locked') + $sel) }
     Pop-Location
     if ($c) { Write-Host "check: FAILED in $($r[0])" -ForegroundColor Red; exit 1 }
 }

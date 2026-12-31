@@ -24,10 +24,11 @@ pub(crate) unsafe fn layout_nav_and_list(cw: i32, ch: i32) {
         nw = nw.min(max_nw);
     }
     let h = (ch - top - status - crate::dnr::bottom_h()).max(0);
-    let lx = nw + sc(LIST_MARGIN);
+    // DNR: the fixed drive rail sits left of the list, the list takes everything right of it
+    let lx = if dnr_on { sc(LIST_MARGIN) + crate::dnr::rail_w(cw) + sc(6) } else { nw + sc(LIST_MARGIN) };
     let side = crate::details::window();
     let dw = if dnr_on { 0 } else { crate::details::pane_w((cw - sc(LIST_MARGIN)).max(0), nw) };
-    let new_list_w = if dnr_on { crate::dnr::left_w(cw) } else { (cw - lx - dw).max(0) };
+    let new_list_w = (cw - lx - dw).max(0);
     let new_client_w = (new_list_w - nc_w).max(0);
     let live = NAV_DRAG.get().is_some() || NAV_ANIM_ON.get() || crate::details::dragging();
     let (prev_nw, prev_dw) = (NAV_LAST_NW.get(), NAV_LAST_DW.get());

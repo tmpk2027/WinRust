@@ -153,6 +153,7 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
         Op::NightSchedule => unsafe { open_prompt(_hwnd, Prompt::NightSchedule) },
         Op::BarFlag(id) => topbar_opts::toggle_flag(id),
         Op::SysOpt(id) => { if let Some(m) = rows::system_opts::toggle(id) { note(m); } }
+        Op::Slim(id) => rows::optimize::toggle(id, note),
         // HKLM HiberbootEnabled: without hibernation the switch is disabled and a click only explains why;
         // a refused write (no administrator rights) is said out loud, never shown as done
         Op::FastStartup => match winrust_common::power::fast_startup_switch() {

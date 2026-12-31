@@ -1,3 +1,4 @@
+#![windows_subsystem = "windows"] // --serve runs at logon and must not open a cmd window; query/CLI modes attach to the parent console
 // rs [-d X] <term>...   search file names on an NTFS volume (MFT when readable, else a limited folder walk).
 // rs [-d X] page:2 <term>...   next 100 filename matches per drive (also accepted by the service).
 // rs [-d X] --serve     keep the index in memory, follow the USN journal when readable (else re-walk
@@ -209,6 +210,7 @@ fn main() {
         args.drain(..2);
     }
     let cmd = args.first().map(String::as_str);
+    if cmd != Some("--serve") { winrust_common::attach_parent_console(); }
     if cmd == Some("--serve") {
         serve_log(drive);
     }

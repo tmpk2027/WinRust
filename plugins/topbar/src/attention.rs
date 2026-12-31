@@ -1,7 +1,5 @@
 //! Presentation of shell attention requests, independent of app-provided badges.
 
-/// The amber a button turns while its app wants attention (COLORREF), whatever the style accent is.
-pub(super) const AMBER: u32 = 0x0000_B0FF; // rgb(255, 176, 0)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub(super) enum Mode {

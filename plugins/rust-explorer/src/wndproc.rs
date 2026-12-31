@@ -358,7 +358,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             WM_TIMER if !desk() && wp == 9 => {
                 KillTimer(h, 9);
                 jobs::clear_seek_cache();
-                ui::nav_refresh();
+                ui::nav_refresh(); if crate::dnr::on() { crate::dnr::refresh(); }
                 // a pulled stick: its rows must not linger, in This PC, in its own folder, or in search
                 if !listing::leave_removed_drive(h) && showing_drives() { reload_kept(h); }
                 0

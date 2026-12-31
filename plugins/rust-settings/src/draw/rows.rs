@@ -155,11 +155,14 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                         shape(mem, RECT { left: x, top: by - h, right: x + bw, bottom: by }, c, rd(2));
                     }
                     let tl = inner.left + p(34);
-                    ink.body(14.5, &nw.ssid, RECT { left: tl, top: r.top + p(7), right: inner.right - p(52), bottom: r.top + p(29) }, t.fg, DT_LEFT);
+                    ink.body(14.5, &nw.ssid, RECT { left: tl, top: r.top + p(7), right: inner.right - p(if nw.connected || busy { 128 } else { 52 }), bottom: r.top + p(29) }, t.fg, DT_LEFT);
                     let sub = if busy { t!("Подключение…", "Connecting…", ja: "接続中…", pt: "Conectando…", zh: "正在连接…", es: "Conectando…", de: "Verbindung wird hergestellt …", fr: "Connexion…", tr: "Bağlanıyor…", tw: "正在連線…", uk: "Підключення…").into() } else { note.clone() };
-                    ink.body(12.0, &sub, RECT { left: tl, top: r.top + p(27), right: inner.right - p(52), bottom: r.bottom - p(7) }, if busy || nw.connected { t.accent } else { t.dim }, DT_LEFT);
-                    if nw.connected {
-                        ink.icon(13.0, "\u{E73E}", inner, t.accent, DT_RIGHT);
+                    ink.body(12.0, &sub, RECT { left: tl, top: r.top + p(27), right: inner.right - p(if nw.connected || busy { 128 } else { 52 }), bottom: r.bottom - p(7) }, if busy || nw.connected { t.accent } else { t.dim }, DT_LEFT);
+                    if nw.connected || busy {
+                        // the state sits at the row's right end too, behind the name
+                        let st = if busy { t!("Подключение…", "Connecting…", ja: "接続中…", pt: "Conectando…", zh: "正在连接…", es: "Conectando…", de: "Verbindung wird hergestellt …", fr: "Connexion…", tr: "Bağlanıyor…", tw: "正在連線…", uk: "Підключення…") } else { t!("Подключено", "Connected", ja: "接続済み", pt: "Conectado", zh: "已连接", es: "Conectado", de: "Verbunden", fr: "Connecté", tr: "Bağlı", tw: "已連線", uk: "Підключено") };
+                        ink.body(12.0, st, RECT { right: inner.right - p(26), ..inner }, t.accent, DT_RIGHT);
+                        if nw.connected { ink.icon(13.0, "\u{E73E}", inner, t.accent, DT_RIGHT); }
                     } else if nw.sec.is_none_or(|s| s.needs_key()) && nw.profile.is_none() {
                         ink.icon(13.0, "\u{E72E}", inner, t.dim, DT_RIGHT);
                     }

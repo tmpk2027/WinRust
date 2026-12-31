@@ -6,6 +6,7 @@ use super::*;
 
 mod app_meta;
 mod devices;
+mod elevate;
 pub(crate) mod fonts;
 pub(crate) mod optimize;
 mod pages;

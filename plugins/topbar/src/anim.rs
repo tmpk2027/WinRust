@@ -130,21 +130,27 @@ pub(super) unsafe fn run_t(b: &Btn, running: bool, away: bool) -> f32 {
     ease(v)
 }
 
-/// Rounded highlight that fades in and out; `from` is the colour it sits on. A click also flashes it in the accent colour.
+/// Rounded highlight that fades in and out; `from` is the colour it sits on. Bar elements
+/// (key < 1_000_000) get no background at all any more: hover and click grow their own icon
+/// or text instead (`press_scale`), so a capsule never turns into a grey square. The call
+/// still advances the hover/press animation so the painter keeps framing. Flyout and menu
+/// rows keep their highlight: there the row itself is the thing being chosen.
 pub(super) unsafe fn glow(dc: HDC, key: i32, on: bool, r: RECT, from: u32, to: u32, rad: i32) {
-    // The notification area is a single selection. Never retain a trail across cells.
-    let tray = (TAPP..TAPP + 100).contains(&key);
-    let to = if tray || matches!(key, LANG | CLOCK | BELL) { crate::tray::hover::color() } else { to };
+    if key < 1_000_000 {
+        let _ = hv(key, on);
+        let _ = press_t(key);
+        return;
+    }
     // a menu lights the row under the pointer at once, as Windows' menus do: a fade left a trail that looked like lag
-    let menu = key >= 1_000_000 && fly::is_open(fly::Kind::Menu);
-    let t = if tray || menu { on as u8 as f32 } else { hv(key, on) };
-    let p = if tray && !on { 0.0 } else { press_t(key) };
+    let menu = fly::is_open(fly::Kind::Menu);
+    let t = if menu { on as u8 as f32 } else { hv(key, on) };
+    let p = press_t(key);
     if t > 0.01 || p > 0.0 {
         fill(dc, r, mix(mix(from, to, t), pal().accent, 0.5 * p), rad);
     }
 }
 
-/// Marks `key` as just clicked / dropped on: its highlight flashes and its icon squeezes for a moment.
+/// Marks `key` as just clicked / dropped on: its icon or text grows for a moment.
 pub(super) unsafe fn press(key: i32) {
     PRESS.set((key, now_ms()));
 }

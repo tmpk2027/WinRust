@@ -190,7 +190,11 @@ pub(super) unsafe fn submit_prompt(hwnd: HWND) {
     }
 }
 
-/// A click on a Wi-Fi network.
+/// A click only pops the Connect/Disconnect menu up; that button is what joins or drops.
+pub(super) unsafe fn wifi_pick(hwnd: HWND, n: wifi::Net) {
+    unsafe { let mut pt = POINT { x: 0, y: 0 }; GetCursorPos(&mut pt); ScreenToClient(hwnd, &mut pt); wifi_menu_net(hwnd, pt.x, pt.y, Some(n)) }
+}
+/// Joining a Wi-Fi network, from its menu's Connect button.
 pub(super) unsafe fn wifi_click(hwnd: HWND, n: wifi::Net) {
     unsafe {
         close_prompt(hwnd);
@@ -213,7 +217,8 @@ pub(super) unsafe fn wifi_click(hwnd: HWND, n: wifi::Net) {
 }
 
 /// Right click on a saved network: disconnect / connect, forget.
-pub(super) unsafe fn wifi_menu(hwnd: HWND, x: i32, y: i32) {
+pub(super) unsafe fn wifi_menu(hwnd: HWND, x: i32, y: i32) { unsafe { wifi_menu_net(hwnd, x, y, None) } }
+unsafe fn wifi_menu_net(hwnd: HWND, x: i32, y: i32, picked: Option<wifi::Net>) {
     unsafe {
         let mut rc: RECT = std::mem::zeroed();
         GetClientRect(hwnd, &mut rc);
@@ -247,12 +252,7 @@ pub(super) unsafe fn wifi_menu(hwnd: HWND, x: i32, y: i32) {
             }
             return;
         }
-        let hit = APP.with_borrow(|a| {
-            (!a.home).then(|| row_at_scrolled(a, rc.right, x, y)).flatten().and_then(|i| match a.pages.get(a.page)?.rows.get(i)? {
-                Row::Wifi(n, _) => Some(n.clone()),
-                _ => None,
-            })
-        });
+        let hit = picked.or_else(|| APP.with_borrow(|a| (!a.home).then(|| row_at_scrolled(a, rc.right, x, y)).flatten().and_then(|i| match a.pages.get(a.page)?.rows.get(i)? { Row::Wifi(n, _) => Some(n.clone()), _ => None })));
         let Some(n) = hit else { return };
         let profile = n.profile.clone();
         let (on, off, forget) = (wide(t!("Подключить", "Connect", ja: "接続", pt: "Conectar", zh: "连接", es: "Conectar", de: "Verbinden", fr: "Connecter", tr: "Bağlan", tw: "連線", uk: "Підключити")), wide(t!("Отключить", "Disconnect", ja: "切断", pt: "Desconectar", zh: "断开连接", es: "Desconectar", de: "Trennen", fr: "Déconnecter", tr: "Bağlantıyı kes", tw: "中斷連線", uk: "Відключити")), wide(t!("Забыть сеть", "Forget network", ja: "ネットワークを削除", pt: "Esquecer rede", zh: "忘记网络", es: "Olvidar red", de: "Netzwerk entfernen", fr: "Oublier le réseau", tr: "Ağı unut", tw: "忘記網路", uk: "Забути мережу")));

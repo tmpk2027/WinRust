@@ -8,6 +8,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `activate/` | bringing a window to the front, opening and closing apps. |
 | `alt_order.rs` | Alt+Tab order for the switcher |
 | `anim.rs` | easing, hover and press animation, the bar sliding in and out. |
+| `grow.rs` | hover/click feedback: the element's own icon/text grows past its cell/capsule, no background fill (flyout/menu rows keep their highlight via `glow`); island buttons and Launchpad tiles grow their glyph/icon the same way. Capsule gaps hit nothing (`buttons/layout.rs`, `second/layout.rs` Side gap). Colour-glow flow is screen-paced ~30 fps (`paint::flow_due`, timer 51 on primary and secondary bars). |
 | `curves.rs` | the shared window-transition curves (ease-out arriving, ease-in leaving, ease-out-back panel rise), pure. |
 | `dragbar.rs` | dragging the bar by an empty spot: snap to any edge (side.txt) or leave it floating (`topbar-bar-pos.txt`, no reserved strip); panels open toward the roomier half. |
 | `edge.rs` | the pointer at the screen's edge: when the hidden dock comes back or leaves. |

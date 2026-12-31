@@ -191,7 +191,7 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
                 }
                 refresh_page(hwnd);
             }
-            Some(Act::Wifi(n)) => wifi_click(hwnd, n),
+            Some(Act::Wifi(n)) => wifi_pick(hwnd, n),
             Some(Act::Adapter(name)) => {
                 EXPANDED.with_borrow_mut(|e| *e = if e.as_deref() == Some(name.as_str()) { None } else { Some(name) });
                 refresh_page(hwnd);

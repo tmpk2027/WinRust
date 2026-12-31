@@ -40,7 +40,7 @@ pub(crate) unsafe fn register_bar_msgs(hwnd: HWND) {
     ChangeWindowMessageFilterEx(hwnd, OPEN_BAR_SETTINGS_MSG.get(), MSGFLT_ALLOW, null_mut());
     ChangeWindowMessageFilterEx(hwnd, RELOAD_OPTS_MSG.get(), MSGFLT_ALLOW, null_mut());
 }
-pub(crate) const BAR_EDGE: i32 = 22; pub(crate) const TRAY_SLOT: i32 = 30; pub(crate) const GEAR_X: (i32, i32) = (BAR_EDGE, 36); // bar-end air / tray slot (16px icon + 7px a side) / gear left+width, before sc()
+pub(crate) const BAR_EDGE: i32 = 22; pub(crate) const TRAY_SLOT: i32 = 36; pub(crate) const GEAR_X: (i32, i32) = (BAR_EDGE, 36); // bar-end air / tray slot (16px icon + 10px a side: end icons clear the capsule rim) / gear left+width, before sc()
 pub(crate) const POW_R: i32 = -15; // Restart button next to the clock (#173)
 pub(crate) const POW_S: i32 = -16; // Shut down button
 pub(crate) const POW_H: i32 = -19; // Hibernate button, next to them where the PC can hibernate
@@ -53,17 +53,17 @@ pub(crate) static USB_N: std::sync::atomic::AtomicUsize = std::sync::atomic::Ato
 pub(crate) const BELL: i32 = -30; // the macOS style's notification bell, left of the clock (clear of WinRust's own ids, which grow downwards)
 // The right group: the language label, then one pill with the wifi, the volume and (on a laptop) the battery with its
 // percentage. layout() adds these up and paint() draws them at the same offsets, so the group is as wide as it draws.
-pub(crate) const SYS_LANG: i32 = 42; // the language label's slot
-pub(crate) const SYS_WIFI: i32 = 36; // the wifi icon's slot
-pub(crate) const SYS_VOL: i32 = 28; // the volume glyph
+pub(crate) const SYS_LANG: i32 = 52; // the language label's slot
+pub(crate) const SYS_WIFI: i32 = 40; // the wifi icon's slot
+pub(crate) const SYS_VOL: i32 = 34; // the volume glyph
 pub(crate) const SYS_BAT_W: i32 = 22; // the battery itself
-pub(crate) const SYS_BAT_PCT: i32 = 40; // the percentage next to it
-pub(crate) const SYS_BAT: i32 = SYS_BAT_W + 8 + SYS_BAT_PCT; // 70: the battery and the percentage
-pub(crate) const SYS_DEV: i32 = 58; pub(crate) const SYS_USB: i32 = 32; // device battery / removable-device slots // one connected device: its glyph and percentage
-pub(crate) const SYS_END: i32 = 10; // air after the last icon, inside the pill (2px sat on the border)
-pub(crate) const CLOCK_PAD: i32 = 10; // air on each side of the clock block
-pub(crate) const CLOCK_MIN: i32 = 72; // a short date ("1/1/2026") must not make the block hug its edges
-pub(crate) const SYS_GRP: i32 = -11; // hover key of the one pill around wifi + volume + battery (they open the same panel)
+pub(crate) const SYS_BAT_PCT: i32 = 44; // the percentage next to it
+pub(crate) const SYS_BAT: i32 = SYS_BAT_W + 10 + SYS_BAT_PCT; // 76: the battery and the percentage
+pub(crate) const SYS_DEV: i32 = 64; pub(crate) const SYS_USB: i32 = 36; // device battery / removable-device slots // one connected device: its glyph and percentage
+pub(crate) const SYS_END: i32 = 14; // air after the last icon, inside the pill (2px sat on the border)
+pub(crate) const CLOCK_PAD: i32 = 14; // air on each side of the clock block
+pub(crate) const CLOCK_MIN: i32 = 84; // a short date ("1/1/2026") must not make the block hug its edges
+#[cfg(test)] pub(crate) const SYS_GRP: i32 = -11; // hover key of the one pill around wifi + volume + battery (they open the same panel)
 pub(crate) const START_CHANGED: u32 = WM_APP + 22;
 pub(crate) const WIN_START: u32 = WM_APP + 10; // posted by the keyboard hook: Win key pressed alone
 pub(crate) const ALT_TAB: u32 = WM_APP + 11; // posted by the keyboard hook: Alt+Tab (wp 1 = Shift held: backwards)

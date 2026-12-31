@@ -354,6 +354,7 @@ mod tests {
         assert_eq!(page_for_with("ms-settings:taskbar", false), 0);
         assert_eq!(page_for_with("ms-settings:personalization-colors", true), PERSONAL_PAGE);
         assert_eq!(page_for("ms-settings:fonts"), PERSONAL_PAGE);
+        assert_eq!(page_for("ms-settings:devices-touchpad"), SYSTEM_PAGE); // touchpad rows are on the System page
         assert_eq!(page_for_with("ms-settings:personalization-background", true), WALL_PAGE);
         assert_eq!(page_for("ms-settings:winrust"), ABOUT_PAGE); // no WinRust Updates page any more
         assert_eq!(page_for("winrust-update://apply/v0.8.8"), ABOUT_PAGE);

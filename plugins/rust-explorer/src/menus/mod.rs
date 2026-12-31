@@ -207,7 +207,7 @@ pub(super) fn item_menu_with(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<
     });
     // Windows' menu waits for every extension before it shows. It comes first only when there is nothing of ours to offer
     // (a phone), with Shift, which asks for its extended verbs, or when the user prefers it (#1425).
-    let picked = if extra.is_empty() || unsafe { GetKeyState(0x10) } < 0 || full_menu_marker().exists() {
+    let picked = if extra.is_empty() || unsafe { GetKeyState(0x10) } < 0 || full_menu_on() {
         sh::show(h, paths, extra, at, true)
     } else {
         let (id, share_entries) = quick_menu(h, paths, extra, can_make_shortcuts(paths, dir), at);

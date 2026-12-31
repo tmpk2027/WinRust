@@ -135,7 +135,7 @@ mod tests {
         let f = judge(&series(&ramp(100 * MB, 220 * MB, 61), 10)).expect("flag");
         assert_eq!(f.span_secs, 600);
         assert!(f.grew() >= 100 * MB);
-        assert!(f.reason().contains("120") || f.reason().contains("119"));
+        assert!(f.reason().contains("116"), "median-based growth in reason: {}", f.reason());
     }
 
     #[test]

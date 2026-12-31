@@ -165,6 +165,13 @@ pub(crate) fn sweep_registry(names: &[&str]) -> Vec<String> {
                     del(&format!(r"{root}\WinRust\PhotoView"), None, &mut errs);
                 }
             }
+            "rust-settings" => {
+                // desktop Display/Personalize verb overrides: only ours go, native shows through again
+                for verb in ["Display", "Personalize"] {
+                    let key = format!(r"HKCU\Software\Classes\DesktopBackground\Shell\{verb}");
+                    if ours(&format!(r"{key}\command"), "", "rust-settings.exe") { del(&key, None, &mut errs); }
+                }
+            }
             "rustrar" => crate::install::rr_sweep(&mut |key, value| del(key, value, &mut errs)),
             "dnr" => del(r"HKCU\Software\Classes\Directory\shell\WinRustDnr", None, &mut errs),
             _ => {}

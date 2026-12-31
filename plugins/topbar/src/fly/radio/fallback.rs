@@ -62,11 +62,14 @@ pub(super) fn mark_connected(lists: &mut [(windows_sys::core::GUID, Vec<Net>, Ve
     if connected.is_empty() {
         return;
     }
-    for (i, (g, o, profiles, _)) in lists.iter_mut().enumerate() {
+    for (_, o, _, _) in lists.iter_mut() {
         o.iter_mut().for_each(|n| n.connected |= connected.iter().any(|c| c == &n.ssid || n.profile.as_deref() == Some(c.as_str())));
-        if i == 0 {
-            o.extend(fallback_nets(&[], profiles, o, &connected, g));
-        }
+    }
+    // add a row only for a connected network no adapter listed (else a second connected row
+    // for the same SSID would stand beside the real one)
+    let missing: Vec<String> = connected.iter().filter(|c| !lists.iter().any(|(_, o, _, _)| o.iter().any(|n| &n.ssid == *c || n.profile.as_deref() == Some(c.as_str())))).cloned().collect();
+    if let Some((g, o, profiles, _)) = lists.first_mut() {
+        o.extend(fallback_nets(&[], profiles, o, &missing, g));
     }
 }
 

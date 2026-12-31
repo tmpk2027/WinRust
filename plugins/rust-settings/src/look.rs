@@ -7,6 +7,11 @@ use winrust_common::style::{self as st, ALL, AUTOHIDES, CORNERS, ICON_SIZES, OPA
 pub(super) const GALLERY_COLS: usize = 4;
 pub(super) const GALLERY_SLOTS: u8 = (ALL.len().div_ceil(GALLERY_COLS) * 2) as u8;
 pub(super) const SWATCHES: usize = 7;
+/// Popular looks in one tap (the gallery below has every style): Apple first.
+const POPULAR: [(st::Style, &str); 6] = [
+    (st::Style::Mac, "Apple"), (st::Style::Glow, "Colour glow"), (st::Style::Smooth, "Smooth"),
+    (st::Style::Win11Dark, "Windows 11 Dark"), (st::Style::Dock, "Floating dock"), (st::Style::Lagoon, "Lagoon"),
+];
 
 fn write_denied_note() {
     note(t!("Этот параметр пока закрыт для записи: обновите и перезапустите панель задач WinRust.", "This setting cannot be written yet: update and restart the WinRust taskbar.", ja: "この設定はまだ書き込めません。WinRust タスクバーを更新して再起動してください。", pt: "Ainda não é possível gravar: atualize e reinicie a barra WinRust.", zh: "暂时无法写入：请更新并重启 WinRust 任务栏。", es: "Aún no se puede guardar: actualiza y reinicia la barra de WinRust.", de: "Noch nicht beschreibbar: WinRust-Taskleiste aktualisieren und neu starten.", fr: "Écriture impossible : mettez à jour et relancez la barre WinRust.", tr: "Henüz yazılamıyor: WinRust çubuğunu güncelleyip yeniden başlatın.", tw: "暫時無法寫入：請更新並重新啟動 WinRust 工作列。", ko: "아직 쓸 수 없습니다. WinRust 작업 표시줄을 업데이트하고 다시 시작하세요.", uk: "Цей параметр поки закритий для запису: оновіть і перезапустіть панель завдань WinRust.").to_string());
@@ -58,6 +63,11 @@ pub(super) fn topbar_core_rows() -> Vec<Row> {
         row(t!("Непрозрачность панели", "Bar opacity", ja: "バーの不透明度", pt: "Opacidade da barra", zh: "任务栏不透明度", es: "Opacidad de la barra", de: "Deckkraft der Leiste", fr: "Opacité de la barre", tr: "Çubuk opaklığı", tw: "工作列不透明度", ko: "작업 표시줄 불투명도", uk: "Непрозорість панелі"), value::<4>, 4),
         row(t!("Кнопки программ", "App buttons", ja: "アプリのボタン", pt: "Botões dos aplicativos", zh: "应用按钮", es: "Botones de las apps", de: "App-Schaltflächen", fr: "Boutons des applications", tr: "Uygulama düğmeleri", tw: "應用程式按鈕", ko: "앱 버튼", uk: "Кнопки програм"), value::<5>, 5),
         row(t!("Кнопка Пуск", "Start button", ja: "スタート ボタン", pt: "Botão Iniciar", zh: "开始按钮", es: "Botón Inicio", de: "Start-Schaltfläche", fr: "Bouton Démarrer", tr: "Başlat düğmesi", tw: "「開始」按鈕", ko: "시작 버튼", uk: "Кнопка «Пуск»"), value::<6>, 6),
+        Row::Header(t!("Популярные стили и острова", "Popular styles & islands", zh: "流行样式与岛", tw: "流行樣式與島", es: "Estilos populares e islas", uk: "Популярні стилі й острови").into()),
+        row(t!("Популярный стиль", "Popular style", zh: "流行样式", tw: "流行樣式", es: "Estilo popular", uk: "Популярний стиль"), value::<11>, 11),
+        hinted(row(t!("Выравнивание островов", "Island alignment", zh: "岛对齐", tw: "島對齊", es: "Alineación de islas", uk: "Вирівнювання островів"), value::<9>, 9),
+            t!("Вся строка островов вместе; распределённая — как раньше", "The whole island row together; spread is the old layout", zh: "整排岛一起对齐；分散是原来的样子", tw: "整排島一起對齊；分散是原來的樣子", es: "Toda la fila de islas junta; distribuir es el diseño anterior", uk: "Весь ряд островів разом; розподілити — як раніше")),
+        row(t!("Размер островов", "Island size", zh: "岛大小", tw: "島大小", es: "Tamaño de islas", uk: "Розмір островів"), value::<10>, 10),
     ]
 }
 
@@ -98,6 +108,14 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
             t!("Скруглённые", "Rounded", ja: "丸い", pt: "Arredondados", zh: "圆角", es: "Redondeadas", de: "Abgerundet", fr: "Arrondis", tr: "Yuvarlak", tw: "圓角", ko: "둥글게", uk: "Заокруглені").into(),
             t!("Прямые", "Square", ja: "四角い", pt: "Retos", zh: "直角", es: "Rectas", de: "Eckig", fr: "Droits", tr: "Köşeli", tw: "直角", ko: "각지게", uk: "Прямі").into(),
         ], CORNERS.iter().position(|&c| c == st::corners())),
+        9 => (vec![
+            t!("Распределить", "Spread out", zh: "分散", tw: "分散", es: "Distribuir", uk: "Розподілити").into(),
+            t!("По центру", "Centered", zh: "居中", tw: "置中", es: "Centrado", uk: "По центру").into(),
+            t!("Справа", "Right", zh: "靠右", tw: "靠右", es: "Derecha", uk: "Праворуч").into(),
+            t!("Слева", "Left", zh: "靠左", tw: "靠左", es: "Izquierda", uk: "Ліворуч").into(),
+        ], st::ISLAND_ALIGNS.iter().position(|&a| a == st::island_align())),
+        10 => (pct(&st::ISLAND_SIZES), st::ISLAND_SIZES.iter().position(|&v| v == st::island_size())),
+        11 => (POPULAR.iter().map(|&(_, n)| n.to_string()).collect(), POPULAR.iter().position(|&(s, _)| s == st::style())),
         _ => (vec![t!("Вместе с программами", "With the apps", ja: "アプリと一緒", pt: "Com os aplicativos", zh: "与应用在一起", es: "Con las apps", de: "Bei den Apps", fr: "Avec les applications", tr: "Uygulamalarla", tw: "與應用程式一起", ko: "앱과 함께", uk: "Разом із програмами").into(), t!("В самом углу", "In the corner", ja: "隅に配置", pt: "No canto", zh: "放在角落", es: "En la esquina", de: "In der Ecke", fr: "Dans le coin", tr: "Köşede", tw: "放在角落", ko: "모서리", uk: "У самому кутку").into()], Some(st::start_left() as usize)),
     }
 }
@@ -113,6 +131,13 @@ pub(super) fn choose(id: u8, i: usize) {
         6 => st::try_set_start_left(i == 1),
         7 => winrust_common::icons::try_set_variant(i as u8),
         8 => CORNERS.get(i).copied().map_or(Ok(()), st::try_set_corners),
+        9 => st::ISLAND_ALIGNS.get(i).copied().map_or(Ok(()), st::try_set_island_align),
+        10 => st::ISLAND_SIZES.get(i).copied().map_or(Ok(()), st::try_set_island_size),
+        11 => POPULAR.get(i).map_or(Ok(()), |&(s, _)| {
+            st::try_set_island_align(st::BarAlign::Center)?;
+            st::try_set_island_size(100)?;
+            st::try_set_style(s)
+        }),
         _ => return,
     };
     if res.is_err() {

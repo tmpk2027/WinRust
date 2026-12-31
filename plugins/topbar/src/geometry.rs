@@ -1,30 +1,24 @@
 //! topbar: where the bar and its parts go: sides, floating mode, DPI scaling and widths.
 //! (split out of main.rs; shares its items through `super::*`).
-
 use super::*;
-
 /// A corner radius in logical px, 0 in the square styles.
 pub(super) fn rr(v: i32) -> i32 {
     if style().square() { 0 } else { sc(v) }
 }
-
 /// The bar sits at the top of the screen (by position setting, or the tiling style with no position chosen).
 pub(super) fn at_top() -> bool {
     !vert() && (i18n::style::side() == i18n::style::Side::Top || (i18n::style::tiling_top() && !dock()))
 }
-
 /// The bar stands on the left or right edge of the screen (its "width" is bar_h(), it spans the screen height).
 pub(super) fn vert() -> bool {
     matches!(i18n::style::side(), i18n::style::Side::Left | i18n::style::Side::Right)
 }
-
 /// Whether the bottom-edge bar uses the floating layout: always for Dock and the macOS style, with the floating dock
 /// option on (the bar then floats over windows that keep the whole screen), or otherwise only when autohide and the
 /// option are on.
 pub(super) fn floats(s: Style, side: i18n::style::Side, autohide: bool, enabled: bool, float_dock: bool) -> bool {
     side == i18n::style::Side::Bottom && (matches!(s, Style::Dock | Style::Mac | Style::Smooth | Style::Glow) || float_dock || (autohide && enabled))
 }
-
 pub(super) fn floating_bar() -> bool {
     !matches!(style(), Style::Dock | Style::Mac | Style::Smooth | Style::Glow) && floats(style(), i18n::style::side(), i18n::style::autohide(), i18n::style::floating(), opt(Opt::FloatDock) != 0)
 }
@@ -204,7 +198,9 @@ pub(super) fn icon_sc(v: i32) -> i32 {
     if mac_dock() {
         return ((v as f32 * mac::side().1 * display_scale()).round() as i32).max(1); // the Oxid dock: by its height
     }
-    sc((v as f32 * i18n::style::icon_size() as f32 / 100.0).round() as i32).max(1)
+    // a shrunken island shrinks its symbols too, else the right-hand icons clip out of the capsule
+    let island = if smooth_style() && !vert() { i18n::style::island_size() as f32 / 100.0 } else { 1.0 };
+    sc((v as f32 * i18n::style::icon_size() as f32 / 100.0 * island).round() as i32).max(1)
 }
 
 pub(super) fn bar_h() -> i32 {
@@ -215,7 +211,10 @@ pub(super) fn bar_h() -> i32 {
     // Smooth's island cards need air above and below the icons: at the plain 48 px the card edge sat
     // 3 px from the bar edge and icons looked clipped by the rounded corners.
     let extra = if smooth_style() && !vert() { 8 } else { 0 };
-    if vert() { sc(fit::side_width(d, side_titles())) } else { sc(BAR_H + d + extra) }
+    // the island size setting scales the capsule height (100 = as before); the side bar's width is its icons'
+    if vert() { sc(fit::side_width(d, side_titles())) } else if smooth_style() {
+        i18n::style::island_scaled(sc(BAR_H + d + extra), i18n::style::island_size())
+    } else { sc(BAR_H + d + extra) }
 }
 
 pub(super) fn lang_slot() -> i32 {

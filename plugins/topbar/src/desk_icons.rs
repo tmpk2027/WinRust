@@ -26,6 +26,15 @@ const LVM_SETWORKAREAS: u32 = 0x1041;
 thread_local! {
     static LIST: Cell<HWND> = const { Cell::new(null_mut()) }; // Explorer's desktop icon list
     static DONE: Cell<(HWND, [i32; 4])> = const { Cell::new((null_mut(), [i32::MIN; 4])) }; // list and work area it was really given
+    static LAST_FG: Cell<isize> = const { Cell::new(0) }; // foreground window at the last ensure() tick
+}
+
+/// The foreground app changed (opened, closed, switched): the desktop icons need one whole
+/// repaint. Without it they can stay blank where the app covered them and only reappear
+/// tile by tile as the pointer passes over them (the list's exposed area was validated
+/// without being painted, so no WM_PAINT ever comes for it).
+fn fg_changed(prev: isize, cur: isize) -> bool {
+    prev != cur
 }
 
 unsafe extern "system" fn find_view(top: HWND, _: LPARAM) -> i32 {
@@ -162,6 +171,28 @@ pub(super) unsafe fn apply(work: RECT) {
 pub(super) unsafe fn ensure() {
     let (left, top, right, bottom) = BAR_WORK.get();
     apply(RECT { left, top, right, bottom });
+    // Picking a style (or moving the bar) can leave Explorer's icon list hidden even though
+    // the user never hid it: the work-area shuffle hides it and nothing shows it again.
+    // Unless HideIcons says the user hid the icons themselves (Ctrl+Alt+H / Explorer's own
+    // menu), a hidden list is brought back.
+    let lv = desktop_list();
+    let fg = GetForegroundWindow() as isize;
+    let repaint = fg_changed(LAST_FG.replace(fg), fg);
+    if lv.is_null() || !is_explorer(lv)
+        || winrust_common::reg::get_dword(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "HideIcons") == Some(1)
+    {
+        return;
+    }
+    let was_hidden = IsWindowVisible(lv) == 0;
+    if was_hidden {
+        ShowWindow(lv, SW_SHOWNOACTIVATE);
+    }
+    // One whole-list repaint per foreground change (and after showing a hidden list, which
+    // can come back blank): opening or closing an app must not leave the desktop icons
+    // hidden until the pointer happens to pass over each one.
+    if repaint || was_hidden {
+        InvalidateRect(lv, null(), 1);
+    }
 }
 
 pub(crate) const MSG: u32 = WM_APP + 94; // posted by the keyboard hook: hide/show the desktop icons (Ctrl+Alt+H)
@@ -204,5 +235,14 @@ mod tests {
         assert_eq!(t(list_area(bottom, full, false).unwrap()), t(full)); // bar on another edge: undo the top-bar area
         assert_eq!(t(list_area(left, full, false).unwrap()), t(full)); // side bar: same
         assert_eq!(t(list_area(full, full, false).unwrap()), t(full)); // auto-hide switched on: same
+    }
+
+    #[test]
+    fn a_foreground_change_repaints_the_desktop_icons_once() {
+        assert!(fg_changed(0, 100)); // first tick / an app opened
+        assert!(fg_changed(100, 200)); // switched apps
+        assert!(fg_changed(100, 0)); // app closed, desktop in front
+        assert!(!fg_changed(100, 100)); // same app: no repaint, no flicker every tick
+        assert!(!fg_changed(0, 0));
     }
 }

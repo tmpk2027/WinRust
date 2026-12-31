@@ -10,16 +10,13 @@ use windows_sys::{
     Win32::{Foundation::*, NetworkManagement::WiFi::*, UI::WindowsAndMessaging::PostMessageW},
     core::GUID,
 };
-
 /// The message a WLAN event posts to the window: wParam = the ACM notification code.
 /// For `wlan_notification_acm_connection_complete` lParam is a `Box<(u32 reason, String profile)>` the window takes back.
 mod fallback;
 mod profile;
 use fallback::{current, fallback_nets, saved_profiles};
 pub use profile::{add_and_connect, add_eap_and_connect, saved};
-
 pub const WM_WIFI: u32 = 0x8000 + 1; // WM_APP + 1
-
 /// What a profile for the network needs (from the auth/cipher it announces). None in `Net::sec`: 802.1X, left to Windows.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Sec {
@@ -30,7 +27,6 @@ pub enum Sec {
     Wpa2 { tkip: bool },
     Wpa3,
 }
-
 impl Sec {
     fn of(secured: bool, auth: i32, cipher: i32) -> Option<Sec> {
         let tkip = cipher == DOT11_CIPHER_ALGO_TKIP;
@@ -46,7 +42,6 @@ impl Sec {
             _ => return None,
         })
     }
-
     pub fn needs_key(self) -> bool {
         !matches!(self, Sec::Open | Sec::Owe)
     }
@@ -197,9 +192,13 @@ pub fn list() -> Vec<Net> {
         }));
         unsafe { WlanFreeMemory(nl as _) };
     }
+    // always cross-check current connections: the network in use reads 已连接/Disconnect, never Connect
+    let connected = winrust_common::wlan_scan::connected();
+    if !connected.is_empty() {
+        out.iter_mut().for_each(|n| n.connected |= connected.iter().any(|c| c == &n.ssid || n.profile.as_deref() == Some(c.as_str())));
+    }
     if !blocked.is_empty() {
-        let (seen, connected) = (winrust_common::wlan_scan::scan(), winrust_common::wlan_scan::connected());
-        out.iter_mut().for_each(|n| n.connected |= connected.iter().any(|c| c == &n.ssid));
+        let seen = winrust_common::wlan_scan::scan();
         for (guid, profiles) in &blocked { out.extend(fallback_nets(&seen, profiles, &out, &connected, guid)); }
     }
     let nets = tidy(out);

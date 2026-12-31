@@ -12,6 +12,7 @@ mod cache;
 mod corners;
 mod fonts;
 mod glass;
+mod island;
 mod menus;
 mod own;
 mod palette;
@@ -31,6 +32,7 @@ pub use bar::{
     tiling_top, tray_all, try_set_align_left, try_set_autohide_mode, try_set_bar_opacity, try_set_bar_size,
     try_set_icon_size, try_set_side, try_set_start_left,
 };
+pub use island::{BarAlign, ISLAND_ALIGNS, ISLAND_SIZES, align_start, island_align, island_scaled, island_size, set_island_align, set_island_size, try_set_island_align, try_set_island_size};
 pub use corners::{CORNERS, Corners, corners, try_set_corners};
 pub use fonts::{
     custom_ui_font, icon_face, load_private_fonts, mac_face, sans_face, set_custom_ui_font,
@@ -87,7 +89,10 @@ pub enum Style {
 /// black with the iridescent flow kept. An explicit saved choice is never overridden.
 pub const DEFAULT_STYLE: Style = Style::Glow;
 
-pub const ALL: [Style; 15] = [Style::Normal, Style::Terminal, Style::Dock, Style::Tiling, Style::Road, Style::Ruby, Style::Win98, Style::Win7, Style::Win11Light, Style::Win11Dark, Style::Mac, Style::Sakura, Style::Lagoon, Style::Smooth, Style::Glow];
+/// The styles on offer, in gallery order. Removed styles (Terminal, Ruby, Win98,
+/// Win7, Win11 Light, Sakura) keep their enum variants for old code paths, but are
+/// no longer listed and a saved choice of one falls back to the default look.
+pub const ALL: [Style; 9] = [Style::Normal, Style::Dock, Style::Tiling, Style::Road, Style::Win11Dark, Style::Mac, Style::Lagoon, Style::Smooth, Style::Glow];
 
 impl Style {
     pub fn name(self) -> &'static str {
@@ -320,17 +325,16 @@ mod tests {
     }
 
     #[test]
-    fn windows_11_styles_have_light_and_dark_palettes() {
-        assert_eq!(Style::parse("WIN11-LIGHT"), Style::Win11Light);
+    fn only_the_kept_styles_are_on_offer() {
+        // gallery order: Normal, Dock, Tiling, Road, Win11 Dark, Apple/Mac, Lagoon, Smooth, Glow
+        assert_eq!(ALL, [Style::Normal, Style::Dock, Style::Tiling, Style::Road, Style::Win11Dark, Style::Mac, Style::Lagoon, Style::Smooth, Style::Glow]);
+        for removed in ["terminal", "ruby", "win98", "win7", "win11-light", "sakura"] {
+            assert_eq!(Style::parse(removed), DEFAULT_STYLE, "{removed} is removed");
+        }
         assert_eq!(Style::parse("win11-dark"), Style::Win11Dark);
-        assert!(Style::Win11Light.light());
-        assert!(!Style::Win11Dark.light());
-        assert!(!square_with(Style::Win11Light, Corners::Style) && !square_with(Style::Win11Dark, Corners::Style));
-        assert!(!Style::Win11Light.beta() && !Style::Win11Dark.beta());
-        assert_eq!(PALS[8].bg, rgb(243, 243, 243));
-        assert_eq!(PALS[9].bg, rgb(32, 32, 32));
-        assert_eq!(PALS[8].accent, rgb(0, 103, 192));
-        assert_eq!(PALS[9].accent, rgb(96, 205, 255));
+        assert!(!Style::Win11Dark.light() && !Style::Win11Dark.beta());
+        let dark = ALL.iter().position(|&s| s == Style::Win11Dark).unwrap();
+        assert_eq!((PALS[dark].bg, PALS[dark].accent), (rgb(32, 32, 32), rgb(96, 205, 255)));
     }
 
     #[test]

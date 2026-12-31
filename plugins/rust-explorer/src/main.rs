@@ -126,6 +126,7 @@ fn main() {
     if !bin && !new_window && !desktop && single_marker().exists() && startup::hand_over_start() { return; }
     sh::init();
     let _ = sync_classic_menu_registry(); // classic full right-click menu by default (opt-out marker in listing)
+    let _ = sync_desktop_settings_verbs(); // desktop Display settings / Personalize open rust-settings, not native Settings
     if !bin { pins::import_explorer_once(&pins::known_folders()); }
     unsafe {
         // DPI awareness is declared in the manifest. The screen DPI is just the startup default.

@@ -36,13 +36,64 @@ fn can_elevate_via_task(kind: Option<TOKEN_ELEVATION_TYPE>) -> bool {
     kind == Some(TokenElevationTypeLimited)
 }
 
-/// Запускает задачу `rtaskmgr` только для администратора с ограниченным токеном.
+/// The task definition as text: `schtasks /query /xml` prints UTF-16, a redirected copy may be UTF-8.
+fn decode_task_xml(bytes: &[u8]) -> String {
+    if bytes.starts_with(&[0xFF, 0xFE]) || bytes.get(1) == Some(&0) {
+        let units: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        String::from_utf16_lossy(&units)
+    } else {
+        String::from_utf8_lossy(bytes).into_owned()
+    }
+}
+
+fn xml_text<'a>(xml: &'a str, tag: &str) -> Option<&'a str> {
+    let open = format!("<{tag}>");
+    let start = xml.find(&open)? + open.len();
+    let end = xml[start..].find(&format!("</{tag}>"))? + start;
+    Some(xml[start..end].trim())
+}
+
+fn xml_unescape(s: &str) -> String {
+    s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
+}
+
+/// Will running the `rtaskmgr` task really start *this* exe elevated? A per-user install registers
+/// the task LeastPrivilege (a user-writable exe must not run highest), so trusting it blindly made
+/// every launch hand over to another unelevated copy, which handed over again: no window ever
+/// opened. Only a HighestAvailable task pointing at this very exe may be trusted; anything else
+/// opens unelevated right here (the menu still offers "Restart as administrator").
+fn task_will_elevate(xml: &str, exe: &str) -> bool {
+    let norm = |p: &str| expand(p.trim().trim_matches('"')).replace('/', "\\").to_lowercase();
+    xml_text(xml, "RunLevel") == Some("HighestAvailable")
+        && xml_text(xml, "Command").is_some_and(|c| norm(&xml_unescape(c)) == norm(exe))
+}
+
+/// Only a legacy Program Files copy may have a HighestAvailable task worth asking about; a
+/// per-user copy opens at once, without spawning schtasks on every launch.
+fn under_program_files(exe: &str, dirs: &[Option<String>]) -> bool {
+    let exe = exe.replace('/', "\\").to_lowercase();
+    dirs.iter().flatten().any(|d| {
+        let d = d.trim_end_matches('\\').replace('/', "\\").to_lowercase();
+        !d.is_empty() && exe.starts_with(&format!("{d}\\"))
+    })
+}
+
+/// Запускает задачу `rtaskmgr` только для администратора с ограниченным токеном, и только если она
+/// правда поднимет этот же exe (см. `task_will_elevate`).
 pub fn run_elevated_task() -> bool {
     use std::os::windows::process::CommandExt;
     if !can_elevate_via_task(elevation_type()) {
         return false;
     }
-    std::process::Command::new(winrust_common::launch::system_program("schtasks")).args(["/run", "/tn", "rtaskmgr"]).creation_flags(0x0800_0000).status().is_ok_and(|s| s.success())
+    let Ok(exe) = std::env::current_exe() else { return false };
+    let pf = [std::env::var("ProgramFiles").ok(), std::env::var("ProgramFiles(x86)").ok()];
+    if !under_program_files(&exe.to_string_lossy(), &pf) {
+        return false;
+    }
+    let schtasks = winrust_common::launch::system_program("schtasks");
+    let query = std::process::Command::new(&schtasks).args(["/query", "/tn", "rtaskmgr", "/xml"]).creation_flags(0x0800_0000).output();
+    let trusted = query.is_ok_and(|o| o.status.success() && task_will_elevate(&decode_task_xml(&o.stdout), &exe.to_string_lossy()));
+    trusted && std::process::Command::new(&schtasks).args(["/run", "/tn", "rtaskmgr"]).creation_flags(0x0800_0000).status().is_ok_and(|s| s.success())
 }
 
 /// Запускает себя заново с запросом UAC и аргументами `args`. true — пользователь согласился.
@@ -226,6 +277,36 @@ mod tests {
         assert!(!can_elevate_via_task(Some(TokenElevationTypeFull)));
         assert!(!can_elevate_via_task(None));
         assert!(can_elevate_via_task(Some(TokenElevationTypeLimited)));
+    }
+
+    #[test]
+    fn only_a_highest_task_for_this_exe_is_trusted_to_elevate() {
+        let exe = r"C:\Program Files\rtaskmgr\rtaskmgr-win32.exe";
+        let xml = |level: &str, cmd: &str| format!("<Task><Principals><Principal><RunLevel>{level}</RunLevel></Principal></Principals><Actions><Exec><Command>{cmd}</Command></Exec></Actions></Task>");
+        assert!(task_will_elevate(&xml("HighestAvailable", exe), exe));
+        assert!(task_will_elevate(&xml("HighestAvailable", &format!("\"{}\"", exe.to_uppercase())), exe), "quotes and case do not matter");
+        // the per-user install's LeastPrivilege task: trusting it looped launches forever, no window
+        assert!(!task_will_elevate(&xml("LeastPrivilege", exe), exe));
+        assert!(!task_will_elevate(&xml("HighestAvailable", r"C:\Users\u\AppData\Local\Programs\rtaskmgr\rtaskmgr-win32.exe"), exe), "another copy is not this one");
+        assert!(!task_will_elevate("<Task></Task>", exe));
+        assert!(!task_will_elevate("", exe));
+    }
+
+    #[test]
+    fn only_program_files_copies_ask_the_task() {
+        let pf = [Some(r"C:\Program Files".into()), Some(r"C:\Program Files (x86)".into())];
+        assert!(under_program_files(r"C:\Program Files\rtaskmgr\rtaskmgr-win32.exe", &pf));
+        assert!(!under_program_files(r"C:\Users\u\AppData\Local\Programs\rtaskmgr\rtaskmgr-win32.exe", &pf));
+        assert!(!under_program_files(r"C:\Program Files2\rtaskmgr-win32.exe", &pf), "a sibling folder is not Program Files");
+        assert!(!under_program_files(r"C:\Program Files\rtaskmgr-win32.exe", &[None, None]));
+    }
+
+    #[test]
+    fn task_xml_decodes_utf16_and_utf8() {
+        let text = "<Task><RunLevel>HighestAvailable</RunLevel></Task>";
+        let utf16: Vec<u8> = [0xFF, 0xFE].into_iter().chain(text.encode_utf16().flat_map(|u| u.to_le_bytes())).collect();
+        assert_eq!(decode_task_xml(&utf16), format!("\u{FEFF}{text}"));
+        assert_eq!(decode_task_xml(text.as_bytes()), text);
     }
 
     #[test]

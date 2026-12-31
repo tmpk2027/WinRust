@@ -254,6 +254,7 @@ pub(super) fn invalidate_all() {
     for c in [&HIDE, &SIDE, &SIZE, &ICON_SIZE, &OPACITY] {
         c.invalidate();
     }
+    super::island::invalidate();
 }
 
 pub(super) fn invalidate_opacity() {

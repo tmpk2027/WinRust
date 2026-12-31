@@ -81,7 +81,7 @@ unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     let fg = GetForegroundWindow();
     let list = shown(hwnd);
     let (side, kept) = right(hwnd);
-    let slots = slots(cr.right, &list, side.width());
+    let (side, slots) = aligned(cr.right, &list, side);
     // Smooth capsules: Start, apps, widgets, tray, clock — each its own, gaps between.
     // Content spans are the hit spans themselves, so clicks land exactly where they did.
     {
@@ -93,7 +93,7 @@ unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             groups.push((side.tray_x(cr.right, 0), side.tray_end(cr.right)));
         }
         if side.clock {
-            groups.push((cr.right - side.clock_w, cr.right - sc(crate::BAR_EDGE)));
+            groups.push((cr.right + side.shift - side.clock_w, cr.right + side.shift - sc(crate::BAR_EDGE)));
         }
         groups.sort_unstable();
         crate::second_capsules(dc, &groups, cr.right, cr.bottom, false);
@@ -171,7 +171,7 @@ unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     }
 
     if side.clock {
-        let cb = RECT { left: cr.right - side.clock_w, top, right: cr.right - sc(crate::BAR_EDGE), bottom: bot };
+        let cb = RECT { left: cr.right + side.shift - side.clock_w, top, right: cr.right + side.shift - sc(crate::BAR_EDGE), bottom: bot };
         let scale = press_scale(CLOCK, hv(CLOCK, hot == CLOCK));
         let (tm, dt) = clock_texts();
         SelectObject(dc, scaled_font(f_bold, scale));

@@ -131,15 +131,24 @@ fn main() {
     // открытое окно. Из автозагрузки — молча выходим, чтобы вход в систему не открывал окно сам.
     // Мьютекс берём после перезапуска с правами администратора: иначе его держал бы промежуточный процесс.
     let title = t!("Диспетчер задач", "Task Manager", ja: "タスク マネージャー", pt: "Gerenciador de Tarefas", zh: "任务管理器", es: "Administrador de tareas", de: "Task-Manager", fr: "Gestionnaire des tâches", tr: "Görev Yöneticisi", tw: "工作管理員", uk: "Диспетчер завдань");
+    let ifeo = sys::taskmgr_args(&args); // Some = нас запустили вместо taskmgr.exe
     if !single::claim() {
         // consumed here too: a flag left behind would keep every later launch hidden
         let from_tray = sys::is_admin() && std::fs::remove_file(&tray_flag).is_ok();
         if !args.iter().any(|a| a == "--tray") && !from_tray && !tray_flag.exists() {
-            single::activate_existing(title);
+            // The first copy may still be starting (no window yet): give it a moment before
+            // deciding it is hung. A hung or windowless copy must not swallow the launch:
+            // the stock Task Manager opens instead, so Ctrl+Shift+Esc always answers.
+            let shown = (0..4).any(|i| {
+                if i > 0 { std::thread::sleep(Duration::from_millis(250)); }
+                single::activate_existing(title)
+            });
+            if !shown {
+                sys::start_real_taskmgr(ifeo.as_deref().unwrap_or_default(), true);
+            }
         }
         return;
     }
-    let ifeo = sys::taskmgr_args(&args); // Some = нас запустили вместо taskmgr.exe
     // Мы подменяем системный диспетчер: если упадём, Ctrl+Shift+Esc не должен остаться без ответа.
     // (panic = "abort" всё равно сначала вызывает этот хук.)
     let fallback_args = ifeo.clone().unwrap_or_default();

@@ -1,7 +1,7 @@
 //! Saved look templates (themes.txt), shareable look codes, and bar settings reset.
 use super::{
     AutoHide, Corners, DEFAULT_STYLE, Style, bar_opacity, broadcast, clear_tray_all, colors_text, parse_colors, read_colors, read_file,
-    save_colors, set_align_left, set_alttab_per_monitor, set_autohide_mode, set_bar_opacity, style, windows_looks,
+    save_colors, set_align_left, set_island_align, set_island_size, BarAlign, set_alttab_per_monitor, set_autohide_mode, set_bar_opacity, style, windows_looks,
     set_bar_size, set_floating, set_icon_size, reset_side, set_start_left, set_style, try_set_corners, write_file,
 };
 
@@ -135,6 +135,7 @@ pub fn reset_all() {
     set_autohide_mode(AutoHide::Off);
     set_floating(false);
     set_align_left(!crate::win11()); // as a fresh install on this Windows: left on 10, centered on 11
+    set_island_align(BarAlign::Center); set_island_size(100);
     clear_tray_all();
     set_start_left(false);
     set_alttab_per_monitor(false);

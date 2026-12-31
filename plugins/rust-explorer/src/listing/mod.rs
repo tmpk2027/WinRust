@@ -140,6 +140,33 @@ pub(super) fn sync_classic_menu_registry() -> bool {
     }
 }
 
+/// The desktop background menu's Display settings / Personalize verbs are
+/// Windows' own (HKCR\DesktopBackground\Shell\Display|Personalize, run by a
+/// DelegateExecute that opens native Settings) — they show in Explorer's
+/// desktop menu and in the full classic menu alike, so our own menu rows
+/// opening rust-settings was not enough. A per-user override of the same
+/// verbs (command + empty DelegateExecute, so the shell runs the command
+/// instead of the delegate) points both at rust-settings' pages. Without
+/// rust-settings installed the override is removed again, but only when it
+/// is still ours.
+pub(super) fn sync_desktop_settings_verbs() -> bool {
+    let exe = winrust_common::install::component_path(r"rust-settings\rust-settings.exe");
+    let mut ok = true;
+    for (verb, page) in [("Display", "display"), ("Personalize", "personalization")] {
+        let key = format!(r"HKCU\Software\Classes\DesktopBackground\Shell\{verb}\command");
+        if exe.is_file() {
+            let cmd = format!("\"{}\" {page}", exe.display());
+            ok &= winrust_common::reg::set_text(&key, "", &cmd)
+                && winrust_common::reg::set_text(&key, "DelegateExecute", "")
+                && winrust_common::reg::get_text(&key, "").as_deref() == Some(cmd.as_str())
+                && winrust_common::reg::get_text(&key, "DelegateExecute").as_deref() == Some("");
+        } else if winrust_common::reg::get_text(&key, "").is_some_and(|c| c.to_lowercase().contains("rust-settings.exe")) {
+            ok &= winrust_common::reg::delete_tree(key.trim_end_matches(r"\command"));
+        }
+    }
+    ok
+}
+
 pub(super) fn flip_full_menu() {
     flip_marker(&short_menu_marker());
     if !sync_classic_menu_registry() {

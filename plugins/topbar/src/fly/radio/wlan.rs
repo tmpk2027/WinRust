@@ -140,8 +140,12 @@ pub(in crate::fly) unsafe fn read_nets(scan: bool) -> NetworkSnapshot {
             }
         }
     }
-    if state_on && !lists.iter().any(|(_, o, _, _)| o.iter().any(|n| n.connected)) {
-        super::fallback::mark_connected(&mut lists); // connected per Windows, but no row marked: ask netsh again
+    if state_on {
+        // Windows says an adapter is connected: cross-check every row against netsh's current
+        // connections, so the network in use is always marked connected (Disconnect button,
+        // 已连接 at the right) and never offers Connect — the scan flags alone missed it when
+        // the profile was renamed or the scan had not caught up
+        super::fallback::mark_connected(&mut lists);
     }
     let several = lists.len() > 1;
     let mut nets = merge(lists.into_iter().map(|(g, o, _, _)| (if several { adapter_name(&g) } else { String::new() }, o)).collect());

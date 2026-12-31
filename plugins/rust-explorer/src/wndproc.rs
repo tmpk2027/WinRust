@@ -1,6 +1,5 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 use super::*;
-
 pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         // the desktop never minimizes: minimized, it is a white "rs-desktop" caption stub at the bottom left
@@ -39,6 +38,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                     if style_changed {
                         set_desktop_spacing(list);
                         place_desk_list(list);
+                        if !icons_hidden() && IsWindowVisible(list) == 0 { ShowWindow(list, SW_SHOWNOACTIVATE); } // a style pick must not hide icons
                     }
                     InvalidateRect(list, ptr::null(), 1);
                 }
@@ -399,13 +399,13 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 // the live-wallpaper scan walks every window: every third tick (~6 s) is plenty,
                 // and doing it on the desktop's thread every 2 s made the icons stutter
                 thread_local!(static LIVE_TICK: std::cell::Cell<u32> = const { std::cell::Cell::new(0) });
-                if LIVE_TICK.replace(LIVE_TICK.get() + 1).is_multiple_of(3) { desk::check_live(h, list); }
+                if LIVE_TICK.replace(LIVE_TICK.get() + 1).is_multiple_of(3) { desk::check_live(h, list); } thread_local!(static LAST_FG: std::cell::Cell<isize> = const { std::cell::Cell::new(0) }); let fg = GetForegroundWindow() as isize; if LAST_FG.replace(fg) != fg && !icons_hidden() && IsWindowVisible(list) != 0 { InvalidateRect(list, ptr::null(), 0); desk_alpha::request_render(list); } // app opened/closed: whole-desktop repaint, else covered icons stay blank until hovered
                 follow_bin(list);
                 0
             }
             // Alt+F4 on the desktop or its icon list (Windows passes it up to us) ends up here. Like Explorer's desktop it
             // offers to shut down; DefWindowProcW would destroy the desktop, wallpaper and icons included (#189)
-            WM_CLOSE if desk() => { power::ask(); 0 }
+            WM_ACTIVATEAPP if desk() => { let list = ST.with_borrow(|st| st.list); if !icons_hidden() && IsWindowVisible(list) != 0 { InvalidateRect(list, ptr::null(), 0); desk_alpha::request_render(list); } 0 } WM_CLOSE if desk() => { power::ask(); 0 } // another app took/left the foreground: repaint all icons at once, not on hover
             WM_CLOSE if defer_move_close() || defer_job_close(h) => 0,
             WM_DESTROY => { wm::NETWORK_NAV.bump(); wm::LISTING.bump(); cancel_dir_sizes(); if !desk() && GetWindowLongW(h, GWL_STYLE) as u32 & WS_OVERLAPPEDWINDOW != 0 { save_place(h); } clipcue::leave(h); shellwin::revoke(); PostQuitMessage(0); 0 }
             _ => DefWindowProcW(h, m, wp, lp),

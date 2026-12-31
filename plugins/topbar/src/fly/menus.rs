@@ -10,8 +10,10 @@ pub(super) fn ctx_items(ssid: &str, g: &windows_sys::core::GUID) -> Vec<(String,
         let Some(n) = row_of(n, ssid, g).map(|i| &n[i]) else { return vec![] };
         let off = t!("Отключиться", "Disconnect", ja: "切断", pt: "Desconectar", zh: "断开连接", es: "Desconectar", de: "Trennen", fr: "Déconnecter", tr: "Bağlantıyı kes", tw: "中斷連線", uk: "Відключитися");
         let on = t!("Подключиться", "Connect", ja: "接続", pt: "Conectar", zh: "连接", es: "Conectar", de: "Verbinden", fr: "Connecter", tr: "Bağlan", tw: "連線", uk: "Підключитися");
+        // connected: Disconnect only — never a Connect button beside it (the other adapters'
+        // ways to the same network included: the machine is already on it)
         let mut v = if n.connected { vec![(off.to_string(), 1)] } else if n.ways.len() > 1 { vec![] } else { vec![(on.to_string(), 0)] };
-        if n.connected || n.ways.len() > 1 {
+        if !n.connected && n.ways.len() > 1 {
             v.extend(n.ways.iter().enumerate().map(|(k, w)| (format!("{on}: {}", w.name), CTX_WAY + k as u8)));
         }
         if n.profile.is_some() {

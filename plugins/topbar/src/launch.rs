@@ -81,9 +81,15 @@ pub(crate) unsafe fn toggle_or_launch(exe: &std::path::Path) -> bool {
 /// because Explorer does not search PATH for it). A widget pill's click lands here.
 pub(super) unsafe fn open_task_manager() {
     let own = Some(winrust_common::install::component_path(r"rtaskmgr\rtaskmgr-win32.exe")).filter(|p| p.is_file());
-    match own {
-        Some(exe) => { toggle_or_launch(&exe); }
-        None => { toggle_or_launch(&PathBuf::from(format!(r"{}\System32\taskmgr.exe", std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into())))); }
+    let stock = PathBuf::from(format!(r"{}\System32\taskmgr.exe", std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into())));
+    // Ctrl+Shift+Esc is eaten by the hook on the promise this opens something: a failed launch
+    // of our own copy falls back to the stock one, and a double failure says so out loud.
+    let opened = match own {
+        Some(exe) => toggle_or_launch(&exe) || toggle_or_launch(&stock),
+        None => toggle_or_launch(&stock),
+    };
+    if !opened {
+        crate::island::toast(t!("Не удалось открыть диспетчер задач", "Could not open Task Manager", ja: "タスク マネージャーを開けませんでした", pt: "Não foi possível abrir o Gerenciador de Tarefas", zh: "任务管理器打不开，请重新安装 WinRust 后再试", es: "No se pudo abrir el Administrador de tareas", de: "Task-Manager konnte nicht geöffnet werden", fr: "Impossible d’ouvrir le Gestionnaire des tâches", tr: "Görev Yöneticisi açılamadı", tw: "工作管理員打不開，請重新安裝 WinRust 後再試", uk: "Не вдалося відкрити диспетчер завдань"));
     }
 }
 

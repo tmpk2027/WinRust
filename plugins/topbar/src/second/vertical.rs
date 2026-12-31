@@ -25,7 +25,7 @@ pub(crate) unsafe fn start_y(hwnd: HWND) -> Option<i32> {
     }
     let list = shown(hwnd);
     let slot = list.iter().position(|&i| i == 0)?;
-    let (sy, _) = *slots(cr.bottom, &list, right(hwnd).0.width()).get(slot)?;
+    let (sy, _) = *aligned(cr.bottom, &list, right(hwnd).0).1.get(slot)?;
     Some(wr.top + sy)
 }
 
@@ -154,7 +154,7 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
     let fg = GetForegroundWindow();
     let list = shown(hwnd);
     let (side, kept) = right(hwnd);
-    let slots = slots(cr.bottom, &list, side.width());
+    let (side, slots) = aligned(cr.bottom, &list, side);
     // Smooth capsules along the height, as on the horizontal bars: Start, apps, tray, clock
     {
         let mut groups = crate::row_groups(&list, &slots);
@@ -162,7 +162,7 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
             groups.push((side.tray_x(cr.bottom, 0), side.tray_end(cr.bottom)));
         }
         if side.clock {
-            groups.push((cr.bottom - side.clock_w, cr.bottom - sc(6)));
+            groups.push((cr.bottom + side.shift - side.clock_w, cr.bottom + side.shift - sc(6)));
         }
         groups.sort_unstable();
         crate::second_capsules(dc, &groups, cr.bottom, cr.right, true);
@@ -216,7 +216,7 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
     });
 
     if side.width() > 0 && !crate::smooth_style() {
-        let sep_y = cr.bottom - side.width() - sc(3);
+        let sep_y = cr.bottom + side.shift - side.width() - sc(3);
         fill(dc, RECT { left: cx - sc(9), top: sep_y, right: cx + sc(9), bottom: sep_y + 1 }, pal().line, 0);
     }
 
@@ -244,7 +244,7 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
     }
 
     if side.clock {
-        let cb = RECT { left: sc(3), top: cr.bottom - side.clock_w, right: cr.right - sc(3), bottom: cr.bottom - sc(6) };
+        let cb = RECT { left: sc(3), top: cr.bottom + side.shift - side.clock_w, right: cr.right - sc(3), bottom: cr.bottom + side.shift - sc(6) };
         let scale = press_scale(CLOCK, hv(CLOCK, hot == CLOCK));
         let (tm, dt) = clock_texts_on(true);
         let week = settings::clock_format::week(&display_now());

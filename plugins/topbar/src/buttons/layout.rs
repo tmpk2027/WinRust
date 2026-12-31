@@ -82,7 +82,7 @@ pub(crate) fn layout_with_inset(w: i32, inset: i32) -> Layout {
             btn_w.push(w_i);
             cur += w_i + gap;
         }
-        return Layout { lead, gear_x, start_x, x0, bw, gap, power, apps, sys, wid, clock, showdesk_x, btn_x, btn_w, edge };
+        return compact(Layout { lead, gear_x, start_x, x0, bw, gap, power, apps, sys, wid, clock, showdesk_x, btn_x, btn_w, edge }, w, x0 + row_w);
     }
     // A Win 11 taskbar button has one fixed width: the icon plus the same air on both sides. Deriving it from "whatever is
     // left" made the whole row breathe with the tray, the clock and the widgets, so one digit more in "CPU 100%" shrank
@@ -104,7 +104,74 @@ pub(crate) fn layout_with_inset(w: i32, inset: i32) -> Layout {
     let gear_x = if sl { sc(GEAR_X.0) + bw + gap } else { sc(GEAR_X.0) };
     let x0 = if i18n::style::align_left() { left_min } else { ((w - group_w) / 2).clamp(left_min, right_limit) };
     let start_x = if sl { start_left_x } else { x0 + if opt(Opt::StartFirst) != 0 { 0 } else { lead * (bw + gap) } };
-    Layout { lead, gear_x, start_x, x0, bw, gap, power, apps, sys, wid, clock, showdesk_x, btn_x: Vec::new(), btn_w: Vec::new(), edge: x0 == left_min }
+    compact(Layout { lead, gear_x, start_x, x0, bw, gap, power, apps, sys, wid, clock, showdesk_x, btn_x: Vec::new(), btn_w: Vec::new(), edge: x0 == left_min }, w, x0 + group_w)
+}
+
+/// Island alignment (Smooth/Glow): the groups are compacted into one row — gear/start
+/// cluster, app row, tray, widgets, system, power, clock, with the usual capsule air
+/// between them — and the whole row is put left, centred or right. Spread (and every
+/// other style) keeps the layout above exactly: gear at one end, apps centred, clock
+/// at the other. Hit testing and painting read the same Layout, so clicks follow.
+fn compact(mut l: Layout, w: i32, row_end: i32) -> Layout {
+    let align = i18n::style::island_align();
+    if !smooth_style() || align == i18n::style::BarAlign::Spread {
+        return l;
+    }
+    let (grp, edge, sl, gear) = (sc(18), sc(BAR_EDGE), i18n::style::start_left(), gear_on_bar());
+    let left_w = if sl {
+        (if gear { l.gear_x + sc(GEAR_X.1) } else { l.start_x + l.bw }) - l.start_x
+    } else if gear { sc(GEAR_X.1) } else { 0 };
+    let main_w = (row_end - l.x0).max(0);
+    let rights = [l.apps, l.wid, l.sys, l.power, l.clock];
+    let rights_w: i32 = rights.iter().filter(|&&(a, b)| b > a).map(|&(a, b)| b - a + grp).sum();
+    // The app row was sized for the spread layout (it may fill the room up to the tray);
+    // compacted beside the right groups it can be wider than the bar, which pushed the
+    // tray/system/clock off the end where they were clipped and invisible. Squeeze the
+    // app row instead: the right-hand icons always stand whole inside the bar.
+    let avail = (w - 2 * edge - left_w - rights_w - if left_w > 0 { sc(6) } else { 0 }).max(sc(16));
+    let main_w = if main_w > avail {
+        let f = avail as f32 / main_w as f32;
+        let x0 = l.x0;
+        l.bw = ((l.bw as f32 * f) as i32).max(1);
+        l.gap = ((l.gap as f32 * f) as i32).max(0);
+        for (i, x) in l.btn_x.iter_mut().enumerate() {
+            if sl && i == 0 { continue; } // Start stands in the left cluster, unscaled
+            *x = x0 + ((*x - x0) as f32 * f) as i32;
+        }
+        for (i, bw) in l.btn_w.iter_mut().enumerate() {
+            if sl && i == 0 { continue; }
+            *bw = ((*bw as f32 * f) as i32).max(1);
+        }
+        avail
+    } else { main_w };
+    let total = left_w + main_w + if left_w > 0 && main_w > 0 { sc(6) } else { 0 } + rights_w;
+    let mut x = i18n::style::align_start(align, w, total, edge);
+    if left_w > 0 {
+        let dx = x - if sl { l.start_x } else { l.gear_x };
+        l.gear_x += dx;
+        if sl {
+            l.start_x += dx;
+            if let Some(first) = l.btn_x.first_mut() { *first += dx; }
+        }
+        x += left_w + sc(6);
+    }
+    let dx = x - l.x0;
+    l.x0 += dx;
+    if !sl { l.start_x += dx; }
+    for v in l.btn_x.iter_mut().skip(usize::from(sl)) { *v += dx; }
+    x += main_w;
+    for seg in [&mut l.apps, &mut l.wid, &mut l.sys, &mut l.power, &mut l.clock] {
+        if seg.1 > seg.0 {
+            x += grp;
+            let dx = x - seg.0;
+            seg.0 += dx;
+            seg.1 += dx;
+            x = seg.1;
+        }
+    }
+    l.showdesk_x = x;
+    l.edge = l.x0 <= edge;
+    l
 }
 
 pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
@@ -140,14 +207,14 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
             return NONE; // a divider's air
         }
     } else if sl {
-        if x < l.start_x + l.bw {
-            return 0; // Start reaches all the way to the screen corner
+        if x >= l.start_x && x < l.start_x + l.bw {
+            return 0; // Start reaches all the way to the screen corner (compacted: only its own slot)
         }
         if gear && x >= l.gear_x && x < l.gear_x + sc(GEAR_X.1) {
             return GEAR;
         }
-    } else if gear && x < l.gear_x + sc(GEAR_X.1) {
-        return GEAR;
+    } else if gear && x >= l.gear_x && x < l.gear_x + sc(GEAR_X.1) {
+        return GEAR; // bounded both sides: a compacted row's gear is not at the corner
     }
     // Start pinned left and the gear already reach the corner. Without them the row's first button takes the padding
     // before it when the row starts at the bar's start and the bar at the screen's edge: the corner pixel opens it (#675)

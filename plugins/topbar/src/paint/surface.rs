@@ -137,7 +137,10 @@ pub(crate) unsafe fn bar_fonts() -> [HFONT; 4] {
     let icon_size = i18n::style::icon_size();
     let pct = match opt(Opt::FontPct) { 0 => 100, p => p as i32 }; // text only (#240)
     // the Oxid dock sizes its text and its symbols from its own height; the other styles: fixed text, symbols by the setting
-    let (kt, kg) = if mac_dock() { mac::side() } else { (1.0, icon_size as f32 / 100.0) };
+    // a shrunken island shrinks its text and glyphs with it (the clock's two lines and the
+    // right-hand symbols otherwise overflow the capsule and vanish); 100 = as before
+    let island = if smooth_style() && !vert() { i18n::style::island_size() as f32 / 100.0 } else { 1.0 };
+    let (kt, kg) = if mac_dock() { mac::side() } else { (island, icon_size as f32 / 100.0 * island) };
     let key = bar_fonts_key(SCALE.get(), ui_face(), winrust_common::style::icon_face(), icon_size) ^ pct as u64 ^ key_of((kt.to_bits(), kg.to_bits()));
     let [recent, older] = FONTS.get();
     if recent.1 == key {

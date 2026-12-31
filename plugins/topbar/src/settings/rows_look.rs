@@ -20,7 +20,42 @@ pub(super) unsafe fn theme_rows() -> Vec<Row> {
     use i18n::style::{self as st, ALL, PALS};
     // where WinRust Settings is installed its Personalization picks the theme and colours; the bar alone keeps them here
     let own = !in_settings();
-    let mut v = vec![head(t!("Тема", "Theme", ja: "テーマ", pt: "Tema", zh: "主题", es: "Tema", de: "Design", fr: "Thème", tr: "Tema", tw: "佈景主題", ko: "테마", uk: "Тема"))];
+    let mut v = vec![head(t!("Популярные стили", "Popular styles", zh: "流行样式", tw: "流行樣式", es: "Estilos populares", uk: "Популярні стилі"))];
+    // one tap: the look, with the island row centred at normal size (alignment/size below stay adjustable)
+    for (s, name) in [
+        (st::Style::Mac, t!("Apple (док macOS)", "Apple (macOS dock)", zh: "苹果（macOS 程序坞）", tw: "蘋果（macOS Dock）", es: "Apple (dock de macOS)", uk: "Apple (док macOS)")),
+        (st::Style::Glow, t!("Цветной поток", "Colour glow", zh: "彩色流光", tw: "彩色流光", es: "Brillo de color", uk: "Кольорове сяйво")),
+        (st::Style::Smooth, t!("Smooth (стеклянные острова)", "Smooth (glass islands)", zh: "Smooth（玻璃岛）", tw: "Smooth（玻璃島）", es: "Smooth (islas de cristal)", uk: "Smooth (скляні острови)")),
+        (st::Style::Win11Dark, t!("Windows 11 тёмная", "Windows 11 Dark", zh: "Windows 11 深色", tw: "Windows 11 深色", es: "Windows 11 oscuro", uk: "Windows 11 темна")),
+        (st::Style::Dock, t!("Плавающий док", "Floating dock", zh: "悬浮停靠", tw: "浮動 Dock", es: "Dock flotante", uk: "Плавучий док")),
+        (st::Style::Lagoon, t!("Лагуна", "Lagoon", zh: "泻湖", tw: "潟湖", es: "Laguna", uk: "Лагуна")),
+    ] {
+        v.push(radio(name, s == style(), move || {
+            st::set_style(s);
+            st::set_island_align(st::BarAlign::Center);
+            st::set_island_size(100);
+            second::invalidate();
+            relook(true);
+        }));
+    }
+    v.push(head(t!("Острова: выравнивание и размер", "Islands: alignment & size", zh: "岛对齐与大小", tw: "島對齊與大小", es: "Islas: alineación y tamaño", uk: "Острови: вирівнювання і розмір")));
+    v.push(choice(t!("Выравнивание островов", "Island alignment", zh: "岛对齐", tw: "島對齊", es: "Alineación de islas", uk: "Вирівнювання островів"), &[
+        (st::BarAlign::Spread, t!("Распределить", "Spread out", zh: "分散", tw: "分散", es: "Distribuir", uk: "Розподілити").to_string()),
+        (st::BarAlign::Center, t!("По центру", "Centered", zh: "居中", tw: "置中", es: "Centrado", uk: "По центру").to_string()),
+        (st::BarAlign::Right, t!("Справа", "Right", zh: "靠右", tw: "靠右", es: "Derecha", uk: "Праворуч").to_string()),
+        (st::BarAlign::Left, t!("Слева", "Left", zh: "靠左", tw: "靠左", es: "Izquierda", uk: "Ліворуч").to_string()),
+    ], st::island_align(), |a| {
+        st::set_island_align(a);
+        second::invalidate();
+        relook(true);
+    }).hint(t!("Вся строка островов вместе: распределённая — как раньше, остальные — компактно в одном месте", "The whole island row together: spread is the old layout, the rest compact it in one place", zh: "整排岛一起对齐：分散是原来的样子，其余把整排收拢到一处", tw: "整排島一起對齊：分散是原來的樣子，其餘把整排收攏到一處", es: "Toda la fila de islas junta: distribuir es el diseño anterior", uk: "Весь ряд островів разом: розподілити — як раніше")));
+    let sizes: Vec<_> = st::ISLAND_SIZES.into_iter().map(|n| (n, pct(n))).collect();
+    v.push(choice(t!("Размер островов", "Island size", zh: "岛大小", tw: "島大小", es: "Tamaño de islas", uk: "Розмір островів"), &sizes, st::island_size(), |n| {
+        st::set_island_size(n);
+        second::invalidate();
+        relook(true);
+    }));
+    v.push(head(t!("Тема", "Theme", ja: "テーマ", pt: "Tema", zh: "主题", es: "Tema", de: "Design", fr: "Thème", tr: "Tema", tw: "佈景主題", ko: "테마", uk: "Тема")));
     if own {
         if st::custom_colors().is_some() && !st::following_windows() {
             v.push(Row::new(t!("Цвета вашего вида остаются при смене темы", "Your look's colors stay on when you switch the theme", ja: "テーマを切り替えても外観の色はそのままです", pt: "As cores da sua aparência continuam ao trocar o tema", zh: "切换主题时，外观的颜色保持不变", es: "Los colores de tu aspecto se mantienen al cambiar el tema", tw: "切換佈景主題時，外觀的色彩會維持不變", uk: "Кольори вашого вигляду залишаються під час зміни теми", fr: "Les couleurs de votre apparence restent quand vous changez de thème", de: "Die Farben Ihres Designs bleiben beim Wechsel des Themas erhalten", tr: "Temayı değiştirdiğinizde görünümünüzün renkleri kalır"), Kind::Note, |_| {}));
@@ -52,9 +87,7 @@ pub(super) unsafe fn theme_rows() -> Vec<Row> {
             st::reset_custom();
             relook(false);
         }));
-    } else {
-        v.clear();
-    }
+    } // with WinRust Settings installed the full theme list lives there; the presets above stay
     v.push(head(t!("Прозрачность", "Transparency", ja: "透明度", pt: "Transparência", zh: "透明度", es: "Transparencia", de: "Transparenz", fr: "Transparence", tr: "Saydamlık", tw: "透明度", ko: "투명도", uk: "Прозорість")));
     let opts: Vec<_> = st::OPACITIES.into_iter().map(|v| (v, pct(v))).collect();
     v.push(choice(t!("Непрозрачность панели", "Bar opacity", ja: "バーの不透明度", pt: "Opacidade da barra", zh: "任务栏不透明度", es: "Opacidad de la barra", de: "Deckkraft der Leiste", fr: "Opacité de la barre", tr: "Çubuk opaklığı", tw: "工作列不透明度", ko: "작업 표시줄 불투명도", uk: "Непрозорість панелі"), &opts, st::bar_opacity(), |v| {

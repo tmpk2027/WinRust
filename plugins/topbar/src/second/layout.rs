@@ -23,27 +23,29 @@ pub(super) struct Side {
     pub(super) chev: bool, // the fold/choose cell before the icons: gone while every icon shows (the default)
     pub(super) widgets_w: i32, // 0 without widgets
     pub(super) gap: i32, // air between the groups (Smooth capsules: as on the primary bar, so end icons clear the rim)
+    pub(super) shift: i32, // island alignment: the whole right group moved by this much (0 = spread, at the end)
 }
 impl Side {
     pub(super) fn new(tray: bool, clock: bool, icons: usize, clock_w: i32, cell: i32) -> Side {
-        Side { tray, clock, icons: if tray { icons } else { 0 }, clock_w: if clock { clock_w.max(0) } else { 0 }, cell: cell.max(1), chev: true, widgets_w: 0, gap: 0 }
+        Side { tray, clock, icons: if tray { icons } else { 0 }, clock_w: if clock { clock_w.max(0) } else { 0 }, cell: cell.max(1), chev: true, widgets_w: 0, gap: 0, shift: 0 }
     }
     pub(super) fn with_chev(self, chev: bool) -> Side { Side { chev, ..self } }
     pub(super) fn with_widgets(self, widgets_w: i32) -> Side { Side { widgets_w: widgets_w.max(0), ..self } }
     pub(super) fn with_gap(self, gap: i32) -> Side { Side { gap: gap.max(0), ..self } }
+    pub(super) fn with_shift(self, shift: i32) -> Side { Side { shift, ..self } }
     fn tray_cells(&self) -> i32 { if self.tray { self.icons as i32 + i32::from(self.chev) } else { 0 } }
     /// Groups actually standing there: widgets, a tray with a cell to show, the clock.
     fn groups(&self) -> i32 { i32::from(self.widgets_w > 0) + i32::from(self.tray_cells() > 0) + i32::from(self.clock && self.clock_w > 0) }
     /// The room the row of buttons leaves free on the right, gaps included, 0 with all hidden.
     pub(super) fn width(&self) -> i32 { self.widgets_w + self.clock_w + self.tray_cells() * self.cell + self.gap * (self.groups() - 1).max(0) }
     /// Where the tray's last cell ends: a gap short of the clock, the bar's edge without one.
-    pub(super) fn tray_end(&self, width: i32) -> i32 { width - self.clock_w - if self.clock && self.clock_w > 0 && self.tray_cells() > 0 { self.gap } else { 0 } }
+    pub(super) fn tray_end(&self, width: i32) -> i32 { width + self.shift - self.clock_w - if self.clock && self.clock_w > 0 && self.tray_cells() > 0 { self.gap } else { 0 } }
     /// Left edge of tray cell `k` (the chevron is the leftmost, k = 0) on a bar `width` wide.
     pub(super) fn tray_x(&self, width: i32, k: usize) -> i32 { self.tray_end(width) - (self.tray_cells() - k as i32) * self.cell }
-    pub(super) fn widgets_x(&self, width: i32) -> i32 { width - self.width() } // left edge of the widgets
+    pub(super) fn widgets_x(&self, width: i32) -> i32 { width + self.shift - self.width() } // left edge of the widgets
     /// CLOCK, CHEV or TAPP + the icon's place at `x`, a widget pill's own id on the widgets, NONE right of the last cell; None left of the group.
     pub(super) fn hit(&self, width: i32, x: i32) -> Option<i32> {
-        if self.clock && x >= width - self.clock_w { return Some(CLOCK); }
+        if self.clock && x >= width + self.shift - self.clock_w && x < width + self.shift { return Some(CLOCK); }
         if !self.tray || x < self.tray_x(width, 0) {
             // each pill does here what it does on the primary bar; the gap after them is nobody's pill
             let wx = self.widgets_x(width);
@@ -81,23 +83,18 @@ pub(super) fn flipped(file: &str, monitor: [i32; 4], key: &str) -> String {
     }
     v.join("\n")
 }
-
 fn tray_file() -> PathBuf {
     appdata_file("topbar-tray-monitors.txt")
 }
-
 thread_local! {
     pub(super) static KEPT: RefCell<Option<String>> = const { RefCell::new(None) }; // the file, read once: paint asks all the time
 }
-
 fn kept_file() -> String {
     KEPT.with_borrow_mut(|k| k.get_or_insert_with(|| std::fs::read_to_string(tray_file()).unwrap_or_default()).clone())
 }
-
 pub(super) fn monitor_of(hwnd: HWND) -> [i32; 4] {
     bars().into_iter().find(|b| b.0 == hwnd).map_or([0; 4], |b| b.1)
 }
-
 /// Indices into TAPPS of the running icons this bar shows.
 pub(super) fn icons(hwnd: HWND) -> Vec<usize> {
     // the default, as on the primary bar: every icon shows, none folds behind a chevron
@@ -106,7 +103,6 @@ pub(super) fn icons(hwnd: HWND) -> Vec<usize> {
     let dupes = crate::tray::tray_dupes(); // one icon per app here too: no tray twin of a taskbar button
     TAPPS.with_borrow(|t| (0..t.len()).filter(|&i| !t[i].hidden && keys.contains(&t[i].key) && !dupes.contains(&t[i])).collect())
 }
-
 /// This bar's end group at the scale in effect, and the TAPPS indices of the tray icons it shows (none with the tray hidden).
 pub(super) fn right(hwnd: HWND) -> (Side, Vec<usize>) {
     let tray = crate::opt(crate::Opt::SecondNoTray) == 0;
@@ -118,29 +114,28 @@ pub(super) fn right(hwnd: HWND) -> (Side, Vec<usize>) {
     let gap = if crate::smooth_style() { sc(18) } else { 0 };
     (Side::new(tray, clock, shown.len(), clock_len, sc(TRAY_W)).with_chev(!i18n::style::tray_all()).with_widgets(widgets).with_gap(gap), shown)
 }
-
 /// Tray icon `slot` of `side`, `size` px square, on a bar whose client area is `client`.
 pub(super) fn tray_icon_bounds(client: RECT, side: &Side, slot: usize, size: i32) -> RECT {
     let left = side.tray_x(client.right, slot + usize::from(side.chev)) + (side.cell - size) / 2;
     let top = client.bottom / 2 - size / 2;
     RECT { left, top, right: left + size, bottom: top + size }
 }
-
 pub(crate) unsafe fn tray_icon_rects(index: usize) -> Vec<(HWND, RECT)> {
     bars().into_iter().filter_map(|(window, _)| {
         if IsWindowVisible(window) == 0 { return None; }
         if crate::mac_dock() { return dock::tray_rect(window, index).map(|r| (window, r)); }
         at_monitor(window, || {
-            let (side, shown) = right(window); // a hidden tray shows no icon: no rectangle to light up or click
+            let shown = icons(window); // a hidden tray shows no icon: no rectangle to light up or click
             let slot = shown.iter().position(|&i| i == index)?;
             let mut client = RECT::default();
+            if GetClientRect(window, &mut client) == 0 { return None; }
+            let list = crate::second::layout::shown(window);
+            let (side, _) = aligned(if vert() { client.bottom } else { client.right }, &list, right(window).0);
             let size = sc(crate::tray::tray_px());
-            (GetClientRect(window, &mut client) != 0)
-                .then_some((window, if vert() { vertical::tray_icon_bounds(client, &side, slot, size) } else { tray_icon_bounds(client, &side, slot, size) }))
+            Some((window, if vert() { vertical::tray_icon_bounds(client, &side, slot, size) } else { tray_icon_bounds(client, &side, slot, size) }))
         })
     }).collect()
 }
-
 pub(super) unsafe fn choose(hwnd: HWND) {
     let monitor = monitor_of(hwnd);
     let keys = kept(&kept_file(), monitor);
@@ -159,7 +154,6 @@ pub(super) unsafe fn choose(hwnd: HWND) {
     });
     fly::move_to_bar(fly::Kind::Menu, hwnd, at_top());
 }
-
 /// What choosing a bar's buttons needs of a BTNS entry: its monitor (`mon_id`, 0 = the primary bar's), its pin, its windows.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Entry {
@@ -167,7 +161,6 @@ pub(super) struct Entry {
     pub(super) pin: Option<usize>,
     pub(super) running: bool,
 }
-
 /// The BTNS indices a bar shows, Start (index 0) first. `own` is this bar's monitor with OwnMonitor on, None with it off.
 /// `no_start` leaves Start out, `no_pins` the pins with no window here; running buttons, pinned or not, always stay.
 pub(super) fn pick(btns: &[Entry], own: Option<isize>, no_start: bool, no_pins: bool) -> Vec<usize> {
@@ -199,23 +192,19 @@ pub(super) fn pick(btns: &[Entry], own: Option<isize>, no_start: bool, no_pins: 
     for i in 1..btns.len() { if btns[i].mon == m && !used[i] && keep(i) { out.push(i); } }
     out
 }
-
 pub(super) fn entries() -> Vec<Entry> {
     BTNS.with_borrow(|b| b.iter().map(|b| Entry { mon: b.mon, pin: b.pin, running: !b.wins.is_empty() }).collect())
 }
-
 /// The BTNS indices this bar shows, Start first (unless hidden).
 pub(super) unsafe fn shown(w: HWND) -> Vec<usize> {
     let own = if crate::opt(crate::Opt::OwnMonitor) != 0 { Some(crate::mon_id(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST))) } else { None };
     pick(&entries(), own, crate::opt(crate::Opt::SecondNoStart) != 0, crate::opt(crate::Opt::SecondNoPins) != 0)
 }
-
 /// `row`'s `n` buttons as (x, width) each: none for an empty row.
 pub(super) fn row_slots(w: i32, n: usize, gap: i32, min: i32, max: i32, side: i32, left: bool) -> Vec<(i32, i32)> {
     let (x0, bw) = row_edge(w, n as i32, gap, min, max, side, left, sc(crate::BAR_EDGE).max(gap));
     (0..n).map(|slot| (x0 + slot as i32 * (bw + gap), bw)).collect()
 }
-
 /// Each button's (x, width) on a bar `width` wide whose right `side` pixels hold the tray and the clock (`Side::width`).
 /// Reserving room for up to 8 tray icons of the whole tray here, as before, squeezed the buttons on bars that show only a
 /// few of them.
@@ -252,7 +241,32 @@ pub(super) unsafe fn slots(width: i32, list: &[usize], side: i32) -> Vec<(i32, i
         })
         .collect()
 }
-
+/// Island alignment on a secondary bar, as on the primary: the button row and the
+/// right group compact into one row and sit left/centred/right (along the height on
+/// a side bar). Spread and other styles return the layout untouched. Every caller
+/// (paint, hit, tray rects) goes through here so they cannot disagree.
+pub(super) unsafe fn aligned(width: i32, list: &[usize], side: Side) -> (Side, Vec<(i32, i32)>) {
+    let base = slots(width, list, side.width());
+    let align = i18n::style::island_align();
+    if !crate::smooth_style() || align == i18n::style::BarAlign::Spread {
+        return (side, base);
+    }
+    let edge = sc(crate::BAR_EDGE);
+    let row_w = base.last().map_or(0, |&(x, w)| x + w) - base.first().map_or(0, |&(x, _)| x);
+    let side_w = side.width();
+    // as on the primary bar: a row sized for the spread layout must not push the tray and
+    // clock off the end when compacted; squeeze the buttons, keep the right group whole
+    let avail = (width - 2 * edge - side_w - if side_w > 0 { sc(18) } else { 0 }).max(sc(16));
+    let (base, row_w) = if row_w > avail && !base.is_empty() {
+        let (x0, f) = (base[0].0, avail as f32 / row_w as f32);
+        (base.into_iter().map(|(x, w)| (x0 + ((x - x0) as f32 * f) as i32, ((w as f32 * f) as i32).max(1))).collect::<Vec<_>>(), avail)
+    } else { (base, row_w) };
+    let total = row_w + side_w + if row_w > 0 && side_w > 0 { sc(18) } else { 0 };
+    let start = i18n::style::align_start(align, width, total, edge);
+    let row_dx = base.first().map_or(0, |&(x, _)| start - x);
+    let side_shift = start + row_w + if row_w > 0 && side_w > 0 { sc(18) } else { 0 } - (width - side_w);
+    (side.with_shift(side_shift), base.into_iter().map(|(x, w)| (x + row_dx, w)).collect())
+}
 /// The right group's element at `x`, else the button `list[slot]` whose slot holds `x`, else NONE: the hit test of a bar
 /// `width` wide, pure.
 pub(super) fn classify(side: &Side, width: i32, x: i32, slots: &[(i32, i32)], list: &[usize]) -> i32 {
@@ -260,7 +274,6 @@ pub(super) fn classify(side: &Side, width: i32, x: i32, slots: &[(i32, i32)], li
         slots.iter().zip(list).find(|&(&(sx, sw), _)| x >= sx && x < sx + sw).map_or(NONE, |(_, &i)| i as i32)
     })
 }
-
 /// CLOCK, CHEV, TAPP + the icon's place on this bar, a button index (0 = Start) or NONE.
 /// `pos` is client x on horizontal bars and client y on vertical bars.
 pub(super) unsafe fn hit(w: HWND, pos: i32) -> i32 {
@@ -270,12 +283,9 @@ pub(super) unsafe fn hit(w: HWND, pos: i32) -> i32 {
     let mut r: RECT = zeroed();
     GetClientRect(w, &mut r);
     let axis = if vert() { r.bottom } else { r.right };
-    let (side, _) = right(w);
-    if let Some(h) = side.hit(axis, pos) {
-        return h;
-    }
     let list = shown(w);
-    classify(&side, axis, pos, &slots(axis, &list, side.width()), &list)
+    let (side, slots) = aligned(axis, &list, right(w).0);
+    classify(&side, axis, pos, &slots, &list)
 }
 
 /// `hit` for where the pointer is right now: a drag over the bar sends it no mouse messages (drop_target.rs).

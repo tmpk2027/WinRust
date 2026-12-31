@@ -241,7 +241,7 @@ fn nothing_on_the_right_when_both_are_hidden() {
 fn a_zero_cell_divides_nothing_by_zero() {
     let s = Side::new(true, true, 2, 0, 0);
     assert_eq!((s.cell, s.width()), (1, 3));
-    assert!((-5..W + 5).all(|x| s.hit(W, x).is_none_or(|h| [CLOCK, CHEV, TAPP, TAPP + 1].contains(&h))));
+    assert!((-5..W + 5).all(|x| s.hit(W, x).is_none_or(|h| [NONE, CHEV, TAPP, TAPP + 1].contains(&h))));
     assert_eq!(s.hit(W, W), Some(NONE)); // a zero-width clock claims no cell, not even past the edge
     assert_eq!(s.hit(W, W - 1), Some(TAPP + 1));
     assert_eq!(Side::new(true, true, 2, -50, 28).clock_w, 0);

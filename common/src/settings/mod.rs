@@ -295,7 +295,7 @@ mod tests {
 
     #[test]
     fn every_own_page_has_a_windows_address_that_comes_back_to_it() {
-        for page in ["display", "sound", "power", "network", "bluetooth", "apps", "update", "personalization", "wallpaper", "devices", "about"] {
+        for page in ["display", "sound", "power", "network", "bluetooth", "apps", "update", "personalization", "wallpaper", "devices", "about", "shortcuts"] {
             assert_eq!(own_page(super::native_uri(page)), Some(Own::Page(page)), "{page}");
         }
         assert_eq!(super::native_uri("nope"), "ms-settings:");

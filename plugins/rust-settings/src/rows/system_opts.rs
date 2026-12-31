@@ -45,8 +45,9 @@ unsafe fn spi(action: u32, a: u32, b: *mut core::ffi::c_void) -> bool {
 // (see system_more.rs), 29..=31 the Storage Sense details (see storage_sense.rs),
 // 32 touchpad cursor speed, 33 touchpad sensitivity (see touchpad.rs),
 // 34 pause Windows Update (see pause_updates.rs, on the Update page),
-// 35 pen writing hand, 36 pen visual effects, 37 pen cursor (see pen.rs).
-// The pickers are 0, 3, 4, 9, 27, 29, 30, 31, 32, 33, 34, 35 (see labels/picker.rs).
+// 35 pen writing hand, 36 pen visual effects, 37 pen cursor (see pen.rs),
+// 38 sound scheme (see sound_scheme.rs, on the Sound page).
+// The pickers are 0, 3, 4, 9, 27, 29, 30, 31, 32, 33, 34, 35, 38 (see labels/picker.rs).
 pub(crate) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
     match id {
         0 => ((1..=20).map(|n| n.to_string()).collect(), Some((num(MOUSE, "MouseSensitivity", 10, 1, 20) - 1) as usize)),
@@ -57,6 +58,7 @@ pub(crate) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
         32 | 33 => touchpad::choices(id),
         34 => super::pause_updates::choices(),
         35 => super::pen::choices(),
+        38 => super::sound_scheme::choices(),
         _ => (
             vec![
                 t!("Этот компьютер", "This PC", zh: "此电脑", tw: "本機", uk: "Цей комп'ютер").into(),
@@ -80,6 +82,7 @@ pub(crate) fn apply_choice(id: u8, i: usize) -> Option<String> {
         29..=31 => storage_sense::apply(id, i),
         32 | 33 => touchpad::apply(id, i),
         35 => super::pen::apply_hand(i),
+        38 => super::sound_scheme::apply(i),
         _ => sys::set_hkcu_dword(ADV, "LaunchTo", if i == 0 { 1 } else { 2 }),
     };
     (!ok).then(failed)

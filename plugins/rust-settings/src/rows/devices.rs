@@ -165,6 +165,7 @@ pub(crate) fn sound_rows() -> Vec<Row> {
             rows.push(Row::Cycle(t!("Устройство вывода", "Output device", ja: "出力デバイス", pt: "Dispositivo de saída", zh: "输出设备", es: "Dispositivo de salida", de: "Ausgabegerät", fr: "Périphérique de sortie", tr: "Çıkış aygıtı", tw: "輸出裝置", ko: "출력 장치", uk: "Пристрій виводу").into(), String::new, Op::AppOut(pid)));
         }
     }
+    rows.extend(super::sound_scheme::rows());
     rows
 }
 

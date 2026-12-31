@@ -18,6 +18,21 @@ pub fn string(root: HKEY, key: &str, name: &str) -> Option<String> {
     (rc == ERROR_SUCCESS).then(|| String::from_utf16_lossy(&buf[..(n as usize / 2).saturating_sub(1)]))
 }
 
+/// A REG_SZ or REG_EXPAND_SZ of any length, read raw: %variables% are not
+/// expanded, so a value can be written back exactly as it was (sound paths).
+pub fn string_raw(root: HKEY, key: &str, name: &str) -> Option<String> {
+    let (k, v) = (wide(key), wide(name));
+    let flags = RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND;
+    let mut n = 0u32;
+    if unsafe { RegGetValueW(root, k.as_ptr(), v.as_ptr(), flags, null_mut(), null_mut(), &mut n) } != ERROR_SUCCESS || n < 2 {
+        return None;
+    }
+    let mut buf = vec![0u16; n as usize / 2 + 1];
+    let mut n2 = (buf.len() * 2) as u32;
+    let rc = unsafe { RegGetValueW(root, k.as_ptr(), v.as_ptr(), flags, null_mut(), buf.as_mut_ptr() as _, &mut n2) };
+    (rc == ERROR_SUCCESS).then(|| String::from_utf16_lossy(&buf[..(n2 as usize / 2).saturating_sub(1)]))
+}
+
 /// Writes a REG_DWORD under HKCU (the key is created when missing).
 pub fn set_hkcu_dword(key: &str, name: &str, v: u32) -> bool {
     unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, wide(key).as_ptr(), wide(name).as_ptr(), REG_DWORD, &v as *const u32 as _, 4) == ERROR_SUCCESS }

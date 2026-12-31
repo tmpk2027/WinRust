@@ -24,6 +24,7 @@ pub fn size(bytes: u64) -> String {
 /// "73%, on battery, about 2 h 5 min left" / "100%, plugged in, charging" / "No battery". SYSTEM_POWER_STATUS
 /// unknowns stay unknown (ACLineStatus/BatteryFlag/percent 255, BatteryLifeTime u32::MAX); only flag bit 128 is no battery.
 pub fn battery(on_ac: u8, flag: u8, percent: u8, life_secs: u32) -> String {
+    let flag = if flag == 255 { 0 } else { flag }; // 255 is unknown, not every bit at once
     if flag & 128 != 0 { return t!("Нет батареи", "No battery", ja: "バッテリーなし", pt: "Sem bateria", zh: "未检测到电池", es: "Sin batería", de: "Kein Akku", fr: "Aucune batterie", tr: "Pil yok", tw: "未偵測到電池", uk: "Немає батареї").into(); }
     let mut parts = vec![if percent <= 100 { format!("{percent}%") } else { t!("заряд неизвестен", "charge unknown", zh: "电量未知", tw: "電量未知", uk: "заряд невідомий").into() }];
     parts.push(match on_ac { 1 => t!("от сети", "plugged in", ja: "電源接続中", pt: "conectado à tomada", zh: "已接通电源", es: "enchufado", de: "am Netz", fr: "branché sur secteur", tr: "prize takılı", tw: "已接上電源", uk: "від мережі").into(), 0 => t!("от батареи", "on battery", ja: "バッテリー駆動", pt: "na bateria", zh: "使用电池", es: "con batería", de: "im Akkubetrieb", fr: "sur batterie", tr: "pilden çalışıyor", tw: "使用電池", uk: "від батареї").into(), _ => t!("источник питания неизвестен", "power source unknown", zh: "供电状态未知", tw: "供電狀態未知", uk: "джерело живлення невідоме").into() });

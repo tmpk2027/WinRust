@@ -128,6 +128,7 @@ pub(crate) fn open_tool(key: &str) -> bool {
         "control" => "control.exe",
         "protection" => "systempropertiesprotection.exe",
         "restore" => "rstrui.exe",
+        "sounds" => "mmsys.cpl",
         _ => return false,
     };
     winrust_common::launch::program(target)

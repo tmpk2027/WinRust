@@ -27,9 +27,6 @@ fn in_windows() -> String {
 fn failed() -> String {
     t!("Не удалось сохранить настройку", "Could not save the setting", zh: "设置保存失败", tw: "設定儲存失敗", uk: "Не вдалося зберегти налаштування").into()
 }
-fn admin_failed() -> String {
-    t!("Не удалось: нужны права администратора. Откройте этот пункт в параметрах Windows.", "Could not change it: administrator rights are needed. Open this in Windows Settings.", zh: "修改失败：需要管理员权限。请在 Windows 设置中打开此项。", tw: "修改失敗：需要系統管理員權限。請在 Windows 設定中開啟此項。", uk: "Не вдалося: потрібні права адміністратора. Відкрийте це в параметрах Windows.").into()
-}
 
 /// A Control Panel string number ("10"), clamped; `def` when missing or not a number.
 fn num(key: &str, name: &str, def: u32, lo: u32, hi: u32) -> u32 {
@@ -47,8 +44,9 @@ unsafe fn spi(action: u32, a: u32, b: *mut core::ffi::c_void) -> bool {
 // 10 Remote Desktop, 11..=26 the remaining permissions, 27 text size, 28 animation effects
 // (see system_more.rs), 29..=31 the Storage Sense details (see storage_sense.rs),
 // 32 touchpad cursor speed, 33 touchpad sensitivity (see touchpad.rs),
-// 34 pause Windows Update (see pause_updates.rs, on the Update page).
-// The pickers are 0, 3, 4, 9, 27, 29, 30, 31, 32, 33, 34 (see labels/picker.rs).
+// 34 pause Windows Update (see pause_updates.rs, on the Update page),
+// 35 pen writing hand, 36 pen visual effects, 37 pen cursor (see pen.rs).
+// The pickers are 0, 3, 4, 9, 27, 29, 30, 31, 32, 33, 34, 35 (see labels/picker.rs).
 pub(crate) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
     match id {
         0 => ((1..=20).map(|n| n.to_string()).collect(), Some((num(MOUSE, "MouseSensitivity", 10, 1, 20) - 1) as usize)),
@@ -58,6 +56,7 @@ pub(crate) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
         29..=31 => storage_sense::choices(id),
         32 | 33 => touchpad::choices(id),
         34 => super::pause_updates::choices(),
+        35 => super::pen::choices(),
         _ => (
             vec![
                 t!("Этот компьютер", "This PC", zh: "此电脑", tw: "本機", uk: "Цей комп'ютер").into(),
@@ -80,6 +79,7 @@ pub(crate) fn apply_choice(id: u8, i: usize) -> Option<String> {
         27 => system_more::apply_text(i),
         29..=31 => storage_sense::apply(id, i),
         32 | 33 => touchpad::apply(id, i),
+        35 => super::pen::apply_hand(i),
         _ => sys::set_hkcu_dword(ADV, "LaunchTo", if i == 0 { 1 } else { 2 }),
     };
     (!ok).then(failed)
@@ -118,14 +118,10 @@ pub(crate) fn toggle(id: u8) -> Option<String> {
         5..=7 => set_consent(cap(id), !consent(cap(id)).unwrap_or(true)),
         11..=26 => system_more::toggle_cap(id),
         28 => system_more::toggle_animation(),
+        36 | 37 => super::pen::toggle(id),
         8 => sys::set_hkcu_dword(ADV, "Hidden", if hidden_on().unwrap_or(false) { 2 } else { 1 }),
-        10 => {
-            let deny = if remote_on().unwrap_or(false) { 1 } else { 0 };
-            if sys::set_hklm_dword(TERMINAL, "fDenyTSConnections", deny) {
-                return None;
-            }
-            return Some(admin_failed());
-        }
+        // HKLM: a click asks for administrator rights by default (one UAC prompt, see admin_opts.rs)
+        10 => return super::admin_opts::remote(!remote_on().unwrap_or(false)),
         _ => return None,
     };
     (!ok).then(failed)
@@ -181,18 +177,19 @@ pub(crate) fn toggle_startup(key: &str) -> String {
         None => return failed(),
     };
     let on = approved_on(sys::binary(root, APPROVED, name).as_deref());
-    let mut flag = [0u8; 12];
-    flag[0] = if on { 3 } else { 2 };
-    if sys::set_binary(root, APPROVED, name, &flag) {
-        if on {
-            tf!("«{}» больше не запускается при входе", "\"{}\" will no longer start at sign-in", zh: "“{}”将不再开机启动", tw: "「{}」將不再開機啟動", uk: "«{}» більше не запускатиметься під час входу", name)
-        } else {
-            tf!("«{}» будет запускаться при входе", "\"{}\" will start at sign-in", zh: "“{}”将开机启动", tw: "「{}」將開機啟動", uk: "«{}» запускатиметься під час входу", name)
-        }
-    } else if root == HKEY_LOCAL_MACHINE {
-        admin_failed()
+    // a machine (HKLM) entry asks for administrator rights by default (one UAC prompt, see admin_opts.rs)
+    let done = if root == HKEY_LOCAL_MACHINE {
+        super::admin_opts::startup(name, !on)
     } else {
-        failed()
+        let mut flag = [0u8; 12];
+        flag[0] = if on { 3 } else { 2 };
+        if sys::set_binary(root, APPROVED, name, &flag) { Ok(()) } else { Err(failed()) }
+    };
+    match done {
+        Err(m) => m,
+        Ok(()) if on => {
+            tf!("«{}» больше не запускается при входе", "\"{}\" will no longer start at sign-in", zh: "“{}”将不再开机启动", tw: "「{}」將不再開機啟動", uk: "«{}» більше не запускатиметься під час входу", name)
+        Ok(()) => tf!("«{}» будет запускаться при входе", "\"{}\" will start at sign-in", zh: "“{}”将开机启动", tw: "「{}」將開機啟動", uk: "«{}» запускатиметься під час входу", name),
     }
 }
 
@@ -217,6 +214,11 @@ pub(crate) fn rows() -> Vec<Row> {
     rows.extend(touchpad::rows());
     rows.extend([
         jump(t!("Жесты тремя и четырьмя пальцами…", "Three- and four-finger gestures…", zh: "三指/四指手势…", tw: "三指/四指手勢…", uk: "Жести трьома й чотирма пальцями…"), "ms-settings:devices-touchpad"),
+        head(t!("Перо и Windows Ink", "Pen & Windows Ink", zh: "笔和 Windows Ink", tw: "手寫筆與 Windows Ink", uk: "Перо та Windows Ink")),
+    ]);
+    rows.extend(super::pen::rows());
+    rows.extend([
+        jump(t!("Кнопка пера и меню пера…", "Pen button & pen menu…", zh: "笔按钮和笔菜单…", tw: "手寫筆按鈕與手寫筆功能表…", uk: "Кнопка пера та меню пера…"), "ms-settings:pen"),
         head(t!("Разрешения приложений", "App permissions", zh: "应用权限", tw: "應用程式權限", uk: "Дозволи програм")),
         Row::Switch(t!("Камера", "Camera", zh: "相机", tw: "相機", uk: "Камера").into(), cam_on, Op::SysOpt(5)),
         Row::Switch(t!("Микрофон", "Microphone", zh: "麦克风", tw: "麥克風", uk: "Мікрофон").into(), mic_on, Op::SysOpt(6)),

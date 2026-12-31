@@ -7,7 +7,7 @@ use winrust_common::style as st;
 pub(super) fn has_battery() -> bool {
     use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
     let mut sps: SYSTEM_POWER_STATUS = unsafe { std::mem::zeroed() };
-    unsafe { GetSystemPowerStatus(&mut sps) != 0 && sps.BatteryFlag != 128 && sps.BatteryFlag != 255 }
+    unsafe { GetSystemPowerStatus(&mut sps) != 0 && sps.BatteryFlag != 255 && sps.BatteryFlag & 128 == 0 }
 }
 
 pub(super) fn parse_upload_host(text: &str) -> Option<String> {

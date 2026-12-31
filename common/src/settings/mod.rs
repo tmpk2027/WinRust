@@ -157,6 +157,7 @@ pub fn native_uri(page: &str) -> &'static str {
         "wallpaper" => "ms-settings:personalization-background",
         "devices" => "ms-settings:printers",
         "about" => "ms-settings:about",
+        "shortcuts" => "ms-settings:shortcuts",
         _ => "ms-settings:",
     }
 }

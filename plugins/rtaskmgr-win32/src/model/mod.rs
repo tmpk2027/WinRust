@@ -526,8 +526,9 @@ mod tests {
         let ctx = BuildCtx { page: Page::Details, search: "", expanded: &expanded, sort: vec![default_sort(Page::Details)] };
         let rows = build_rows(&d, &ctx);
         let row = rows.iter().find(|r| r.pids == [me]).expect("current process row");
-        assert!(!row.cells[9].is_empty());
-        assert_eq!(row.cells[9], process_cmd(&d, me));
+        // the command line is the last Details column (history columns sit before it)
+        assert!(!row.cells.last().unwrap().is_empty());
+        assert_eq!(row.cells.last().unwrap(), &process_cmd(&d, me));
         assert!(d.procs.iter().find(|p| p.pid == me).unwrap().start_time > 0);
         assert_eq!(process_cmd(&d, u32::MAX), "");
     }

@@ -134,7 +134,7 @@ mod tests {
     fn steady_growth_over_ten_minutes_is_flagged_with_reason() {
         let f = judge(&series(&ramp(100 * MB, 220 * MB, 61), 10)).expect("flag");
         assert_eq!(f.span_secs, 600);
-        assert!(f.grew() >= 100 * MB);
+        assert_eq!(f.grew(), 116 * MB); // median of first/last three: 102 → 218 MiB, not the 100 → 220 ends
         assert!(f.reason().contains("116"), "median-based growth in reason: {}", f.reason());
     }
 

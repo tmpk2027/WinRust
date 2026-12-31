@@ -36,7 +36,7 @@ mod classic; // the desktop hands Explorer's own folder windows (explorer.exe /s
 mod menu; // the folder's own menu, painted in our colours
 mod preview; // the picture next to the pointer over pictures and videos
 mod copy_conflicts;
-mod task_dialog; mod checksum; mod file_lock; // checksum: SHA-256 of a file; file_lock: "Who is using this file" (Restart Manager)
+mod task_dialog; mod checksum; mod file_lock; mod collage; // checksum: SHA-256 of a file; file_lock: "Who is using this file" (Restart Manager); collage: 2-12 pictures into one PNG
 mod power; // the desktop's Alt+F4: shut down, restart, sleep, sign out
 mod ui; // the look: palette, painted tabs / toolbar / address pill / status line, dark theme
 mod pins; mod labels; mod shelf; // shelf: files picked in different folders, pasted together later // labels: colour labels of folders, the "Favorites" of the left pane (#2191)

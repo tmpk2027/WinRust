@@ -9,7 +9,7 @@ impl App {
         if pids.is_empty() {
             return;
         }
-        if matches!(act, Act::EndTask | Act::EndTree | Act::Suspend(true)) {
+        if matches!(act, Act::EndTask | Act::EndTree | Act::Suspend(true) | Act::Prio(_) | Act::Affinity(_) | Act::AffinityCore(_) | Act::Efficiency) {
             let d = self.data.borrow();
             let total = pids.len();
             filter_non_critical(&d.procs, &mut pids);
@@ -68,6 +68,7 @@ impl App {
                 report(if on { t!("Режим эффективности включён", "Efficiency mode on", ja: "効率モードをオンにしました", pt: "Modo de eficiência ligado", zh: "能效模式已开启", es: "Modo de eficiencia activado", de: "Effizienzmodus an", fr: "Mode d’efficacité activé", tr: "Verimlilik modu açık", tw: "已開啟效率模式", uk: "Режим ефективності увімкнено") } else { t!("Режим эффективности выключен", "Efficiency mode off", ja: "効率モードをオフにしました", pt: "Modo de eficiência desligado", zh: "能效模式已关闭", es: "Modo de eficiencia desactivado", de: "Effizienzmodus aus", fr: "Mode d’efficacité désactivé", tr: "Verimlilik modu kapalı", tw: "已關閉效率模式", uk: "Режим ефективності вимкнено") }, ok.len());
             }
             Act::Affinity(half) => report(t!("Привязка к ядрам", "Core affinity", ja: "コア アフィニティ", pt: "Afinidade de núcleos", zh: "CPU 相关性", es: "Afinidad de núcleos", de: "Kernaffinität", fr: "Affinité des cœurs", tr: "Çekirdek ataması", tw: "核心親和性", uk: "Прив'язка до ядер"), pids.iter().filter(|&&p| sys::set_affinity(p, half)).count()),
+            Act::AffinityCore(bit) => report(t!("Привязка к ядрам", "Core affinity", ja: "コア アフィニティ", pt: "Afinidade de núcleos", zh: "CPU 亲和性", es: "Afinidad de núcleos", de: "Kernaffinität", fr: "Affinité des cœurs", tr: "Çekirdek ataması", tw: "核心親和性", uk: "Прив'язка до ядер"), pids.iter().filter(|&&p| sys::toggle_affinity_bit(p, bit).is_some()).count()),
             Act::OpenDir | Act::Properties => {
                 let d = self.data.borrow();
                 let path = pids.iter().find_map(|&p| d.procs.iter().find(|x| x.pid == p).and_then(|x| x.exe.clone()));
@@ -96,6 +97,22 @@ impl App {
                 drop(d);
                 self.save_settings();
                 self.toast(t!("Всегда использовать приоритет", "Always use priority", ja: "常に使用する優先度", pt: "Sempre usar prioridade", zh: "始终使用优先级", es: "Usar siempre la prioridad", de: "Priorität immer verwenden", fr: "Toujours utiliser la priorité", tr: "Her zaman bu önceliği kullan", tw: "一律使用優先順序", ko: "항상 우선순위 사용", uk: "Завжди використовувати пріоритет"));
+            }
+            Act::RuleAffinity(bits) => {
+                let mut d = self.data.borrow_mut();
+                let Some(name) = priority_rule_name(&d.procs, &pids) else { return };
+                // 0 = snapshot of the cores the (first) process uses now
+                let bits = if bits == 0 { sys::affinity_bits(pids[0]).unwrap_or(0) } else { bits };
+                if bits == 0 {
+                    drop(d);
+                    self.toast(t!("Не удалось прочитать привязку к ядрам этого процесса — правило не сохранено", "Could not read this process's CPU affinity - the rule was not saved", ja: "このプロセスの CPU アフィニティを読み取れませんでした。ルールは保存されていません", pt: "Não foi possível ler a afinidade de CPU deste processo - a regra não foi salva", zh: "无法读取此进程的 CPU 亲和性——规则未保存", es: "No se pudo leer la afinidad de CPU de este proceso; la regla no se guardó", de: "Die CPU-Affinität dieses Prozesses konnte nicht gelesen werden - die Regel wurde nicht gespeichert", fr: "Impossible de lire l'affinité CPU de ce processus - la règle n'a pas été enregistrée", tr: "Bu işlemin CPU yakınlığı okunamadı - kural kaydedilmedi", tw: "無法讀取此處理程序的 CPU 親和性——規則未儲存", uk: "Не вдалося прочитати прив'язку до ядер цього процесу — правило не збережено"));
+                    return;
+                }
+                store::set_affinity_rule(&mut d.rules, &name, bits);
+                d.reset_rule_timers();
+                drop(d);
+                self.save_settings();
+                self.toast(t!("Всегда использовать привязку к ядрам (применяется и после перезапуска процесса; если не удастся — скажу об этом)", "Always use CPU affinity (re-applied after the process restarts; I will say so if it cannot be applied)", ja: "常に CPU アフィニティを使用 (プロセスの再起動後も再適用されます。適用できない場合はお知らせします)", pt: "Usar sempre a afinidade de CPU (reaplicada após o processo reiniciar; avisarei se não for possível aplicar)", zh: "始终使用 CPU 亲和性（进程重启后自动重新应用；无法应用时会明确提示）", es: "Usar siempre la afinidad de CPU (se reaplica tras reiniciar el proceso; avisaré si no se puede aplicar)", de: "CPU-Affinität immer verwenden (wird nach einem Neustart des Prozesses erneut angewendet; wenn es nicht geht, sage ich es)", fr: "Toujours utiliser l'affinité CPU (réappliquée après le redémarrage du processus ; je le dirai si c'est impossible)", tr: "CPU yakınlığını her zaman kullan (işlem yeniden başladıktan sonra yeniden uygulanır; uygulanamazsa söylerim)", tw: "一律使用 CPU 親和性（處理程序重新啟動後自動重新套用；無法套用時會明確提示）", uk: "Завжди використовувати прив'язку до ядер (застосовується і після перезапуску процесу; якщо не вдасться — скажу про це)"));
             }
             Act::RuleLower | Act::RuleNotify => {
                 let name = {
@@ -184,7 +201,11 @@ impl App {
 }
 
 pub(super) fn filter_non_critical(procs: &[Proc], pids: &mut Vec<u32>) {
-    pids.retain(|&p| procs.iter().find(|x| x.pid == p).is_none_or(|x| !CRITICAL.contains(&x.name.to_lowercase().as_str())));
+    // critical system processes, PID 0 (already filtered by the caller) and
+    // this task manager itself: ending/suspending any of them by accident
+    // from a group row would take the session (or this window) with it
+    let me = std::process::id();
+    pids.retain(|&p| p != me && procs.iter().find(|x| x.pid == p).is_none_or(|x| !CRITICAL.contains(&x.name.to_lowercase().as_str())));
 }
 
 pub(super) fn tree_pids(procs: &[Proc], roots: &[u32]) -> Vec<u32> {

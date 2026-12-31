@@ -275,7 +275,7 @@ unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
     let raw = OPTS.map(|(_, f)| rd(f));
     let mut next = raw.map(|v| v.unwrap_or(0));
     next[Opt::IslandRest as usize] = raw[Opt::IslandRest as usize].or_else(|| raw[Opt::IslandSlim as usize].filter(|&v| v != 0).map(|_| 0)).or_else(|| raw[Opt::IslandKeepOpen as usize].filter(|&v| v != 0).map(|_| 2)).unwrap_or(0);
-    next[Opt::Attention as usize] = attention::Mode::from_opt(next[Opt::Attention as usize]) as u32;
+    next[Opt::LockDockIcons as usize] = options::resolve_lock_dock_icons(raw[Opt::LockDockIcons as usize], std::fs::read_to_string(options::appdata_file("topbar-lock.txt")).is_ok_and(|s| s.trim() == "1")); next[Opt::Attention as usize] = attention::Mode::from_opt(next[Opt::Attention as usize]) as u32;
     let vals = options::opt_vals();
     let old = std::array::from_fn::<u32, { OPTS.len() }, _>(|i| vals[i].swap(next[i], Relaxed));
     // An explicit 0 file written by Settings is "touched" too (else Smooth keeps it on until restart); raw 0 -> explicit 0 flips the effective state, so repaint at once.

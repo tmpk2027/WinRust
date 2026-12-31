@@ -52,7 +52,7 @@ mod tests {
         assert_eq!(hit_top_bar(&tb, (0, 0)), None);
         // nothing overlaps, and each line stands between two buttons
         assert!(tb.items.windows(2).all(|p| p[0].1.right < p[1].1.left));
-        assert_eq!(tb.items[5].1.right + 6, tb.bar.right);
+        assert_eq!(tb.items[6].1.right + 6, tb.bar.right);
         for (sep, i) in tb.seps.into_iter().zip([1, 4]) {
             assert!(sep > tb.items[i].1.right && sep < tb.items[i + 1].1.left);
         }

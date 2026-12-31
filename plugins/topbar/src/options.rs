@@ -20,6 +20,8 @@ const ISLAND_REST_PILL: u32 = 2;
 /// `set_opt` deletes files when set to 0, so on real upgrades legacy flags are absent or non-zero:
 /// `IslandSlim` (1) folded the island into a thin line at rest, while `IslandKeepOpen` (1) without
 /// `IslandSlim` kept it visible instead of folding to a line.
+/// Lock Dock icons before it was an Opt lived in `topbar-lock.txt` ("Lock the taskbar"): its 1 migrates when the new file is absent; `set_opt`/`reset_opt` delete the legacy file so an unlock cannot resurrect.
+pub(crate) fn resolve_lock_dock_icons(new: Option<u32>, legacy_on: bool) -> u32 { new.unwrap_or(u32::from(legacy_on)) }
 fn resolve_island_rest(rest: Option<u32>, slim: Option<u32>, keep_open: Option<u32>) -> u32 {
     if let Some(v) = rest {
         return v;
@@ -42,6 +44,7 @@ pub(super) fn opt_vals() -> &'static [std::sync::atomic::AtomicU32; OPTS.len()] 
             raw[Opt::IslandSlim as usize],
             raw[Opt::IslandKeepOpen as usize],
         );
+        vals[Opt::LockDockIcons as usize] = resolve_lock_dock_icons(raw[Opt::LockDockIcons as usize], std::fs::read_to_string(appdata_file("topbar-lock.txt")).is_ok_and(|s| s.trim() == "1"));
         vals[Opt::Attention as usize] = attention::Mode::from_opt(vals[Opt::Attention as usize]) as u32;
         vals.map(Into::into)
     })
@@ -183,6 +186,7 @@ pub(crate) fn set_opt(o: Opt, v: u32) {
         if v == 0 { std::fs::remove_file(f).is_ok() || !f.exists() } else { winrust_common::style::write_atomic_bytes(f, v.to_string().as_bytes()).is_ok() }
     } else { true }; // no %APPDATA%: in-memory only, by design
     if !saved { crate::island::toast(t!("Не удалось сохранить настройку: после перезапуска она вернётся", "Could not save the setting: it will revert after a restart", zh: "设置保存失败，重启后会恢复原样", tw: "設定儲存失敗，重新啟動後會恢復原樣")); }
+    if matches!(o, Opt::LockDockIcons) { if let Some(d) = &dir { let _ = std::fs::remove_file(d.join("topbar-lock.txt")); } } // the legacy lock file must not resurrect an unlock
     if matches!(o, Opt::StartProgram) { start_program::forget(); } else if !PRESET_BUSY.load(Relaxed) && matches!(o, Opt::Island | Opt::IslandRest | Opt::IslandStats | Opt::IslandHomeOff | Opt::IslandCodeOff | Opt::IslandQuiet) && opt(Opt::IslandPreset) != 0 { set_opt(Opt::IslandPreset, 0); } // a hand-changed switch is Custom again, not the preset it left
     // The global reset uses the same setting path as the explicit Off choice.
     if matches!(o, Opt::StartRecent) && StartRecentLayout::from_opt(v) == StartRecentLayout::Off {
@@ -202,6 +206,7 @@ pub(crate) fn reset_opt(o: Opt) {
     opt_vals()[o as usize].store(0, Relaxed);
     if let Some(t) = OPT_TOUCHED.get() { t[o as usize].store(false, Relaxed); }
     if let Some(d) = std::env::var_os("APPDATA").filter(|d| !d.is_empty()) { let _ = std::fs::remove_file(PathBuf::from(d).join(OPTS[o as usize].1)); }
+    if matches!(o, Opt::LockDockIcons) { let _ = std::fs::remove_file(appdata_file("topbar-lock.txt")); }
     if matches!(o, Opt::StartProgram) { start_program::forget(); }
     if matches!(o, Opt::StartRecent) { crate::fly::clear_windows_recent(); }
     if matches!(o, Opt::IslandRest) { for legacy in [Opt::IslandSlim, Opt::IslandKeepOpen] { reset_opt(legacy); } }
@@ -338,6 +343,14 @@ mod tests {
         assert_eq!(resolve_island_rest(None, Some(0), Some(1)), ISLAND_REST_PILL);
         assert_eq!(resolve_island_rest(None, Some(0), None), ISLAND_REST_LINE);
         assert_eq!(resolve_island_rest(None, None, None), ISLAND_REST_LINE);
+    }
+
+    #[test]
+    fn legacy_lock_migrates_only_when_the_new_file_is_absent() {
+        assert_eq!(resolve_lock_dock_icons(None, true), 1); // old "Lock the taskbar" on: still locked
+        assert_eq!(resolve_lock_dock_icons(None, false), 0);
+        assert_eq!(resolve_lock_dock_icons(Some(0), true), 0); // an explicit unlock wins over the legacy file
+        assert_eq!(resolve_lock_dock_icons(Some(1), false), 1);
     }
 
     #[test]

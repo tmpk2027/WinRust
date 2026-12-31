@@ -17,13 +17,14 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `app_icon.rs` | The app-icon size rule, kept free of Windows calls so it can be tested on any host. |
 | `appmenu/` | the right click menu of a button and moving the bar between monitors. |
 | `apps/` | programs, shortcuts, package ids and their icons. |
+| `arrange.rs` | cascade/stacked/side-by-side + undo, and Lock Dock icons (`Opt::LockDockIcons`, DeskGlaze): `arrange::locked()` gates every drag-reorder/group/ungroup of bar buttons, tray icons (bar + overflow) and Start pinned tiles; clicks still open. Legacy `topbar-lock.txt` migrates in `options.rs`. Secondary/Mac-secondary bars have no button drag-reorder to gate. |
 | `bar_click.rs` | primary bar click dispatch. |
 | `bar_input.rs` | mouse, wheel, button drag, and capture handlers for the main bar window. |
 | `bar_proc.rs` | main bar window procedure (`wndproc`). |
 | `bar_state.rs` | core bar constants, option table, and shared thread-local/atomic state. |
 | `bar_timer.rs` | `WM_TIMER` dispatch for the main bar window. |
 | `buttons/` | the window list, the buttons, their order, layout and hit testing. |
-| `clip.rs` + `clip/` | Win+Shift+S: interactive snip overlay (`actions.rs`, `capture.rs`, `draw.rs`, `input.rs`, `paint_view.rs`, `wnd.rs`), Region/Window/Full, inline annotations (Pen/Box/Arrow/Blur), Pin, Edit, Save, Copy. Win+Shift+R opens it on Video: the selection is recorded by `rec.rs`. `topbar --clip [video]` opens it without a bar. |
+| `clip.rs` + `clip/` | Win+Shift+S: interactive snip overlay (`actions.rs`, `capture.rs`, `draw.rs`, `input.rs`, `paint_view.rs`, `wnd.rs`), Region/Window/Full, inline annotations (Pen/Box/Arrow/Blur), Pin, Edit, Save, Copy. Win+Shift+R opens it on Video: the selection is recorded by `rec.rs`. `topbar --clip [video]` opens it without a bar. Its Board button (or `topbar --board`) opens `clip/board.rs`: full-screen demo whiteboard on the pointer monitor (transparent/white/black/picture background, pen/eraser, mouse pass-through with a separate toolbar window, PNG snapshot, recording through `rec.rs`). |
 | `clip/ui.rs` | Pure layout, hit-testing, and geometry for the snip overlay (host-tested). |
 | `clock.rs` | clock texts, their settings, and the Discord badge. |
 | `days.rs` | Days off, moved working days and day names of the calendar flyout, from the user's `%APPDATA%\topbar-days.txt` (format: `docs/calendar-days.md`) |
@@ -53,7 +54,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `geometry.rs` | where the bar and its parts go: sides, floating mode, DPI scaling and widths. |
 | `grouping.rs` | Which taskbar buttons windows share. One button per app, but a generic host process (Store apps in Application |
 | `launchpad/` | Launchpad (Ctrl+Alt+L, `BarLaunchpad`): a full-screen app grid over Start's own app list and icon cache (`fly::pad_apps`), typing filters with Start's ranking; `grid.rs` is pure. Ctrl+Alt+H (`BarDesktopIcons`) hides/shows Explorer's desktop icons (`desk_icons::toggle_icons`). The countdown pill is a life widget (`widgets/life.rs`, `topbar-countdown.txt`). |
-| `hist/` | Clipboard history, Alt+V (DeskBox; Win+V fallback while Explorer is down, #171): texts, images and copied files (`CF_HDROP`), typing searches text/paths and pictures by offline-OCR words (`Windows.Media.Ocr`, index in `%APPDATA%\topbar-clip-ocr.txt`, sensitive reads masked and unsearchable). Files: `mod.rs`, `clipboard.rs`, `files.rs`, `ocr.rs`, `search.rs`, `keys.rs`, `card.rs`, `draw.rs`, `layout.rs`, `pack.rs`, `panel.rs`, `store.rs`, `trash.rs`, `wnd.rs`, `hist_tests.rs`. |
+| `hist/` | Clipboard history, Alt+V (DeskBox; Win+V fallback while Explorer is down, #171): texts, images and copied files (`CF_HDROP`), typing searches text/paths and pictures by offline-OCR words (`Windows.Media.Ocr`, index in `%APPDATA%\topbar-clip-ocr.txt`, sensitive reads masked, unsearchable, and in no category but All). Category tabs All/Text/Images/Files/Colors (click, Ctrl+Tab, Left/Right; a copy that is only a colour — `#RGB(A)`/`#RRGGBB(AA)`/`rgb()`/`hsl()` — is a colour card with a swatch, derived at display time so old history/pins need no migration). Files: `mod.rs`, `classify.rs`, `clipboard.rs`, `files.rs`, `ocr.rs`, `search.rs`, `keys.rs`, `card.rs`, `draw.rs`, `layout.rs`, `pack.rs`, `panel.rs`, `persist.rs`, `store.rs`, `trash.rs`, `wnd.rs`, `hist_tests.rs`. |
 | `icon_contrast.rs` | readable variants of tray and app icons |
 | `island/` | the Dynamic Island (`mod.rs`, `draw.rs`, `feed.rs`, `gfx.rs`, `layout.rs`, `tick.rs`, `wnd.rs`): a pill (or a notch hanging from the top edge) in the middle of the top of the primary screen. HUD changes carry a priority (`Prio` in `mod.rs`): reminder / verification code > screenshot > notification > volume / brightness; a lower one never covers a higher one still showing |
 | `lang.rs` | the keyboard layout button |

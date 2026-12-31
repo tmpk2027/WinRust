@@ -1,4 +1,5 @@
-//! Clipboard panel keyboard handling: navigation, Ctrl+digit paste, Ctrl+Tab filter,
+//! Clipboard panel keyboard handling: navigation, Ctrl+digit paste, category tabs
+//! (Ctrl+Tab / Ctrl+Shift+Tab / Left / Right),
 //! Ctrl+Enter copy-only, Ctrl+P pin, Ctrl+V paste-a-search-query, and search typing.
 //! The panel is no-activate, so these keys arrive forwarded from the keyboard hook.
 
@@ -27,8 +28,8 @@ pub(super) unsafe fn on_key(hw: HWND, vk: u16, scan: u16, shift: bool) {
                     resize_and_repaint(hw);
                 }
             }
-            VK_TAB => { // Ctrl+Tab: all -> pictures -> texts -> files -> all
-                PANEL.with_borrow_mut(|p| if let Some(st) = p.as_mut() { st.filter = (st.filter + 1) % 4; st.sel = 0; st.scroll = 0; st.hover = None; });
+            VK_TAB => { // Ctrl+Tab walks the category tabs, Ctrl+Shift+Tab walks back
+                PANEL.with_borrow_mut(|p| if let Some(st) = p.as_mut() { st.filter = next_filter(st.filter, shift); st.sel = 0; st.scroll = 0; st.hover = None; });
                 resize_and_repaint(hw);
             }
             _ => {}
@@ -51,6 +52,10 @@ pub(super) unsafe fn on_key(hw: HWND, vk: u16, scan: u16, shift: bool) {
             resize_and_repaint(hw);
         }
         VK_ESCAPE => close_panel(),
+        VK_LEFT | VK_RIGHT if !trash_view => { // the category tabs, from the keyboard
+            PANEL.with_borrow_mut(|p| if let Some(st) = p.as_mut() { st.filter = next_filter(st.filter, vk == VK_LEFT); st.sel = 0; st.scroll = 0; st.hover = None; });
+            resize_and_repaint(hw);
+        }
         VK_UP if len > 0 => {
             let next = PANEL.with_borrow_mut(|p| {
                 let st = p.as_mut()?;

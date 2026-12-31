@@ -39,24 +39,38 @@ pub fn priority_name(pid: u32) -> String {
     PRIORITIES.iter().find(|p| p.1 == c).map_or("—".into(), |p| p.0.into())
 }
 
-/// Return true only when a running process's priority was successfully changed.
-/// Verify the image name and query/set through one handle: a process can exit
-/// and its PID can be reused between collecting the process list and this call.
-pub fn ensure_priority(pid: u32, expected_name: &str, class: u32) -> bool {
+/// The image name behind a handle, lowercased file name only.
+pub(super) fn image_name(h: HANDLE) -> Option<String> {
+    let mut path = vec![0u16; 32768];
+    let mut len = path.len() as u32;
+    if unsafe { winapi::um::winbase::QueryFullProcessImageNameW(h, 0, path.as_mut_ptr(), &mut len) } == 0 {
+        return None;
+    }
+    let path = String::from_utf16_lossy(&path[..len as usize]);
+    Some(path.rsplit(['\\', '/']).next().unwrap_or_default().to_lowercase())
+}
+
+/// Keeps a running process at `class`. Ok(true): changed now; Ok(false):
+/// already there; Err: could not (gone, PID reused by another image, or no
+/// rights — a persistent rule reports that once instead of failing silently).
+/// Name check and set go through one handle: a PID can be reused between
+/// collecting the process list and this call.
+pub fn apply_priority(pid: u32, expected_name: &str, class: u32) -> Result<bool, ()> {
     with_proc(pid, PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_INFORMATION, |h| unsafe {
-        let mut path = vec![0u16; 32768];
-        let mut len = path.len() as u32;
-        if winapi::um::winbase::QueryFullProcessImageNameW(h, 0, path.as_mut_ptr(), &mut len) == 0 {
-            return false;
-        }
-        let path = String::from_utf16_lossy(&path[..len as usize]);
-        let name = path.rsplit(['\\', '/']).next().unwrap_or_default();
-        if name.to_lowercase() != expected_name.to_lowercase() {
-            return false;
+        if image_name(h).as_deref() != Some(expected_name.to_lowercase().as_str()) {
+            return Err(());
         }
         let current = GetPriorityClass(h);
-        current != 0 && current != class && SetPriorityClass(h, class) != 0
-    }).unwrap_or(false)
+        if current == 0 {
+            Err(())
+        } else if current == class {
+            Ok(false)
+        } else if SetPriorityClass(h, class) != 0 {
+            Ok(true)
+        } else {
+            Err(())
+        }
+    }).unwrap_or(Err(()))
 }
 
 /// `half = true` — только первая половина логических ядер, иначе все.
@@ -92,7 +106,7 @@ pub(super) fn first_n_bits(mask: usize, n: u32) -> usize {
 unsafe extern "system" {
     // winapi 0.3 declares the mask as a 32-bit DWORD; the real parameter is a pointer-sized DWORD_PTR
     #[link_name = "SetProcessAffinityMask"]
-    fn SetProcessAffinityMask64(h: HANDLE, mask: usize) -> i32;
+    pub(super) fn SetProcessAffinityMask64(h: HANDLE, mask: usize) -> i32;
 }
 
 
@@ -218,3 +232,4 @@ pub fn end_and_wait(pid: u32, ms: u32) -> Result<(), u32> {
     })
     .unwrap_or_else(|| Err(unsafe { GetLastError() }))
 }
+

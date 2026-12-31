@@ -15,11 +15,16 @@ impl App {
             Hit::RunCancel => self.close_run_dialog(),
             Hit::RunBrowse => self.browse_file(),
             Hit::RunPanel => self.run_input.set_focus(), // клик по панели не должен отбирать ввод у поля
+            Hit::LocateRow(i) => self.locate_click_row(i),
+            Hit::LocateEnd => self.end_selected_owner(),
+            Hit::LocateClose => self.close_locate(),
+            Hit::LocatePanel => {}
             Hit::NavToggle => {
                 let mut ui = self.ui.borrow_mut();
                 ui.nav_open = !ui.nav_open;
             }
             Hit::Nav(i) => self.go_page(NAV[i].0),
+            Hit::Button(Btn::WindowPicker) => self.pick_start(hwnd), // a drag, not a click
             Hit::Button(b) => self.on_button(hwnd, b),
             Hit::ColResize(i) => {
                 {
@@ -123,6 +128,9 @@ impl App {
     }
 
     pub fn on_wheel(&self, delta: i16) {
+        if self.locate_wheel(delta) {
+            return;
+        }
         let mut ui = self.ui.borrow_mut();
         ui.scroll -= delta as f64 / 120.0 * 3.0 * (ROW_H * self.scale).round();
         ui.tip = None;
@@ -197,6 +205,8 @@ impl App {
             Btn::RuleDelete => self.do_act(Act::RuleDelete),
             Btn::BoostOn => self.do_act(Act::BoostOn),
             Btn::BoostOff => self.do_act(Act::BoostOff),
+            Btn::FileOwners => self.pick_owner_file(),
+            Btn::WindowPicker => {} // handled as a drag in on_lbutton_down
             Btn::More => {
                 let items = self.more_menu();
                 let r = self.ui.borrow().lay.as_ref().and_then(|l| l.buttons.iter().find(|x| x.1 == Btn::More).map(|x| x.0));

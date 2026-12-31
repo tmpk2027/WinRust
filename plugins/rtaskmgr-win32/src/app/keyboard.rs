@@ -130,6 +130,11 @@ impl App {
         {
             match p {
                 Page::Startup => self.load_startup(),
+                Page::Connections => {
+                    let mut d = self.data.borrow_mut();
+                    d.conn.want = true;
+                    (d.conn.list, d.conn.ok) = crate::data::conn::fetch();
+                }
                 Page::History => self.data.borrow_mut().load_history(),
                 _ => {}
             }
@@ -198,7 +203,9 @@ impl App {
     pub fn tick(&self) {
         {
             let ui = self.ui.borrow();
-            self.data.borrow_mut().want_gpu_temp = ui.page == Page::Performance && matches!(ui.perf_sel, PerfKind::Gpu(_));
+            let mut d = self.data.borrow_mut();
+            d.want_gpu_temp = ui.page == Page::Performance && matches!(ui.perf_sel, PerfKind::Gpu(_));
+            d.conn.want = ui.page == Page::Connections;
         }
         self.on_gathered(); // a result whose message got lost must not stop the ticks
         if !self.gathering.replace(true) {

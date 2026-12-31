@@ -18,6 +18,8 @@ pub fn build_rows(d: &Data, c: &BuildCtx) -> Vec<Row> {
     let q = c.search.trim().to_lowercase();
     let query = Query::new(d, &q);
     let mut rows: Vec<Row> = match c.page {
+        Page::Processes if d.cfg.tree => super::tree::tree_rows(d, c, &query, !q.is_empty()),
+        Page::Connections => super::conn::conn_rows(d, c, &q),
         Page::Processes => {
             let mut groups: BTreeMap<String, Vec<&Proc>> = BTreeMap::new();
             let by_pid: HashMap<u32, &Proc> = d.procs.iter().map(|p| (p.pid, p)).collect();
@@ -90,14 +92,31 @@ pub fn build_rows(d: &Data, c: &BuildCtx) -> Vec<Row> {
             .procs
             .iter()
             .filter(|p| query.finds(p) || query.finds_args(&p.cmd))
-            .map(|p| Row {
-                key: p.pid.to_string(),
-                icon_path: p.exe.clone(),
-                cells: vec![p.name.clone(), p.pid.to_string(), (if d.suspended.contains(&p.pid) { t!("Приостановлен", "Suspended", ja: "中断中", pt: "Suspenso", zh: "已挂起", es: "Suspendido", de: "Angehalten", fr: "Suspendu", tr: "Askıya alınmış", tw: "已暫停", uk: "Призупинено") } else { t!("Выполняется", "Running", ja: "実行中", pt: "Em execução", zh: "正在运行", es: "En ejecución", de: "Wird ausgeführt", fr: "En cours d’exécution", tr: "Çalışıyor", tw: "執行中", uk: "Виконується") }).into(), fmt_cpu(p.cpu), fmt_mem_ru(p.mem), fmt_mem_ru(p.commit), fmt_disk_ru(p.disk), p.cmd.clone()],
-                sortv: vec![f64::NAN, p.pid as f64, f64::NAN, tenths(p.cpu as f64), shown_mem(p.mem), shown_mem(p.commit), tenths(p.disk / 1_048_576.0), f64::NAN],
-                pids: vec![p.pid],
-                heat: vec![None; 8],
-                ..Default::default()
+            .map(|p| {
+                let (t7, t30) = d.hist_totals.get(&app_key(&p.name, p.exe.as_deref())).copied().unwrap_or_default();
+                let leak = d.leak_flags.get(&p.pid);
+                let status = if d.suspended.contains(&p.pid) {
+                    t!("Приостановлен", "Suspended", ja: "中断中", pt: "Suspenso", zh: "已挂起", es: "Suspendido", de: "Angehalten", fr: "Suspendu", tr: "Askıya alınmış", tw: "已暫停", uk: "Призупинено")
+                } else if leak.is_some() {
+                    t!("Память растёт", "Memory growing", ja: "メモリ増加中", pt: "Memória crescendo", zh: "内存只涨", es: "Memoria creciendo", de: "Speicher wächst", fr: "Mémoire croissante", tr: "Bellek büyüyor", tw: "記憶體只漲", uk: "Пам'ять зростає")
+                } else {
+                    t!("Выполняется", "Running", ja: "実行中", pt: "Em execução", zh: "正在运行", es: "En ejecución", de: "Wird ausgeführt", fr: "En cours d’exécution", tr: "Çalışıyor", tw: "執行中", uk: "Виконується")
+                };
+                let mut tip = format!("{}\n{}", app_hist_detail(7, &t7), app_hist_detail(30, &t30));
+                if let Some(f) = leak {
+                    tip = format!("{}\n{tip}", f.reason());
+                }
+                Row {
+                    key: p.pid.to_string(),
+                    icon_path: p.exe.clone(),
+                    cells: vec![p.name.clone(), p.pid.to_string(), status.into(), fmt_cpu(p.cpu), fmt_mem_ru(p.mem), fmt_mem_ru(p.commit), fmt_disk_ru(p.disk), app_hist_summary(&t7), app_hist_summary(&t30), p.cmd.clone()],
+                    sortv: vec![f64::NAN, p.pid as f64, f64::NAN, tenths(p.cpu as f64), shown_mem(p.mem), shown_mem(p.commit), tenths(p.disk / 1_048_576.0), t7.cpu_ms as f64, t30.cpu_ms as f64, f64::NAN],
+                    pids: vec![p.pid],
+                    heat: vec![None; 10],
+                    sev: u8::from(leak.is_some()),
+                    tip,
+                    ..Default::default()
+                }
             })
             .collect(),
         Page::Services => d
@@ -183,8 +202,8 @@ pub fn build_rows(d: &Data, c: &BuildCtx) -> Vec<Row> {
                 key: i.to_string(),
                 cells: vec![
                     if r.proc == "*" { t!("любой", "any", ja: "任意", pt: "qualquer", zh: "任意", es: "cualquiera", de: "beliebig", fr: "toute", tr: "herhangi biri", tw: "任意", uk: "будь-який").into() } else { r.proc.clone() },
-                    if !r.enabled { t!("Отключено", "Disabled", ja: "無効", pt: "Desativada", zh: "已禁用", es: "Desactivada", de: "Deaktiviert", fr: "Désactivée", tr: "Devre dışı", tw: "已停用", ko: "사용 안 함", uk: "Вимкнено").into() } else if matches!(r.act, crate::store::RuleAct::Priority(_)) { t!("Пока процесс запущен", "While the process is running", ja: "プロセスの実行中", pt: "Enquanto o processo estiver em execução", zh: "进程运行时", es: "Mientras se ejecuta el proceso", de: "Solange der Prozess läuft", fr: "Pendant l’exécution du processus", tr: "İşlem çalışırken", tw: "處理程序執行時", ko: "프로세스 실행 중", uk: "Поки процес запущено").into() } else { tf!("ЦП > {:.0}% дольше {} с", "CPU > {:.0}% for over {} s", ja: "CPU {:.0}% 超が {} 秒を超えて継続", pt: "CPU > {:.0}% por mais de {} s", zh: "CPU 超过 {:.0}% 持续 {} 秒以上", es: "CPU > {:.0}% durante más de {} s", de: "CPU > {:.0} % länger als {} s", fr: "Processeur > { :.0} % pendant plus de {} s", tr: "CPU %{:.0} düzeyini {} sn boyunca aştı", tw: "CPU 超過 {:.0}% 持續 {} 秒以上", uk: "ЦП > {:.0}% довше {} с", r.cpu, r.secs) },
-                    if let crate::store::RuleAct::Priority(class) = r.act { crate::sys::PRIORITIES.iter().find(|p| p.1 == class).map_or("—", |p| p.0).into() } else { (if r.act == crate::store::RuleAct::Lower { t!("Понизить приоритет", "Lower priority", ja: "優先度を下げる", pt: "Reduzir a prioridade", zh: "降低优先级", es: "Bajar prioridad", de: "Priorität senken", fr: "Réduire la priorité", tr: "Önceliği düşür", tw: "降低優先順序", uk: "Знизити пріоритет") } else { t!("Уведомить", "Notify", ja: "通知", pt: "Avisar", zh: "通知", es: "Avisar", de: "Benachrichtigen", fr: "Avertir", tr: "Bildir", tw: "通知", uk: "Сповістити") }).into() },
+                    if !r.enabled { t!("Отключено", "Disabled", ja: "無効", pt: "Desativada", zh: "已禁用", es: "Desactivada", de: "Deaktiviert", fr: "Désactivée", tr: "Devre dışı", tw: "已停用", ko: "사용 안 함", uk: "Вимкнено").into() } else if matches!(r.act, crate::store::RuleAct::Priority(_) | crate::store::RuleAct::Affinity(_)) { t!("Пока процесс запущен", "While the process is running", ja: "プロセスの実行中", pt: "Enquanto o processo estiver em execução", zh: "进程运行时", es: "Mientras se ejecuta el proceso", de: "Solange der Prozess läuft", fr: "Pendant l’exécution du processus", tr: "İşlem çalışırken", tw: "處理程序執行時", ko: "프로세스 실행 중", uk: "Поки процес запущено").into() } else { tf!("ЦП > {:.0}% дольше {} с", "CPU > {:.0}% for over {} s", ja: "CPU {:.0}% 超が {} 秒を超えて継続", pt: "CPU > {:.0}% por mais de {} s", zh: "CPU 超过 {:.0}% 持续 {} 秒以上", es: "CPU > {:.0}% durante más de {} s", de: "CPU > {:.0} % länger als {} s", fr: "Processeur > { :.0} % pendant plus de {} s", tr: "CPU %{:.0} düzeyini {} sn boyunca aştı", tw: "CPU 超過 {:.0}% 持續 {} 秒以上", uk: "ЦП > {:.0}% довше {} с", r.cpu, r.secs) },
+                    if let crate::store::RuleAct::Affinity(bits) = r.act { affinity_text(bits) } else if let crate::store::RuleAct::Priority(class) = r.act { crate::sys::PRIORITIES.iter().find(|p| p.1 == class).map_or("—", |p| p.0).into() } else { (if r.act == crate::store::RuleAct::Lower { t!("Понизить приоритет", "Lower priority", ja: "優先度を下げる", pt: "Reduzir a prioridade", zh: "降低优先级", es: "Bajar prioridad", de: "Priorität senken", fr: "Réduire la priorité", tr: "Önceliği düşür", tw: "降低優先順序", uk: "Знизити пріоритет") } else { t!("Уведомить", "Notify", ja: "通知", pt: "Avisar", zh: "通知", es: "Avisar", de: "Benachrichtigen", fr: "Avertir", tr: "Bildir", tw: "通知", uk: "Сповістити") }).into() },
                     r.hits.to_string(),
                 ],
                 sortv: vec![f64::NAN, f64::NAN, f64::NAN, r.hits as f64],
@@ -195,9 +214,18 @@ pub fn build_rows(d: &Data, c: &BuildCtx) -> Vec<Row> {
             .collect(),
         _ => vec![],
     };
-    if !matches!(c.page, Page::Processes | Page::Users | Page::Boost) {
+    if !matches!(c.page, Page::Processes | Page::Users | Page::Boost | Page::Connections) {
         sort_rows(&mut rows, c.sort, |r| r);
     }
     rows
 }
 
+
+/// "CPU affinity: all cores" / "CPU affinity: CPU 0, 2" for the Rules page.
+fn affinity_text(bits: u64) -> String {
+    if bits == u64::MAX {
+        return t!("Привязка к ядрам: все ядра", "CPU affinity: all cores", ja: "CPU アフィニティ: すべてのコア", pt: "Afinidade de CPU: todos os núcleos", zh: "CPU 亲和性：所有核心", es: "Afinidad de CPU: todos los núcleos", de: "CPU-Affinität: alle Kerne", fr: "Affinité CPU : tous les cœurs", tr: "CPU yakınlığı: tüm çekirdekler", tw: "CPU 親和性：所有核心", uk: "Прив'язка до ядер: усі ядра").into();
+    }
+    let cpus: Vec<String> = (0..64).filter(|i| bits >> i & 1 == 1).map(|i| i.to_string()).collect();
+    tf!("Привязка к ядрам: ЦП {}", "CPU affinity: CPU {}", ja: "CPU アフィニティ: CPU {}", pt: "Afinidade de CPU: CPU {}", zh: "CPU 亲和性：CPU {}", es: "Afinidad de CPU: CPU {}", de: "CPU-Affinität: CPU {}", fr: "Affinité CPU : processeur {}", tr: "CPU yakınlığı: CPU {}", tw: "CPU 親和性：CPU {}", uk: "Прив'язка до ядер: ЦП {}", cpus.join(", "))
+}

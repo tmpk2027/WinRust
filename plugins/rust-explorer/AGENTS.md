@@ -9,6 +9,7 @@ The file manager, Recycle Bin and desktop. `main.rs` wires modules, re-exports s
 | `ask_delete.rs` | the question before files go to the Recycle Bin, switched by Windows' own setting (#1931). |
 | `batch_rename/` | Rename (F2, toolbar, menus): the name box on one item, a window for several (`mod.rs`, `dialog.rs`; pure: `layout.rs` where its parts are, `plan.rs` new names and conflicts, `steps.rs` order and swaps). |
 | `checksum.rs` | "SHA-256 checksum" of one file: progress, result and the comparison with the checksum on the clipboard, in one task dialog on its own thread. |
+| `collage/` | "Make a collage…" (right-click 2-12 pictures): layout (row/column/grid) and spacing/background preset in two command-link boxes, WIC decode (EXIF-upright) + scale + PNG encode on its own thread (`mod.rs` boxes/orchestration, pure `plan.rs` geometry, `wic.rs` codec); PNG lands in the pictures' folder under a free name, skipped pictures are named in the result. Pictures only — no document/PDF/PPT merge. |
 | `clipcue.rs` | the cue on files waiting on the clipboard (#681): cut = dimmed icon, copy = outline. |
 | `desk/` | desktop icon layout, drag-and-drop and Wallpaper Engine host. |
 | `desk_alpha/` | Unified Windows 11-style 32-bit ARGB desktop compositor (`mod.rs`, `font.rs`, `label.rs`, `render.rs`, `input.rs`). |

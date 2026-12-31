@@ -1,6 +1,6 @@
 use crate::{data::*, suspect};
 use std::collections::HashMap;
-use super::{Row, dec, fmt_cpu, fmt_disk_ru, fmt_mem_ru, fmt_net_ru};
+use super::{Row, dec, fmt_cpu, fmt_disk_ru, fmt_mem_ru, fmt_net_split};
 
 /// Описание/имя для отображения: описание файла, если известно, иначе имя без «.exe».
 pub(super) fn friendly(d: &Data, p: &Proc) -> String {
@@ -38,7 +38,7 @@ pub(super) fn child_name(d: &Data, p: &Proc) -> String {
     friendly(d, p)
 }
 
-pub(super) fn tip_for(procs: &[&Proc], group: bool) -> String {
+pub(super) fn tip_for(d: &Data, procs: &[&Proc], group: bool) -> String {
     let mut by_text: Vec<(u8, String, Vec<u32>)> = vec![];
     for p in procs {
         for r in &p.reasons {
@@ -48,8 +48,21 @@ pub(super) fn tip_for(procs: &[&Proc], group: bool) -> String {
             }
         }
     }
+    // leak flags and 7/30-day history ride in the same tooltip
+    let mut extra = String::new();
+    for p in procs {
+        if let Some(f) = d.leak_flags.get(&p.pid) {
+            extra += &format!("\n{}", f.reason());
+        }
+    }
+    if let Some(p) = procs.first() {
+        let (t7, t30) = d.hist_totals.get(&app_key(&p.name, p.exe.as_deref())).copied().unwrap_or_default();
+        if t30.cpu_ms > 0 || t30.disk_r + t30.disk_w > 0 {
+            extra += &format!("\n{}\n{}", app_hist_detail(7, &t7), app_hist_detail(30, &t30));
+        }
+    }
     if by_text.is_empty() {
-        return String::new();
+        return extra.trim_start_matches('\n').to_string();
     }
     by_text.sort_by_key(|e| std::cmp::Reverse(e.0));
     let total = by_text.len();
@@ -58,6 +71,7 @@ pub(super) fn tip_for(procs: &[&Proc], group: bool) -> String {
         let who = if pids.len() > 1 { tf!(" (процессов: {})", " (processes: {})", ja: " (プロセス: {})", pt: " (processos: {})", zh: " （进程数：{}）", es: " (procesos: {})", de: " (Prozesse: {})", fr: " (processus : {})", tr: " (işlemler: {})", tw: " （處理程序數：{}）", uk: " (процесів: {})", pids.len()) } else if group && procs.len() > 1 { format!(" [PID {}]", pids[0]) } else { String::new() };
         s += &format!("\n{} — {t}{who}", suspect::sev_word(sev));
     }
+    s += &extra;
     if total > 6 {
         s += &tf!("\n… и ещё причин: {}", "\n… and {} more reasons", ja: "\n… ほか {} 件の理由", pt: "\n… e mais {} motivos", zh: "\n…以及另外 {} 个原因", es: "\n… y {} motivos más", de: "\n… und {} weitere Gründe", fr: "\n… et {} autres raisons", tr: "\n· ve {} neden daha", tw: "\n…以及另外 {} 個原因", uk: "\n… і ще причин: {}", total - 6);
     }
@@ -69,10 +83,17 @@ pub(super) fn proc_row(d: &Data, key: String, depth: u8, name: String, members: 
     let mem: u64 = members.iter().map(|p| p.mem).sum();
     let disk: f64 = members.iter().map(|p| p.disk).sum();
     let net: f64 = members.iter().map(|p| p.net).sum();
+    let (rx, tx) = members.iter().fold((0.0, 0.0), |(rx, tx), p| {
+        let (r, t) = d.net.get(&p.pid).copied().unwrap_or((0.0, 0.0));
+        (rx + r, tx + t)
+    });
     let gpu: f32 = members.iter().map(|p| p.gpu).fold(0.0, f32::max);
-    let sev = members.iter().flat_map(|p| p.reasons.iter()).map(|r| r.sev).max().unwrap_or(0);
+    let leaking = members.iter().any(|p| d.leak_flags.contains_key(&p.pid));
+    let sev = members.iter().flat_map(|p| p.reasons.iter()).map(|r| r.sev).max().unwrap_or(0).max(u8::from(leaking));
     let status = if members.iter().all(|p| d.suspended.contains(&p.pid)) {
         t!("Приостановлен", "Suspended", ja: "中断中", pt: "Suspenso", zh: "已挂起", es: "Suspendido", de: "Angehalten", fr: "Suspendu", tr: "Askıya alınmış", tw: "已暫停", uk: "Призупинено")
+    } else if leaking {
+        t!("Память растёт", "Memory growing", ja: "メモリ増加中", pt: "Memória crescendo", zh: "内存只涨", es: "Memoria creciendo", de: "Speicher wächst", fr: "Mémoire croissante", tr: "Bellek büyüyor", tw: "記憶體只漲", uk: "Пам'ять зростає")
     } else if members.iter().all(|p| d.efficiency.contains(&p.pid)) {
         t!("Эффективность", "Efficiency", ja: "効率", pt: "Eficiência", zh: "能效", es: "Eficiencia", de: "Effizienz", fr: "Efficacité", tr: "Verimlilik", tw: "效率", uk: "Ефективність")
     } else {
@@ -85,11 +106,11 @@ pub(super) fn proc_row(d: &Data, key: String, depth: u8, name: String, members: 
         expandable,
         expanded,
         icon_path: members.iter().find_map(|p| p.exe.clone()),
-        cells: vec![name, status.into(), fmt_cpu(cpu), fmt_mem_ru(mem), fmt_disk_ru(disk), fmt_net_ru(net, etw), if gpu >= 0.05 { format!("{}%", dec(gpu as f64, 0)) } else { "0%".into() }, suspect::label(sev).to_string()],
+        cells: vec![name, status.into(), fmt_cpu(cpu), fmt_mem_ru(mem), fmt_disk_ru(disk), fmt_net_split(rx, tx, etw), if gpu >= 0.05 { format!("{}%", dec(gpu as f64, 0)) } else { "0%".into() }, suspect::label(sev).to_string()],
         heat: vec![None, None, Some((cpu as f64, 40.0)), Some((mem as f64, 1.5e9)), Some((disk, 5e6)), Some((net, 5e6)), Some((gpu as f64, 40.0)), None],
         sortv: vec![f64::NAN, f64::NAN, tenths(cpu as f64), shown_mem(mem), tenths(disk / 1_048_576.0), tenths(net * 8.0 / 1e6), (gpu as f64).round(), sev as f64],
         sev,
-        tip: tip_for(members, members.len() > 1),
+        tip: tip_for(d, members, members.len() > 1),
         pids: members.iter().map(|p| p.pid).collect(),
         header: false,
         aux: String::new(),

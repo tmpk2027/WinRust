@@ -83,6 +83,10 @@ impl App {
             run_ok: R::new(0, 0, 0, 0),
             run_cancel: R::new(0, 0, 0, 0),
             run_browse: R::new(0, 0, 0, 0),
+            locate_panel: R::new(0, 0, 0, 0),
+            locate_rows: vec![],
+            locate_end: R::new(0, 0, 0, 0),
+            locate_close: R::new(0, 0, 0, 0),
         };
         if ui.has_table() {
             let cols = columns(ui.page);
@@ -143,6 +147,7 @@ impl App {
             lay.run_cancel = R::new(lay.run_browse.l - px(12.0) - bw, bt, lay.run_browse.l - px(12.0), bb);
             lay.run_ok = R::new(lay.run_cancel.l - px(12.0) - bw, bt, lay.run_cancel.l - px(12.0), bb);
         }
+        self.locate_layout(&mut lay, ui, body);
         lay
     }
 
@@ -209,6 +214,7 @@ impl App {
                 self.draw_nav(&g, ui, lay);
                 self.draw_overlay(&g, ui, lay.client);
                 self.draw_run_dialog(&g, ui, lay);
+                self.draw_locate_dialog(&g, ui, lay);
                 winapi::um::wingdi::BitBlt(hdc, 0, 0, w, h, mem, 0, 0, winapi::um::wingdi::SRCCOPY);
                 winapi::um::wingdi::SelectObject(mem, old);
                 winapi::um::wingdi::DeleteObject(bmp as *mut _);
@@ -246,7 +252,7 @@ impl App {
     pub fn place_search(&self) {
         let ui = self.ui.borrow();
         let Some(lay) = &ui.lay else { return };
-        let show = ui.page_has_search() && !ui.run; // окно «Запустить новую задачу» убирает поиск
+        let show = ui.page_has_search() && !ui.run && ui.locate.is_none(); // окно «Запустить новую задачу» убирает поиск
         let s = self.scale;
         let r = lay.search;
         if self.search_rect.get() != r || self.search.visible() != show {

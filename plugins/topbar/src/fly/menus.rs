@@ -174,6 +174,11 @@ pub fn widen_next_menu(add: i32) {
 }
 /// What an item of the bar's menu is called (the same words the bar's settings page shows for it).
 pub(crate) fn bar_menu_label(i: crate::barmenu::Item, op: u8) -> String {
+    // DeskGlaze's name for the old "Lock the taskbar" row (common's label is another lane's file): the same
+    // switch, now also covering tray icons and Start's pinned tiles (arrange::locked)
+    if matches!(i, crate::barmenu::Item::Lock) {
+        return t!("Заблокировать значки дока", "Lock Dock icons", ja: "Dock アイコンをロック", pt: "Bloquear ícones do Dock", zh: "锁定 Dock 图标", es: "Bloquear iconos del Dock", de: "Dock-Symbole sperren", fr: "Verrouiller les icônes du Dock", tr: "Dock simgelerini kilitle", tw: "鎖定 Dock 圖示", ko: "Dock 아이콘 잠금", uk: "Заблокувати значки дока").to_string();
+    }
     winrust_common::barmenu::label(i, op)
 }
 

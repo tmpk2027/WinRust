@@ -136,6 +136,10 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
             let trash_view = super::trash::showing();
             match current_hit(x, y) {
                 Some(Hit::Close) => close_panel(),
+                Some(Hit::Filter(f)) => {
+                    PANEL.with_borrow_mut(|p| if let Some(st) = p.as_mut() { st.filter = f; st.sel = 0; st.scroll = 0; st.hover = None; });
+                    resize_and_repaint(hw);
+                }
                 Some(Hit::TrashToggle) => toggle_trash(hw),
                 Some(Hit::Clear) if trash_view => {
                     super::trash::empty();

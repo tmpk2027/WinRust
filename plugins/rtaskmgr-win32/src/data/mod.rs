@@ -1,30 +1,39 @@
 //! Данные системы: процессы, службы, автозагрузка, история, правила, показатели производительности.
 //! Не знает ничего об интерфейсе.
-use crate::{gpu, hw, perf, net, res::ResCache, startup, store, suspect, sys};
+use crate::{hw, perf, net, res::ResCache, startup, store, suspect, sys};
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::HashMap,
     sync::{Arc, Mutex},
     time::Instant,
 };
 use store::Rule;
 use sysinfo::{CpuRefreshKind, Networks, System};
 
+mod app_hist;
 mod assess;
+pub mod conn;
+mod leak;
 mod cpu;
 mod gather;
 mod hints;
 mod refresh;
+mod series;
 mod slow;
 mod warm;
 
+pub use app_hist::{AppHist, Totals as AppTotals, app_key, detail as app_hist_detail, summary as app_hist_summary};
 pub use gather::{Gathered, gather};
-
+pub use leak::Flag as LeakFlag;
+pub use series::{DiskState, GpuSeries, GpuState, NicState, Series};
+pub(super) use series::{HistAcc, push};
 
 pub const CAP: usize = 60; // точек на графиках (≈ минута)
 /// Постоянная времени сглаживания нагрузки процессов, с: при такте в 1 с это прежнее «среднее за 30 замеров» (2/31).
 /// Считается по времени, а не по замерам, чтобы частота обновления не меняла окно усреднения.
 pub(super) const EMA_SECS: f64 = 15.0;
-pub const CRITICAL: [&str; 8] = ["system", "registry", "smss.exe", "csrss.exe", "wininit.exe", "winlogon.exe", "services.exe", "lsass.exe"];
+/// Ending/suspending these blue-screens or logs the user out; rules skip them
+/// too. (PID 0 and this program are protected in `app::row_actions`.)
+pub const CRITICAL: [&str; 12] = ["system", "registry", "smss.exe", "csrss.exe", "wininit.exe", "winlogon.exe", "services.exe", "lsass.exe", "dwm.exe", "fontdrvhost.exe", "memory compression", "secure system"];
 
 #[derive(Clone)]
 pub struct Proc {
@@ -44,85 +53,6 @@ pub struct Proc {
     pub reasons: Vec<suspect::Reason>,
     pub title: Option<String>, // заголовок видимого окна (если есть)
     pub user: String,          // учётная запись; для процессов с недоступным токеном — «СИСТЕМА»
-}
-
-#[derive(Default)]
-pub struct Series {
-    pub cpu: VecDeque<f32>,
-    pub mem: VecDeque<f32>,
-    pub kernel: VecDeque<f32>, // из загрузки ЦП — доля в режиме ядра
-    pub disk: VecDeque<f32>, // активность, %
-    pub rd: VecDeque<f32>,   // МБ/с
-    pub wr: VecDeque<f32>,
-    pub rx: VecDeque<f32>, // Кбит/с
-    pub tx: VecDeque<f32>,
-    pub gpu: VecDeque<f32>, // общая загрузка (максимум по адаптерам)
-    pub cores: Vec<VecDeque<f32>>,
-    /// То же по каждому логическому процессору, но только время в режиме ядра.
-    pub core_kernel: Vec<VecDeque<f32>>,
-}
-
-pub fn push(q: &mut VecDeque<f32>, v: f32) {
-    if q.len() == CAP {
-        q.pop_front();
-    }
-    q.push_back(v);
-}
-
-/// Ряды одного видеоадаптера.
-#[derive(Default)]
-pub struct GpuSeries {
-    pub total: VecDeque<f32>,
-    pub g3d: VecDeque<f32>,
-    pub gcopy: VecDeque<f32>,
-    pub genc: VecDeque<f32>,
-    pub gdec: VecDeque<f32>,
-    pub ded: VecDeque<f32>, // МБ
-    pub shr: VecDeque<f32>, // МБ
-}
-
-pub struct GpuState {
-    pub adapter: gpu::Adapter,
-    pub reg: hw::GpuReg,
-    pub util: f32,
-    pub ded_used: u64,
-    pub shr_used: u64,
-    pub temp: Option<f32>,
-    pub series: GpuSeries,
-}
-
-/// Один физический диск: сведения и ряды.
-pub struct DiskState {
-    pub number: u32,
-    pub letters: String,
-    pub info: hw::DiskInfo,
-    pub formatted: u64,
-    pub active: f32,
-    pub rd: f64,
-    pub wr: f64,
-    pub ms: f32,
-    pub s_active: VecDeque<f32>,
-    pub s_rd: VecDeque<f32>, // МБ/с
-    pub s_wr: VecDeque<f32>,
-}
-
-/// Один сетевой адаптер.
-pub struct NicState {
-    pub name: String,
-    pub rx: f64, // байт/с
-    pub tx: f64,
-    pub bw: f64, // бит/с
-    pub s_rx: VecDeque<f32>, // Кбит/с
-    pub s_tx: VecDeque<f32>,
-}
-
-#[derive(Default)]
-pub(super) struct HistAcc {
-    n: u32,
-    cpu: f32,
-    mem: f32,
-    disk: f32,
-    net: f32,
 }
 
 pub struct Data {
@@ -146,7 +76,11 @@ pub struct Data {
     pub cfg: store::Settings,
     sig: suspect::SigCache,
     assessed: assess::Assessed,
-    pub net: HashMap<u32, f64>,
+    /// Per-process ETW speed, pid -> (download, upload) byte/s; empty without admin.
+    pub net: HashMap<u32, (f64, f64)>,
+    pub conn: conn::State, // Connections page, refreshed only while open
+    /// Rule failures already reported (rule, pid, start): once, not per tick.
+    pub(super) rule_fail: std::collections::HashSet<(usize, u32, u64)>,
     pub etw: Option<net::Session>,
     /// Готовится в фоновом потоке при запуске (#1790): адаптеры и счётчики PDH.
     warm: Option<std::sync::mpsc::Receiver<warm::WarmInit>>,
@@ -185,6 +119,10 @@ pub struct Data {
     pub intr_pct: f32,
     /// Зависшие окна: (PID, заголовок)
     pub hung: Vec<(u32, String)>,
+    pub app_hist: AppHist, // per-app 30-day usage history (app_hist)
+    leak: leak::Tracker,
+    pub leak_flags: HashMap<u32, LeakFlag>,
+    pub hist_totals: HashMap<String, (AppTotals, AppTotals)>, // (7d, 30d), refreshed per tick
 }
 
 pub fn timestamp() -> String {
@@ -205,6 +143,7 @@ impl Data {
     pub fn new(cfg: store::Settings) -> Data {
         let is_admin = sys::is_admin();
         let mut d = Data::new_inner(cfg, is_admin);
+        d.hist_totals = d.app_hist.totals_map(app_hist::today());
         // адаптеры (DXGI/D3D12) и счётчики PDH — в фоне: на UI-потоке это 0.4–0.8 с до первого кадра здесь
         // (замер на этом ПК: адаптеры 402–489 мс, холодный PDH 299 мс), #1790
         d.warm = Some(warm::start());
@@ -244,6 +183,8 @@ impl Data {
             sig: suspect::SigCache::new(),
             assessed: Default::default(),
             net: HashMap::new(),
+            conn: Default::default(),
+            rule_fail: Default::default(),
             warm: None,
             sample: perf::Sample::default(),
             sysinfo: perf::static_info(),
@@ -271,6 +212,8 @@ impl Data {
             dpc_pct: 0.0,
             intr_pct: 0.0,
             hung: vec![],
+            app_hist: AppHist::load(app_hist::today()), leak: Default::default(),
+            leak_flags: HashMap::new(), hist_totals: HashMap::new(),
         }
     }
 
@@ -331,7 +274,7 @@ mod tests {
         };
         let child = spawn();
         assert!(sys::set_priority(child.0.id(), NORMAL_PRIORITY_CLASS));
-        assert!(!sys::ensure_priority(child.0.id(), "different-image.exe", BELOW_NORMAL_PRIORITY_CLASS));
+        assert!(sys::apply_priority(child.0.id(), "different-image.exe", BELOW_NORMAL_PRIORITY_CLASS).is_err());
         assert_eq!(sys::priority_name(child.0.id()), sys::PRIORITIES[2].0);
         let mut d = Data::new(store::Settings::default());
         store::set_priority_rule(&mut d.rules, &image, BELOW_NORMAL_PRIORITY_CLASS);
@@ -388,7 +331,7 @@ mod tests {
 
     #[test]
     fn series_keeps_only_cap_points() {
-        let mut q = VecDeque::new();
+        let mut q = std::collections::VecDeque::new();
         for i in 0..(CAP + 30) {
             push(&mut q, i as f32);
         }

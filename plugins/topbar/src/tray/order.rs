@@ -132,6 +132,7 @@ fn move_registered(cur: &mut Vec<String>, keys: impl IntoIterator<Item = String>
 }
 /// A tray icon dragged onto another one on the bar.
 pub(crate) fn drag_shown(key: &str, target: &str) {
+    if crate::arrange::locked() { return; } // Lock Dock icons
     let mut cur = SHOWN.with_borrow(|s| s.clone()).unwrap_or_default();
     // "show every icon": what is on the bar need not be in the list yet
     let keys: Vec<String> = TAPPS.with_borrow(|t| bar_idx().into_iter().map(|i| t[i].key.clone()).collect());
@@ -228,6 +229,7 @@ pub(super) fn overflow_key(icons: &mut [TIcon], exe: &str, uid: u32, guid: [u8; 
 }
 
 pub(crate) fn drag_overflow(keys: impl IntoIterator<Item = String>, key: &str, target: &str) {
+    if crate::arrange::locked() { return; } // Lock Dock icons: the overflow flyout's icons stay put too
     // Keep places for absent apps. HWND-qualified keys can order indistinguishable instances now, never across restarts.
     let keys: Vec<_> = keys.into_iter().collect();
     OVER_ORDER.with_borrow_mut(|order| {

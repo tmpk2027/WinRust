@@ -2,6 +2,8 @@
 use crate::ui::*;
 
 mod build;
+mod conn;
+mod tree;
 pub mod order;
 mod rows;
 mod search;
@@ -22,10 +24,11 @@ pub enum Page {
     Rules,
     Settings,
     Boost,
+    Connections,
 }
 
 /// Пункты боковой панели: страница, символ значка, подпись.
-pub static NAV: std::sync::LazyLock<[(Page, char, &'static str); 11]> = std::sync::LazyLock::new(|| [
+pub static NAV: std::sync::LazyLock<[(Page, char, &'static str); 12]> = std::sync::LazyLock::new(|| [
     (Page::Processes, '\u{E9D9}', t!("Процессы", "Processes", ja: "プロセス", pt: "Processos", zh: "进程", es: "Procesos", de: "Prozesse", fr: "Processus", tr: "İşlemler", tw: "處理程序", uk: "Процеси")),
     (Page::Performance, '\u{E9D2}', t!("Производительность", "Performance", ja: "パフォーマンス", pt: "Desempenho", zh: "性能", es: "Rendimiento", de: "Leistung", fr: "Performances", tr: "Performans", tw: "效能", uk: "Продуктивність")),
     (Page::History, '\u{E81C}', t!("Журнал приложений", "App history", ja: "アプリの履歴", pt: "Histórico de apps", zh: "应用历史记录", es: "Historial de aplicaciones", de: "App-Verlauf", fr: "Historique des applications", tr: "Uygulama geçmişi", tw: "應用程式歷程記錄", uk: "Журнал програм")),
@@ -38,6 +41,7 @@ pub static NAV: std::sync::LazyLock<[(Page, char, &'static str); 11]> = std::syn
     (Page::Settings, '\u{E713}', t!("Параметры", "Settings", ja: "設定", pt: "Configurações", zh: "设置", es: "Configuración", de: "Einstellungen", fr: "Paramètres", tr: "Ayarlar", tw: "設定", uk: "Параметри")),
     // последней: настройки хранят номер открытой страницы, вставка в середину сдвинула бы его
     (Page::Boost, '\u{E945}', t!("Ускорение", "Speed", ja: "速度", pt: "Velocidade", zh: "速度", es: "Velocidad", de: "Beschleunigung", fr: "Vitesse", tr: "Hız", tw: "速度", uk: "Прискорення")),
+    (Page::Connections, '\u{E968}', t!("Подключения", "Connections", ja: "接続", pt: "Conexões", zh: "连接", es: "Conexiones", de: "Verbindungen", fr: "Connexions", tr: "Bağlantılar", tw: "連線", uk: "Підключення")),
 ]);
 
 pub fn page_title(p: Page) -> &'static str {
@@ -84,7 +88,7 @@ pub fn columns(p: Page) -> Vec<Col> {
             mcol(t!("ЦП", "CPU", ja: "CPU", pt: "CPU", zh: "CPU", es: "CPU", fr: "Processeur", tw: "CPU", uk: "ЦП"), Cpu),
             mcol(t!("Память", "Memory", ja: "メモリ", pt: "Memória", zh: "内存", es: "Memoria", de: "Arbeitsspeicher", fr: "Mémoire", tr: "Bellek", tw: "記憶體", uk: "Пам'ять"), Mem),
             mcol(t!("Диск", "Disk", ja: "ディスク", pt: "Disco", zh: "磁盘", es: "Disco", de: "Datenträger", fr: "Disque", tw: "磁碟", uk: "Диск"), Disk),
-            Col { w: 120.0, ..mcol(t!("Сеть", "Network", ja: "ネットワーク", pt: "Rede", zh: "网络", es: "Red", de: "Netzwerk", fr: "Réseau", tr: "Ağ", tw: "網路", ko: "네트워크", uk: "Мережа"), Net) }, // the header holds a speed, not a percent
+            Col { w: 168.0, ..mcol(t!("Сеть", "Network", ja: "ネットワーク", pt: "Rede", zh: "网络", es: "Red", de: "Netzwerk", fr: "Réseau", tr: "Ağ", tw: "網路", ko: "네트워크", uk: "Мережа"), Net) }, // the header holds a speed, not a percent
             mcol("GPU", Gpu),
             col(t!("Подозрительное", "Suspicious", ja: "不審", pt: "Suspeito", zh: "可疑", es: "Sospechoso", de: "Verdächtig", fr: "Suspect", tr: "Şüpheli", tw: "可疑", uk: "Підозріле"), 140.0, Left),
         ],
@@ -94,15 +98,25 @@ pub fn columns(p: Page) -> Vec<Col> {
             mcol(t!("ЦП", "CPU", ja: "CPU", pt: "CPU", zh: "CPU", es: "CPU", fr: "Processeur", tw: "CPU", uk: "ЦП"), Cpu),
             mcol(t!("Память", "Memory", ja: "メモリ", pt: "Memória", zh: "内存", es: "Memoria", de: "Arbeitsspeicher", fr: "Mémoire", tr: "Bellek", tw: "記憶體", uk: "Пам'ять"), Mem),
             mcol(t!("Диск", "Disk", ja: "ディスク", pt: "Disco", zh: "磁盘", es: "Disco", de: "Datenträger", fr: "Disque", tw: "磁碟", uk: "Диск"), Disk),
-            Col { w: 120.0, ..mcol(t!("Сеть", "Network", ja: "ネットワーク", pt: "Rede", zh: "网络", es: "Red", de: "Netzwerk", fr: "Réseau", tr: "Ağ", tw: "網路", ko: "네트워크", uk: "Мережа"), Net) }, // the header holds a speed, not a percent
+            Col { w: 168.0, ..mcol(t!("Сеть", "Network", ja: "ネットワーク", pt: "Rede", zh: "网络", es: "Red", de: "Netzwerk", fr: "Réseau", tr: "Ağ", tw: "網路", ko: "네트워크", uk: "Мережа"), Net) }, // the header holds a speed, not a percent
             mcol("GPU", Gpu),
         ],
-        Page::Details => vec![col(t!("Имя", "Name", ja: "名前", pt: "Nome", zh: "名称", es: "Nombre", fr: "Nom", tr: "Ad", tw: "名稱", ko: "이름", uk: "Ім'я"), 220.0, Left), col("PID", 70.0, Right), col(t!("Состояние", "Status", ja: "状態", pt: "Status", zh: "状态", es: "Estado", fr: "État", tr: "Durum", tw: "狀態", uk: "Стан"), 100.0, Left), col(t!("ЦП", "CPU", ja: "CPU", pt: "CPU", zh: "CPU", es: "CPU", fr: "Processeur", tw: "CPU", uk: "ЦП"), 70.0, Right), col(t!("Память", "Memory", ja: "メモリ", pt: "Memória", zh: "内存", es: "Memoria", de: "Arbeitsspeicher", fr: "Mémoire", tr: "Bellek", tw: "記憶體", uk: "Пам'ять"), 110.0, Right), col(t!("Выделено", "Commit size", ja: "コミット サイズ", pt: "Tamanho da confirmação", zh: "提交大小", es: "Tamaño de confirmación", fr: "Taille de validation", tw: "認可大小", uk: "Виділено"), 110.0, Right), col(t!("Диск", "Disk", ja: "ディスク", pt: "Disco", zh: "磁盘", es: "Disco", de: "Datenträger", fr: "Disque", tw: "磁碟", uk: "Диск"), 100.0, Right), col(t!("Командная строка", "Command line", ja: "コマンド ライン", pt: "Linha de comando", zh: "命令行", es: "Línea de comandos", de: "Befehlszeile", fr: "Ligne de commande", tr: "Komut satırı", tw: "命令列", uk: "Командний рядок"), 0.0, Left)],
+        Page::Details => vec![col(t!("Имя", "Name", ja: "名前", pt: "Nome", zh: "名称", es: "Nombre", fr: "Nom", tr: "Ad", tw: "名稱", ko: "이름", uk: "Ім'я"), 220.0, Left), col("PID", 70.0, Right), col(t!("Состояние", "Status", ja: "状態", pt: "Status", zh: "状态", es: "Estado", fr: "État", tr: "Durum", tw: "狀態", uk: "Стан"), 100.0, Left), col(t!("ЦП", "CPU", ja: "CPU", pt: "CPU", zh: "CPU", es: "CPU", fr: "Processeur", tw: "CPU", uk: "ЦП"), 70.0, Right), col(t!("Память", "Memory", ja: "メモリ", pt: "Memória", zh: "内存", es: "Memoria", de: "Arbeitsspeicher", fr: "Mémoire", tr: "Bellek", tw: "記憶體", uk: "Пам'ять"), 110.0, Right), col(t!("Выделено", "Commit size", ja: "コミット サイズ", pt: "Tamanho da confirmação", zh: "提交大小", es: "Tamaño de confirmación", fr: "Taille de validation", tw: "認可大小", uk: "Виділено"), 110.0, Right), col(t!("Диск", "Disk", ja: "ディスク", pt: "Disco", zh: "磁盘", es: "Disco", de: "Datenträger", fr: "Disque", tw: "磁碟", uk: "Диск"), 100.0, Right), col(t!("За 7 дней", "Last 7 days", ja: "過去 7 日", pt: "Últimos 7 dias", zh: "近 7 天", es: "Últimos 7 días", de: "Letzte 7 Tage", fr: "7 derniers jours", tr: "Son 7 gün", tw: "近 7 天", uk: "За 7 днів"), 190.0, Right), col(t!("За 30 дней", "Last 30 days", ja: "過去 30 日", pt: "Últimos 30 dias", zh: "近 30 天", es: "Últimos 30 días", de: "Letzte 30 Tage", fr: "30 derniers jours", tr: "Son 30 gün", tw: "近 30 天", uk: "За 30 днів"), 190.0, Right), col(t!("Командная строка", "Command line", ja: "コマンド ライン", pt: "Linha de comando", zh: "命令行", es: "Línea de comandos", de: "Befehlszeile", fr: "Ligne de commande", tr: "Komut satırı", tw: "命令列", uk: "Командний рядок"), 0.0, Left)],
         Page::Services => vec![col(t!("Имя", "Name", ja: "名前", pt: "Nome", zh: "名称", es: "Nombre", fr: "Nom", tr: "Ad", tw: "名稱", ko: "이름", uk: "Ім'я"), 200.0, Left), col("PID", 70.0, Right), col(t!("Описание", "Description", ja: "説明", pt: "Descrição", zh: "描述", es: "Descripción", de: "Beschreibung", tr: "Açıklama", tw: "描述", uk: "Опис"), 360.0, Left), col(t!("Состояние", "Status", ja: "状態", pt: "Status", zh: "状态", es: "Estado", fr: "État", tr: "Durum", tw: "狀態", uk: "Стан"), 110.0, Left)],
         Page::Startup => vec![col(t!("Имя", "Name", ja: "名前", pt: "Nome", zh: "名称", es: "Nombre", fr: "Nom", tr: "Ad", tw: "名稱", ko: "이름", uk: "Ім'я"), 240.0, Left), col(t!("Издатель", "Publisher", ja: "発行元", pt: "Editor", zh: "发布者", es: "Editor", de: "Herausgeber", fr: "Éditeur", tr: "Yayıncı", tw: "發行者", uk: "Видавець"), 180.0, Left), col(t!("Состояние", "Status", ja: "状態", pt: "Status", zh: "状态", es: "Estado", fr: "État", tr: "Durum", tw: "狀態", uk: "Стан"), 100.0, Left), col(t!("Замедляет загрузку", "Slows boot by", ja: "起動を遅らせる時間", pt: "Atrasa a inicialização em", zh: "拖慢启动", es: "Retrasa el arranque", de: "Verlangsamt den Start um", fr: "Ralentit le démarrage de", tr: "Açılış gecikmesi", tw: "拖慢開機", uk: "Сповільнює завантаження на"), 150.0, Right), col(t!("Команда", "Command", ja: "コマンド", pt: "Comando", zh: "命令", es: "Comando", de: "Befehl", fr: "Commande", tr: "Komut", tw: "命令", uk: "Команда"), 0.0, Left)],
         Page::History => vec![col(t!("Время", "Time", ja: "時刻", pt: "Hora", zh: "时间", es: "Hora", de: "Zeit", fr: "Durée", tr: "Süre", tw: "時間", uk: "Час"), 150.0, Left), col(t!("ЦП %", "CPU %", ja: "CPU %", pt: "CPU %", zh: "CPU %", es: "CPU %", fr: "Processeur %", tw: "CPU %", uk: "ЦП %"), 80.0, Right), col(t!("Память %", "Memory %", ja: "メモリ %", pt: "Memória %", zh: "内存 %", es: "Memoria %", de: "Arbeitsspeicher %", fr: "Mémoire %", tr: "Bellek %", tw: "記憶體 %", uk: "Пам'ять %"), 90.0, Right), col(t!("Ввод-вывод КБ/с", "I/O KB/s", ja: "I/O KB/秒", pt: "E/S KB/s", zh: "I/O KB/s", es: "E/S KB/s", de: "E/A KB/s", fr: "E/S Ko/s", tr: "G/Ç KB/sn", tw: "I/O KB/s", uk: "Ввід-вивід КБ/с"), 130.0, Right), col(t!("Сеть КБ/с", "Network KB/s", ja: "ネットワーク KB/秒", pt: "Rede KB/s", zh: "网络 KB/s", es: "Red KB/s", de: "Netzwerk KB/s", fr: "Réseau Ko/s", tr: "Ağ KB/sn", tw: "網路 KB/s", uk: "Мережа КБ/с"), 110.0, Right), col(t!("Основной потребитель", "Top consumer", ja: "最大の使用元", pt: "Maior consumidor", zh: "占用最多", es: "Mayor consumidor", de: "Größter Verbraucher", fr: "Plus gros consommateur", tr: "En çok kullanan", tw: "耗用最多", uk: "Основний споживач"), 0.0, Left)],
         Page::Boost => vec![col(t!("Что", "What", ja: "対象", pt: "O quê", zh: "项目", es: "Qué", de: "Was", fr: "Élément", tr: "Ne?", tw: "項目", uk: "Що"), 320.0, Left), col(t!("Состояние", "Status", ja: "状態", pt: "Status", zh: "状态", es: "Estado", fr: "État", tr: "Durum", tw: "狀態", uk: "Стан"), 220.0, Left), col(t!("Что делает", "What it does", ja: "動作", pt: "O que faz", zh: "作用", es: "Qué hace", de: "Was es tut", fr: "Description", tr: "Ne yapıyor?", tw: "用途", uk: "Що робить"), 0.0, Left)],
         Page::Rules => vec![col(t!("Процесс", "Process", ja: "プロセス", pt: "Processo", zh: "进程", es: "Proceso", de: "Prozess", fr: "Processus", tr: "İşlem", tw: "處理程序", uk: "Процес"), 220.0, Left), col(t!("Условие", "Condition", ja: "条件", pt: "Condição", zh: "条件", es: "Condición", de: "Bedingung", tr: "Koşul", tw: "條件", uk: "Умова"), 280.0, Left), col(t!("Действие", "Action", ja: "操作", pt: "Ação", zh: "操作", es: "Acción", de: "Aktion", tr: "Eylem", tw: "動作", uk: "Дія"), 200.0, Left), col(t!("Сработало, раз", "Times triggered", ja: "発動回数", pt: "Vezes acionada", zh: "触发次数", es: "Veces activada", de: "Ausgelöst (Anzahl)", fr: "Nombre de déclenchements", tr: "Tetiklenme sayısı", tw: "觸發次數", uk: "Спрацювало, разів"), 130.0, Right)],
+        Page::Connections => vec![
+            col(t!("Процесс", "Process", ja: "プロセス", pt: "Processo", zh: "进程", es: "Proceso", de: "Prozess", fr: "Processus", tr: "İşlem", tw: "處理程序", uk: "Процес"), 190.0, Left),
+            col("PID", 70.0, Right),
+            col(t!("Протокол", "Protocol", ja: "プロトコル", pt: "Protocolo", zh: "协议", es: "Protocolo", de: "Protokoll", fr: "Protocole", tr: "Protokol", tw: "通訊協定", uk: "Протокол"), 80.0, Left),
+            col(t!("Локальный адрес", "Local address", ja: "ローカル アドレス", pt: "Endereço local", zh: "本地地址", es: "Dirección local", de: "Lokale Adresse", fr: "Adresse locale", tr: "Yerel adres", tw: "本機位址", uk: "Локальна адреса"), 210.0, Left),
+            col(t!("Удалённый адрес", "Remote address", ja: "リモート アドレス", pt: "Endereço remoto", zh: "远程地址", es: "Dirección remota", de: "Remoteadresse", fr: "Adresse distante", tr: "Uzak adres", tw: "遠端位址", uk: "Віддалена адреса"), 230.0, Left),
+            col(t!("Состояние", "State", ja: "状態", pt: "Estado", zh: "状态", es: "Estado", fr: "État", tr: "Durum", tw: "狀態", uk: "Стан"), 130.0, Left),
+            col(t!("Приложение ↓", "App download", ja: "アプリ ↓", pt: "App ↓", zh: "应用下载 ↓", es: "App ↓", de: "App ↓", fr: "App ↓", tr: "Uygulama ↓", tw: "應用程式下載 ↓", uk: "Програма ↓"), 120.0, Right),
+            col(t!("Приложение ↑", "App upload", ja: "アプリ ↑", pt: "App ↑", zh: "应用上传 ↑", es: "App ↑", de: "App ↑", fr: "App ↑", tr: "Uygulama ↑", tw: "應用程式上傳 ↑", uk: "Програма ↑"), 120.0, Right),
+        ],
         _ => vec![],
     }
 }
@@ -113,6 +127,7 @@ pub fn default_sort(p: Page) -> (usize, bool) {
         Page::Processes | Page::Users => (2, true), // ЦП
         Page::Details => (3, true),
         Page::History => (0, true),
+        Page::Connections => (6, true), // busiest download first
         _ => (0, false),
     }
 }
@@ -159,6 +174,15 @@ pub fn fmt_net_ru(bps: f64, known: bool) -> String {
     }
     let mbit = bps * 8.0 / 1e6;
     if mbit < 0.05 { t!("0 Мбит/с", "0 Mbps", ja: "0 Mbps", pt: "0 Mbps", zh: "0 Mbps", es: "0 Mbps", de: "0 Mbit/s", fr: "0 Mbit/s", tw: "0 Mbps", uk: "0 Мбіт/с").into() } else { tf!("{} Мбит/с", "{} Mbps", ja: "{} Mbps", pt: "{} Mbps", zh: "{} Mbps", es: "{} Mbps", de: "{} Mbit/s", fr: "{} Mbit/s", tw: "{} Mbps", uk: "{} Мбіт/с", dec(mbit, 1)) }
+}
+
+/// Per-app download/upload as one cell: "↓ 1.2 ↑ 0.3 Mbps". Without the ETW
+/// session (no administrator rights) there is no per-app split at all: "—".
+pub fn fmt_net_split(rx: f64, tx: f64, known: bool) -> String {
+    if !known {
+        return "—".into();
+    }
+    format!("↓ {} ↑ {}", fmt_net_ru(rx, true), fmt_net_ru(tx, true))
 }
 
 
@@ -368,6 +392,24 @@ mod tests {
         assert!(rows.iter().all(|r| r.cells.len() == cols.len() && r.sortv.len() == cols.len() && r.heat.len() == cols.len()));
         let row = rows.iter().find(|r| r.pids == [std::process::id()]).expect("своя строка");
         assert_eq!(row.cells[at], fmt_mem_ru(me.commit));
+    }
+
+    #[test]
+    fn details_and_processes_show_7_30_day_history_and_leak_flag() {
+        let mut d = idle(1, 1, false);
+        let pid = d.procs[0].pid;
+        let key = crate::data::app_key(&d.procs[0].name, d.procs[0].exe.as_deref());
+        let t = crate::data::AppTotals { cpu_ms: 3_600_000, disk_r: 1 << 20, disk_w: 2 << 20, net_rx: 0, net_tx: 0, net_known: false };
+        d.hist_totals.insert(key, (t, t));
+        d.leak_flags.insert(pid, crate::data::LeakFlag { from: 100 << 20, to: 220 << 20, span_secs: 600 });
+        let rows = build_rows(&d, &BuildCtx { page: Page::Details, search: "", expanded: &HashSet::new(), sort: default_sort(Page::Details) });
+        let row = &rows[0];
+        assert_eq!(row.cells.len(), columns(Page::Details).len());
+        assert!(row.cells[7].contains('—') && row.cells[8].contains('—'), "net unknown, not zero: {:?}", row.cells);
+        assert!(row.tip.contains("120") && row.sev == 1, "leak reason with numbers: {}", row.tip);
+        let rows = build_rows(&d, &BuildCtx { page: Page::Processes, search: "", expanded: &HashSet::new(), sort: default_sort(Page::Processes) });
+        let row = rows.iter().find(|r| r.pids.contains(&pid)).expect("process row");
+        assert!(row.tip.contains("120"), "leak reason on Processes too: {}", row.tip);
     }
 
     #[test]

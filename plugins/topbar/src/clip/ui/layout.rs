@@ -66,9 +66,10 @@ pub(crate) fn top_bar_layout(primary: Rect, scale: f32) -> TopBarLayout {
         (TopAction::Mode(Mode::Region), px(86, scale), false),
         (TopAction::Mode(Mode::Window), px(90, scale), false),
         (TopAction::Mode(Mode::Full), px(68, scale), true),
+        (TopAction::Board, px(72, scale), false),
         (TopAction::Close, px(32, scale), false),
     ];
-    let total_w = pad * 2 + specs.iter().map(|s| s.1).sum::<i32>() + gap * 3 + sep * 2;
+    let total_w = pad * 2 + specs.iter().map(|s| s.1).sum::<i32>() + gap * 4 + sep * 2;
     let total_h = pad * 2 + btn_h;
     let left = primary.left + (primary.w() - total_w) / 2;
     let top = primary.top + px(14, scale);
@@ -76,7 +77,7 @@ pub(crate) fn top_bar_layout(primary: Rect, scale: f32) -> TopBarLayout {
 
     let mut x = left + pad;
     let y = top + pad;
-    let mut items = [(TopAction::Close, Rect::default()); 6];
+    let mut items = [(TopAction::Close, Rect::default()); 7];
     let mut seps = [0; 2];
     let mut sep_i = 0;
     for (item, (act, w, has_sep)) in items.iter_mut().zip(specs) {

@@ -5,7 +5,7 @@
 //! preview is masked never matches: search must not become a way to probe a secret.
 
 use super::*;
-use super::classify::mask_preview;
+use super::classify::{color_hex, mask_preview};
 use super::layout::rc;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, GetKeyboardLayout, ToUnicodeEx, VK_BACK, VK_CAPITAL, VK_SHIFT};
 use windows_sys::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
@@ -34,7 +34,14 @@ fn matches_with(e: &Entry, query: &str, ocr: Option<&str>) -> bool {
             if mask_preview(s).is_some() {
                 return false; // masked cards are not searchable, not even by guessing
             }
-            vec![s.to_lowercase()]
+            let mut v = vec![s.to_lowercase()];
+            if let Some(hex) = color_hex(s) {
+                // A colour card also answers to its normalized hex and to the
+                // word for its category, whatever spelling was copied.
+                v.push(hex.to_lowercase());
+                v.push("color colour 颜色 顏色".into());
+            }
+            v
         }
         Content::Files(paths) => {
             let mut v: Vec<String> = paths.iter().map(|p| p.to_lowercase()).collect();
@@ -88,7 +95,7 @@ unsafe fn translate(vk: u16, scan: u16, shift: bool, target: HWND) -> Vec<char> 
 
 /// The search row under the panel title: the query, or the hint that typing searches.
 pub(super) unsafe fn draw_row(dc: HDC, query: &str, f_body: HFONT, f_glyph: HFONT, text_c: u32, dim_c: u32, fill_c: u32, edge_c: u32) {
-    let row = rc(PAD_X, HEAD_H - 34, PANEL_W - PAD_X, HEAD_H - 6);
+    let row = rc(PAD_X, HEAD_H - 68, PANEL_W - PAD_X, HEAD_H - 40); // above the category tabs
     crate::fill(dc, row, edge_c, crate::sc(8));
     crate::fill(dc, RECT { left: row.left + 1, top: row.top + 1, right: row.right - 1, bottom: row.bottom - 1 }, fill_c, crate::sc(7));
     SelectObject(dc, f_glyph);
@@ -131,6 +138,15 @@ mod tests {
         assert!(matches_with(&img, "发票", Some("增值税发票\n合计 100")));
         assert!(matches_with(&img, "图片", None));
         assert!(!matches_with(&img, "发票", None), "no OCR text yet: no match, not a guess");
+    }
+
+    #[test]
+    fn a_colour_answers_to_its_hex_and_category() {
+        let c = entry(Content::Text("hsl(0, 100%, 50%)".into()));
+        assert!(matches_with(&c, "#ff0000", None));
+        assert!(matches_with(&c, "颜色", None));
+        assert!(matches_with(&c, "hsl", None), "the copied spelling still matches");
+        assert!(!matches_with(&c, "#00ff00", None));
     }
 
     #[test]

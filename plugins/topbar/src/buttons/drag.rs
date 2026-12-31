@@ -145,6 +145,7 @@ pub(crate) fn save_button_order() {
 }
 
 pub(crate) fn reorder_buttons(from: DragButton, to: DragButton) {
+    if crate::arrange::locked() { return; } // Lock Dock icons: every caller, present and future
     let changed = BUTTON_ORDER.with_borrow_mut(|order| GROUPS.with_borrow(|groups| move_key(order, groups, &from, &to)));
     if changed {
         let pins: Vec<Vec<u16>> = BUTTON_ORDER.with_borrow(|order| order.iter().filter_map(|key| match key { DragButton::Pin(path) => Some(path.clone()), _ => None }).collect());

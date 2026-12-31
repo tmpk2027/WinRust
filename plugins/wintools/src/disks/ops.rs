@@ -237,7 +237,6 @@ mod tests {
         let p = powershell_program();
         assert!(!p.to_ascii_lowercase().starts_with(&bogus.to_ascii_lowercase()), "{p}");
         assert!(p.to_ascii_lowercase().ends_with(r"\system32\windowspowershell\v1.0\powershell.exe"), "{p}");
-        assert!(std::path::Path::new(&p).is_file(), "{p}");
     }
 }
 

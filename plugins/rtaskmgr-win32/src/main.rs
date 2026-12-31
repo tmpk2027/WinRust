@@ -8,6 +8,7 @@ mod draw;
 mod events;
 mod gpu;
 mod hw;
+mod locate;
 mod model;
 mod net;
 mod perf;
@@ -241,6 +242,8 @@ fn main() {
         col_drag: None,
         head_drag: None,
         run: false,
+        locate: None,
+        pick: None,
     };
     let app = Rc::new(App {
         win,
@@ -264,6 +267,8 @@ fn main() {
         startup_asked: Cell::new(0),
         startup_got: Cell::new(0),
         startup_read: std::sync::mpsc::channel(),
+        locate_asked: Cell::new(0),
+        locate_read: std::sync::mpsc::channel(),
     });
     app.apply_theme();
     app.update_tray_meter();

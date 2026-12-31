@@ -2,7 +2,7 @@
 //! (colour swatch / link site / file name) of a text card.
 
 use super::*;
-use super::classify::{Kind, link_host, path_name};
+use super::classify::{Kind, color_hex, link_host, path_name};
 use super::layout::*;
 use super::pack::stretch;
 use super::store::dib_dims;
@@ -53,7 +53,9 @@ pub(super) unsafe fn draw_kind(dc: HDC, kind: Kind, s: &str, r: RECT, f_small: H
             let swatch = RECT { left: r.left, top: foot.top + crate::sc(2), right: r.left + crate::sc(24), bottom: foot.bottom - crate::sc(2) };
             crate::fill(dc, swatch, edge, crate::sc(4));
             crate::fill(dc, RECT { left: swatch.left + 1, top: swatch.top + 1, right: swatch.right - 1, bottom: swatch.bottom - 1 }, c, crate::sc(3));
-            crate::text(dc, &format!("#{:02X}{:02X}{:02X}", c & 255, c >> 8 & 255, c >> 16 & 255), label, dim, DT_LEFT);
+            // The normalized hex beside the swatch; the card body keeps the
+            // copied spelling, and clicking copies that original verbatim.
+            crate::text(dc, &color_hex(s).unwrap_or_default(), label, dim, DT_LEFT);
         }
         Kind::Link | Kind::Path => {
             SelectObject(dc, f_glyph);
@@ -66,3 +68,29 @@ pub(super) unsafe fn draw_kind(dc: HDC, kind: Kind, s: &str, r: RECT, f_small: H
     }
 }
 
+/// The category tabs under the search row: all / texts / pictures / files /
+/// colours, the picked one filled. Clickable, and Ctrl+Tab / Left / Right
+/// walk them from the keyboard.
+pub(super) unsafe fn draw_filter_tabs(dc: HDC, f_small: HFONT, text_c: u32, dim_c: u32, accent: u32, hover_c: u32) {
+    let (filter, hover) = PANEL.with_borrow(|st| st.as_ref().map_or((0, None), |s| (s.filter, s.hover)));
+    let labels = [
+        winrust_common::t!("Все", "All", ja: "すべて", pt: "Tudo", zh: "全部", es: "Todo", de: "Alle", fr: "Tout", tr: "Tümü", tw: "全部", uk: "Усі"),
+        winrust_common::t!("Текст", "Text", ja: "テキスト", pt: "Texto", zh: "文字", es: "Texto", de: "Text", fr: "Texte", tr: "Metin", tw: "文字", uk: "Текст"),
+        winrust_common::t!("Картинки", "Images", ja: "画像", pt: "Imagens", zh: "图片", es: "Imágenes", de: "Bilder", fr: "Images", tr: "Görseller", tw: "圖片", uk: "Зображення"),
+        winrust_common::t!("Файлы", "Files", ja: "ファイル", pt: "Arquivos", zh: "文件", es: "Archivos", de: "Dateien", fr: "Fichiers", tr: "Dosyalar", tw: "檔案", uk: "Файли"),
+        winrust_common::t!("Цвета", "Colors", ja: "色", pt: "Cores", zh: "颜色", es: "Colores", de: "Farben", fr: "Couleurs", tr: "Renkler", tw: "顏色", uk: "Кольори"),
+    ];
+    SelectObject(dc, f_small);
+    for (i, label) in labels.iter().enumerate() {
+        let r = filter_tab_rect(i as u8);
+        if filter == i as u8 {
+            crate::fill(dc, r, accent, crate::sc(7));
+            crate::text(dc, label, r, winrust_common::style::on_accent(), DT_CENTER);
+        } else {
+            if hover == Some(Hit::Filter(i as u8)) {
+                crate::fill(dc, r, hover_c, crate::sc(7));
+            }
+            crate::text(dc, label, r, if hover == Some(Hit::Filter(i as u8)) { text_c } else { dim_c }, DT_CENTER);
+        }
+    }
+}

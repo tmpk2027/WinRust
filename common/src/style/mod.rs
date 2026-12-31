@@ -16,6 +16,7 @@ mod island;
 mod menus;
 mod own;
 mod palette;
+mod presets;
 mod storage;
 mod themes;
 mod tokens;
@@ -30,7 +31,7 @@ pub use bar::{
     reset_side, set_align_left, set_alttab_per_monitor, set_autohide_mode, set_bar_opacity, set_bar_size,
     set_floating, set_icon_size, set_side, set_start_left, set_tray_all, side, start_left,
     tiling_top, tray_all, try_set_align_left, try_set_autohide_mode, try_set_bar_opacity, try_set_bar_size,
-    try_set_icon_size, try_set_side, try_set_start_left,
+    try_set_floating, try_set_icon_size, try_set_side, try_set_start_left,
 };
 pub use island::{BarAlign, ISLAND_ALIGNS, ISLAND_SIZES, align_start, island_align, island_scaled, island_size, set_island_align, set_island_size, try_set_island_align, try_set_island_size};
 pub use corners::{CORNERS, Corners, corners, try_set_corners};
@@ -46,6 +47,7 @@ pub use glass::{
 };
 pub use menus::{high_contrast, menus};
 pub use own::{OwnStyle, set_own_style};
+pub use presets::{LookPreset, PRESET_SLOTS, PresetApplied, apply_preset, capture_preset, clear_preset, read_presets, save_preset};
 pub use palette::{
     BAD, COLOR_NAMES, GOOD, MAC_LIGHT, PALS, Pal, WARN, card, contrast, custom_colors, mix, on_accent, pal, readable_on,
     reset_custom, rgb, set_custom_color, try_reset_custom, try_set_custom_color,

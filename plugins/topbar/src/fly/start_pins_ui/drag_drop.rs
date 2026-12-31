@@ -3,13 +3,19 @@
 use super::*;
 use super::nav::{activate_pin_item};
 use super::group::{pt_in_rect};
-use super::drag::{seed_tile_glide, tile_glide_current, top_drop_hit};
+use super::drag::{drag_crossed, seed_tile_glide, tile_glide_current, top_drop_hit};
 
 pub(in crate::fly) unsafe fn finish_pin_drag(hw: HWND, d: PinDrag, x: i32, y: i32) {
     if d.active {
         ReleaseCapture();
     }
     let (w, h) = size(Kind::Start);
+    if crate::arrange::locked() && drag_crossed(d.down, (x, y)) {
+        // Lock Dock icons: a drag (past the click threshold) reorders/groups/ungroups nothing and opens nothing;
+        // a plain click falls through below and opens the tile or group member as usual
+        if FLY.get().is_some() { InvalidateRect(hw, null(), 0); }
+        return;
+    }
     if !d.active {
         match d.src {
             PinDragSrc::Top(idx) => {

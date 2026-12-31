@@ -8,9 +8,37 @@ impl Data {
         for ri in 0..self.rules.len() {
             let rule = self.rules[ri].clone();
             for p in self.procs.iter().filter(|p| rule.matches(&p.name)) {
-                if let RuleAct::Priority(class) = rule.act {
-                    if !CRITICAL.contains(&p.name.to_lowercase().as_str()) && sys::ensure_priority(p.pid, &p.name, class) {
-                        self.rules[ri].hits += 1;
+                // Persistent priority/affinity: re-applied every tick, so a
+                // restarted process gets it again. A failure (no rights, the
+                // rule names CPUs this machine lacks) is said out loud once
+                // per process instance, not swallowed and not repeated.
+                if matches!(rule.act, RuleAct::Priority(_) | RuleAct::Affinity(_)) && CRITICAL.contains(&p.name.to_lowercase().as_str()) {
+                    continue;
+                }
+                let persistent = match rule.act {
+                    RuleAct::Priority(class) => Some(sys::apply_priority(p.pid, &p.name, class)),
+                    RuleAct::Affinity(bits) => Some(sys::apply_affinity(p.pid, &p.name, bits)),
+                    _ => None,
+                };
+                if let Some(res) = persistent {
+                    match res {
+                        Ok(true) => {
+                            self.rules[ri].hits += 1;
+                            self.rule_fail.remove(&(ri, p.pid, p.start_time));
+                        }
+                        Ok(false) => {
+                            self.rule_fail.remove(&(ri, p.pid, p.start_time));
+                        }
+                        Err(()) => {
+                            if self.rule_fail.insert((ri, p.pid, p.start_time)) {
+                                let what = if matches!(rule.act, RuleAct::Priority(_)) {
+                                    t!("приоритет", "priority", ja: "優先度", pt: "prioridade", zh: "优先级", es: "prioridad", de: "Priorität", fr: "priorité", tr: "öncelik", tw: "優先順序", uk: "пріоритет")
+                                } else {
+                                    t!("привязку к ядрам", "CPU affinity", ja: "CPU アフィニティ", pt: "afinidade de CPU", zh: "CPU 亲和性", es: "afinidad de CPU", de: "CPU-Affinität", fr: "affinité CPU", tr: "CPU yakınlığı", tw: "CPU 親和性", uk: "прив'язку до ядер")
+                                };
+                                notes.push(tf!("Правило: не удалось применить {what} к «{}» (PID {}) — нужны права администратора или в правиле ядра, которых нет на этой машине", "Rule: could not apply {what} to '{}' (PID {}) - administrator rights are needed, or the rule names CPUs this machine does not have", ja: "ルール: '{}' (PID {}) に {what} を適用できませんでした。管理者権限が必要か、このマシンにない CPU が指定されています", pt: "Regra: não foi possível aplicar {what} a '{}' (PID {}) - são necessários direitos de administrador ou a regra indica CPUs que esta máquina não tem", zh: "规则：无法将{what}应用到「{}」（PID {}）——需要管理员权限，或规则里指定的核心在此机器上不存在", es: "Regla: no se pudo aplicar {what} a «{}» (PID {}); se necesitan permisos de administrador o la regla indica CPU que esta máquina no tiene", de: "Regel: {what} konnte nicht auf „{}“ (PID {}) angewendet werden - Administratorrechte nötig oder die Regel nennt CPUs, die diese Maschine nicht hat", fr: "Règle : impossible d'appliquer {what} à « {} » (PID {}) - droits d'administrateur requis ou la règle vise des processeurs absents de cette machine", tr: "Kural: {what}, '{}' (PID {}) işlemine uygulanamadı - yönetici izni gerekiyor veya kural bu makinede olmayan CPU'ları belirtiyor", tw: "規則：無法將{what}套用到「{}」（PID {}）——需要系統管理員權限，或規則指定的核心在此機器上不存在", uk: "Правило: не вдалося застосувати {what} до «{}» (PID {}) — потрібні права адміністратора або в правилі ядра, яких немає на цій машині", p.name, p.pid));
+                            }
+                        }
                     }
                     continue;
                 }
@@ -25,7 +53,7 @@ impl Data {
                     if *c >= rule.secs {
                         *c = 0;
                         match rule.act {
-                            RuleAct::Priority(_) => unreachable!(),
+                            RuleAct::Priority(_) | RuleAct::Affinity(_) => unreachable!(),
                             RuleAct::Lower => {
                                 let now = sys::priority_name(p.pid); // «Низкий» уже ниже: не повышать
                                 if now != sys::PRIORITIES[0].0 && now != sys::PRIORITIES[1].0 && sys::set_priority(p.pid, sys::PRIORITIES[1].1) {
@@ -44,6 +72,8 @@ impl Data {
                 }
             }
         }
+        let alive: std::collections::HashSet<(u32, u64)> = self.procs.iter().map(|p| (p.pid, p.start_time)).collect();
+        self.rule_fail.retain(|&(_, pid, start)| alive.contains(&(pid, start)));
         notes
     }
 

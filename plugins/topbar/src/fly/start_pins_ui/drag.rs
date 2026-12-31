@@ -121,6 +121,7 @@ pub(in crate::fly) fn sync_start_after_pin_change(empty_now: bool) {
 }
 
 pub(in crate::fly) unsafe fn live_pin_drag(d: &mut PinDrag) {
+    if crate::arrange::locked() { return; } // locked mid-drag: no live reorder either
     let (w, h) = size(Kind::Start);
     match d.src {
         PinDragSrc::Top(from) => {
@@ -219,6 +220,7 @@ pub(in crate::fly) unsafe fn live_pin_drag(d: &mut PinDrag) {
 }
 
 pub(in crate::fly) fn pin_drop_preview(w: i32, d: PinDrag) -> Option<(usize, crate::start_pins::DropAction, RECT)> {
+    if crate::arrange::locked() { return None; } // no grouping preview while locked
     let PinDragSrc::Top(from) = d.src else { return None };
     if !d.active {
         return None;

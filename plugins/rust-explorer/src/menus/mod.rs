@@ -115,6 +115,7 @@ pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], shor
         let _spots = extra.iter().any(|e| e.0 == MENU_LABEL).then(|| labels::append(m, &paths[0]));
         menu::sep(m);
         reuse(MENU_CALC_SIZE, "\u{E9D9}");
+        reuse(MENU_COLLAGE, "\u{E91B}");
         reuse(MENU_CHECKSUM, "\u{E928}");
         reuse(MENU_LOCKSMITH, "\u{E72E}");
         add(MENU_PROPERTIES, "\u{E946}", properties_label());
@@ -190,6 +191,7 @@ pub(super) fn item_menu_with(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<
         extra.push((MENU_CALC_SIZE, calc_size_label()));
     }
     if matches!(paths, [p] if p.is_file()) { extra.push((MENU_CHECKSUM, checksum::label())); }
+    if collage::applies(paths) { extra.push((MENU_COLLAGE, collage::label())); }
     if !paths.is_empty() { extra.push((MENU_SHELF_ADD, shelf_add_label())); }
     if matches!(paths, [p] if p.is_file() || p.is_dir()) { extra.push((MENU_LOCKSMITH, file_lock::label())); }
     // A running transfer must not take the right-click menu away: dropping our items here
@@ -248,6 +250,7 @@ pub(super) fn item_menu_with(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<
             if !items.is_empty() { folder_sizes(h, dir.to_path_buf(), items, None); }
         }
         Ok(sh::MenuChoice::Custom(MENU_CHECKSUM)) => checksum::start(paths[0].clone()),
+        Ok(sh::MenuChoice::Custom(MENU_COLLAGE)) => collage::start(paths.to_vec(), own.to_path_buf()),
         Ok(sh::MenuChoice::Custom(MENU_SHELF_ADD)) => if let Err(e) = shelf::add(paths) { warn(h, &shelf_save_error(&e)); },
         Ok(sh::MenuChoice::Custom(MENU_LOCKSMITH)) => file_lock::start(paths[0].clone()),
         Ok(sh::MenuChoice::Custom(MENU_SHORTCUT)) => {

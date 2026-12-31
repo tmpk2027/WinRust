@@ -46,8 +46,12 @@ pub fn floating() -> bool {
     FLOATING.get(|| false)
 }
 
+pub fn try_set_floating(on: bool) -> io::Result<()> {
+    FLOATING.set(on)
+}
+
 pub fn set_floating(on: bool) {
-    let _ = FLOATING.set(on);
+    let _ = try_set_floating(on);
 }
 
 static ALIGN_LEFT: Flag = Flag::new("align-left.txt");

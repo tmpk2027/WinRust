@@ -71,7 +71,10 @@ pub(super) fn topbar_core_rows() -> Vec<Row> {
     ]
 }
 
-fn value<const N: u8>() -> String {
+pub(super) fn value<const N: u8>() -> String {
+    if (20..=22).contains(&N) {
+        return crate::preset_rows::value((N - 20) as usize);
+    }
     let (mut list, cur) = choices(N);
     cur.filter(|&i| i < list.len()).map(|i| list.swap_remove(i)).unwrap_or_default()
 }
@@ -116,11 +119,16 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
         ], st::ISLAND_ALIGNS.iter().position(|&a| a == st::island_align())),
         10 => (pct(&st::ISLAND_SIZES), st::ISLAND_SIZES.iter().position(|&v| v == st::island_size())),
         11 => (POPULAR.iter().map(|&(_, n)| n.to_string()).collect(), POPULAR.iter().position(|&(s, _)| s == st::style())),
+        20..=22 => (crate::preset_rows::actions(), None),
         _ => (vec![t!("Вместе с программами", "With the apps", ja: "アプリと一緒", pt: "Com os aplicativos", zh: "与应用在一起", es: "Con las apps", de: "Bei den Apps", fr: "Avec les applications", tr: "Uygulamalarla", tw: "與應用程式一起", ko: "앱과 함께", uk: "Разом із програмами").into(), t!("В самом углу", "In the corner", ja: "隅に配置", pt: "No canto", zh: "放在角落", es: "En la esquina", de: "In der Ecke", fr: "Dans le coin", tr: "Köşede", tw: "放在角落", ko: "모서리", uk: "У самому кутку").into()], Some(st::start_left() as usize)),
     }
 }
 
 pub(super) fn choose(id: u8, i: usize) {
+    if (20..=22).contains(&id) {
+        crate::preset_rows::choose((id - 20) as usize, i);
+        return;
+    }
     let res = match id {
         0 => SIDES.get(i).copied().map_or(Ok(()), st::try_set_side),
         1 => AUTOHIDES.get(i).copied().map_or(Ok(()), st::try_set_autohide_mode),

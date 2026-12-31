@@ -22,6 +22,7 @@ pub(crate) enum Tool {
 pub(crate) enum TopAction {
     Video(bool), // what the selection becomes: false a picture, true a recording
     Mode(Mode),
+    Board, // the full-screen demo whiteboard (clip/board.rs)
     Close,
 }
 
@@ -161,7 +162,7 @@ impl Stroke {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct TopBarLayout {
     pub bar: Rect,
-    pub items: [(TopAction, Rect); 6],
+    pub items: [(TopAction, Rect); 7],
     pub seps: [i32; 2],
 }
 

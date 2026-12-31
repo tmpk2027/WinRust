@@ -6,6 +6,19 @@ use super::*;
 impl App {
     pub(super) fn hit_test(&self, ui: &Ui, x: i32, y: i32) -> Hit {
         let Some(lay) = &ui.lay else { return Hit::None };
+        if let Some(p) = &ui.locate {
+            return if lay.locate_end.contains(x, y) {
+                Hit::LocateEnd
+            } else if lay.locate_close.contains(x, y) {
+                Hit::LocateClose
+            } else if let Some(i) = lay.locate_rows.iter().position(|r| r.contains(x, y)) {
+                if p.scroll + i < p.owners.len() { Hit::LocateRow(p.scroll + i) } else { Hit::LocatePanel }
+            } else if lay.locate_panel.contains(x, y) {
+                Hit::LocatePanel
+            } else {
+                Hit::LocateClose
+            };
+        }
         // открытое окно «Запустить новую задачу» забирает ввод целиком
         if ui.run {
             return if lay.run_ok.contains(x, y) {
@@ -80,7 +93,7 @@ impl App {
     pub fn btn_enabled(&self, ui: &Ui, d: &Data, b: Btn) -> bool {
         let has_sel = ui.sel.is_some();
         match b {
-            Btn::RunTask | Btn::More => true,
+            Btn::RunTask | Btn::More | Btn::FileOwners | Btn::WindowPicker => true,
             Btn::SvcStart | Btn::SvcStop | Btn::StartEnable | Btn::StartDisable => ui.rows.iter().find(|r| Some(&r.key) == ui.sel.as_ref()).is_some_and(|r| applies(d, r, b)),
             Btn::EndTask | Btn::Restart | Btn::Efficiency | Btn::RuleDelete | Btn::BoostOn | Btn::BoostOff => has_sel,
         }

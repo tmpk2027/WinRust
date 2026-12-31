@@ -31,7 +31,12 @@ pub(super) fn classify(s: &str) -> Kind {
     if t.is_empty() || t.len() > MAX_BYTES {
         return Kind::Text;
     }
-    if let Some(c) = hex_color(t).or_else(|| rgb_color(t)) {
+    // A masked (sensitive) text is never classified: no swatch, host, or file name
+    // derived from it may reach the panel, and it joins no category but "all".
+    if mask_preview(t).is_some() {
+        return Kind::Text;
+    }
+    if let Some(c) = hex_color(t).or_else(|| rgb_color(t)).or_else(|| hsl_color(t)) {
         return Kind::Color(c);
     }
     if link_parts(t).is_some() {
@@ -47,15 +52,16 @@ fn colorref(r: u32, g: u32, b: u32) -> u32 {
     r | g << 8 | b << 16
 }
 
-/// `#RGB`, `#RRGGBB`, `#RRGGBBAA` (alpha dropped).
+/// `#RGB`, `#RGBA`, `#RRGGBB`, `#RRGGBBAA` (alpha dropped).
 fn hex_color(t: &str) -> Option<u32> {
     let hex = t.strip_prefix('#')?;
-    if !matches!(hex.len(), 3 | 6 | 8) || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+    if !matches!(hex.len(), 3 | 4 | 6 | 8) || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
     let v = u32::from_str_radix(hex, 16).ok()?;
     Some(match hex.len() {
         3 => colorref((v >> 8 & 15) * 17, (v >> 4 & 15) * 17, (v & 15) * 17),
+        4 => colorref((v >> 12 & 15) * 17, (v >> 8 & 15) * 17, (v >> 4 & 15) * 17),
         6 => colorref(v >> 16, v >> 8 & 255, v & 255),
         _ => colorref(v >> 24, v >> 16 & 255, v >> 8 & 255),
     })
@@ -88,6 +94,82 @@ fn rgb_color(t: &str) -> Option<u32> {
         }
     }
     Some(colorref(rgb[0], rgb[1], rgb[2]))
+}
+
+/// `hsl(h, s%, l%)` / `hsla(h, s%, l%, a)`, also the space-and-slash spelling.
+/// Hue is degrees (a bare number, or `deg`/`grad`/`rad`/`turn`), saturation and
+/// lightness must carry `%`; the alpha, when written, is checked and dropped.
+fn hsl_color(t: &str) -> Option<u32> {
+    let b = t.as_bytes();
+    let inner = if b.get(..4).is_some_and(|p| p.eq_ignore_ascii_case(b"hsl(")) {
+        &t[4..]
+    } else if b.get(..5).is_some_and(|p| p.eq_ignore_ascii_case(b"hsla(")) {
+        &t[5..]
+    } else {
+        return None;
+    };
+    let parts: Vec<&str> = inner.strip_suffix(')')?.split(|c: char| c == ',' || c == '/' || c.is_whitespace()).filter(|p| !p.is_empty()).collect();
+    if !(3..=4).contains(&parts.len()) {
+        return None;
+    }
+    let hue = hue_degrees(parts[0])?;
+    let sat = percent_only(parts[1])?;
+    let light = percent_only(parts[2])?;
+    if let Some(alpha) = parts.get(3) {
+        let (num, pct) = percent(alpha);
+        let a: f32 = num.parse().ok()?;
+        if !(0.0..=if pct { 100.0 } else { 1.0 }).contains(&a) {
+            return None;
+        }
+    }
+    // The CSS hsl -> rgb conversion, channels rounded like a browser's.
+    let c = (1.0 - (2.0 * light - 1.0).abs()) * sat;
+    let x = c * (1.0 - ((hue / 60.0) % 2.0 - 1.0).abs());
+    let m = light - c / 2.0;
+    let (r, g, b) = match hue {
+        h if h < 60.0 => (c, x, 0.0),
+        h if h < 120.0 => (x, c, 0.0),
+        h if h < 180.0 => (0.0, c, x),
+        h if h < 240.0 => (0.0, x, c),
+        h if h < 300.0 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    let ch = |v: f32| ((v + m) * 255.0).round() as u32;
+    Some(colorref(ch(r), ch(g), ch(b)))
+}
+
+/// A hue as degrees in `0..360`: bare/`deg`, `grad` (400 a turn), `rad`, `turn`.
+/// Negative and over-full turns wrap, as in CSS.
+fn hue_degrees(part: &str) -> Option<f32> {
+    let lower = part.to_ascii_lowercase();
+    let (num, scale) = if let Some(n) = lower.strip_suffix("grad") {
+        (n, 0.9)
+    } else if let Some(n) = lower.strip_suffix("turn") {
+        (n, 360.0)
+    } else if let Some(n) = lower.strip_suffix("deg") {
+        (n, 1.0)
+    } else if let Some(n) = lower.strip_suffix("rad") {
+        (n, 180.0 / std::f32::consts::PI)
+    } else {
+        (lower.as_str(), 1.0)
+    };
+    let v: f32 = num.parse().ok()?;
+    v.is_finite().then(|| (v * scale).rem_euclid(360.0))
+}
+
+/// `50%` as `0.5`; a bare number is not a saturation/lightness.
+fn percent_only(part: &str) -> Option<f32> {
+    let v: f32 = part.strip_suffix('%')?.parse().ok()?;
+    (0.0..=100.0).contains(&v).then_some(v / 100.0)
+}
+
+/// The normalized `#RRGGBB` of a colour text, for the card footer and search;
+/// None for anything that is not (only) a colour.
+pub(super) fn color_hex(s: &str) -> Option<String> {
+    match classify(s) {
+        Kind::Color(c) => Some(format!("#{:02X}{:02X}{:02X}", c & 255, c >> 8 & 255, c >> 16 & 255)),
+        _ => None,
+    }
 }
 
 fn percent(part: &str) -> (&str, bool) {
@@ -226,7 +308,8 @@ mod tests {
         assert_eq!(classify("  #0F8 "), Kind::Color(colorref(0, 255, 136)));
         assert_eq!(classify("#1a2B3c"), Kind::Color(colorref(0x1a, 0x2b, 0x3c)));
         assert_eq!(classify("#1a2b3c80"), Kind::Color(colorref(0x1a, 0x2b, 0x3c))); // alpha dropped
-        for s in ["#", "#12", "#1234", "#12345", "#1234567", "#ggg", "fff", "# fff", "color: #fff;"] {
+        assert_eq!(classify("#f008"), Kind::Color(colorref(255, 0, 0))); // #RGBA
+        for s in ["#", "#12", "#12345", "#1234567", "#ggg", "fff", "# fff", "color: #fff;"] {
             assert_eq!(classify(s), Kind::Text, "{s}");
         }
     }
@@ -237,9 +320,34 @@ mod tests {
         assert_eq!(classify("RGBA(10,20,30,0.5)"), Kind::Color(colorref(10, 20, 30)));
         assert_eq!(classify("rgb(100% 0% 50% / 25%)"), Kind::Color(colorref(255, 0, 128)));
         assert_eq!(classify("rgb( 1 , 2 , 3 )"), Kind::Color(colorref(1, 2, 3)));
-        for s in ["rgb(256,0,0)", "rgb(-1,0,0)", "rgb(1,2)", "rgb(1,2,3,4,5)", "rgba(1,2,3,2)", "rgb(1,2,3", "hsl(0,0%,0%)"] {
+        for s in ["rgb(256,0,0)", "rgb(-1,0,0)", "rgb(1,2)", "rgb(1,2,3,4,5)", "rgba(1,2,3,2)", "rgb(1,2,3"] {
             assert_eq!(classify(s), Kind::Text, "{s}");
         }
+    }
+
+    #[test]
+    fn hsl_colours() {
+        assert_eq!(classify("hsl(0, 100%, 50%)"), Kind::Color(colorref(255, 0, 0)));
+        assert_eq!(classify("HSLA(120, 100%, 25%, 0.5)"), Kind::Color(colorref(0, 128, 0)));
+        assert_eq!(classify("hsl(240 100% 50% / 50%)"), Kind::Color(colorref(0, 0, 255)));
+        assert_eq!(classify("hsl(0.5turn, 100%, 50%)"), Kind::Color(colorref(0, 255, 255)));
+        assert_eq!(classify("hsl(-120deg, 100%, 50%)"), Kind::Color(colorref(0, 0, 255))); // wraps
+        assert_eq!(classify("hsl(480, 100%, 50%)"), Kind::Color(colorref(0, 255, 0))); // wraps
+        assert_eq!(classify("hsl(0, 0%, 50%)"), Kind::Color(colorref(128, 128, 128)));
+        assert_eq!(color_hex("hsl(0,100%,50%)").as_deref(), Some("#FF0000"));
+        assert_eq!(color_hex("hello"), None);
+        for s in ["hsl(0,100,50)", "hsl(0,101%,50%)", "hsl(0,100%,-1%)", "hsl(x,100%,50%)", "hsla(0,100%,50%,2)", "hsl(0,100%)", "hsl(0,100%,50%,0.5,1)"] {
+            assert_eq!(classify(s), Kind::Text, "{s}");
+        }
+    }
+
+    #[test]
+    fn masked_text_is_never_classified() {
+        // Even a path/colour-looking sensitive text stays plain: nothing derived
+        // from it (swatch, host, file name) may be shown or categorised.
+        assert_eq!(classify(r"C:\passwords\vault.txt"), Kind::Text);
+        assert_eq!(classify("password: #ff0000"), Kind::Text);
+        assert_eq!(color_hex("secret #ff0000"), None);
     }
 
     #[test]

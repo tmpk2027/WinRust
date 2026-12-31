@@ -65,7 +65,8 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
             let y = (lp >> 16) as i16 as i32;
             let dragging = BUTTON_DRAG.with_borrow(|d| d.as_ref().is_some_and(|d| d.moved));
             let h = if dragging { NONE } else { hit(hwnd, x, y) };
-            let moving = BUTTON_DRAG.with_borrow_mut(|d| d.as_mut()?.track(x, y, || button_key(h)));
+            // Lock Dock icons: the press never becomes a drag (no ghost, no reorder); a release on the same button still clicks
+            let moving = if arrange::locked() { None } else { BUTTON_DRAG.with_borrow_mut(|d| d.as_mut()?.track(x, y, || button_key(h))) };
             if let Some(from) = moving {
                 if !arrange::locked() {
                     if let Some(to) = drag_target(hwnd, x, y) { reorder_buttons(from, to); }
@@ -180,7 +181,7 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
                 ReleaseCapture();
                 let h = hit(hwnd, (lp & 0xffff) as i16 as i32, (lp >> 16) as i16 as i32);
                 if let Some(target) = tray_key(h) {
-                    if target == key { click(h, true, false); } else { drag_shown(&key, &target); }
+                    if target == key { click(h, true, false); } else if !arrange::locked() { drag_shown(&key, &target); } // locked tray icons stay put
                     InvalidateRect(hwnd, null(), 0);
                 }
             }
@@ -200,7 +201,7 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
                 InvalidateRect(hwnd, null(), 0);
             }
         }
-        WM_CAPTURECHANGED => { dragbar::release(hwnd); TRAY_DRAG.take(); if BUTTON_DRAG.take().is_some_and(|d| d.moved) { save_button_order(); } }
+        WM_CAPTURECHANGED => { dragbar::release(hwnd); TRAY_DRAG.take(); if BUTTON_DRAG.take().is_some_and(|d| d.moved) && !arrange::locked() { save_button_order(); } }
         _ => {}
     }
 }

@@ -61,6 +61,7 @@ mod wu;
 mod labels;
 mod live;
 mod look;
+mod preset_rows;
 mod topbar_opts;
 mod rows;
 mod security;

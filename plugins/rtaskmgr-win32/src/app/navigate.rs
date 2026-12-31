@@ -66,6 +66,9 @@ impl App {
 
     /// Keys that mean the same on every page. True: done with.
     pub(super) fn window_key(&self, vk: u32, mods: u32) -> bool {
+        if self.locate_key(vk) {
+            return true;
+        }
         if self.ui.borrow().run {
             // the focus came back to the window (Alt+Tab): the list behind the "Run new task" box must not get the keys
             if vk as i32 == VK_ESCAPE { self.close_run_dialog() } else { self.run_input.set_focus() }

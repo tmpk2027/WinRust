@@ -20,6 +20,7 @@ mod stitch;
 mod ink;
 mod paint_view;
 mod wnd;
+pub(crate) mod board;
 
 static OVERLAY: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 const PIN_SELECTION: u32 = WM_APP + 31;
@@ -166,6 +167,7 @@ pub(in crate::clip) fn top_item_meta(act: TopAction) -> (&'static str, &'static 
         TopAction::Mode(Mode::Region) => ("\u{E7A8}", t!("Область", "Region", tw: "區域", zh: "区域", es: "Región", uk: "Регіон", fr: "Zone", de: "Bereich", tr: "Bölge")),
         TopAction::Mode(Mode::Window) => ("\u{E737}", t!("Окно", "Window", tw: "視窗", zh: "窗口", es: "Ventana", uk: "Вікно", fr: "Fenêtre", de: "Fenster", tr: "Pencere")),
         TopAction::Mode(Mode::Full) => ("\u{E740}", t!("Весь", "Full", tw: "全螢幕", zh: "全屏", es: "Pantalla completa", uk: "Повний", fr: "Tout l’écran", de: "Vollbild", tr: "Tam ekran")),
+        TopAction::Board => ("\u{E70F}", t!("Доска", "Board", zh: "白板", tw: "白板")),
         TopAction::Close => ("\u{E8BB}", ""),
     }
 }

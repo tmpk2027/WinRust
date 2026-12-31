@@ -14,7 +14,7 @@ impl App {
         // grey where there is nothing to do, like the buttons above the list
         let act = |text, act, b| if self.btn_enabled(&self.ui.borrow(), &self.data.borrow(), b) { MI::Item(text, act) } else { MI::Dim(text) };
         match page {
-            Page::Processes | Page::Users | Page::Details => {
+            Page::Processes | Page::Users | Page::Details | Page::Connections => {
                 let mut v = vec![];
                 if let Some(r) = self.selected_row() {
                     if r.expandable {
@@ -33,7 +33,7 @@ impl App {
                     MI::Item(t!("Возобновить", "Resume", ja: "再開", pt: "Retomar", zh: "继续", es: "Reanudar", de: "Fortsetzen", fr: "Reprendre", tr: "Devam ettir", tw: "繼續", uk: "Продовжити"), Act::Suspend(false)),
                     MI::Sep,
                     MI::Sub(t!("Приоритет", "Priority", ja: "優先度", pt: "Prioridade", zh: "优先级", es: "Prioridad", de: "Priorität", fr: "Priorité", tr: "Öncelik", tw: "優先順序", uk: "Пріоритет"), sys::PRIORITIES.iter().map(|p| MI::Item(p.0, Act::Prio(p.1))).collect()),
-                    MI::Sub(t!("Ядра процессора", "CPU cores", ja: "CPU コア", pt: "Núcleos da CPU", zh: "CPU 核心", es: "Núcleos de CPU", de: "CPU-Kerne", fr: "Cœurs du processeur", tr: "CPU çekirdekleri", tw: "CPU 核心", uk: "Ядра процесора"), vec![MI::Item(t!("Все ядра", "All cores", ja: "すべてのコア", pt: "Todos os núcleos", zh: "所有核心", es: "Todos los núcleos", de: "Alle Kerne", fr: "Tous les cœurs", tr: "Tüm çekirdekler", tw: "所有核心", uk: "Усі ядра"), Act::Affinity(false)), MI::Item(t!("Только половина ядер", "Half of the cores only", ja: "コアの半分のみ", pt: "Apenas metade dos núcleos", zh: "仅一半核心", es: "Solo la mitad de los núcleos", de: "Nur die Hälfte der Kerne", fr: "La moitié des cœurs uniquement", tr: "Çekirdeklerin yalnızca yarısı", tw: "僅使用一半核心", uk: "Лише половина ядер"), Act::Affinity(true))]),
+                    self.affinity_menu(),
                     MI::Sep,
                     MI::Item(t!("Открыть расположение файла", "Open file location", ja: "ファイルの場所を開く", pt: "Abrir local do arquivo", zh: "打开文件所在位置", es: "Abrir ubicación del archivo", de: "Dateispeicherort öffnen", fr: "Ouvrir l’emplacement du fichier", tr: "Dosya konumunu aç", tw: "開啟檔案位置", uk: "Відкрити розташування файлу"), Act::OpenDir),
                     MI::Item(t!("Копировать командную строку", "Copy command line", ja: "コマンド ラインをコピー", pt: "Copiar linha de comando", zh: "复制命令行", es: "Copiar línea de comandos", de: "Befehlszeile kopieren", fr: "Copier la ligne de commande", tr: "Komut satırını kopyala", tw: "複製命令列", uk: "Копіювати командний рядок"), Act::CopyCmd),
@@ -42,11 +42,12 @@ impl App {
                     MI::Item(t!("Правило: понижать приоритет при ЦП > 25% дольше 60 с", "Rule: lower priority when CPU > 25% for over 60 s", ja: "ルール: CPU が 60 秒を超えて 25% を超えたら優先度を下げる", pt: "Regra: reduzir a prioridade quando a CPU > 25% por mais de 60 s", zh: "规则：CPU 超过 25% 持续 60 秒以上时降低优先级", es: "Regla: bajar la prioridad si la CPU supera el 25% durante más de 60 s", de: "Regel: Priorität senken, wenn CPU > 25 % länger als 60 s", fr: "Règle : réduire la priorité si le processeur dépasse 25 % pendant plus de 60 s", tr: "Kural: CPU 60 saniyeden uzun süre %25'i aşarsa önceliği düşür", tw: "規則：當 CPU > 25% 持續超過 60 秒時降低優先順序", uk: "Правило: знижувати пріоритет, якщо ЦП > 25% довше 60 с"), Act::RuleLower),
                     MI::Item(t!("Правило: уведомлять при ЦП > 25% дольше 60 с", "Rule: notify when CPU > 25% for over 60 s", ja: "ルール: CPU が 60 秒を超えて 25% を超えたら通知する", pt: "Regra: avisar quando a CPU > 25% por mais de 60 s", zh: "规则：CPU 超过 25% 持续 60 秒以上时通知", es: "Regla: avisar si la CPU supera el 25% durante más de 60 s", de: "Regel: benachrichtigen, wenn CPU > 25 % länger als 60 s", fr: "Règle : avertir si le processeur dépasse 25 % pendant plus de 60 s", tr: "Kural: CPU 60 saniyeden uzun süre %25'i aşarsa bildir", tw: "規則：當 CPU > 25% 持續超過 60 秒時通知", uk: "Правило: сповіщати, якщо ЦП > 25% довше 60 с"), Act::RuleNotify),
                 ]);
-                if page != Page::Details {
+                if page != Page::Details && page != Page::Connections {
                     v.insert(v.iter().rposition(|m| matches!(m, MI::Item(_, Act::OpenDir))).unwrap_or(0), details(true));
                 }
                 if self.selected_row().is_some_and(|r| priority_rule_name(&self.data.borrow().procs, &r.pids).is_some()) {
                     v.push(priority_rule_menu());
+                    v.push(self.affinity_rule_menu());
                 }
                 v
             }
@@ -60,8 +61,11 @@ impl App {
                     MI::Check(t!("Включено", "Enabled", ja: "有効", pt: "Ativada", zh: "已启用", es: "Activada", de: "Aktiviert", fr: "Activée", tr: "Etkin", tw: "已啟用", ko: "사용", uk: "Увімкнено"), Act::RuleToggle, enabled),
                     MI::Item(t!("Удалить правило", "Delete rule", ja: "ルールを削除", pt: "Excluir regra", zh: "删除规则", es: "Eliminar regla", de: "Regel löschen", fr: "Supprimer la règle", tr: "Kuralı sil", tw: "刪除規則", uk: "Видалити правило"), Act::RuleDelete),
                 ];
-                if rule.is_some_and(|r| matches!(r.act, store::RuleAct::Priority(_))) {
+                if rule.as_ref().is_some_and(|r| matches!(r.act, store::RuleAct::Priority(_))) {
                     items.insert(0, priority_rule_menu());
+                }
+                if rule.as_ref().is_some_and(|r| matches!(r.act, store::RuleAct::Affinity(_))) {
+                    items.insert(0, self.affinity_rule_menu());
                 }
                 items
             }
@@ -75,6 +79,7 @@ impl App {
         vec![
             MI::Item(t!("Запустить новую задачу", "Run new task", ja: "新しいタスクの実行", pt: "Executar nova tarefa", zh: "运行新任务", es: "Ejecutar nueva tarea", de: "Neuen Task ausführen", fr: "Exécuter une nouvelle tâche", tr: "Yeni görev çalıştır", tw: "執行新工作", uk: "Запустити нове завдання"), Act::RunTask),
             MI::Item(t!("Экспорт в CSV", "Export to CSV", ja: "CSV にエクスポート", pt: "Exportar para CSV", zh: "导出为 CSV", es: "Exportar a CSV", de: "Als CSV exportieren", fr: "Exporter au format CSV", tr: "CSV'ye aktar", tw: "匯出為 CSV", uk: "Експорт у CSV"), Act::Export),
+            MI::Check(t!("Дерево процессов", "Process tree view", ja: "プロセス ツリー表示", pt: "Árvore de processos", zh: "进程树视图", es: "Árbol de procesos", de: "Prozessbaum-Ansicht", fr: "Arborescence des processus", tr: "İşlem ağacı görünümü", tw: "處理程序樹狀檢視", uk: "Дерево процесів"), Act::ToggleTree, d.cfg.tree),
             MI::Sep,
             MI::Sub(t!("Тема", "Theme", ja: "テーマ", pt: "Tema", zh: "主题", es: "Tema", de: "Design", fr: "Thème", tr: "Tema", tw: "佈景主題", ko: "테마", uk: "Тема"), if crate::ui::theme_fixed() { vec![MI::Dim(crate::ui::theme_fixed_note())] } else { vec![MI::Check(t!("Светлая", "Light", ja: "ライト", pt: "Claro", zh: "浅色", es: "Claro", de: "Hell", fr: "Clair", tr: "Açık", tw: "淺色", uk: "Світла"), Act::SetTheme(0), d.cfg.theme == 0), MI::Check(t!("Тёмная", "Dark", ja: "ダーク", pt: "Escuro", zh: "深色", es: "Oscuro", de: "Dunkel", fr: "Sombre", tr: "Koyu", tw: "深色", uk: "Темна"), Act::SetTheme(1), d.cfg.theme == 1), MI::Check(t!("Системная", "System", ja: "システム", pt: "Sistema", zh: "系统", es: "Sistema", fr: "Système", tr: "Sistem", tw: "系統", uk: "Системна"), Act::SetTheme(2), d.cfg.theme == 2)] }),
             MI::Item(t!("Параметры", "Settings", ja: "設定", pt: "Configurações", zh: "设置", es: "Configuración", de: "Einstellungen", fr: "Paramètres", tr: "Ayarlar", tw: "設定", uk: "Параметри"), Act::Go(Page::Settings)),
@@ -237,6 +242,40 @@ pub fn set_menu_theme(dark: bool) {
     }
 }
 
+
+const CPU_LABELS: [&str; 64] = [
+    "CPU 0", "CPU 1", "CPU 2", "CPU 3", "CPU 4", "CPU 5", "CPU 6", "CPU 7", "CPU 8", "CPU 9", "CPU 10", "CPU 11", "CPU 12", "CPU 13", "CPU 14", "CPU 15",
+    "CPU 16", "CPU 17", "CPU 18", "CPU 19", "CPU 20", "CPU 21", "CPU 22", "CPU 23", "CPU 24", "CPU 25", "CPU 26", "CPU 27", "CPU 28", "CPU 29", "CPU 30", "CPU 31",
+    "CPU 32", "CPU 33", "CPU 34", "CPU 35", "CPU 36", "CPU 37", "CPU 38", "CPU 39", "CPU 40", "CPU 41", "CPU 42", "CPU 43", "CPU 44", "CPU 45", "CPU 46", "CPU 47",
+    "CPU 48", "CPU 49", "CPU 50", "CPU 51", "CPU 52", "CPU 53", "CPU 54", "CPU 55", "CPU 56", "CPU 57", "CPU 58", "CPU 59", "CPU 60", "CPU 61", "CPU 62", "CPU 63",
+];
+
+impl App {
+    /// "CPU cores": all / half, then one check per logical CPU (the checks
+    /// read the selected process's current mask; toggling keeps >= 1 CPU).
+    pub(super) fn affinity_menu(&self) -> MI {
+        let cores = self.data.borrow().cpu_count.clamp(1, 64);
+        let bits = self.selected_row().and_then(|r| r.pids.first().copied()).and_then(sys::affinity_bits).unwrap_or(u64::MAX);
+        let mut items = vec![
+            MI::Item(t!("Все ядра", "All cores", ja: "すべてのコア", pt: "Todos os núcleos", zh: "所有核心", es: "Todos los núcleos", de: "Alle Kerne", fr: "Tous les cœurs", tr: "Tüm çekirdekler", tw: "所有核心", uk: "Усі ядра"), Act::Affinity(false)),
+            MI::Item(t!("Только половина ядер", "Half of the cores only", ja: "コアの半分のみ", pt: "Apenas metade dos núcleos", zh: "仅一半核心", es: "Solo la mitad de los núcleos", de: "Nur die Hälfte der Kerne", fr: "La moitié des cœurs uniquement", tr: "Çekirdeklerin yalnızca yarısı", tw: "僅使用一半核心", uk: "Лише половина ядер"), Act::Affinity(true)),
+            MI::Sep,
+        ];
+        items.extend((0..cores).map(|i| MI::Check(CPU_LABELS[i], Act::AffinityCore(i as u8), bits >> i & 1 == 1)));
+        MI::Sub(t!("Ядра процессора", "CPU cores", ja: "CPU コア", pt: "Núcleos da CPU", zh: "CPU 核心", es: "Núcleos de CPU", de: "CPU-Kerne", fr: "Cœurs du processeur", tr: "CPU çekirdekleri", tw: "CPU 核心", uk: "Ядра процесора"), items)
+    }
+
+    /// "Always use affinity": a persistent rule, re-applied after a restart.
+    pub(super) fn affinity_rule_menu(&self) -> MI {
+        let cores = self.data.borrow().cpu_count.clamp(1, 64);
+        let half = if cores > 1 { (1u64 << (cores / 2)) - 1 } else { 1 };
+        MI::Sub(t!("Всегда использовать привязку к ядрам", "Always use CPU affinity", ja: "常に CPU アフィニティを使用", pt: "Usar sempre a afinidade de CPU", zh: "始终使用 CPU 亲和性", es: "Usar siempre la afinidad de CPU", de: "CPU-Affinität immer verwenden", fr: "Toujours utiliser l'affinité CPU", tr: "CPU yakınlığını her zaman kullan", tw: "一律使用 CPU 親和性", uk: "Завжди використовувати прив'язку до ядер"), vec![
+            MI::Item(t!("Все ядра", "All cores", ja: "すべてのコア", pt: "Todos os núcleos", zh: "所有核心", es: "Todos los núcleos", de: "Alle Kerne", fr: "Tous les cœurs", tr: "Tüm çekirdekler", tw: "所有核心", uk: "Усі ядра"), Act::RuleAffinity(u64::MAX)),
+            MI::Item(t!("Только половина ядер", "Half of the cores only", ja: "コアの半分のみ", pt: "Apenas metade dos núcleos", zh: "仅一半核心", es: "Solo la mitad de los núcleos", de: "Nur die Hälfte der Kerne", fr: "La moitié des cœurs uniquement", tr: "Çekirdeklerin yalnızca yarısı", tw: "僅使用一半核心", uk: "Лише половина ядер"), Act::RuleAffinity(half)),
+            MI::Item(t!("Ядра, которые процесс использует сейчас", "The cores the process uses now", ja: "プロセスが現在使用しているコア", pt: "Os núcleos que o processo usa agora", zh: "进程当前使用的核心", es: "Los núcleos que el proceso usa ahora", de: "Die Kerne, die der Prozess jetzt nutzt", fr: "Les cœurs que le processus utilise maintenant", tr: "İşlemin şimdi kullandığı çekirdekler", tw: "處理程序目前使用的核心", uk: "Ядра, які процес використовує зараз"), Act::RuleAffinity(0)),
+        ])
+    }
+}
 
 pub(super) fn priority_rule_name(procs: &[Proc], pids: &[u32]) -> Option<String> {
     let names: HashSet<String> = pids.iter().map(|pid|

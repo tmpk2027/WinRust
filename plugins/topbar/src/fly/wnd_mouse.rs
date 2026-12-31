@@ -36,7 +36,7 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                     }
                 } else {
                     d.cur = (x, y);
-                    let started = !d.active && drag_crossed(d.down, d.cur);
+                    let started = !d.active && !crate::arrange::locked() && drag_crossed(d.down, d.cur); // Lock Dock icons: no reorder/group/ungroup drag; finish_pin_drag still opens on a click
                     if started {
                         d.active = true;
                     }

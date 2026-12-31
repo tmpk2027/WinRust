@@ -124,6 +124,21 @@ impl App {
                 self.save_settings();
                 return;
             }
+            Act::ToggleTree => {
+                let on = {
+                    let mut d = self.data.borrow_mut();
+                    d.cfg.tree = !d.cfg.tree;
+                    d.cfg.tree
+                };
+                self.save_settings();
+                self.rebuild();
+                self.invalidate();
+                return self.toast(if on {
+                    t!("Дерево процессов: родитель сверху, потомки с отступом", "Process tree: parents above, children indented", ja: "プロセス ツリー: 親が上、子はインデント表示", pt: "Árvore de processos: pais acima, filhos recuados", zh: "进程树：父进程在上，子进程缩进显示", es: "Árbol de procesos: padres arriba, hijos con sangría", de: "Prozessbaum: Eltern oben, Kinder eingerückt", fr: "Arborescence : parents au-dessus, enfants en retrait", tr: "İşlem ağacı: üstte üst işlemler, girintili alt işlemler", tw: "處理程序樹：父處理程序在上，子處理程序縮排顯示", uk: "Дерево процесів: батьки зверху, дочірні з відступом")
+                } else {
+                    t!("Обычный список приложений", "Plain app list", ja: "通常のアプリ一覧", pt: "Lista simples de aplicativos", zh: "普通应用列表", es: "Lista simple de aplicaciones", de: "Normale App-Liste", fr: "Liste d'applications ordinaire", tr: "Normal uygulama listesi", tw: "一般應用程式清單", uk: "Звичайний список програм")
+                });
+            }
             Act::ToggleCol(i) => return self.toggle_col(i),
             Act::ResetCols => return self.reset_cols(),
             Act::CopyPerf => {
@@ -160,6 +175,13 @@ impl App {
                                 if !matches!(d.rules[i].act, store::RuleAct::Priority(_)) { return; }
                                 let enabled = d.rules[i].enabled;
                                 store::set_priority_rule(&mut d.rules, &name, class);
+                                d.rules[i].enabled = enabled;
+                            }
+                            Act::RuleAffinity(bits) => {
+                                let name = d.rules[i].proc.clone();
+                                if !matches!(d.rules[i].act, store::RuleAct::Affinity(_)) || bits == 0 { return; }
+                                let enabled = d.rules[i].enabled;
+                                store::set_affinity_rule(&mut d.rules, &name, bits);
                                 d.rules[i].enabled = enabled;
                             }
                             _ => return,

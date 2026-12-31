@@ -1,6 +1,8 @@
 //! Clipboard history (Alt+V, DeskBox; Win+V still works while Explorer is down, #171): the bar listens
 //! to the clipboard and keeps the last texts, images and copied files; typing in the panel searches
-//! them, pictures included by their offline-OCR words (see `ocr.rs`). The panel is Windows 11-style
+//! them, pictures included by their offline-OCR words (see `ocr.rs`); category tabs
+//! (all / texts / pictures / files / colours, `classify.rs`) filter the cards, by click,
+//! Ctrl+Tab, or Left/Right. The panel is Windows 11-style
 //! with multi-line text cards, image previews, file cards, pin/unpin,
 //! individual remove, and clear all (preserving pinned and protected entries) — removed cards land in a trash view first (see `trash.rs`) and can be restored from there; Ctrl+1..9 pastes one of the
 //! first nine cards straight away. Pinned texts are written to `%APPDATA%\topbar-clip-pins.txt` (JSON, capped,
@@ -33,7 +35,7 @@ pub(crate) const CTRL_KEY: u16 = 0x8000;
 // Panel layout in logical pixels (scaled by crate::sc).
 pub(super) const PANEL_W: i32 = 356;
 pub(super) const PANEL_MAX_H: i32 = 474;
-pub(super) const HEAD_H: i32 = 92; // title row + the search row under it
+pub(super) const HEAD_H: i32 = 126; // title row, the search row, then the category tabs
 pub(super) const PAD_X: i32 = 14;
 pub(super) const CARD_GAP: i32 = 8;
 pub(super) const TEXT_CARD_H: i32 = 76;
@@ -79,6 +81,7 @@ pub(super) enum Hit {
     Close,
     Clear,
     TrashToggle,
+    Filter(u8),
     Card(usize),
     Remove(usize),
     Protect(usize),
@@ -95,20 +98,46 @@ pub(super) struct PanelState {
     pub(super) tracking: bool,
     pub(super) dragging: bool,
     pub(super) trash_view: bool,
-    /// Ctrl+Tab filter: 0 all, 1 pictures, 2 texts, 3 files.
+    /// Category tab (see `FILTERS`): 0 all, 1 texts, 2 pictures, 3 files, 4 colours.
     pub(super) filter: u8,
     /// The search query typed into the panel (history view only; the trash clears it).
     pub(super) query: String,
 }
 
-/// Whether an entry belongs to Ctrl+Tab filter `f` (0 all, 1 pictures, 2 texts, 3 files).
+/// The category tabs, in panel order: all, texts, pictures, files, colours
+/// (SnowAir-style). The classification is derived from the stored text at
+/// display time, so history and pins saved before colours existed need no
+/// migration: a saved `#RRGGBB` pin simply lands on the colours tab.
+pub(super) const FILTERS: u8 = 5;
+
+/// Whether an entry belongs to category `f` (see `FILTERS`). A text that is
+/// only a colour is a colour, not a text; a text that is only a path is a
+/// file. A masked (sensitive) text belongs to "all" only: categorising it
+/// would leak what it is, so it joins no other tab.
 pub(super) fn in_filter(e: &Entry, f: u8) -> bool {
+    use classify::Kind;
+    let kind = match &e.content {
+        Content::Text(s) => {
+            if classify::mask_preview(s).is_some() {
+                return f == 0;
+            }
+            Some(classify::classify(s))
+        }
+        _ => None,
+    };
     match f {
-        1 => matches!(e.content, Content::Image { .. }),
-        2 => matches!(&e.content, Content::Text(s) if classify::classify(s) != classify::Kind::Path),
-        3 => matches!(e.content, Content::Files(_)) || matches!(&e.content, Content::Text(s) if classify::classify(s) == classify::Kind::Path),
+        1 => matches!(kind, Some(Kind::Text | Kind::Link)),
+        2 => matches!(e.content, Content::Image { .. }),
+        3 => matches!(e.content, Content::Files(_)) || kind == Some(Kind::Path),
+        4 => matches!(kind, Some(Kind::Color(_))),
         _ => true,
     }
+}
+
+/// The next category tab, wrapping; `back` walks the other way
+/// (Ctrl+Tab / Ctrl+Shift+Tab, Right / Left).
+pub(super) fn next_filter(f: u8, back: bool) -> u8 {
+    if back { (f + FILTERS - 1) % FILTERS } else { (f + 1) % FILTERS }
 }
 
 thread_local! {

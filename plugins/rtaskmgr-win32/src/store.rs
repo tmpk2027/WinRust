@@ -7,6 +7,7 @@ pub enum RuleAct {
     Lower,  // понизить приоритет
     Notify, // только уведомить
     Priority(u32), // keep this CPU priority whenever the process is running
+    Affinity(u64), // keep these logical CPUs (bit i = i-th CPU of the system mask; u64::MAX = all)
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -22,6 +23,26 @@ pub struct Rule {
 impl Rule {
     pub fn matches(&self, name: &str) -> bool {
         self.enabled && (self.proc == "*" || self.proc.to_lowercase() == name.to_lowercase())
+    }
+}
+
+fn affinity_action(text: &str) -> Option<RuleAct> {
+    let mask: u64 = text.strip_prefix("affinity:")?.parse().ok()?;
+    (mask != 0).then_some(RuleAct::Affinity(mask))
+}
+
+/// One persistent affinity per executable name; selecting another mask edits it.
+pub fn set_affinity_rule(rules: &mut Vec<Rule>, name: &str, mask: u64) {
+    let name = name.trim().to_lowercase();
+    if mask == 0 || name.is_empty() || name.contains(['|', '\n', '\r', '*']) {
+        return;
+    }
+    if let Some(rule) = rules.iter_mut().find(|r| r.proc.to_lowercase() == name && matches!(r.act, RuleAct::Affinity(_))) {
+        rule.act = RuleAct::Affinity(mask);
+        rule.enabled = true;
+        rule.hits = 0;
+    } else {
+        rules.push(Rule { proc: name, cpu: 0.0, secs: 0, act: RuleAct::Affinity(mask), hits: 0, enabled: true });
     }
 }
 
@@ -65,6 +86,7 @@ pub struct Settings {
     pub cpu_graph: u8,
     pub kernel_times: bool, // показывать время ядра тёмным слоем под графиком
     pub summary: bool,      // сводка графиков: только графики, без списка слева и чисел
+    pub tree: bool,         // Processes page as a parent/child tree instead of app groups
     /// Частота обновления: 0 — высокая (0,5 с), 1 — обычная (1 с), 2 — низкая (4 с), 3 — приостановлено.
     pub speed: u8,
     /// Ширины колонок, заданные перетаскиванием: номер страницы → ширины по колонкам (логические px).
@@ -77,7 +99,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { view: 0, sort: 2, desc: true, pos: (150, 60), size: (1000, 740), to_tray: false, tray_asked: false, theme: 2, etw: true, gpu_temp_always: false, ask_end: true, cpu_graph: 0, kernel_times: false, summary: false, speed: 1, colw: HashMap::new(), cols: HashMap::new(), rules: vec![] }
+        Self { view: 0, sort: 2, desc: true, pos: (150, 60), size: (1000, 740), to_tray: false, tray_asked: false, theme: 2, etw: true, gpu_temp_always: false, ask_end: true, cpu_graph: 0, kernel_times: false, summary: false, tree: false, speed: 1, colw: HashMap::new(), cols: HashMap::new(), rules: vec![] }
     }
 }
 
@@ -88,18 +110,19 @@ pub fn dir() -> PathBuf {
 
 pub fn render(s: &Settings) -> String {
     let mut t = format!(
-        "view={}\npsort={}\ndesc={}\nx={}\ny={}\nw={}\nh={}\nto_tray={}\ntray_asked={}\ntheme={}\nnetproc={}\ngputemp={}\naskend={}\ncpugraph={}\nkerneltimes={}\nsummary={}\nspeed={}\n",
-        s.view, s.sort, s.desc as u8, s.pos.0, s.pos.1, s.size.0, s.size.1, s.to_tray as u8, s.tray_asked as u8, s.theme, s.etw as u8, s.gpu_temp_always as u8, s.ask_end as u8, s.cpu_graph, s.kernel_times as u8, s.summary as u8, s.speed
+        "view={}\npsort={}\ndesc={}\nx={}\ny={}\nw={}\nh={}\nto_tray={}\ntray_asked={}\ntheme={}\nnetproc={}\ngputemp={}\naskend={}\ncpugraph={}\nkerneltimes={}\nsummary={}\ntree={}\nspeed={}\n",
+        s.view, s.sort, s.desc as u8, s.pos.0, s.pos.1, s.size.0, s.size.1, s.to_tray as u8, s.tray_asked as u8, s.theme, s.etw as u8, s.gpu_temp_always as u8, s.ask_end as u8, s.cpu_graph, s.kernel_times as u8, s.summary as u8, s.tree as u8, s.speed
     );
     for r in &s.rules {
         let act = match r.act {
             RuleAct::Lower => "lower".to_string(),
             RuleAct::Notify => "notify".to_string(),
             RuleAct::Priority(class) => format!("priority:{class}"),
+            RuleAct::Affinity(mask) => format!("affinity:{mask}"),
         };
         // Preserve the old record for enabled legacy rules, so downgrading does
         // not discard them. Old versions ignore the extended records entirely.
-        let state = if r.enabled && !matches!(r.act, RuleAct::Priority(_)) { String::new() } else { format!("|{}", r.enabled as u8) };
+        let state = if r.enabled && !matches!(r.act, RuleAct::Priority(_) | RuleAct::Affinity(_)) { String::new() } else { format!("|{}", r.enabled as u8) };
         t += &format!("rule={}|{}|{}|{}|{}{state}\n", r.proc, r.cpu, r.secs, act, r.hits);
     }
     let mut pages: Vec<usize> = s.colw.keys().copied().collect();
@@ -137,6 +160,7 @@ pub fn parse(text: &str) -> Settings {
             "cpugraph" => s.cpu_graph = v.parse().unwrap_or(0).min(2),
             "kerneltimes" => s.kernel_times = v == "1",
             "summary" => s.summary = v == "1",
+            "tree" => s.tree = v == "1",
             "speed" => s.speed = v.parse().unwrap_or(1).min(3),
             "colw" => {
                 // «страница:ширина,ширина,...»
@@ -165,7 +189,7 @@ pub fn parse(text: &str) -> Settings {
                             let act = match act {
                                 "lower" => RuleAct::Lower,
                                 "notify" => RuleAct::Notify,
-                                other => match priority_action(other) {
+                                other => match priority_action(other).or_else(|| affinity_action(other)) {
                                     Some(act) => act,
                                     None => continue,
                                 },
@@ -320,6 +344,21 @@ mod tests {
         set_priority_rule(&mut rules, "*", 32);
         set_priority_rule(&mut rules, "bad|name.exe", 32);
         assert!(rules.is_empty());
+    }
+
+    #[test]
+    fn affinity_rules_roundtrip_and_reject_empty_masks() {
+        let mut s = Settings::default();
+        s.tree = true;
+        set_affinity_rule(&mut s.rules, "App.EXE", 0b101);
+        set_affinity_rule(&mut s.rules, "app.exe", u64::MAX);
+        set_affinity_rule(&mut s.rules, "app.exe", 0);
+        set_affinity_rule(&mut s.rules, "*", 1);
+        assert_eq!(s.rules.len(), 1);
+        assert_eq!(s.rules[0].act, RuleAct::Affinity(u64::MAX));
+        s.rules[0].enabled = false;
+        assert_eq!(parse(&render(&s)), s);
+        assert!(parse("rule=a.exe|0|0|affinity:0|0|1\nrule=b.exe|0|0|affinity:x|0").rules.is_empty());
     }
 
     #[test]

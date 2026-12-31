@@ -28,6 +28,7 @@ pub(crate) fn run_loop(app: Rc<App>, show: bool) {
         app.toast(winrust_common::t!("Горячая клавиша диспетчера задач занята другой программой; повторю через 30 секунд", "The Task Manager hotkey is taken by another program; retrying every 30 seconds", zh: "任务管理器快捷键被其他程序占用，每 30 秒重试一次", tw: "工作管理員快速鍵被其他程式占用，每 30 秒重試一次"));
     }
     winrust_common::shortcuts::allow_broadcast(hwnd as _); // this window may be elevated
+    app.setup_drop(hwnd); // files dropped on the window: who holds them
 
     // второй запуск присылает это сообщение: показать окно вместо второго диспетчера задач
     let activate_msg = single::activate_message();
@@ -94,7 +95,9 @@ pub(crate) fn run_loop(app: Rc<App>, show: bool) {
             }
             WM_MOUSEMOVE => {
                 let (x, y) = xy(l);
-                a.on_mouse_move(hwnd, x, y);
+                if !a.pick_move(hwnd, x, y) {
+                    a.on_mouse_move(hwnd, x, y);
+                }
                 None
             }
             WM_MOUSELEAVE => {
@@ -107,10 +110,13 @@ pub(crate) fn run_loop(app: Rc<App>, show: bool) {
                 Some(0)
             }
             WM_LBUTTONUP => {
-                a.on_lbutton_up();
+                if !a.pick_finish() {
+                    a.on_lbutton_up();
+                }
                 None
             }
             WM_CAPTURECHANGED => {
+                a.pick_capture_lost();
                 a.on_capture_lost();
                 None
             }
@@ -154,6 +160,8 @@ pub(crate) fn run_loop(app: Rc<App>, show: bool) {
                 a.on_startup_read();
                 Some(0)
             }
+            LOCATE_READ => { a.on_locate_read(); Some(0) }
+            WM_DROPFILES => { a.on_drop_files(w); Some(0) }
             WM_TIMER if w == REPAINT_TIMER => unsafe {
                 KillTimer(hwnd, w);
                 InvalidateRect(hwnd, std::ptr::null(), 0);
@@ -255,6 +263,7 @@ pub(crate) fn run_loop(app: Rc<App>, show: bool) {
                 a.run_command();
                 Some(0)
             }
+            (WM_DROPFILES, _) => { a.on_drop_files(w); Some(0) }
             (WM_KEYDOWN, 27) => {
                 a.close_run_dialog();
                 Some(0)
@@ -268,6 +277,7 @@ pub(crate) fn run_loop(app: Rc<App>, show: bool) {
         match (msg, w) {
             (WM_GETDLGCODE, _) => Some(EDIT_KEYS),
             (WM_CHAR, 9 | 13 | 27) => Some(0),
+            (WM_DROPFILES, _) => { a.on_drop_files(w); Some(0) }
             (WM_KEYDOWN, _) => a.on_search_key(hwnd, w as u32).then_some(0),
             _ => None,
         }

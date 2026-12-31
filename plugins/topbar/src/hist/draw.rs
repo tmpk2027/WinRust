@@ -1,7 +1,7 @@
 //! Clipboard history GDI card and DIB preview painting.
 
 use super::*;
-use super::card::{draw_card_border, draw_dib_preview, draw_kind};
+use super::card::{draw_card_border, draw_dib_preview, draw_filter_tabs, draw_kind};
 use super::classify::{Kind, classify, mask_preview};
 use super::layout::*;
 use super::panel::mk_font;
@@ -80,6 +80,7 @@ pub(super) unsafe fn paint(hw: HWND) {
     if !trash_view {
         let query = PANEL.with_borrow(|st| st.as_ref().map_or(String::new(), |s| s.query.clone()));
         super::search::draw_row(dc, &query, f_body, f_glyph, p.text, p.dim, card_bg, card_edge);
+        draw_filter_tabs(dc, f_btn, p.text, p.dim, p.accent, crate::mix(bg, p.text, 0.08));
     }
     super::trash::with_list(|v| {
         if !v.is_empty() {
@@ -103,8 +104,11 @@ pub(super) unsafe fn paint(hw: HWND) {
             crate::text(dc, if trash_view { "\u{E74D}" } else { "\u{E77F}" }, rc(0, HEAD_H + 30, PANEL_W, HEAD_H + 62), p.dim, DT_CENTER);
             SelectObject(dc, f_title);
             let query = PANEL.with_borrow(|st| st.as_ref().map_or(String::new(), |s| s.query.clone()));
+            let filtered = !trash_view && PANEL.with_borrow(|st| st.as_ref().is_some_and(|s| s.filter != 0));
             let empty_t = if !trash_view && !query.trim().is_empty() {
                 super::search::no_match(query.trim())
+            } else if filtered {
+                winrust_common::t!("В этой категории пусто", "Nothing in this category", ja: "このカテゴリは空です", pt: "Nada nesta categoria", zh: "该分类暂无记录", es: "Nada en esta categoría", de: "Nichts in dieser Kategorie", fr: "Rien dans cette catégorie", tr: "Bu kategoride bir şey yok", tw: "此分類暫無記錄", uk: "У цій категорії порожньо").into()
             } else if trash_view {
                 winrust_common::t!("Корзина пуста", "Trash is empty", ja: "ごみ箱は空です", pt: "A lixeira está vazia", zh: "回收站是空的", es: "La papelera está vacía", de: "Papierkorb ist leer", fr: "La corbeille est vide", tr: "Geri Dönüşüm Kutusu boş", tw: "資源回收筒是空的", uk: "Кошик порожній").into()
             } else {
@@ -112,7 +116,9 @@ pub(super) unsafe fn paint(hw: HWND) {
             };
             crate::text(dc, &empty_t, rc(PAD_X, HEAD_H + 66, PANEL_W - PAD_X, HEAD_H + 92), p.text, DT_CENTER);
             SelectObject(dc, f_small);
-            let empty_s = if !trash_view && !query.trim().is_empty() {
+            let empty_s = if filtered && query.trim().is_empty() {
+                winrust_common::t!("Ctrl+Tab переключает категории", "Ctrl+Tab switches category", zh: "按 Ctrl+Tab 或 ←/→ 切换分类", tw: "按 Ctrl+Tab 或 ←/→ 切換分類").into()
+            } else if !trash_view && !query.trim().is_empty() {
                 winrust_common::t!("Esc очищает поиск", "Esc clears the search", zh: "按 Esc 清除搜索", tw: "按 Esc 清除搜尋").into()
             } else if trash_view {
                 winrust_common::t!("Удалённые карточки попадут сюда, их можно вернуть", "Deleted cards land here and can be restored", ja: "削除したカードはここに入り、復元できます", pt: "Cartões excluídos vêm para cá e podem ser restaurados", zh: "删除的卡片会先到这里，可以恢复", es: "Las tarjetas borradas llegan aquí y se pueden restaurar", de: "Gelöschte Karten landen hier und lassen sich wiederherstellen", fr: "Les cartes supprimées arrivent ici et peuvent être restaurées", tr: "Silinen kartlar buraya gelir ve geri yüklenebilir", tw: "刪除的卡片會先到這裡，可以還原", uk: "Видалені картки потраплять сюди, їх можна повернути").into()
@@ -158,7 +164,8 @@ pub(super) unsafe fn paint(hw: HWND) {
             }
             match &entry.content {
                 Content::Text(s) => {
-                    let kind = classify(s);
+                    // A masked card shows no derived footer either (swatch, site, file name).
+                    let kind = if mask_preview(s).is_some() { Kind::Text } else { classify(s) };
                     let text_r = if kind == Kind::Text { content_r } else { RECT { bottom: content_r.bottom - crate::sc(20), ..content_r } };
                     SelectObject(dc, f_body);
                     winrust_common::dwrite::draw_text(dc, &mask_preview(s).unwrap_or_else(|| preview_text(s)), text_r, if trash_view { p.dim } else { p.text }, DT_LEFT | DT_TOP | DT_WORDBREAK | DT_END_ELLIPSIS | DT_NOPREFIX);

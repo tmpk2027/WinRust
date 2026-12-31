@@ -14,6 +14,7 @@ mod columns;
 mod keyboard;
 mod layout;
 mod lifecycle;
+mod locate;
 mod menus;
 mod mouse;
 mod navigate;
@@ -22,6 +23,7 @@ mod search_edit;
 
 pub use columns::HeadDrag;
 pub use layout::{ICON_BTN_W, REPAINT_TIMER, TOAST_TIMER};
+pub use locate::{LOCATE_ROWS, LocatePanel, PickDrag};
 pub use menus::set_menu_theme;
 pub use navigate::{EDIT_KEYS, LIST_KEYS};
 pub(crate) use search_edit::new_search_edit;
@@ -42,6 +44,8 @@ pub enum Btn {
     RuleDelete,
     BoostOn,
     BoostOff,
+    FileOwners,
+    WindowPicker,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -59,6 +63,10 @@ pub enum Hit {
     RunCancel,
     RunBrowse,
     RunPanel,
+    LocateRow(usize),
+    LocateEnd,
+    LocateClose,
+    LocatePanel,
     Row(usize),
     Chevron(usize),
     VBar,
@@ -96,6 +104,10 @@ pub struct Lay {
     pub run_ok: R,
     pub run_cancel: R,
     pub run_browse: R,
+    pub locate_panel: R,
+    pub locate_rows: Vec<R>,
+    pub locate_end: R,
+    pub locate_close: R,
 }
 
 pub struct Ui {
@@ -125,6 +137,8 @@ pub struct Ui {
     pub head_drag: Option<HeadDrag>,
     /// Открыто ли окно «Запустить новую задачу» (текст живёт в настоящем поле ввода).
     pub run: bool,
+    pub locate: Option<LocatePanel>,
+    pub pick: Option<PickDrag>,
 }
 
 impl Ui {
@@ -132,7 +146,7 @@ impl Ui {
         self.sorts.get(&p).copied().unwrap_or_else(|| default_sort(p))
     }
     pub fn page_has_search(&self) -> bool {
-        matches!(self.page, Page::Processes | Page::Users | Page::Details | Page::Services | Page::Startup | Page::History | Page::Rules)
+        matches!(self.page, Page::Processes | Page::Users | Page::Details | Page::Services | Page::Startup | Page::History | Page::Rules | Page::Connections)
     }
     pub fn has_table(&self) -> bool {
         self.page_has_search() || self.page == Page::Boost
@@ -149,6 +163,9 @@ pub enum Act {
     Suspend(bool),
     Prio(u32),
     Affinity(bool),
+    AffinityCore(u8),
+    RuleAffinity(u64), // 0 = the cores the process uses now
+    ToggleTree,
     OpenDir,
     CopyCmd,
     Properties,
@@ -229,12 +246,15 @@ pub struct App {
     pub startup_asked: Cell<u32>,
     pub startup_got: Cell<u32>,
     pub startup_read: (std::sync::mpsc::Sender<StartupRead>, std::sync::mpsc::Receiver<StartupRead>),
+    pub locate_asked: Cell<u32>,
+    pub locate_read: (std::sync::mpsc::Sender<(u32, Result<Vec<crate::locate::Owner>, u32>)>, std::sync::mpsc::Receiver<(u32, Result<Vec<crate::locate::Owner>, u32>)>),
 }
 
 pub type StartupRead = (u32, Vec<crate::startup::Item>);
 
 pub const GATHERED: u32 = WM_APP + 0x51;
 pub const STARTUP_READ: u32 = WM_APP + 0x52;
+pub const LOCATE_READ: u32 = WM_APP + 0x53;
 
 pub(super) fn layout_log_path() -> Option<&'static std::ffi::OsString> {
     static P: std::sync::OnceLock<Option<std::ffi::OsString>> = std::sync::OnceLock::new();
@@ -254,14 +274,15 @@ pub fn col_width(cfg: &store::Settings, page: Page, i: usize, default: f64) -> f
 
 pub(super) fn page_buttons(p: Page) -> Vec<(Btn, &'static str, char)> {
     match p {
-        Page::Processes => vec![(Btn::RunTask, t!("Запустить новую задачу", "Run new task", ja: "新しいタスクの実行", pt: "Executar nova tarefa", zh: "运行新任务", es: "Ejecutar nueva tarea", de: "Neuen Task ausführen", fr: "Exécuter une nouvelle tâche", tr: "Yeni görev çalıştır", tw: "執行新工作", uk: "Запустити нове завдання"), '\u{E710}'), (Btn::EndTask, t!("Снять задачу", "End task", ja: "タスクの終了", pt: "Finalizar tarefa", zh: "结束任务", es: "Finalizar tarea", de: "Task beenden", fr: "Terminer la tâche", tr: "Görevi sonlandır", tw: "結束工作", uk: "Зняти завдання"), '\u{E711}'), (Btn::Efficiency, t!("Режим эффективности", "Efficiency mode", ja: "効率モード", pt: "Modo de eficiência", zh: "能效模式", es: "Modo de eficiencia", de: "Effizienzmodus", fr: "Mode d’efficacité", tr: "Verimlilik modu", tw: "效率模式", uk: "Режим ефективності"), '\u{E945}'), (Btn::More, "", '\u{E712}')],
+        Page::Processes => vec![(Btn::RunTask, t!("Запустить новую задачу", "Run new task", ja: "新しいタスクの実行", pt: "Executar nova tarefa", zh: "运行新任务", es: "Ejecutar nueva tarea", de: "Neuen Task ausführen", fr: "Exécuter une nouvelle tâche", tr: "Yeni görev çalıştır", tw: "執行新工作", uk: "Запустити нове завдання"), '\u{E710}'), (Btn::EndTask, t!("Снять задачу", "End task", ja: "タスクの終了", pt: "Finalizar tarefa", zh: "结束任务", es: "Finalizar tarea", de: "Task beenden", fr: "Terminer la tâche", tr: "Görevi sonlandır", tw: "結束工作", uk: "Зняти завдання"), '\u{E711}'), (Btn::Efficiency, t!("Режим эффективности", "Efficiency mode", ja: "効率モード", pt: "Modo de eficiência", zh: "能效模式", es: "Modo de eficiencia", de: "Effizienzmodus", fr: "Mode d’efficacité", tr: "Verimlilik modu", tw: "效率模式", uk: "Режим ефективності"), '\u{E945}'), (Btn::FileOwners, t!("Кто держит файл", "Who uses a file", zh: "查文件占用", tw: "查檔案佔用"), '\u{E721}'), (Btn::WindowPicker, t!("Прицел на окно", "Find window", zh: "瞄准窗口", tw: "瞄準視窗"), '\u{E8AF}'), (Btn::More, "", '\u{E712}')],
         Page::Users => vec![(Btn::EndTask, t!("Снять задачу", "End task", ja: "タスクの終了", pt: "Finalizar tarefa", zh: "结束任务", es: "Finalizar tarea", de: "Task beenden", fr: "Terminer la tâche", tr: "Görevi sonlandır", tw: "結束工作", uk: "Зняти завдання"), '\u{E711}'), (Btn::More, "", '\u{E712}')],
-        Page::Details => vec![(Btn::RunTask, t!("Запустить новую задачу", "Run new task", ja: "新しいタスクの実行", pt: "Executar nova tarefa", zh: "运行新任务", es: "Ejecutar nueva tarea", de: "Neuen Task ausführen", fr: "Exécuter une nouvelle tâche", tr: "Yeni görev çalıştır", tw: "執行新工作", uk: "Запустити нове завдання"), '\u{E710}'), (Btn::EndTask, t!("Снять задачу", "End task", ja: "タスクの終了", pt: "Finalizar tarefa", zh: "结束任务", es: "Finalizar tarea", de: "Task beenden", fr: "Terminer la tâche", tr: "Görevi sonlandır", tw: "結束工作", uk: "Зняти завдання"), '\u{E711}'), (Btn::More, "", '\u{E712}')],
+        Page::Details => vec![(Btn::RunTask, t!("Запустить новую задачу", "Run new task", ja: "新しいタスクの実行", pt: "Executar nova tarefa", zh: "运行新任务", es: "Ejecutar nueva tarea", de: "Neuen Task ausführen", fr: "Exécuter une nouvelle tâche", tr: "Yeni görev çalıştır", tw: "執行新工作", uk: "Запустити нове завдання"), '\u{E710}'), (Btn::EndTask, t!("Снять задачу", "End task", ja: "タスクの終了", pt: "Finalizar tarefa", zh: "结束任务", es: "Finalizar tarea", de: "Task beenden", fr: "Terminer la tâche", tr: "Görevi sonlandır", tw: "結束工作", uk: "Зняти завдання"), '\u{E711}'), (Btn::FileOwners, t!("Кто держит файл", "Who uses a file", zh: "查文件占用", tw: "查檔案佔用"), '\u{E721}'), (Btn::WindowPicker, t!("Прицел на окно", "Find window", zh: "瞄准窗口", tw: "瞄準視窗"), '\u{E8AF}'), (Btn::More, "", '\u{E712}')],
         Page::Services => vec![(Btn::SvcStart, t!("Запустить", "Start", ja: "開始", pt: "Iniciar", zh: "启动", es: "Iniciar", de: "Starten", fr: "Démarrer", tr: "Başlat", tw: "啟動", uk: "Запустити"), '\u{E768}'), (Btn::SvcStop, t!("Остановить", "Stop", ja: "停止", pt: "Parar", zh: "停止", es: "Detener", de: "Beenden", fr: "Arrêter", tr: "Durdur", tw: "停止", uk: "Зупинити"), '\u{E71A}'), (Btn::More, "", '\u{E712}')],
         Page::Startup => vec![(Btn::StartEnable, t!("Включить", "Enable", ja: "有効にする", pt: "Ativar", zh: "启用", es: "Habilitar", de: "Aktivieren", fr: "Activer", tr: "Etkinleştir", tw: "啟用", uk: "Увімкнути"), '\u{E73E}'), (Btn::StartDisable, t!("Отключить", "Disable", ja: "無効にする", pt: "Desativar", zh: "禁用", es: "Deshabilitar", de: "Deaktivieren", fr: "Désactiver", tr: "Devre dışı bırak", tw: "停用", uk: "Вимкнути"), '\u{E711}'), (Btn::More, "", '\u{E712}')],
         Page::Rules => vec![(Btn::RuleDelete, t!("Удалить правило", "Delete rule", ja: "ルールを削除", pt: "Excluir regra", zh: "删除规则", es: "Eliminar regla", de: "Regel löschen", fr: "Supprimer la règle", tr: "Kuralı sil", tw: "刪除規則", uk: "Видалити правило"), '\u{E74D}'), (Btn::More, "", '\u{E712}')],
         Page::History => vec![(Btn::More, "", '\u{E712}')],
         Page::Boost => vec![(Btn::BoostOn, t!("Включить", "Enable", ja: "有効にする", pt: "Ativar", zh: "启用", es: "Habilitar", de: "Aktivieren", fr: "Activer", tr: "Etkinleştir", tw: "啟用", uk: "Увімкнути"), '\u{E73E}'), (Btn::BoostOff, t!("Выключить", "Disable", ja: "無効にする", pt: "Desativar", zh: "禁用", es: "Deshabilitar", de: "Deaktivieren", fr: "Désactiver", tr: "Devre dışı bırak", tw: "停用", uk: "Вимкнути"), '\u{E711}')],
+        Page::Connections => vec![(Btn::EndTask, t!("Снять задачу", "End task", ja: "タスクの終了", pt: "Finalizar tarefa", zh: "结束任务", es: "Finalizar tarea", de: "Task beenden", fr: "Terminer la tâche", tr: "Görevi sonlandır", tw: "結束工作", uk: "Зняти завдання"), '\u{E711}'), (Btn::More, "", '\u{E712}')],
         _ => vec![],
     }
 }

@@ -5,14 +5,13 @@
 //! puts every window back exactly as it was, maximized ones included. The menu can also be rearranged while an
 //! undo is waiting; the undo stays for the arrangement it names until another is made or it is carried out.
 //!
-//! "Lock the taskbar" stops the bar's buttons from being dragged into a new order (the pins' Move left / right
-//! in their own menus follow it). It is a file like the snapping one (`topbar-lock.txt`), read once, written on
-//! each change. The pure parts (the filter, the rectangles) sit here for the host's tests.
+//! "Lock Dock icons" (DeskGlaze; the bar menu's old "Lock the taskbar" row, same switch) stops drags from
+//! reordering the bar's buttons and tray icons and from reordering, grouping or ungrouping Start's pinned tiles
+//! (the pins' Move left / right in their own menus follow it too); clicks still open. It is `Opt::LockDockIcons`
+//! (`topbar-lock-dock-icons.txt`); the legacy `topbar-lock.txt` migrates in `options`. Pure parts sit here for tests.
 
 use super::*;
 use winrust_common::window_list;
-
-pub(crate) static LOCK: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0xFF); // 0 off, 1 on, 0xFF not read yet
 
 thread_local! {
     static UNDO: RefCell<Option<(barmenu::Item, Vec<(HWND, WINDOWPLACEMENT)>)>> = const { RefCell::new(None) };
@@ -22,17 +21,9 @@ pub(crate) fn lock_file() -> PathBuf {
     appdata_file("topbar-lock.txt")
 }
 
-pub(crate) fn locked() -> bool {
-    if LOCK.load(Relaxed) == 0xFF {
-        LOCK.store(std::fs::read_to_string(lock_file()).is_ok_and(|s| s.trim() == "1") as u8, Relaxed);
-    }
-    LOCK.load(Relaxed) == 1
-}
+pub(crate) fn locked() -> bool { opt(Opt::LockDockIcons) != 0 }
 
-pub(crate) fn set_locked(on: bool) {
-    LOCK.store(on as u8, Relaxed);
-    let _ = std::fs::write(lock_file(), if on { "1" } else { "0" });
-}
+pub(crate) fn set_locked(on: bool) { set_opt(Opt::LockDockIcons, u32::from(on)); } // also deletes the legacy file (options)
 
 /// Would Windows take `w` for one of the taskbar's arrangements? Only app windows: visible, not minimized, not
 /// cloaked (a suspended Store app behind its frame), no tool window (a tray helper's), not ours, not the shell's.

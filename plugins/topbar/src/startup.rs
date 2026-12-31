@@ -71,17 +71,16 @@ pub(super) fn run() {
             screenshot();
             return;
         }
-        // `topbar --clip [video]`: the clipper of Win+Shift+S without a bar, until it and a recording it started are done
-        if winrust_common::launch::args().any(|a| a == "--clip") {
+        // `topbar --clip [video]` / `--board`: the clipper or the demo whiteboard without a bar,
+        // until it and a recording it started are done
+        if winrust_common::launch::args().any(|a| a == "--clip" || a == "--board") {
             SetProcessDPIAware();
             winrust_common::style::load_private_fonts();
             let (mut tok, mut inp): (usize, GdiplusStartupInput) = (0, zeroed());
             inp.GdiplusVersion = 1;
             GdiplusStartup(&mut tok, &inp, null_mut());
-            clip::run(winrust_common::launch::args().any(|a| a == "video"));
-            while rec::running() {
-                thread::sleep(std::time::Duration::from_millis(50));
-            }
+            if winrust_common::launch::args().any(|a| a == "--board") { clip::board::run() } else { clip::run(winrust_common::launch::args().any(|a| a == "video")) }
+            while rec::running() { thread::sleep(std::time::Duration::from_millis(50)); }
             return;
         }
         // `topbar --preview quick|wifi|start|menu|lang|month|settings`: one flyout (or the settings window) on its own (no bar, no hooks), to look at a style change; closed by hand

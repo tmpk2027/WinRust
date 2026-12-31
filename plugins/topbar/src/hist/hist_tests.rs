@@ -331,3 +331,27 @@ fn clipboard_exclusion_list_matches_exe_names() {
     assert!(!excluded_app(list, "notepad.exe"));
     assert!(!excluded_app("", "keepass.exe"));
 }
+
+#[test]
+fn category_tabs_split_texts_pictures_files_and_colours() {
+    let text = |s: &str| Entry { content: Content::Text(s.into()), pinned: false, protected: false, order: 0 };
+    let img = Entry { content: Content::Image { dib: Packed::new(vec![0; 64]), thumb: vec![], w: 1, h: 1 }, pinned: false, protected: false, order: 0 };
+    let files = Entry { content: Content::Files(vec![r"C:\a.txt".into()]), pinned: false, protected: false, order: 0 };
+    // 0 all, 1 texts, 2 pictures, 3 files, 4 colours.
+    for (e, want) in [
+        (text("hello"), [true, true, false, false, false]),
+        (text("https://example.com"), [true, true, false, false, false]),
+        (text("#1a2b3c"), [true, false, false, false, true]),
+        (text("hsl(0, 100%, 50%)"), [true, false, false, false, true]),
+        (text(r"C:\work\a.txt"), [true, false, false, true, false]),
+        (img, [true, false, true, false, false]),
+        (files, [true, false, false, true, false]),
+        // A masked text joins no category but "all": categorising it would leak it.
+        (text("password: hunter2"), [true, false, false, false, false]),
+    ] {
+        for f in 0..FILTERS {
+            assert_eq!(in_filter(&e, f), want[f as usize], "{:?} in filter {f}", e.content);
+        }
+    }
+    assert_eq!([next_filter(0, false), next_filter(4, false), next_filter(0, true)], [1, 0, 4]);
+}

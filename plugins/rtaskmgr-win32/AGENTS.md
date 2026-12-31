@@ -15,6 +15,7 @@ Task Manager opens this one. Test with `scripts\check.ps1 -p rtaskmgr-win32`. Us
 | `startup/` (`mod`, `sources`, `apps`, `boot_log`) | Run keys, Startup folders, Store apps, scheduled tasks, services, StartupApproved toggle, and boot log impact |
 | `boost/` (`mod`, `profiles`, `shell`) | the "Boost" page: Game / Work profiles, memory cache, extra shell processes |
 | `suspect.rs` | hints about suspicious processes: attention hints, not an antivirus |
+| `locate/` (`mod`, `owners`, `pick`), `app/locate.rs` | who holds a dropped/picked file (Restart Manager; end a confirmed ordinary holder, system processes protected) and the window crosshair (drag the button onto a window, its process is selected in Details) |
 | `restart.rs` | "Restart" for the shell's explorer.exe: when it is offered, end and start again in the background |
 | `store.rs` | settings, rules and history as plain text under `%APPDATA%\rtaskmgr` |
 | `sys/` (`mod`, `process`, `launch`, `diag`, `desktops`) | thin Win32 wrappers: services, priority, cores, suspend, elevation/launch, diagnostics, and virtual desktops |

@@ -7,6 +7,7 @@ use winapi::um::{
     winsvc::*,
 };
 
+mod affinity;
 mod desktops;
 mod diag;
 mod launch;
@@ -14,7 +15,8 @@ mod process;
 
 pub use diag::{Spi, cpu_times_each, core_load, dpc_share, fold_cpu_times, hung_windows, private_working_sets, totals, window_titles};
 pub use launch::{is_admin, properties, relaunch_as_admin, run_elevated_task, run_task, run_unelevated, start_real_taskmgr, taskmgr_args};
-pub use process::{PRIORITIES, end, end_and_wait, ensure_priority, kill, priority_name, process_cpu_time, process_user, set_affinity, set_efficiency, set_priority, suspend};
+pub use affinity::{affinity_bits, apply_affinity, toggle_affinity_bit};
+pub use process::{PRIORITIES, apply_priority, end, end_and_wait, kill, priority_name, process_cpu_time, process_user, set_affinity, set_efficiency, set_priority, suspend};
 
 pub(super) use winrust_common::utf16::wide;
 
@@ -167,6 +169,13 @@ pub fn pick_file(owner: HWND, initial: &str) -> Option<String> {
         t!("Все файлы", "All files", ja: "すべてのファイル", pt: "Todos os arquivos", zh: "所有文件", es: "Todos los archivos", tw: "所有檔案", uk: "Усі файли", fr: "Tous les fichiers", de: "Alle Dateien", tr: "Tüm dosyalar"));
     if !initial.trim().is_empty() { return native_pick_file(owner, initial, &spec); }
     winrust_picker::choose(owner as _, &spec, || native_pick_file(owner, initial, &spec).map(Into::into))
+        .map(|p| p.to_string_lossy().into_owned())
+}
+
+/// Диалог выбора любого файла («Кто держит файл»): без фильтра программ.
+pub fn pick_any_file(owner: HWND) -> Option<String> {
+    let spec = format!("{}|*.*|", t!("Все файлы", "All files", ja: "すべてのファイル", pt: "Todos os arquivos", zh: "所有文件", es: "Todos los archivos", tw: "所有檔案", uk: "Усі файли", fr: "Tous les fichiers", de: "Alle Dateien", tr: "Tüm dosyalar"));
+    winrust_picker::choose(owner as _, &spec, || native_pick_file(owner, "", &spec).map(Into::into))
         .map(|p| p.to_string_lossy().into_owned())
 }
 

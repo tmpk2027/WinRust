@@ -1,6 +1,6 @@
 use crate::{hw, net, perf, store, suspect, sys};
 use std::collections::{HashMap, VecDeque};
-use super::{Data, DiskState, EMA_SECS, Gathered, HistAcc, NicState, Proc, gather, push, timestamp};
+use super::{Data, DiskState, EMA_SECS, Gathered, HistAcc, NicState, Proc, app_hist, gather, push, timestamp};
 
 impl Data {
     /// Вносит готовый опрос. Возвращает сообщения от правил (их показывает интерфейс).
@@ -26,8 +26,10 @@ impl Data {
             let e = self.ema.entry(*k).or_insert(*v);
             *e += ema * (*v - *e);
         }
+        // rx/tx stay split for the per-app history; the table shows their sum
+        let net_raw: HashMap<u32, (u64, u64)> = if self.etw.is_some() { net::drain() } else { HashMap::new() };
         if self.etw.is_some() {
-            self.net = net::drain().into_iter().map(|(pid, (rx, tx))| (pid, (rx + tx) as f64 / real)).collect();
+            self.net = net_raw.iter().map(|(pid, (rx, tx))| (*pid, (*rx as f64 / real, *tx as f64 / real))).collect();
         }
         self.sample = sample;
         self.meminfo = perf::mem_info();
@@ -66,6 +68,8 @@ impl Data {
         static WINDIR: std::sync::OnceLock<String> = std::sync::OnceLock::new();
         let windir = WINDIR.get_or_init(|| std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".into()));
         let lang = lang!();
+        let mut hist_samples: Vec<app_hist::Sample> = Vec::new();
+        let mut mem_samples: Vec<(u32, u64, u64)> = Vec::new();
         for p in src.sys.processes().values() {
             let pid = p.pid().as_u32();
             let exe = p.exe().map(|e| e.display().to_string()).filter(|e| !e.is_empty());
@@ -81,6 +85,20 @@ impl Data {
             let d = p.disk_usage();
             let start_time = p.start_time();
             let cmd = reuse_cmd(&mut prev_cmds, pid, start_time, p.cmd());
+            if !first {
+                // cpu is % of all cores, so core-ms = share x interval x cores
+                let cpu_ms = (f64::from(cur.get(&pid).copied().unwrap_or(0.0)) / 100.0 * dt * self.cpu_count.max(1) as f64 * 1000.0) as u64;
+                hist_samples.push(app_hist::Sample {
+                    key: app_hist::app_key(&name, exe.as_deref()),
+                    name: name.clone(),
+                    cpu_ms,
+                    disk_r: d.read_bytes,
+                    disk_w: d.written_bytes,
+                    net: if self.etw.is_some() { Some(net_raw.get(&pid).copied().unwrap_or((0, 0))) } else { None },
+                });
+                let commit = p.virtual_memory();
+                mem_samples.push((pid, start_time, if commit > 0 { commit } else { slow.private_ws.get(&pid).copied().unwrap_or_else(|| p.memory()) }));
+            }
             self.procs.push(Proc {
                 pid,
                 ppid: p.parent().map_or(0, |x| x.as_u32()),
@@ -93,7 +111,7 @@ impl Data {
                 mem: slow.private_ws.get(&pid).copied().unwrap_or_else(|| p.memory()),
                 commit: p.virtual_memory(), // sysinfo reads PrivateUsage there on Windows
                 disk: if first { 0.0 } else { (d.read_bytes + d.written_bytes) as f64 / real },
-                net: self.net.get(&pid).copied().unwrap_or(0.0),
+                net: self.net.get(&pid).map_or(0.0, |(rx, tx)| rx + tx),
                 gpu: self.sample.gpu_by_pid.get(&pid).copied().unwrap_or(0.0),
                 reasons,
                 user: self.user_cache.entry(pid).or_insert_with(|| sys::process_user(pid).unwrap_or_else(|| t!("СИСТЕМА", "SYSTEM", ja: "SYSTEM", pt: "SYSTEM", zh: "SYSTEM", es: "SYSTEM", tw: "SYSTEM", uk: "СИСТЕМА").into())).clone(),
@@ -104,6 +122,15 @@ impl Data {
         self.user_cache.retain(|k, _| cur.contains_key(k));
         self.efficiency.retain(|p| cur.contains_key(p));
         self.suspended.retain(|p| cur.contains_key(p));
+        if !first {
+            let today = app_hist::today();
+            for sample in &hist_samples {
+                self.app_hist.add(today, sample);
+            }
+            self.hist_totals = self.app_hist.totals_map(today);
+            self.app_hist.save_if_due(self.secs, today); // throttled inside: at most one write per 5 min
+            self.leak_flags = self.leak.observe(self.secs, &mem_samples);
+        }
 
         // ---- ряды для графиков ----
         let (rx, tx) = self.sample.net.as_ref().map_or_else(
@@ -202,6 +229,9 @@ impl Data {
             self.nics.retain(|n| alive.contains(&n.name));
         }
 
+        if self.conn.want {
+            (self.conn.list, self.conn.ok) = super::conn::fetch();
+        }
         // ---- правила ----
         let notes = self.apply_rules(step);
         self.rule_cnt.retain(|(_, pid), _| cur.contains_key(pid));

@@ -35,6 +35,10 @@ pub(super) unsafe fn on_lbutton_down(hw: HWND, lp: LPARAM) -> LRESULT {
                     SetTimer(hw, ANIM_TIMER, ANIM_TICK_MS, None);
                     set_mode(hw, m);
                 }
+                TopAction::Board => {
+                    DestroyWindow(hw);
+                    super::board::start();
+                }
                 TopAction::Close => {
                     DestroyWindow(hw);
                 }

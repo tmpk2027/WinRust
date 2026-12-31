@@ -89,6 +89,12 @@ pub(super) fn trash_btn_rect() -> RECT {
     rc(PANEL_W - PAD_X - 88 - 34, 30, PANEL_W - PAD_X - 92, 56)
 }
 
+/// One category tab of the header row under the search box (`i` of `FILTERS`).
+pub(super) fn filter_tab_rect(i: u8) -> RECT {
+    let left = PAD_X + i as i32 * 66;
+    rc(left, HEAD_H - 32, if i + 1 == FILTERS { PANEL_W - PAD_X } else { left + 62 }, HEAD_H - 6)
+}
+
 /// Logical `(top, bottom)` of each card inside the scroll container (before scroll offset).
 pub(super) fn card_spans(v: &[Entry]) -> Vec<(i32, i32)> {
     let mut y = 2;
@@ -123,6 +129,13 @@ pub(super) fn hit_test(v: &[Entry], trash_view: bool, scroll: i32, panel_h: i32,
     // In the trash the same button empties it, so any card at all makes it live.
     if (if trash_view { !v.is_empty() } else { v.iter().any(|e| !e.kept()) }) && pt_in(clear_btn_rect(), x, y) {
         return Some(Hit::Clear);
+    }
+    if !trash_view {
+        for i in 0..FILTERS {
+            if pt_in(filter_tab_rect(i), x, y) {
+                return Some(Hit::Filter(i));
+            }
+        }
     }
     let view_top = crate::sc(HEAD_H);
     let view_bot = crate::sc(panel_h);

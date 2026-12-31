@@ -110,10 +110,15 @@ pub fn score_pre(lower: &str, initials: &str, q: &str, q_chars: usize) -> Option
     }
 }
 
+/// The score of a one-typo match ([`score_query`]): below every exact, prefix, initials and inside match, and below the
+/// pinyin / other-layout matches Start and Launchpad score by adding 4 to 0..=3 (a pinyin typo scores this plus 4).
+const FUZZY: u8 = 8;
+
 /// The level a [`score_pre`] score ranks at once launches count: the name starting with the query (0) and a later word
 /// doing so (1) are one level, so "ch" puts Google Chrome, started every day, above Character Map, never started; the
 /// order within it is launches first, then the score. The same holds for the scores of a query typed in the other
-/// keyboard layout (Start adds 4 to them).
+/// keyboard layout (Start adds 4 to them). A one-typo match ([`FUZZY`], or that plus 4) is its own level, so launches
+/// never lift it above a normal match.
 pub fn rank_level(score: u8) -> u8 {
     match score {
         0 | 1 => 0,
@@ -128,21 +133,58 @@ pub struct Query<'a> {
     whole: String,
     whole_chars: usize,
     terms: Vec<(&'a str, usize)>,
+    /// A single word of at least four ASCII letters/digits, long enough that one typo still names one app: only such a
+    /// query matches fuzzily in [`score_query`]; shorter, spaced or non-ASCII ones never do.
+    fuzzy: bool,
 }
 
 impl<'a> Query<'a> {
     pub fn new(lower_q: &'a str) -> Self {
         let terms: Vec<(&str, usize)> = lower_q.split_whitespace().map(|t| (t, t.chars().count())).collect();
         let whole = terms.iter().map(|t| t.0).collect::<Vec<_>>().join(" ");
-        Self { whole_chars: whole.chars().count(), whole, terms }
+        let fuzzy = whole.len() >= 4 && whole.bytes().all(|b| b.is_ascii_alphanumeric());
+        Self { whole_chars: whole.chars().count(), whole, terms, fuzzy }
     }
 }
 
 /// [`score_pre`] for the whole query; a query of several words that does not match as a whole still matches (as 3) when
-/// every word does on its own ("code visual").
+/// every word does on its own ("code visual"). Failing all that, a [`Query::fuzzy`] query still matches (as [`FUZZY`]) a
+/// word of the name one edit away — inserted, deleted, replaced or neighbour-swapped ("chrone", "chome", "chromee",
+/// "chorme" all find Chrome); the initials, already an abbreviation, get no such match. Start, Launchpad and the search
+/// app rows share this one place, pinyin full forms included (their callers pass the full form as `lower` and add 4).
 pub fn score_query(lower: &str, initials: &str, q: &Query) -> Option<u8> {
     score_pre(lower, initials, &q.whole, q.whole_chars)
         .or_else(|| (q.terms.len() > 1 && q.terms.iter().all(|&(t, n)| score_pre(lower, initials, t, n).is_some())).then_some(3))
+        .or_else(|| (q.fuzzy && lower.split(|c: char| !c.is_alphanumeric()).any(|w| one_edit(&q.whole, w))).then_some(FUZZY))
+}
+
+/// `word` is exactly one edit from the ASCII query `q` (insertion, deletion, substitution or neighbour swap). Linear,
+/// no table: a length difference over one is out at once, and so is a non-ASCII word (name words and pinyin are ASCII).
+fn one_edit(q: &str, word: &str) -> bool {
+    let (a, b) = (q.as_bytes(), word.as_bytes());
+    if !word.is_ascii() || a.len().abs_diff(b.len()) > 1 {
+        return false;
+    }
+    if a.len() == b.len() {
+        let mut diff = a.iter().zip(b).enumerate().filter(|(_, (x, y))| x != y);
+        return match (diff.next(), diff.next(), diff.next()) {
+            (Some(_), None, _) => true, // one substitution (no difference at all is exact, already scored above)
+            (Some((i, (&x, _))), Some((j, (&y, _))), None) => j == i + 1 && x == b[j] && y == b[i], // a neighbour swap
+            _ => false,
+        };
+    }
+    let (short, long) = if a.len() < b.len() { (a, b) } else { (b, a) };
+    let (mut i, mut skipped) = (0, false);
+    for &c in long {
+        if i < short.len() && c == short[i] {
+            i += 1;
+        } else if skipped {
+            return false; // a second inserted/deleted letter
+        } else {
+            skipped = true;
+        }
+    }
+    true
 }
 
 /// The most Apps folder rows one query adds: one typed letter must not push every file off the card.
@@ -202,7 +244,9 @@ fn app_rows_in(found: &mut Vec<String>, apps: &[App], q: &str, menus: &[String],
         let p = found.remove(i);
         let file = p.rsplit('\\').next().unwrap_or(&p);
         let stem = file.get(..file.len().saturating_sub(4)).unwrap_or(file).to_lowercase();
-        let s = score_query(&stem, &initials(&stem), &query).unwrap_or(3); // the service matched it: at least "inside"
+        // the service matched it: at least "inside", and a name one typo away keeps that rather than ranking below a
+        // shortcut whose name does not match at all (the catalog rows below get the plain FUZZY score)
+        let s = score_query(&stem, &initials(&stem), &query).filter(|&s| s < FUZZY).unwrap_or(3);
         rows.push((rank_level(s), Reverse(uses(&stem)), s, stem.chars().count(), stem, p));
     }
     let mut extra: Vec<(u8, Reverse<u32>, u8, usize, String, String)> = apps
@@ -456,6 +500,50 @@ mod tests {
         assert_eq!(id_of(r"C:\Windows\notepad.exe"), None);
         assert_eq!(id_of(ROW_PREFIX), None);
         assert_eq!(id_of("é"), None); // no panic on a short multi-byte row
+    }
+
+    #[test]
+    fn one_typo_in_a_long_enough_query_still_finds_the_app() {
+        let s = |n: &str, q: &str| score_query(n, &initials(n), &Query::new(q));
+        // substitution, deletion, insertion and a neighbour swap, in a name word and in a pinyin full form
+        for q in ["chrone", "chome", "chromee", "xchrome", "chorme"] {
+            assert_eq!(s("google chrome", q), Some(FUZZY), "{q}");
+        }
+        assert_eq!(s("weixin", "weixn"), Some(FUZZY)); // 微信 by its full pinyin, one letter dropped
+        assert_eq!(s("weixin", "weixim"), Some(FUZZY));
+        assert_eq!(s("visual studio code", "studip"), Some(FUZZY));
+        assert_eq!(s("app 2025", "2026"), Some(FUZZY), "digits count too");
+        assert_eq!(s("code", "codx"), Some(FUZZY), "four is long enough");
+        // a normal match is never reported as the typo one
+        assert_eq!(s("google chrome", "chrome"), Some(1));
+        assert_eq!(s("google chrome", "chrom"), Some(1));
+        assert_eq!(s("google chrome", "hrom"), Some(3));
+        // short, spaced, non-ASCII and two-typo queries match nothing fuzzily
+        assert_eq!(s("code", "cde"), None, "three letters: no typo match");
+        assert_eq!(s("visual studio code", "visual codx"), None, "a spaced query is no typo match");
+        assert_eq!(s("google chrome", "chrön"), None);
+        assert_eq!(s("google chrome", "xhxome"), None, "two substitutions");
+        assert_eq!(s("google chrome", "chromeee"), None, "two insertions");
+        assert_eq!(s("google chrome", "chr"), Some(1), "short queries still match normally");
+        // the initials and the name run together get no typo match, only its words (and a pinyin full form) do
+        assert_eq!(score_query("zzzz", "wxyz", &Query::new("wxyq")), None);
+        assert_eq!(s("visual studio", "visualstudio"), None);
+        assert!(!Query::new("cod").fuzzy && Query::new("code").fuzzy && !Query::new("vs code").fuzzy && !Query::new("ćode").fuzzy);
+    }
+
+    #[test]
+    fn a_typo_match_ranks_below_every_normal_match() {
+        // below exact/prefix and inside, however often the typo-matched app is launched; and, scored as Start and
+        // Launchpad score pinyin (plus 4), below every normal pinyin match (4..=7) too
+        assert!(rank_level(FUZZY) > 3 && rank_level(FUZZY) > rank_level(7));
+        assert!(rank_level(FUZZY + 4) > rank_level(7));
+        let apps = vec![App::new("Chrome", "Chrome"), App::new("Xchrone Tool", "Xchrone!App"), App::new("Chrone", "Chrone!App")];
+        let used = |n: &str| if n == "chrome" { 900 } else { 0 };
+        let row = |id: &str| format!("{ROW_PREFIX}{id}");
+        assert_eq!(app_rows_by(&mut vec![], &apps, "chrone", used), vec![row("Chrone!App"), row("Xchrone!App"), row("Chrome")]);
+        // and with no normal match at all it is still found, where before there was nothing
+        assert_eq!(app_rows(&mut vec![], &store_apps(), "calculater"), vec![r"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App".to_string()]);
+        assert!(app_rows(&mut vec![], &store_apps(), "calculaterx").is_empty(), "two edits away is no match");
     }
 
     #[test]

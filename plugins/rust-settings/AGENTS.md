@@ -21,7 +21,7 @@ argument arrays (adapter enable/disable, IP/DNS), inside the elevated `--net` he
 | `handlers.rs`, `input/` (`mod`, `nav`, `commands`) | window-procedure helpers; clicks, navigation, and command dispatch |
 | `labels/` (`mod`, `picker`), `prompts.rs`, `fields.rs` | formatted values, `ms-settings:` routing, and dropdown picker; text prompt and Wi-Fi dialogs; the text fields' key handling |
 | `find.rs` | what the sidebar's search finds: rows by the labels the pages have in memory; opens a result's page with the row in view and marked |
-| `sys.rs`, `look.rs`, `default_apps.rs`, `region.rs`, `window_state.rs` | registry reads/writes; WinRust style/appearance choices; default apps status; Windows Geo region + regional format; the window's saved place |
+| `sys.rs`, `look.rs`, `preset_rows.rs`, `default_apps.rs`, `region.rs`, `window_state.rs` | registry reads/writes; WinRust style/appearance choices; "My presets" three saved looks on Personalization (apply/save-over/clear over `common::style` presets, incl. the pinned-apps order list); default apps status; Windows Geo region + regional format; the window's saved place |
 | `display/` (`mod`, `config`, `arrange`) | resolution, refresh rate, orientation, DisplayConfig topology/DPI/HDR, and monitor arrangement |
 | `audio.rs` | volume, mute, device lists (uses `winrust-common` feature `audio`) |
 | `netdata.rs` | the Network page's data, read in a thread (`WM_NET`) |

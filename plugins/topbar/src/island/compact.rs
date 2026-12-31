@@ -34,9 +34,9 @@ pub(super) unsafe fn draw(dc: HDC, fonts: &Fonts, c: &Ctx) {
         match cap.kind {
             Cap::Clock if c.timer => {
                 SelectObject(dc, fonts.glyph);
-                text(dc, G_TIMER, RECT { left: r.left + sc(8), right: r.left + sc(32), ..line }, c.accent, DT_CENTER);
+                text(dc, G_TIMER, RECT { left: r.left + sc(10), right: r.left + sc(34), ..line }, c.accent, DT_CENTER);
                 SelectObject(dc, fonts.semi);
-                text(dc, &mmss(c.left_ms), RECT { left: r.left + sc(30), right: r.right - sc(8), ..line }, c.white, DT_CENTER);
+                text(dc, &mmss(c.left_ms), RECT { left: r.left + sc(36), right: r.right - sc(10), ..line }, c.white, DT_CENTER);
             }
             Cap::Clock => {
                 SelectObject(dc, fonts.semi);
@@ -44,14 +44,14 @@ pub(super) unsafe fn draw(dc: HDC, fonts: &Fonts, c: &Ctx) {
             }
             Cap::Music => {
                 if let Some(m) = c.media {
-                    equalizer(dc, r.left + sc(12), mid, c.phase, c.accent);
+                    equalizer(dc, r.left + sc(14), mid, c.phase, c.accent);
                     SelectObject(dc, fonts.small);
-                    text(dc, &m.title, RECT { left: r.left + sc(38), right: r.right - sc(10), ..line }, c.white, DT_LEFT);
+                    text(dc, &m.title, RECT { left: r.left + sc(44), right: r.right - sc(12), ..line }, c.white, DT_LEFT);
                 }
             }
             Cap::Stats => {
                 SelectObject(dc, fonts.small);
-                text(dc, &crate::widgets::island_stats(), RECT { left: r.left + sc(12), right: r.right - sc(12), ..line }, c.dim, DT_CENTER);
+                text(dc, &crate::widgets::island_stats(), RECT { left: r.left + sc(14), right: r.right - sc(14), ..line }, c.dim, DT_CENTER);
             }
             Cap::Download => {
                 if let Some(d) = home::download() {
@@ -104,9 +104,11 @@ pub(super) unsafe fn draw(dc: HDC, fonts: &Fonts, c: &Ctx) {
                     } else {
                         round_fill(dc, br, wash(0.11), d);
                     }
-                    SelectObject(dc, fonts.glyph);
+                    // the glyph itself grows under the pointer (the bar's rule), the ring only frames it
+                    let gscale = if is_hot { 1.18 } else { 1.0 };
+                    SelectObject(dc, scaled_font(fonts.glyph, gscale));
                     let g = match b { Btn::Output => G_OUTPUT, Btn::Shot => G_SHOT, _ => G_TIMER };
-                    text(dc, g, br, c.white, DT_CENTER);
+                    text(dc, g, expand(br, gscale), c.white, DT_CENTER);
                 }
             }
         }

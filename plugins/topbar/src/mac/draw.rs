@@ -16,36 +16,31 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     let rest = icon_rest();
     let mid = h / 2;
     let n = primary_n() as i32;
-    let tile = |x: i32, w: i32| {
-        let m = (w / 6).min(sc(4));
-        RECT { left: x + m, top: sc(3), right: x + w - m, bottom: h - sc(3) }
-    };
-    let lit = |k: i32, on: bool| hv(k, on) * 0.1 + press_t(k) * 0.07;
+    // no hover/click background anywhere on the bar: the mark/icon/text itself grows
+    let grow = |k: i32, on: bool| press_scale(k, hv(k, on));
 
     // Start
     let start_w = l.btn_width(0);
     if start_w > 0 {
-        wash(dc, tile(l.start_x, start_w), lit(0, hot == 0 || fly::is_open(fly::Kind::Start)), sc(9));
-        start_mark(dc, l.start_x as f32 + start_w as f32 / 2.0, mid as f32, (rest * 0.68).round(), ink, 0.9 - 0.3 * press_t(0));
+        start_mark(dc, l.start_x as f32 + start_w as f32 / 2.0, mid as f32, (rest * 0.68 * grow(0, hot == 0 || fly::is_open(fly::Kind::Start))).round(), ink, 0.9);
     }
 
     // search: a pill, or just the magnifier
     let (sx, sw, pill) = search();
     if sw > 0 && !pill {
-        wash(dc, tile(sx - sc(2), sw + sc(4)), lit(SEARCH, hot == SEARCH), sc(9));
-        magnifier(dc, (sx + sw / 2) as f32, mid as f32, (rest * 0.6).round(), ink, 0.9 - 0.3 * press_t(SEARCH));
+        magnifier(dc, (sx + sw / 2) as f32, mid as f32, (rest * 0.6 * grow(SEARCH, hot == SEARCH)).round(), ink, 0.9);
     }
     // Task View: two windows, one behind the other
     let (tx, tw) = taskview();
     if tw > 0 {
-        wash(dc, tile(tx - sc(2), tw + sc(4)), lit(TASKVIEW, hot == TASKVIEW || IsWindowVisible(SWWND.get()) != 0), sc(9));
-        windows_mark(dc, (tx + tw / 2) as f32, mid as f32, (rest * 0.62).round(), ink, 0.9 - 0.3 * press_t(TASKVIEW));
+        windows_mark(dc, (tx + tw / 2) as f32, mid as f32, (rest * 0.62 * grow(TASKVIEW, hot == TASKVIEW || IsWindowVisible(SWWND.get()) != 0)).round(), ink, 0.9);
     }
     if sw > 0 && pill {
         let r = RECT { left: sx, top: sc(6), right: sx + sw, bottom: h - sc(6) };
-        field(dc, r, hv(SEARCH, hot == SEARCH) + press_t(SEARCH), (r.bottom - r.top) / 2);
-        magnifier(dc, (r.left + sc(19)) as f32, mid as f32, sc(13) as f32, ink, 0.6);
-        SelectObject(dc, f_txt);
+        field(dc, r, 0.0, (r.bottom - r.top) / 2); // the resting field only; hover/click adds no wash
+        let scale = grow(SEARCH, hot == SEARCH);
+        magnifier(dc, (r.left + sc(19)) as f32, mid as f32, sc(13) as f32 * scale, ink, 0.6);
+        SelectObject(dc, scaled_font(f_txt, scale));
         text(dc, t!("Поиск", "Search", ja: "検索", pt: "Pesquisar", zh: "搜索", es: "Buscar", tw: "搜尋", uk: "Пошук", fr: "Rechercher", de: "Suchen", tr: "Ara"), RECT { left: r.left + sc(34), right: r.right - sc(10), ..r }, pal().dim, DT_LEFT);
     }
     if n > 1 && apps_x0() > pad() {
@@ -63,7 +58,9 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
         rest.min((l.bw as f32 - air).max(sc(10) as f32))
     };
     let saved = SaveDC(dc);
-    IntersectClipRect(dc, a0, 0, apps_limit, h);
+    // a magnified end icon may spill past its cell (the bar's rule); only a crowded row's
+    // overflow into the tray is clipped, never the grow itself
+    IntersectClipRect(dc, a0 - sc(14), 0, (apps_limit + sc(14)).min(l.apps.0), h);
     BTNS.with_borrow(|btns| {
         for (i, b) in btns.iter().take(PRIMARY_N.get()).enumerate().skip(1) {
             let k = i as i32;
@@ -76,11 +73,10 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             let tp = press_t(k);
             let key = b.pin.map(|p| -(p as isize) - 1).or_else(|| b.wins.first().map(|&w| w as isize)).unwrap_or(0);
             let att = !act && flash_phase() && flashing_in(&b.wins);
-            wash(dc, tile(x, l.bw), if act && opt(Opt::NoRunGrow) != 0 { 0.13 } else { 0.0 } + lit(k, hot == k), sc(9));
             // Muelle-style magnification: the icon under the pointer grows most, its
             // neighbours less, the layout itself never moves (hit-testing stays put).
             let mag = magnify(hv(k, hot == k), hv(k - 1, hot == k - 1).max(hv(k + 1, hot == k + 1)), hv(k - 2, hot == k - 2).max(hv(k + 2, hot == k + 2)));
-            let s = (app_rest * (0.7 + 0.3 * appear(key)) * app_icon::running_scale(run_t(b, !b.wins.is_empty(), false)) * mag).min((l.bw - sc(4)) as f32).min((h - sc(8)) as f32).round();
+            let s = (app_rest * (0.7 + 0.3 * appear(key)) * app_icon::running_scale(run_t(b, !b.wins.is_empty(), false)) * mag * (1.0 + 0.24 * tp) * if att { 1.15 } else { 1.0 }).min((h - sc(2)) as f32).round();
             let lift = hop(key, !b.wins.is_empty(), att && attention_mode() == attention::Mode::Blink) * sc(4) as f32;
             let ic = match b.pin {
                 Some(p) => PINS.with_borrow(|pins| pins.get(p).map_or(null_mut(), |p| p.icon)),
@@ -89,7 +85,7 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             let ic = if ic.is_null() { b.wins.first().map_or(ic, |&w| icon_of(w)) } else { ic };
             let ic = second::icon_for(b, ic);
             if !ic.is_null() {
-                draw_icon(dc, ic, (cx - s / 2.0).round(), ((h as f32 - s) / 2.0 - sc(1) as f32 - lift).round(), s, tp);
+                draw_icon(dc, ic, (cx - s / 2.0).round(), ((h as f32 - s) / 2.0 - sc(1) as f32 - lift).round(), s, 0.0);
                 progress::paint(dc, (cx - s / 2.0).round() as i32, ((h as f32 - s) / 2.0 - sc(1) as f32 - lift).round() as i32, s as i32, &b.wins, true);
             }
             if !b.wins.is_empty() && i18n::style::glass_cfg().dots {
@@ -113,19 +109,17 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     let has_chevron = tray::chevron_shown();
     if has_chevron {
         let open_tf = IsWindowVisible(TRAYFLY.get()) != 0;
-        wash(dc, cell(l.apps.0, sc(TRAY_SLOT)), lit(TAPP, hot == TAPP || open_tf), sc(8));
         let turn = ease(hv(TF_KEY, open_tf));
         let cc = cell(l.apps.0, sc(TRAY_SLOT));
-        chevron(dc, (cc.left + cc.right) / 2, mid, icon_sc(5), 180.0 + 180.0 * turn, mix(ink, pal().accent, turn));
+        chevron(dc, (cc.left + cc.right) / 2, mid, (icon_sc(5) as f32 * grow(TAPP, hot == TAPP || open_tf)).round() as i32, 180.0 + 180.0 * turn, mix(ink, pal().accent, turn));
     }
     let bar = bar_idx();
     TAPPS.with_borrow(|t| {
         for (k, &ix) in bar.iter().enumerate() {
             let (i, ti) = (k + 1, &t[ix]);
             let x = l.apps.0 + tray::tray_slot(k, has_chevron) as i32 * sc(TRAY_SLOT);
-            wash(dc, cell(x, sc(24)), lit(TAPP + i as i32, hot == TAPP + i as i32), sc(8));
             if !ti.icon.is_null() {
-                let size = sc(tray::tray_px());
+                let size = (sc(tray::tray_px()) as f32 * grow(TAPP + i as i32, hot == TAPP + i as i32)).round() as i32;
                 let (dx, dy) = (x + (sc(TRAY_SLOT) - size) / 2, mid - size / 2);
                 if !draw_tray_icon(dc, ti.icon, dx as f32, dy as f32, size as f32) {
                     DrawIconEx(dc, dx, dy, ti.icon, size, size, 0, null_mut(), DI_NORMAL);
@@ -139,16 +133,13 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     paint_power(dc, &l, hot, f_glyph, |s, len| RECT { left: s, top, right: s + len, bottom: bot });
     let tb = RECT { left: l.sys.0, top, right: l.sys.1, bottom: bot };
     let (st, vink) = status();
-    wash(dc, cell(tb.left, st.lang), lit(LANG, hot == LANG), sc(8));
-    let grp = RECT { left: tb.left + st.pill, top, right: tb.right, bottom: bot };
-    let has_grp = net_slot() > 0 || vol_slot() > 0 || BAT.get().0 >= 0 || st.dev_n > 0;
-    let tg = hv(SYS_GRP, matches!(hot, WIFI_I | VOL_I | BAT_I | DEV_I) || fly::is_open(fly::Kind::Quick));
-    if has_grp { wash(dc, grp, tg * 0.1 + press_t(WIFI_I).max(press_t(VOL_I)).max(press_t(BAT_I)).max(press_t(DEV_I)) * 0.07, sc(8)); }
     SelectObject(dc, f_small);
-    if st.lang > 0 { paint_language(dc, cell(tb.left, st.lang), mix(ink, pal().dim, 0.3)); }
-    if net_slot() > 0 { net_icon(dc, tb.left + st.wifi.0, mid, st.wifi.1, f_glyph); }
+    if st.lang > 0 { paint_language(dc, cell(tb.left, st.lang), mix(ink, pal().dim, 0.3), grow(LANG, hot == LANG)); }
+    if net_slot() > 0 { net_icon(dc, tb.left + st.wifi.0, mid, (st.wifi.1 as f32 * grow(WIFI_I, hot == WIFI_I)).round() as i32, f_glyph); }
     SelectObject(dc, f_glyph);
-    if vol_slot() > 0 && !crate::status::themes::speaker(dc, tb.left + st.vol + vink[1]/2, mid, st.wifi.1, ink) {
+    let vol_scale = grow(VOL_I, hot == VOL_I);
+    SelectObject(dc, scaled_font(f_glyph, vol_scale));
+    if vol_slot() > 0 && !crate::status::themes::speaker(dc, tb.left + st.vol + vink[1]/2, mid, (st.wifi.1 as f32 * vol_scale).round() as i32, ink) {
         let (vol, muted) = VOL.get();
         let vg = if muted || vol == 0 { "\u{E74F}" } else if vol < 34 { "\u{E993}" } else if vol < 67 { "\u{E994}" } else { "\u{E995}" };
         SetTextColor(dc, if muted { BAD } else { ink });
@@ -159,7 +150,8 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     if pct >= 0 {
         // the battery: a rounded outline, the charge as a fill, the percentage beside it
         let x = tb.left + st.bat.0;
-        let (bw, bh) = (st.bat.1, st.bat.2);
+        let bat_scale = grow(BAT_I, hot == BAT_I);
+        let (bw, bh) = ((st.bat.1 as f32 * bat_scale).round() as i32, (st.bat.2 as f32 * bat_scale).round() as i32);
         let by = mid - bh / 2;
         if !crate::status::themes::battery(dc, x + bw/2, mid, bw, battery_color(pct, ac, SAVER.load(Relaxed), ink)) {
             let g = canvas(dc);
@@ -185,15 +177,16 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
                 GdipDeleteGraphics(g);
             }
         }
-        SelectObject(dc, f_small);
+        SelectObject(dc, scaled_font(f_small, bat_scale));
         text(dc, &format!("{pct}%"), RECT { left: tb.left + st.pct, top, right: tb.right + sc(40), bottom: bot }, ink, DT_LEFT | DT_NOCLIP);
     }
     if st.dev_n > 0 {
         let devs = crate::devbat::list();
         for (slot, d) in st.devs[..st.dev_n].iter().zip(&devs) {
-            SelectObject(dc, f_glyph);
-            text(dc, d.glyph, RECT { left: tb.left + slot.glyph, top, right: tb.left + slot.glyph + slot.glyph_w, bottom: bot }, ink, DT_CENTER);
-            SelectObject(dc, f_small);
+            let scale = grow(DEV_I, hot == DEV_I);
+            SelectObject(dc, scaled_font(f_glyph, scale));
+            text(dc, d.glyph, expand(RECT { left: tb.left + slot.glyph, top, right: tb.left + slot.glyph + slot.glyph_w, bottom: bot }, scale), ink, DT_CENTER);
+            SelectObject(dc, scaled_font(f_small, scale));
             text(dc, &format!("{}%", d.pct), RECT { left: tb.left + slot.pct, top, right: tb.right + sc(40), bottom: bot }, if d.pct <= 15 { BAD } else { ink }, DT_LEFT | DT_NOCLIP);
         }
     }
@@ -202,18 +195,18 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     if bw > 0 {
         let b = cell(bell_x(&l), bw);
         let count = NOTES.get();
-        wash(dc, b, lit(BELL, hot == BELL), sc(8));
-        SelectObject(dc, f_glyph);
+        let scale = grow(BELL, hot == BELL);
+        SelectObject(dc, scaled_font(f_glyph, scale));
         let gl = RECT { right: if count > 0 { b.left + sc(30) } else { b.right }, ..b };
-        text(dc, if quiet::on() { "\u{E7ED}" } else { "\u{EA8F}" }, gl, if count > 0 { ink } else { mix(ink, pal().dim, 0.5) }, DT_CENTER);
+        text(dc, if quiet::on() { "\u{E7ED}" } else { "\u{EA8F}" }, expand(gl, scale), if count > 0 { ink } else { mix(ink, pal().dim, 0.5) }, DT_CENTER);
         if count > 0 {
             // the number in a small accent capsule
             let s = if count > 9 { "9+".to_string() } else { count.to_string() };
             let (pw, ph) = (sc(if count > 9 { 20 } else { 16 }) as f32, sc(16) as f32);
             let px = (b.left + sc(27)) as f32;
             fill_round(dc, px, mid as f32 - ph / 2.0, pw, ph, ph / 2.0, pal().accent, 1.0);
-            SelectObject(dc, f_small);
-            text(dc, &s, RECT { left: px as i32, top: b.top, right: (px + pw) as i32, bottom: b.bottom }, rgb(255, 255, 255), DT_CENTER);
+            SelectObject(dc, scaled_font(f_small, scale));
+            text(dc, &s, expand(RECT { left: px as i32, top: b.top, right: (px + pw) as i32, bottom: b.bottom }, scale), rgb(255, 255, 255), DT_CENTER);
         }
     }
     // the clock: the time and the date on one line
@@ -221,9 +214,9 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
         return winrust_common::dwrite::finish_text_frame();
     }
     let cb = cell(l.clock.0, l.clock.1 - l.clock.0);
-    wash(dc, cb, lit(CLOCK, hot == CLOCK || fly::is_open(fly::Kind::Cal) && !fly::month_only()), sc(8));
-    SelectObject(dc, f_txt);
-    text(dc, &clock_line(), cb, ink, DT_CENTER);
+    let scale = grow(CLOCK, hot == CLOCK || fly::is_open(fly::Kind::Cal) && !fly::month_only());
+    SelectObject(dc, scaled_font(f_txt, scale));
+    text(dc, &clock_line(), expand(cb, scale), ink, DT_CENTER);
     winrust_common::dwrite::finish_text_frame();
 }
 

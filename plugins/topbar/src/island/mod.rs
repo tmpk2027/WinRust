@@ -49,7 +49,7 @@ const CLASS: &str = "topbar_island";
 const TIMER: usize = 1;
 const SNIP_TIMER: usize = 2; // the screenshot starts once the island is off the screen
 const FRAME_MS: u32 = 16;
-const WATCH_MS: u32 = 100; // at rest: the pointer, the volume and the timer are looked at this often; nothing is drawn
+const WATCH_MS: u32 = 33; // at rest: ~30 looks/s, the bar rim's pace, so the flow rim moves smoothly (20 fps still stepped)
 const POLL_MS: u64 = 1500; // an open island reads the media at least this often, whatever moves (the events below are faster)
 const POLL_REST_MS: u64 = 6000; // a closed one only as a net under those events: each read costs some 10 ms of processor
 /// How long the pointer rests on the edge before the island opens (IslandDelay): passing by does nothing.

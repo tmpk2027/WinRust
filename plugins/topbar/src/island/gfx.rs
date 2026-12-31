@@ -44,18 +44,12 @@ pub(super) unsafe fn pill_mask(dc: HDC, w: i32, h: i32, d: f32, square_top: bool
     gp_rounded(dc, 0.0, 0.0, w as f32, h as f32, d, square_top, 0xFFFF_FFFF);
 }
 
-/// One capsule of the split compact island in the mask: the gaps between capsules stay
-/// black, so their alpha is 0 and clicks there fall through to the window underneath.
-pub(super) unsafe fn capsule_mask(dc: HDC, r: RECT, square_top: bool) {
-    let d = ((r.bottom - r.top) as f32).min(sc(56) as f32); // a capsule while compact, soft corners while merging into the panel
-    gp_rounded(dc, r.left as f32, r.top as f32, (r.right - r.left) as f32, (r.bottom - r.top) as f32, d, square_top, 0xFFFF_FFFF);
-}
-
-/// The Smooth flow rim round one capsule or the whole panel: the shared iridescent
-/// colour at the shared phase, so the island's light runs in step with the bar's
-/// islands. Still (one colour, no travelling head) with Windows animations off,
-/// because `flow_phase` itself stands still then.
+/// The Smooth flow rim round the one island: a gradient pen at the shared phase, its
+/// angle turning with the phase so the colour travels round the rim in step with the
+/// bar's capsules (one solid colour for the whole rim only stepped its hue). Still
+/// with Windows animations off, because `flow_phase` itself stands still then.
 pub(super) unsafe fn flow_rim(dc: HDC, r: RECT, d: f32, square_top: bool) {
+    use windows_sys::Win32::Graphics::GdiPlus::{GdipCreateLineBrushFromRectWithAngle, GdipCreatePen2, GdipDeleteBrush, GpLineGradient, RectF, WrapModeTileFlipXY};
     let (x, y) = (r.left as f32 + 0.5, r.top as f32 + 0.5);
     let (w, h) = ((r.right - r.left) as f32 - 1.0, (r.bottom - r.top) as f32 - 1.0);
     if w < 8.0 || h < 8.0 {
@@ -68,13 +62,24 @@ pub(super) unsafe fn flow_rim(dc: HDC, r: RECT, d: f32, square_top: bool) {
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
     GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
     let path = gp_path(x, y, w, h, d, square_top);
-    let c = winrust_common::style::flow_colour(winrust_common::style::flow_phase());
-    let argb = 0xC800_0000 | (c & 255) << 16 | (c & 0xFF00) | (c >> 16 & 255);
-    let mut pen: *mut GpPen = null_mut();
-    GdipCreatePen1(argb, (1.2 * SCALE.get()).max(1.0), UnitPixel, &mut pen);
+    let phase = winrust_common::style::flow_phase();
+    let argb = |c: u32| 0xC800_0000 | (c & 255) << 16 | (c & 0xFF00) | (c >> 16 & 255);
+    let width = (1.2 * SCALE.get()).max(1.0);
+    let area = RectF { X: x, Y: y, Width: w, Height: h };
+    let (mut brush, mut pen): (*mut GpLineGradient, *mut GpPen) = (null_mut(), null_mut());
+    GdipCreateLineBrushFromRectWithAngle(&area, argb(winrust_common::style::flow_colour(phase)), argb(winrust_common::style::flow_colour(phase + 0.5)), phase * 360.0, 0, WrapModeTileFlipXY, &mut brush);
+    if !brush.is_null() {
+        GdipCreatePen2(brush as *mut GpBrush, width, UnitPixel, &mut pen);
+    }
+    if pen.is_null() { // no gradient: the old solid rim, never no rim
+        GdipCreatePen1(argb(winrust_common::style::flow_colour(phase)), width, UnitPixel, &mut pen);
+    }
     if !pen.is_null() {
         windows_sys::Win32::Graphics::GdiPlus::GdipDrawPath(g, pen, path);
         GdipDeletePen(pen);
+    }
+    if !brush.is_null() {
+        GdipDeleteBrush(brush as *mut GpBrush);
     }
     GdipDeletePath(path);
     GdipDeleteGraphics(g);
@@ -160,36 +165,25 @@ pub(super) unsafe fn island_fonts(zoom: f32) -> Fonts {
     })
 }
 
-/// The mask shapes: the separate capsules while split (gaps stay black, so their alpha
-/// is 0 and clicks fall through), else the one pill/panel. `radius` is the merged
-/// shape's corner diameter.
-pub(super) unsafe fn mask_shapes(dc: HDC, caps: &[capsules::Capsule], split: f32, lw: f32, lh: f32, w: i32, h: i32, radius: f32) {
-    if split > 0.01 && caps.len() > 1 {
-        for i in 0..caps.len() {
-            capsule_mask(dc, capsules::rect(caps, i, lw, lh, split), notch());
-        }
-    } else {
-        pill_mask(dc, w, h, radius, notch());
-    }
+/// The mask shape: the top island is ONE island (佬 2026-12-31), so the mask is always
+/// the single pill/panel — the sections inside keep their spaced rects for drawing and
+/// hit-testing, but there are no separate capsules and no see-through gaps between them.
+/// `radius` is the shape's corner diameter.
+pub(super) unsafe fn mask_shapes(dc: HDC, _caps: &[capsules::Capsule], _split: f32, _lw: f32, _lh: f32, w: i32, h: i32, radius: f32) {
+    pill_mask(dc, w, h, radius, notch());
 }
 
 /// The glass body over the mask: each capsule/panel filled, a soft top highlight, then
 /// the flowing rim. One shape list for fill, highlight and rim, so they cannot disagree.
-pub(super) unsafe fn glass_shapes(dc: HDC, caps: &[capsules::Capsule], split: f32, lw: f32, lh: f32, w: i32, h: i32, radius: f32, bg_argb: u32, highlight: u32) {
-    let split_caps = split > 0.01 && caps.len() > 1;
-    let shapes: Vec<RECT> = if split_caps {
-        (0..caps.len()).map(|i| capsules::rect(caps, i, lw, lh, split)).collect()
-    } else {
-        vec![RECT { left: 0, top: 0, right: w, bottom: h }]
-    };
+pub(super) unsafe fn glass_shapes(dc: HDC, _caps: &[capsules::Capsule], _split: f32, _lw: f32, lh: f32, w: i32, h: i32, radius: f32, bg_argb: u32, highlight: u32) {
+    // one island, one glass body, one flowing rim round the whole of it
+    let r = RECT { left: 0, top: 0, right: w, bottom: h };
     let inset = sc(1).max(1) as f32;
-    for r in &shapes {
-        let (iy, ih) = if notch() { (0.0, h as f32 - inset) } else { (inset, h as f32 - 2.0 * inset) };
-        let d = if split_caps { ih.min(sc(56) as f32) } else { (radius - 2.0 * inset).max(1.0) };
-        gp_rounded(dc, r.left as f32 + inset, iy, (r.right - r.left) as f32 - 2.0 * inset, ih, d, notch(), bg_argb);
-        if lh > NUB.1 + 2.0 {
-            round_fill(dc, RECT { left: r.left + sc(6), top: r.top + sc(1), right: r.right - sc(6), bottom: r.top + sc(3) }, highlight, sc(2) as f32);
-            flow_rim(dc, *r, if split_caps { ((r.bottom - r.top) as f32).min(sc(56) as f32) } else { radius }, notch());
-        }
+    let (iy, ih) = if notch() { (0.0, h as f32 - inset) } else { (inset, h as f32 - 2.0 * inset) };
+    let d = (radius - 2.0 * inset).max(1.0);
+    gp_rounded(dc, r.left as f32 + inset, iy, (r.right - r.left) as f32 - 2.0 * inset, ih, d, notch(), bg_argb);
+    if lh > NUB.1 + 2.0 {
+        round_fill(dc, RECT { left: r.left + sc(10), top: r.top + sc(1), right: r.right - sc(10), bottom: r.top + sc(3) }, highlight, sc(2) as f32);
+        flow_rim(dc, r, radius, notch());
     }
 }

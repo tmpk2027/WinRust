@@ -5,15 +5,10 @@ pub(crate) unsafe fn paint_power(dc: HDC, l: &Layout, hot: i32, f_glyph: HFONT, 
     SelectObject(dc, button_font);
     for (i, &k) in power_keys().iter().enumerate() {
         let rc = cell(l.power.0 + i as i32 * sc(32), sc(32));
-        if style().glass() {
-            // the Oxid bar is glass: a solid pill hides the blur, so use the same soft hover wash as the other dock buttons (#1074)
-            let lit = hv(k, hot == k) * 0.1 + press_t(k) * 0.07;
-            crate::mac::wash(dc, rc, lit, sc(8));
-        } else {
-            // No resting pill: every other bar button stays clear at rest, so translucent bars never show an opaque backdrop or dark AA corners (#2637).
-            glow(dc, k, hot == k, rc, pal().bg, mix(pal().hover, pal().accent, 0.35), sc(8));
-        }
-        text(dc, match k { POW_R => "\u{E777}", POW_S => "\u{E7E8}", POW_H => hibernate_glyph(), _ => "\u{E765}" }, rc, pal().text, DT_CENTER);
+        // no background on hover/click: the glyph itself grows, spilling past its cell
+        let scale = press_scale(k, hv(k, hot == k));
+        SelectObject(dc, scaled_font(button_font, scale));
+        text(dc, match k { POW_R => "\u{E777}", POW_S => "\u{E7E8}", POW_H => hibernate_glyph(), _ => "\u{E765}" }, expand(rc, scale), pal().text, DT_CENTER);
     }
     SelectObject(dc, f_glyph);
 }
@@ -87,11 +82,11 @@ pub(crate) unsafe fn paint_lead(dc: HDC, l: &Layout, hot: i32, f_glyph: HFONT, c
         // Windows 7 tools dropdown: one chevron next to Start, turned over while its strip is open.
         let rc = cell(at, l.bw);
         let open = fly::is_open(fly::Kind::Tools);
-        glow(dc, TOOLS, hot == TOOLS || open, rc, mix(pal().bg, pal().hover, 0.5), pal().hover, sc(8));
+        let scale = press_scale(TOOLS, hv(TOOLS, hot == TOOLS || open));
         let turn = hv(900_001, open);
         let deg = if at_top() { 180.0 } else { 0.0 } + 180.0 * turn;
         let ink = mix(mix(pal().dim, pal().text, 0.6), pal().accent, turn);
-        chevron(dc, (rc.left + rc.right) / 2, (rc.top + rc.bottom) / 2, icon_sc(5), deg, ink);
+        chevron(dc, (rc.left + rc.right) / 2, (rc.top + rc.bottom) / 2, (icon_sc(5) as f32 * scale).round() as i32, deg, ink);
         SelectObject(dc, f_glyph);
     }
     for (k, at, len, glyph) in all {
@@ -101,9 +96,10 @@ pub(crate) unsafe fn paint_lead(dc: HDC, l: &Layout, hot: i32, f_glyph: HFONT, c
         SelectObject(dc, navigation_font(icon_cell, f_glyph));
         if slots > 1 {
             let rc = cell(at, slots * (l.bw + l.gap) - l.gap);
-            glow(dc, k, hot == k, rc, mix(pal().bg, pal().hover, 0.7), pal().hover, sc(16));
-            text(dc, glyph, icon_cell, pal().dim, DT_CENTER);
-            SelectObject(dc, bar_fonts()[0]);
+            let scale = press_scale(k, hv(k, hot == k));
+            SelectObject(dc, scaled_font(navigation_font(icon_cell, f_glyph), scale));
+            text(dc, glyph, expand(icon_cell, scale), pal().dim, DT_CENTER);
+            SelectObject(dc, scaled_font(bar_fonts()[0], scale));
             let at = RECT { left: rc.left + sc(38), right: rc.right - sc(8), ..rc };
             match fly::typed().filter(|q| !q.is_empty()) {
                 Some(q) => text(dc, &pill_text(&q), at, pal().text, DT_LEFT),
@@ -112,8 +108,9 @@ pub(crate) unsafe fn paint_lead(dc: HDC, l: &Layout, hot: i32, f_glyph: HFONT, c
             SelectObject(dc, f_glyph);
             continue;
         }
-        glow(dc, k, hot == k, icon_cell, pal().bg, pal().hover, sc(8));
-        text(dc, glyph, icon_cell, if hot == k { pal().text } else { mix(pal().dim, pal().text, 0.5) }, DT_CENTER);
+        let scale = press_scale(k, hv(k, hot == k));
+        SelectObject(dc, scaled_font(navigation_font(icon_cell, f_glyph), scale));
+        text(dc, glyph, expand(icon_cell, scale), if hot == k { pal().text } else { mix(pal().dim, pal().text, 0.5) }, DT_CENTER);
         SelectObject(dc, f_glyph);
     }
 }

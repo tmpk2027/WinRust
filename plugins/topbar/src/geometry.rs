@@ -146,8 +146,8 @@ pub(super) unsafe fn fit_content_w() -> Option<i32> {
     let left = sc(GEAR_X.0)
         + if start_left { compact_w + gap } else { 0 }
         + if gear_on_bar() { sc(GEAR_X.1 + 6) } else { 0 };
-    let right = sc(BAR_EDGE) + clock_w() + sc(4) + sc(32) * power_keys().len() as i32
-        + sc(4) + sys_w() + widgets::width() + argus::width() + sc(TRAY_SLOT) * tray_count() as i32 + sc(16)
+    let grp = if smooth_style() { sc(18) } else { sc(4) }; let right = sc(BAR_EDGE) + clock_w() + grp + sc(32) * power_keys().len() as i32
+        + if power_keys().is_empty() { 0 } else { grp } + sys_w() + grp + widgets::width() + argus::width() + grp + sc(TRAY_SLOT) * tray_count() as i32 + if smooth_style() { sc(20) } else { sc(16) }
         + sc(i32::from(win7() && !vert()) * showdesk_w()); // the strip is right of the clock (buttons.rs layout)
     Some(fit::content_width(compact_n, labeled_n, gap, compact_w, label_max, left, right))
 }
@@ -224,7 +224,7 @@ pub(super) fn lang_slot() -> i32 {
         return 0;
     }
     // A single CJK layout indicator needs less room than a three-letter tag.
-    if !vert() && !has_icon() && LANG_LABEL.with_borrow(|s| s.chars().count() == 1) { 28 } else { SYS_LANG }
+    if !vert() && !has_icon() && LANG_LABEL.with_borrow(|s| s.chars().count() == 1) { 36 } else { SYS_LANG }
 }
 
 /// The network icon's slot, 0 when it is hidden (topbar-no-network.txt).

@@ -93,6 +93,7 @@ mod pins;
 mod buttons;
 mod power;
 mod anim;
+mod grow; // hover/click grows the icon or text itself, never a background
 mod curves; // the shared window-transition easing curves, pure (host-tested)
 mod edge;
 mod assist; // OCR/translate/flow keys, text expansion, key remapping, file-dialog jump (off by default where it types)
@@ -139,6 +140,7 @@ use pins::*;
 pub(crate) use buttons::*;
 pub(crate) use power::*;
 use anim::*;
+use grow::*;
 use edge::*;
 pub(crate) use fullscreen::*;
 pub(crate) use activate::*;

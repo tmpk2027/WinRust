@@ -83,6 +83,7 @@ pub(in crate::fly) unsafe fn open_ctx(i: usize, x: i32, y: i32) {
 /// Joins network `i` with the adapter `way` of its `ways`: at once when that adapter has it saved or it is open, else by
 /// asking for the password.
 pub(in crate::fly) unsafe fn join_with(i: usize, way: usize) {
+    NET_PICK.set(None); // joining now: the opened row folds back
     let found = NETS.with_borrow(|n| n.get(i).and_then(|n| Some((n.ways.get(way)?.clone(), n.auth, n.secure, n.ssid.clone()))));
     let Some((Way { g, profile, .. }, auth, secure, ssid)) = found else { return };
     if let Some(p) = profile {

@@ -142,7 +142,7 @@ pub(super) unsafe fn run_act(a: Act, rect: RECT, x: i32) {
             deliver_reads(FH.get(), Kind::Wifi); // the 1 s timer then shows what the scan finds
             InvalidateRect(FH.get(), null(), 0);
         }
-        Act::WifiSwitch => wifi_radio(!wifi_on()),
+        Act::WifiSwitch => { NET_PICK.set(None); wifi_radio(!wifi_on()) }
         Act::Tile(i) => match i {
             0 => wifi_radio(!wifi_on()),
             5 => {

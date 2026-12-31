@@ -178,7 +178,8 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
                     round_fill(dc, ring, accent, d + sc(4) as f32);
                     round_fill(dc, *r, bg, d);
                 }
-                SelectObject(dc, fonts.glyph);
+                let gscale = if is_hot { 1.18 } else { 1.0 }; // the glyph grows (the bar's rule), the ring only frames it
+                SelectObject(dc, scaled_font(fonts.glyph, gscale));
                 match b {
                     Btn::Date => {} // drawn with the date line above
                     Btn::Seek => {
@@ -191,18 +192,18 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
                     }
                     Btn::Play => {
                         round_fill(dc, *r, if is_hot { mix(accent, white, 0.15) } else { accent }, d);
-                        text(dc, if m.is_some_and(|m| m.playing) { "\u{E769}" } else { "\u{E768}" }, *r, on_accent(), DT_CENTER);
+                        text(dc, if m.is_some_and(|m| m.playing) { "\u{E769}" } else { "\u{E768}" }, expand(*r, gscale), on_accent(), DT_CENTER);
                     }
                     Btn::Prev | Btn::Next => {
                         if is_hot {
                             round_fill(dc, *r, wash(0.16), d);
                         }
-                        text(dc, if *b == Btn::Prev { "\u{E892}" } else { "\u{E893}" }, *r, white, DT_CENTER);
+                        text(dc, if *b == Btn::Prev { "\u{E892}" } else { "\u{E893}" }, expand(*r, gscale), white, DT_CENTER);
                     }
                     Btn::Timer if timer => {
                         round_fill(dc, *r, mix(bg, accent, if is_hot { 0.6 } else { 0.45 }), d);
-                        SelectObject(dc, fonts.semi);
-                        text(dc, &mmss(left_ms), *r, white, DT_CENTER);
+                        SelectObject(dc, scaled_font(fonts.semi, gscale));
+                        text(dc, &mmss(left_ms), expand(*r, gscale), white, DT_CENTER);
                     }
                     _ => {
                         round_fill(dc, *r, wash(if is_hot { 0.22 } else { 0.11 }), d);
@@ -211,7 +212,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
                             Btn::Shot => G_SHOT,
                             _ => G_TIMER,
                         };
-                        text(dc, g, *r, white, DT_CENTER);
+                        text(dc, g, expand(*r, gscale), white, DT_CENTER);
                     }
                 }
             }

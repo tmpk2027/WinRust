@@ -64,9 +64,17 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
                 crate::rem::remove(r);
             }
         }
-        Act::Net(i) => match NETS.with_borrow(|n| n.get(i).map(|n| (n.connected, n.ways.len()))) {
-            None | Some((true, _)) => {} // the card is information; its Disconnect button is the action
-            Some((_, 2..)) => open_ctx(i, x, rect.bottom), // several adapters see it: the menu asks which one joins (#1572)
+        Act::Net(i) => {
+            // a click on the row only opens it: the Connect/Disconnect button under it is what acts
+            if let Some(net) = NETS.with_borrow(|n| n.get(i).map(|n| (n.ssid.clone(), n.g))) {
+                NET_PICK.with_borrow_mut(|p| *p = if p.as_ref().is_some_and(|(ssid, g)| *ssid == net.0 && same_adapter(g, &net.1)) { None } else { Some(net) });
+                resize_state_panel(FH.get(), Kind::Wifi);
+                InvalidateRect(FH.get(), null(), 0);
+            }
+        }
+        Act::NetGo(i) => match NETS.with_borrow(|n| n.get(i).map(|n| (n.connected, n.ways.len(), CONNECTING.with_borrow(|c| c.as_ref().is_some_and(|c| c.0 == n.ssid))))) {
+            None | Some((true, _, _)) | Some((_, _, true)) => {} // already joining: the button hides, its strip must not re-join
+            Some((_, 2.., _)) => open_ctx(i, x, rect.bottom), // several adapters see it: the menu asks which one joins (#1572)
             _ => join_with(i, 0),
         },
         Act::NetOff(i) => {
@@ -74,6 +82,7 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
             let done = NETS.with_borrow(|n| disconnect_target(n, i))
                 .is_some_and(|g| with_iface(&g, |h, g| WlanDisconnect(h, g, null()) == 0).unwrap_or(false));
             CONNECTING.set(None);
+            NET_PICK.set(None);
             NOTE.set(if done { t!("Отключено", "Disconnected", ja: "切断", pt: "Desconectado", zh: "已断开", es: "Desconectado", de: "Getrennt", fr: "Déconnecté", tr: "Bağlı değil", tw: "已中斷連線", uk: "Відключено").into() }
                 else { t!("Не удалось отключиться", "Could not disconnect", zh: "断开失败，请重试", tw: "中斷連線失敗，請重試").into() });
             networks_changed();
@@ -84,7 +93,7 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
             match ctx_items(&ssid, &g).get(j as usize).map(|i| i.1) {
                 Some(0) => {
                     if let Some(i) = row {
-                        run_act(Act::Net(i), rect, x);
+                        run_act(Act::NetGo(i), rect, x);
                     }
                 }
                 Some(1) => {

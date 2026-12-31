@@ -174,7 +174,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             } else if waiting || burst {
                 FRAME_MS * 2 // the pointer rests on the edge, or the volume is about to change
             } else if moving {
-                50 // only the equalizer moves
+                WATCH_MS // only the equalizer (and the rim) moves: the flow pace
             } else if hover || asking {
                 FRAME_MS * 4 // watching the pointer over the buttons
             } else {

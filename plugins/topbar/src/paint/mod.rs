@@ -25,7 +25,7 @@ thread_local! {
 
 pub(crate) use bar::paint;
 pub(crate) use capsule::{panel_capsule, panel_rim, panel_surface, row_groups};
-pub(crate) use smooth::{flowing, second_capsules};
+pub(crate) use smooth::{flow_due, flowing, second_capsules};
 pub(crate) use icons::{
     CHARGING, SAVER, app_mark, app_pill, battery_color, battery_level, battery_moves, bolt, fill, icon_of, mark_colors, set_mark_color,
     task_icon, text, tray_attention,

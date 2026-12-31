@@ -43,6 +43,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
         SEL.set(0);
         CHOSEN.set(false);
         PASS.set(None);
+        NET_PICK.set(None);
         NOTE.set(String::new());
         CONFIRM.set(-1);
         POWER_MENU.set(false);

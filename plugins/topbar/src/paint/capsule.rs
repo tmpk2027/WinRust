@@ -3,7 +3,7 @@
 //! (split out of smooth.rs; shares its items through `super::*`).
 
 use super::*;
-use windows_sys::Win32::Graphics::GdiPlus::{GdipCreatePen1, GdipDeleteGraphics, GdipDeletePen, GdipDrawLine, GdipSetPenEndCap, GdipSetPenStartCap, LineCapRound, UnitPixel};
+use windows_sys::Win32::Graphics::GdiPlus::{GdipCreatePen1, GdipDeleteGraphics, GdipDeletePen, GdipDrawLine, GdipSetPenColor, GdipSetPenEndCap, GdipSetPenStartCap, GdipSetPenWidth, LineCapRound, UnitPixel};
 
 /// Capsule spans for ordered content spans along one axis: each grows by `pad`, then neighbours
 /// closer than `min_gap` give back their padding and, if still too close, shrink into their own
@@ -143,8 +143,20 @@ unsafe fn flow_rim(dc: HDC, r: RECT, rad: f32, glow: bool) {
     };
     // segments by perimeter, capped: a clock capsule needs fewer than the whole app row, and
     // seven capsules at a flat 80 each cost more pens per frame than the three old cards did
-    let n = (((2.0 * (w + h)) / 26.0) as usize).clamp(36, 72);
+    let n = (((2.0 * (w + h)) / 20.0) as usize).clamp(40, 88);
     let pts: Vec<(f32, f32)> = (0..=n).map(|i| rim_point(x, y, w, h, rad, i as f32 / n as f32)).collect();
+    // One pen (and one halo pen) for the whole rim, recoloured per segment: creating and
+    // deleting a GDI+ pen per segment per capsule per frame was the flow's main cost and
+    // hitched the ~30 fps repaint. Colour/width setters are the cheap path (backdrop.rs).
+    let (mut pen, mut halo) = (null_mut(), null_mut());
+    GdipCreatePen1(0, 1.0, UnitPixel, &mut pen);
+    GdipCreatePen1(0, 1.0, UnitPixel, &mut halo);
+    for p in [pen, halo] {
+        if !p.is_null() {
+            GdipSetPenStartCap(p, LineCapRound);
+            GdipSetPenEndCap(p, LineCapRound);
+        }
+    }
     for i in 0..n {
         let t = (i as f32 + 0.5) / n as f32;
         // distance behind the head, wrapping round: 0 at the head, growing along the tail
@@ -161,30 +173,24 @@ unsafe fn flow_rim(dc: HDC, r: RECT, rad: f32, glow: bool) {
             (p.0 + dx / len * refract * 0.4, p.1 + dy / len * refract * 0.4)
         };
         let (p0, p1) = (pull(pts[i]), pull(pts[i + 1]));
-        if glow && behind < 0.20 {
+        if glow && behind < 0.20 && !halo.is_null() {
             // pastel liquid-glass halo under the travelling head: wider and softer than the rim
             // itself, so the edge refracts like the reference video without glaring on black
             let (pr, pg, pb) = winrust_common::ui_anim::pastel_glass(t - phase.max(0.0));
-            let mut halo = null_mut();
-            GdipCreatePen1(mac_argb(rgb(pr, pg, pb), a * 0.32), width + 3.0, UnitPixel, &mut halo);
-            if !halo.is_null() {
-                GdipSetPenStartCap(halo, LineCapRound);
-                GdipSetPenEndCap(halo, LineCapRound);
-                GdipDrawLine(g, halo, p0.0, p0.1, p1.0, p1.1);
-                GdipDeletePen(halo);
-            }
+            GdipSetPenColor(halo, mac_argb(rgb(pr, pg, pb), a * 0.32));
+            GdipSetPenWidth(halo, width + 3.0);
+            GdipDrawLine(g, halo, p0.0, p0.1, p1.0, p1.1);
         }
-        let mut pen = null_mut();
-        let colour = if glow { rim_colour(t - phase.max(0.0)) } else { mix(pal().line, pal().text, 0.35) };
-        GdipCreatePen1(mac_argb(colour, a), width, UnitPixel, &mut pen);
         if pen.is_null() {
             continue;
         }
-        GdipSetPenStartCap(pen, LineCapRound);
-        GdipSetPenEndCap(pen, LineCapRound);
+        let colour = if glow { rim_colour(t - phase.max(0.0)) } else { mix(pal().line, pal().text, 0.35) };
+        GdipSetPenColor(pen, mac_argb(colour, a));
+        GdipSetPenWidth(pen, width);
         GdipDrawLine(g, pen, p0.0, p0.1, p1.0, p1.1);
-        GdipDeletePen(pen);
     }
+    if !pen.is_null() { GdipDeletePen(pen); }
+    if !halo.is_null() { GdipDeletePen(halo); }
     GdipDeleteGraphics(g);
 }
 

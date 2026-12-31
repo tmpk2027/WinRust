@@ -10,7 +10,7 @@
 use super::*;
 
 /// The air between neighbouring capsules, logical px (at full split).
-pub(super) const GAP: f32 = 8.0;
+pub(super) const GAP: f32 = 14.0; // air between sections inside the one top island
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Cap {
@@ -47,14 +47,14 @@ pub(super) struct Capsule {
 
 fn width(kind: Cap, timer: bool) -> f32 {
     match kind {
-        Cap::Clock => if timer { 80.0 } else { 84.0 },
-        Cap::Music => 156.0,
-        Cap::Stats => 296.0,
-        Cap::Download => 164.0,
-        Cap::Privacy => 128.0,
-        Cap::Unread => 62.0,
-        Cap::Battery => 66.0,
-        Cap::Quick => 90.0,
+        Cap::Clock => if timer { 88.0 } else { 92.0 },
+        Cap::Music => 168.0,
+        Cap::Stats => 308.0,
+        Cap::Download => 176.0,
+        Cap::Privacy => 140.0,
+        Cap::Unread => 68.0,
+        Cap::Battery => 74.0,
+        Cap::Quick => 102.0,
     }
 }
 
@@ -122,10 +122,10 @@ pub(super) fn rect_of(caps: &[Capsule], kind: Cap, lw: f32, lh: f32, split: f32)
 pub(super) fn quick_buttons(caps: &[Capsule], lw: f32, lh: f32, split: f32) -> Vec<(RECT, Btn)> {
     let Some(q) = caps.iter().position(|c| c.kind == Cap::Quick) else { return Vec::new() };
     let r = rect(caps, q, lw, lh, split);
-    let (pad, bw) = (sc(6), sc(24));
+    let (pad, bw) = (sc(9), sc(24));
     let top = (r.bottom - r.top - bw) / 2;
     [Btn::Output, Btn::Shot, Btn::Timer].into_iter().enumerate().map(|(i, b)| {
-        let x = r.left + pad + i as i32 * (bw + sc(3));
+        let x = r.left + pad + i as i32 * (bw + sc(6));
         (RECT { left: x, top, right: x + bw, bottom: top + bw }, b)
     }).collect()
 }

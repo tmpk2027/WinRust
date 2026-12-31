@@ -126,9 +126,15 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             popups::poll_brightness_osd();
         }
         _ if wp == 51 => {
-            // Colour glow's rim light step: invalidate only the island cards' rim strips (top and bottom
-            // edges, where the light spends most of its trip); paint redraws the rim from the clock
-            if paint::flowing(hwnd) {
+            // Colour glow's rim light step, screen-paced: a frame that comes early re-asks
+            // instead of repainting, so the head moves evenly at ~30 fps on any refresh rate.
+            // Invalidate only the island cards' rim strips (top and bottom edges, where the
+            // light spends most of its trip); paint redraws the rim from the clock.
+            thread_local!(static FLOW_LAST: Cell<u64> = const { Cell::new(0) });
+            if paint::flowing(hwnd) && !paint::flow_due(FLOW_LAST.get(), now_ms()) {
+                winrust_common::frames::next(hwnd, 51);
+            } else if paint::flowing(hwnd) {
+                FLOW_LAST.set(now_ms());
                 let mut cr: RECT = zeroed();
                 GetClientRect(hwnd, &mut cr);
                 if vert() {

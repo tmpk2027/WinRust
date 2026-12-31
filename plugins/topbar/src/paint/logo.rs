@@ -21,10 +21,8 @@ pub(crate) unsafe fn start_logo(dc: HDC, r: RECT, hover: f32, press: f32) {
     let g = sc(1).max(1);
     let size = navigation_px(r);
     let tile = app_icon::start_tile(size, g, icon_sc(8));
-    let mut t = (tile as f32 * (1.0 + 0.12 * hover) * (1.0 - 0.2 * press)) as i32;
-    if size.is_some() {
-        t = t.clamp(1, ((r.right - r.left).min(r.bottom - r.top) / 2 - g).max(1));
-    }
+    // hover and click grow the mark itself (it may spill past its cell); no background, no squeeze
+    let t = ((tile as f32 * grow_scale(hover, press)) as i32).max(1);
     let tint = [mix(pal().accent, pal().text, 0.35), mix(pal().accent, pal().text, 0.15), mix(pal().accent, pal().text, 0.15), pal().accent];
     for (k, (dx, dy)) in [(-1, -1), (0, -1), (-1, 0), (0, 0)].into_iter().enumerate() {
         let (px, py) = (cx + if dx < 0 { -t - g } else { g }, mid + if dy < 0 { -t - g } else { g });
@@ -33,12 +31,12 @@ pub(crate) unsafe fn start_logo(dc: HDC, r: RECT, hover: f32, press: f32) {
 }
 
 /// The Windows 10 Start logo: four light panes in a gentle perspective (the right side a little taller), growing on
-/// hover and squeezing on click. On the dark Windows 7 bar it is the classic white logo with a hint of the accent.
+/// hover and on click. On the dark Windows 7 bar it is the classic white logo with a hint of the accent.
 unsafe fn win10_logo(dc: HDC, r: RECT, hover: f32, press: f32) {
     use windows_sys::Win32::Graphics::GdiPlus::{GdipFillPolygonI, Point};
     let p = pal();
     let (cx, cy) = ((r.left + r.right) as f32 / 2.0, (r.top + r.bottom) as f32 / 2.0);
-    let side = (((r.bottom - r.top) as f32 * 0.40) * (1.0 + 0.08 * hover) * (1.0 - 0.10 * press)).max(6.0);
+    let side = (((r.bottom - r.top) as f32 * 0.40) * grow_scale(hover, press)).max(6.0);
     let col = mix(p.text, p.accent, (0.55 * hover).min(1.0));
     let (x0, x1) = (cx - side / 2.0, cx + side / 2.0);
     let (tl, bl) = (cy - side * 0.42, cy + side * 0.42);

@@ -1,3 +1,4 @@
+use std::os::windows::process::CommandExt;
 
 const NL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\CloudStore\Store\DefaultAccount\Current\default$windows.data.bluelightreduction.bluelightreductionstate\windows.data.bluelightreduction.bluelightreductionstate";
 
@@ -71,7 +72,7 @@ pub fn set_night_kelvin(k: u32) -> bool {
     }
     let Some(exe) = own_filter() else { return false };
     set_windows_night_light(false); // only one filter at a time
-    std::process::Command::new(exe).args(["--nightset", &k.to_string()]).status().is_ok()
+    std::process::Command::new(exe).args(["--nightset", &k.to_string()]).creation_flags(0x0800_0000).status().is_ok()
 }
 
 pub fn night_light() -> Option<bool> {
@@ -94,7 +95,7 @@ pub fn set_night_light(on: bool) -> bool {
     }
     // back on at the strength chosen last, not a fixed light one; 4800 K the first time
     let k = if on { winrust_common::reg::get_dword(NIGHT_KEY, "LastKelvin").filter(|&k| k > 0).unwrap_or(4800) } else { 0 };
-    std::process::Command::new(exe).args(["--nightset", &k.to_string()]).status().is_ok()
+    std::process::Command::new(exe).args(["--nightset", &k.to_string()]).creation_flags(0x0800_0000).status().is_ok()
 }
 
 fn set_windows_night_light(on: bool) -> bool {

@@ -44,20 +44,26 @@ fn ssid_label(b: &[u8]) -> String {
 }
 
 
+/// The row the user clicked open (by name and adapter: the list reorders under it).
+pub(in crate::fly) fn net_picked(n: &Net) -> bool {
+    NET_PICK.with_borrow(|p| p.as_ref().is_some_and(|(ssid, g)| *ssid == n.ssid && same_adapter(g, &n.g)))
+}
+
 pub(in crate::fly) fn wifi_rows() -> (Vec<(i32, i32)>, Option<i32>, i32) {
     NETS.with_borrow(|n| {
         let (mut y, mut rows, mut label) = (64, vec![], None);
         for net in n.iter() {
+            let open = if net_picked(net) { 42 } else { 0 }; // room under the opened row for its Connect/Disconnect button
             if net.connected {
-                rows.push((y, y + 60));
-                y += 74;
+                rows.push((y, y + 60 + open));
+                y += 74 + open;
             } else {
                 if label.is_none() {
                     label = Some(y);
                     y += 26;
                 }
-                rows.push((y, y + 46));
-                y += 46;
+                rows.push((y, y + 46 + open));
+                y += 46 + open;
             }
         }
         (rows, label, y + if n.is_empty() { 70 } else { 10 } + 44)
@@ -70,7 +76,7 @@ mod brightness;
 mod wlan;
 
 pub(crate) use brightness::brightness_fast;
-pub(in crate::fly) use adapters::{CTX_WAY, Way, ctx_w, join_with, open_ctx, row_of};
+pub(in crate::fly) use adapters::{CTX_WAY, Way, ctx_w, join_with, open_ctx, row_of, same_adapter};
 pub(in crate::fly) use brightness::{read_brightness, set_brightness};
 pub(in crate::fly) use wlan::{with_iface, read_nets, apply_networks, start_connecting, forget, wifi_connect, wifi_join, wifi_radio, wifi_on};
 #[cfg(test)]

@@ -67,7 +67,6 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     // a button being dragged follows the pointer (drawn last, on top); the others glide to their slots
     let dragging = BUTTON_DRAG.with_borrow(|d| d.as_ref().filter(|d| d.moved).map(|d| (d.button.clone(), d.cur_x - d.grab, d.cur_x)));
     let hot = if dragging.is_some() { -1 } else { HOT.get() };
-    let active_bg = mix(pal().active, pal().accent, 0.22); // the focused app's button: a hint of the accent, not plain grey
     let rad = bar_btn_rad();
     let (win98, mark_gap) = (style() == i18n::style::Style::Win98, bar_mark_gap());
     super::smooth::islands(dc, &l, cr.right, h); // Smooth: one capsule under each group, clear gaps between
@@ -99,18 +98,14 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             let labeled = show_labels() && i > 0 && !b.wins.is_empty() && bw > l.bw + sc(16);
             let act = b.wins.contains(&fg);
             let att = !act && flash_phase() && flashing_in(&b.wins); // flashing: blinks until it is activated (#129)
-            let (th, ta, tp, tr) = (if lifted { 1.0 } else { hv(i as i32, hot == i as i32) }, hv(2000 + i as i32, act && opt(Opt::NoRunGrow) != 0), press_t(i as i32), run_t(b, !b.wins.is_empty(), false));
-            if th > 0.01 || ta > 0.01 || tp > 0.0 {
-                let base = if labeled { mix(pal().bg, pal().text, 0.05) } else { pal().bg };
-                fill(dc, r, mix(mix(mix(base, pal().hover, th), active_bg, ta), pal().accent, 0.5 * tp), rad);
-            } else if labeled || win98 || (win7() && !b.wins.is_empty()) {
-                // 98 buttons are always raised; 7 puts a glass tile under every running app
+            let (th, tp, tr) = (if lifted { 1.0 } else { hv(i as i32, hot == i as i32) }, press_t(i as i32), run_t(b, !b.wins.is_empty(), false));
+            // no hover/click background (the grey square): icon/label grow instead; only
+            // Win98/Win7 keep their resting tiles, those styles' own look, not a click state
+            if win98 || (win7() && !b.wins.is_empty()) {
                 let base = if win98 { pal().bg } else { mix(pal().bg, pal().text, 0.05) };
                 fill(dc, r, base, rad);
             }
-            if att {
-                fill(dc, r, mix(pal().bg, crate::attention::AMBER, 0.45), rad); // wants attention: amber, not the accent
-            }
+            let grow = grow_scale(th, tp) * if att { 1.15 } else { 1.0 }; // flashing for attention: bigger, not amber-filled
             if i == 0 {
                 // Windows logo in four tiles, lit from the top left; grows a little on hover, squeezes on click
                 start_logo(dc, r, th, tp);
@@ -123,27 +118,27 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             let ic = if ic.is_null() { b.wins.first().map_or(ic, |&w| icon_of(w)) } else { ic }; // a pin whose icon failed to load (#91)
             if labeled {
                 let base = icon_px().min(labeled_icon_cap()).min((bot - top - sc(8)).max(sc(12)));
-                let isz = ((base as f32 * app_icon::running_scale(tr)).min((bot - top - sc(2)) as f32) * (1.0 - 0.10 * tp)) as i32;
+                let isz = ((base as f32 * app_icon::running_scale(tr).max(grow)).min((h - sc(2)) as f32)) as i32;
                 let (pl, gl) = bar_label_pad();
                 let ix = x + pl;
                 let lift = if smooth_style() { 0 } else { sc(1) + (sc(1) as f32 * th) as i32 }; // Smooth: centred in the card
                 task_icon(dc, ic, ix - (isz - base) / 2, mid - isz / 2 - lift, isz, att, &b.wins);
                 let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
                 let tc = if act || att { pal().text } else if min { mix(pal().dim, pal().text, 0.3) } else { mix(pal().text, pal().dim, 0.15) };
-                text(dc, &b.title, RECT { left: ix + base + gl, top, right: x + bw - pl, bottom: bot - sc(2) }, tc, DT_LEFT);
+                SelectObject(dc, scaled_font(f_txt, grow));
+                text(dc, &b.title, expand_left(RECT { left: ix + base + gl, top, right: x + bw - pl, bottom: bot - sc(2) }, grow), tc, DT_LEFT);
+                SelectObject(dc, f_txt);
                 let pw = sc(8); // fixed short mark: active shows by colour (accent), never by growing
                 let py = bot - mark_gap;
                 let col = if act || att { pal().accent } else if min { mix(pal().dim, pal().bg, 0.45) } else { pal().dim };
                 app_mark(dc, RECT { left: x + (bw - pw) / 2, top: py, right: x + (bw + pw) / 2, bottom: py + sc(3) }, bw, &b.wins, col, act || att, false);
             } else {
-                // squeezes a little on click, lifts a pixel on hover; the size itself never changes
+                // grows past the cell/capsule; neighbours never move, no background under it
                 let want = bar_compact_icon();
-                // Smooth: 4 px of air inside the island card, icon centred (the plain styles' nudge clipped it)
-                let (_air, lift) = if smooth_style() { (sc(8), 0) } else { (sc(4), sc(2) + (sc(1) as f32 * th) as i32) };
-                let grow = (if winrust_common::motion::enabled() { 1.0 + 0.18 * th } else { 1.0 }).max(app_icon::running_scale(tr)); // hover or running: the larger grow wins, they never stack
-                let isz = (((want as f32 * grow) as i32).min(bw - sc(2)).min(bot - top - sc(2)) as f32 * (1.0 - 0.06 * tp)) as i32;
-                let hop = ((tp * std::f32::consts::PI).sin() * sc(3) as f32) as i32;
-                task_icon(dc, ic, x + (bw - isz) / 2, mid - isz / 2 - lift - hop, isz, att, &b.wins);
+                let lift = if smooth_style() { 0 } else { sc(2) };
+                let scale = app_icon::running_scale(tr).max(grow);
+                let isz = ((want as f32 * scale) as i32).min(h - sc(2));
+                task_icon(dc, ic, x + (bw - isz) / 2, mid - isz / 2 - lift, isz, att, &b.wins);
                 if !b.wins.is_empty() {
                     let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
                     let pw = sc(6); // fixed short pill: active shows by colour (accent), never by stretching
@@ -172,12 +167,12 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     // tray apps
     let has_chevron = tray::chevron_shown();
     if has_chevron {
-        glow(dc, TAPP, hot == TAPP, cell(l.apps.0, sc(TRAY_SLOT)), pal().bg, pal().hover, sc(8));
         SelectObject(dc, f_glyph);
         let open_tf = IsWindowVisible(TRAYFLY.get()) != 0;
         let turn = hv(TF_KEY, open_tf); // the chevron turns over as the flyout opens, and back
         let cc = cell(l.apps.0, sc(TRAY_SLOT));
-        chevron(dc, (cc.left + cc.right) / 2, mid, icon_sc(5), if at_top() { 180.0 } else { 0.0 } + 180.0 * turn, mix(pal().text, pal().accent, turn));
+        let scale = press_scale(TAPP, hv(TAPP, hot == TAPP || open_tf));
+        chevron(dc, (cc.left + cc.right) / 2, mid, (icon_sc(5) as f32 * scale).round() as i32, if at_top() { 180.0 } else { 0.0 } + 180.0 * turn, mix(pal().text, pal().accent, turn));
     }
     SelectObject(dc, f_txt);
     let bar = bar_idx();
@@ -185,12 +180,13 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         for (k, &ix) in bar.iter().enumerate() {
             let (id, ti) = (k + 1, &t[ix]);
             let x = l.apps.0 + tray::tray_slot(k, has_chevron) as i32 * sc(TRAY_SLOT);
-            glow(dc, TAPP + id as i32, hot == TAPP + id as i32, cell(x, sc(24)), pal().bg, pal().hover, sc(8));
             if !ti.icon.is_null() {
+                // the tray icon itself grows on hover/click (WeChat and friends), no grey cell
                 let r = tray::main_icon_bounds(cr, x);
-                let size = r.right - r.left;
-                icon_contrast::draw(dc, r.left, r.top, ti.icon, size);
-                tray_attention(dc, ix, r.left, r.top, size);
+                let size = ((r.right - r.left) as f32 * press_scale(TAPP + id as i32, hv(TAPP + id as i32, hot == TAPP + id as i32))).round() as i32;
+                let (ix0, iy0) = ((r.left + r.right - size) / 2, (r.top + r.bottom - size) / 2);
+                icon_contrast::draw(dc, ix0, iy0, ti.icon, size);
+                tray_attention(dc, ix, ix0, iy0, size);
             }
         }
     });
@@ -200,59 +196,66 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     // system group: language on its own, then one pill for wifi + volume + battery (like Windows 11: they open one panel)
     paint_power(dc, &l, hot, f_glyph, |s, len| RECT { left: s, top, right: s + len, bottom: bot });
     let tb = RECT { left: l.sys.0, top, right: l.sys.1, bottom: bot };
-    if lang_slot() > 0 {
-        glow(dc, LANG, hot == LANG, cell(tb.left, sc(lang_slot())), pal().bg, pal().hover, sc(8));
-    }
     let (x, devs) = (tb.left + sc(lang_slot()), crate::devbat::list());
-    let has_grp = net_slot() > 0 || vol_slot() > 0 || BAT.get().0 >= 0 || !devs.is_empty() || usb_slot() > 0;
-    let grp = RECT { left: tb.left + sc(lang_slot() + 2), top, right: tb.right, bottom: bot };
-    let (tg, pg) = (hv(SYS_GRP, matches!(hot, WIFI_I | VOL_I | BAT_I | DEV_I | USB_I) || fly::is_open(fly::Kind::Quick)), press_t(WIFI_I).max(press_t(VOL_I)).max(press_t(BAT_I)));
-    if has_grp && (tg > 0.01 || pg > 0.0) { fill(dc, grp, mix(mix(pal().bg, tray::hover::color(), tg), pal().accent, 0.5 * pg), sc(8)); }
+    // no group background: the piece under the pointer (or just clicked) grows on its own
+    let sys_scale = |k: i32| press_scale(k, hv(k, hot == k || fly::is_open(fly::Kind::Quick) && matches!(k, WIFI_I | VOL_I | BAT_I)));
     SelectObject(dc, f_bold);
-    if lang_slot() > 0 { paint_language(dc, cell(tb.left, sc(lang_slot())), pal().text); }
-    if net_slot() > 0 { net_icon(dc, x + sc(SYS_WIFI) / 2, mid, icon_sc(17), f_glyph); }
-    SelectObject(dc, f_glyph);
+    if lang_slot() > 0 { paint_language(dc, cell(tb.left, sc(lang_slot())), pal().text, sys_scale(LANG)); }
+    if net_slot() > 0 { net_icon(dc, x + sc(SYS_WIFI) / 2, mid, (icon_sc(17) as f32 * sys_scale(WIFI_I)).round() as i32, f_glyph); }
     let xv = x + sc(net_slot());
-    if vol_slot() > 0 && !crate::status::themes::speaker(dc, xv + sc(SYS_VOL)/2, mid, icon_sc(19).min(sc(SYS_VOL)), pal().text) {
-        let (vol, muted) = VOL.get();
-        let vg = if muted || vol == 0 { "\u{E74F}" } else if vol < 34 { "\u{E993}" } else if vol < 67 { "\u{E994}" } else { "\u{E995}" };
-        text(dc, vg, cell(xv, sc(SYS_VOL)), if muted { BAD } else { pal().text }, DT_CENTER);
+    if vol_slot() > 0 {
+        let scale = sys_scale(VOL_I);
+        SelectObject(dc, scaled_font(f_glyph, scale));
+        if !crate::status::themes::speaker(dc, xv + sc(SYS_VOL)/2, mid, (icon_sc(19) as f32 * scale).round() as i32, pal().text) {
+            let (vol, muted) = VOL.get();
+            let vg = if muted || vol == 0 { "\u{E74F}" } else if vol < 34 { "\u{E993}" } else if vol < 67 { "\u{E994}" } else { "\u{E995}" };
+            text(dc, vg, expand(cell(xv, sc(SYS_VOL)), scale), if muted { BAD } else { pal().text }, DT_CENTER);
+        }
     }
     let (pct, ac) = BAT.get();
     if pct >= 0 {
         let x = xv + sc(vol_slot());
         let col = battery_color(pct, ac, SAVER.load(Relaxed), pal().text);
-        let (bw, bh) = (icon_sc(SYS_BAT_W), icon_sc(11));
-        let by = mid - bh / 2;
-        if !crate::status::themes::battery(dc, x + (bw + sc(3))/2, mid, bw + sc(1), col) {
-            fill(dc, RECT { left: x, top: by, right: x + bw, bottom: by + bh }, col, sc(4)); // outline
-            fill(dc, RECT { left: x + sc(1), top: by + sc(1), right: x + bw - sc(1), bottom: by + bh - sc(1) }, mix(pal().bg, pal().hover, tg), sc(3));
-            battery_level(dc, RECT { left: x, top: by, right: x + bw, bottom: by + bh }, pct, ac, col);
-            fill(dc, RECT { left: x + bw + sc(1), top: by + sc(3), right: x + bw + sc(3), bottom: by + bh - sc(3) }, col, sc(1)); // terminal nub
+        let scale = sys_scale(BAT_I);
+        let (bw0, bh0) = (icon_sc(SYS_BAT_W), icon_sc(11));
+        let (bw, bh) = ((bw0 as f32 * scale).round() as i32, (bh0 as f32 * scale).round() as i32);
+        let (bx, by) = (x + (bw0 - bw) / 2, mid - bh / 2);
+        if !crate::status::themes::battery(dc, bx + (bw + sc(3))/2, mid, bw + sc(1), col) {
+            fill(dc, RECT { left: bx, top: by, right: bx + bw, bottom: by + bh }, col, sc(4)); // outline
+            // the hollow matches the capsule it sits on, never a hover grey
+            fill(dc, RECT { left: bx + sc(1), top: by + sc(1), right: bx + bw - sc(1), bottom: by + bh - sc(1) }, if glow_style() { rgb(8, 8, 10) } else { pal().bg }, sc(3));
+            battery_level(dc, RECT { left: bx, top: by, right: bx + bw, bottom: by + bh }, pct, ac, col);
+            fill(dc, RECT { left: bx + bw + sc(1), top: by + sc(3), right: bx + bw + sc(3), bottom: by + bh - sc(3) }, col, sc(1)); // terminal nub
         }
-        SelectObject(dc, f_txt);
-        text(dc, &format!("{pct}%"), cell(x + bw + sc(8), sc(SYS_BAT_PCT)), pal().text, DT_LEFT);
+        SelectObject(dc, scaled_font(f_txt, scale));
+        text(dc, &format!("{pct}%"), expand_left(cell(x + bw0 + sc(10), sc(SYS_BAT_PCT)), scale), pal().text, DT_LEFT);
     }
     // the connected devices' batteries (mouse, headset, controller) after the PC's own
     let mut xd = xv + sc(vol_slot()) + if pct >= 0 { sc(SYS_BAT) } else { 0 };
     for d in devs {
-        SelectObject(dc, f_glyph);
-        text(dc, d.glyph, cell(xd, sc(22)), pal().text, DT_CENTER);
-        SelectObject(dc, f_txt);
-        text(dc, &format!("{}%", d.pct), cell(xd + sc(24), sc(SYS_DEV - 24)), if d.pct <= 15 { BAD } else { pal().text }, DT_LEFT);
+        let scale = sys_scale(DEV_I);
+        SelectObject(dc, scaled_font(f_glyph, scale));
+        text(dc, d.glyph, expand(cell(xd, sc(26)), scale), pal().text, DT_CENTER);
+        SelectObject(dc, scaled_font(f_txt, scale));
+        text(dc, &format!("{}%", d.pct), expand_left(cell(xd + sc(28), sc(SYS_DEV - 28)), scale), if d.pct <= 15 { BAD } else { pal().text }, DT_LEFT);
         xd += sc(SYS_DEV);
     }
-    if usb_slot() > 0 { SelectObject(dc, f_glyph); text(dc, "\u{E88E}", cell(xd, sc(SYS_USB)), pal().text, DT_CENTER); } // USB plugged in
+    if usb_slot() > 0 { // USB plugged in: safe-exit entry
+        let scale = sys_scale(USB_I);
+        SelectObject(dc, scaled_font(f_glyph, scale));
+        text(dc, "\u{E88E}", expand(cell(xd, sc(SYS_USB)), scale), pal().text, DT_CENTER);
+    }
 
     // time (semibold) over the date (dimmed); the cell is as wide as the wider line, so both get the same air
     if l.clock.1 > l.clock.0 {
         let cb = cell(l.clock.0, l.clock.1 - l.clock.0);
-        glow(dc, CLOCK, hot == CLOCK || fly::is_open(fly::Kind::Cal) && !fly::month_only(), cb, pal().bg, pal().hover, sc(8));
+        // the time and date themselves grow on hover/click; the capsule never turns grey
+        let scale = press_scale(CLOCK, hv(CLOCK, hot == CLOCK || fly::is_open(fly::Kind::Cal) && !fly::month_only()));
         let (tm, dt) = clock_texts();
-        SelectObject(dc, f_bold);
-        text(dc, &tm, RECT { left: cb.left, top: cb.top, right: cb.right, bottom: if dt.is_empty() { cb.bottom } else { mid + sc(1) } }, pal().text, DT_CENTER);
-        SelectObject(dc, f_small);
-        text(dc, &dt, RECT { left: cb.left, top: mid - sc(1), right: cb.right, bottom: cb.bottom }, mix(pal().dim, pal().text, 0.35), DT_CENTER);
+        SelectObject(dc, scaled_font(f_bold, scale));
+        text(dc, &tm, expand(RECT { left: cb.left, top: cb.top, right: cb.right, bottom: if dt.is_empty() { cb.bottom } else { mid + sc(1) } }, scale), pal().text, DT_CENTER);
+        SelectObject(dc, scaled_font(f_small, scale));
+        text(dc, &dt, expand(RECT { left: cb.left, top: mid - sc(1), right: cb.right, bottom: cb.bottom }, scale), mix(pal().dim, pal().text, 0.35), DT_CENTER);
     }
     // Windows 7: the show-desktop strip at the bar's right end — layout() reserves sc(showdesk_w()) right of the
     // clock, and hit() sends a click there to SHOWDESK (#87's sliver, now wide enough to aim at)
@@ -260,10 +263,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         let sd = RECT { left: l.showdesk_x, top, right: cr.right, bottom: bot };
         let t = hv(SHOWDESK, hot == SHOWDESK);
         let p = pal();
-        if t > 0.01 {
-            fill(dc, sd, mix(mix(p.bg, p.text, 0.06), p.hover, t), 0);
-        }
-        let (hw, hx) = (sc(1).max(1), sd.left - sc(1).max(1));
+        let (hw, hx) = ((sc(1) as f32 * press_scale(SHOWDESK, t)).round().max(1.0) as i32, sd.left - sc(1).max(1));
         fill(dc, RECT { left: hx, top, right: hx + hw, bottom: bot }, mix(p.bg, p.line, 0.6 + 0.4 * t), 0);
     }
     winrust_common::dwrite::finish_text_frame();
@@ -276,7 +276,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     }
     SelectObject(dc, of);
     if BUSY.get() { winrust_common::frames::next(hwnd, 4); } else { KillTimer(hwnd, 4); } // next animation frame
-    if super::smooth::flowing(hwnd) { SetTimer(hwnd, 51, super::smooth::FLOW_STEP_MS, None); } else { KillTimer(hwnd, 51); } // Colour glow rim: 10 fps, rim strips only
+    if super::smooth::flowing(hwnd) { winrust_common::frames::next(hwnd, 51); } else { KillTimer(hwnd, 51); } // Colour glow rim: screen-paced ~30 fps (smooth.rs)
     // the charging icon pulses: a repaint per step, only while charging
     let (pct, ac) = BAT.get();
     if battery_moves(pct, ac) {

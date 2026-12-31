@@ -103,7 +103,8 @@ enum Act {
     BtDev(usize),
     BtOff(usize),
     Net(usize),
-    NetOff(usize), // Disconnect of network i (shown on the connected row's hover)
+    NetGo(usize), // Connect button of the opened row i: only this joins
+    NetOff(usize), // Disconnect button of the opened connected row i: only this disconnects
     Ctx(u8), // an item of the Wi-Fi panel's right-click menu
     Settings(&'static str),
     Menu(u8),

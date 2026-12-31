@@ -100,7 +100,10 @@ fn start_recent_layout_preserves_the_legacy_flag() {
 /// The settings list shows them narrowest first.
 pub(crate) const SPACING_AIR: [i32; 5] = [8, 4, 6, 11, 14];
 
-fn spacing_air() -> i32 { SPACING_AIR.get(opt(Opt::Spacing) as usize).copied().unwrap_or(SPACING_AIR[0]) }
+/// The Spacing choice in effect: untouched in Smooth reads as Wide (11, end icons clear the
+/// capsule rim); an explicit choice — Normal included — is kept and shown as itself.
+pub(crate) fn spacing_value() -> u32 { if smooth_style() && !opt_touched(Opt::Spacing) { 3 } else { opt(Opt::Spacing) } }
+fn spacing_air() -> i32 { SPACING_AIR.get(spacing_value() as usize).copied().unwrap_or(SPACING_AIR[0]) }
 
 /// How much wider (or narrower) than normal an icon-only app button is, in logical px: both sides' air.
 pub(crate) fn spacing_delta() -> i32 { 2 * (spacing_air() - SPACING_AIR[0]) }
@@ -113,23 +116,17 @@ pub(crate) fn icon_air() -> i32 { sc(spacing_air()) }
 pub(crate) fn prtsc_region() -> bool { prtsc_region_of(opt(Opt::PrtScRegion)) }
 pub(crate) fn prtsc_region_of(set: u32) -> bool { set == 1 }
 
-pub(crate) fn uncombine() -> bool {
-    opt(Opt::NeverCombine) != 0 || side_titles()
-}
+pub(crate) fn uncombine() -> bool { opt(Opt::NeverCombine) != 0 || side_titles() }
 
 /// The wide side bar: a row with the title for every window (island styles: compact buttons only).
-pub(crate) fn side_titles() -> bool {
-    opt(Opt::SideTitles) != 0 && vert() && !smooth_style()
-}
+pub(crate) fn side_titles() -> bool { opt(Opt::SideTitles) != 0 && vert() && !smooth_style() }
 
 /// Windows 7 style: every taskbar button is a wide pane with the app's name on it, a two-column Start menu and a dark
 /// taskbar with its tools behind one dropdown.
 pub(crate) fn win7() -> bool { style() == Style::Win7 }
 
 /// Whether the Settings gear shows at the bar's left end. The Windows 7 style keeps it in the tools dropdown.
-pub(crate) fn gear_on_bar() -> bool {
-    opt(Opt::NoGear) == 0 && !win7()
-}
+pub(crate) fn gear_on_bar() -> bool { opt(Opt::NoGear) == 0 && !win7() }
 
 /// Bar button width limits in bar pixels for the current style and bar size: (smallest compact, largest compact,
 /// largest labeled). The Windows 7 style is slimmer, so more of the taskbar fits on one row.
@@ -144,7 +141,7 @@ pub(crate) fn bar_button_limits() -> (i32, i32, i32) {
 
 /// Gap between the bar's app buttons.
 pub(crate) fn bar_gap() -> i32 {
-    sc(if side_titles() { 2 } else if win7() { 3 } else { 4 })
+    sc(if side_titles() { 2 } else if win7() { 3 } else if smooth_style() { 8 } else { 4 })
 }
 
 /// Whether app buttons get a label and a wide slot: never-combine on any style, always in Win7 (never grouped there).
@@ -154,9 +151,7 @@ pub(crate) fn show_labels() -> bool {
 }
 
 /// The width the show-desktop strip at the bar's right end takes in logical px (12 like Windows 7's own).
-pub(super) fn showdesk_w() -> i32 {
-    12
-}
+pub(super) fn showdesk_w() -> i32 { 12 }
 
 pub(super) fn fit_mode() -> bool {
     fit::keep_natural_widths(opt(Opt::FitContent) != 0, floating_bar()) && !vert()
@@ -181,7 +176,7 @@ pub(crate) fn set_opt(o: Opt, v: u32) {
     if !bar.is_null() && matches!(o, Opt::DimIdle | Opt::DimStrength | Opt::DimDelay) { unsafe { PostMessageW(bar, DIM_CHANGED, 0, 0); } }
     let dir = std::env::var_os("APPDATA").filter(|d| !d.is_empty()).map(PathBuf::from); // no %APPDATA%: in-memory only, never a bare file name in the working directory
     let f = dir.as_ref().map(|d| d.join(OPTS[o as usize].1));
-    let saved = if smooth_default_opt(o) { // keep an explicit 0: deleting it reads as untouched, Smooth re-enables it
+    let saved = if smooth_default_opt(o) || o == Opt::Spacing { // keep an explicit 0: deleting it reads as untouched, Smooth's default returns
         let _ = opt_touched(o); if let Some(t) = OPT_TOUCHED.get() { t[o as usize].store(true, Relaxed); }
         f.as_ref().is_none_or(|f| winrust_common::style::write_atomic_bytes(f, v.to_string().as_bytes()).is_ok())
     } else if let Some(f) = &f {

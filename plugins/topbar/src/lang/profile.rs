@@ -116,19 +116,24 @@ pub(crate) fn has_icon() -> bool {
     CURRENT.with_borrow(|i| i.as_ref().is_some_and(|i| !i.icon.is_null()))
 }
 
-pub(crate) unsafe fn paint_language(dc: HDC, mut rc: RECT, color: u32) {
+/// The language indicator at `scale` (hover/click grow): the icon and the label grow around
+/// the cell's centre and may spill past it; no background is drawn.
+pub(crate) unsafe fn paint_language(dc: HDC, mut rc: RECT, color: u32, scale: f32) {
     let icon = CURRENT.with_borrow(|i| i.as_ref().map_or(null_mut(), |i| i.icon));
     LANG_LABEL.with_borrow(|label| {
         let label = if mac() { shelf::short_lang(label) } else { label.clone() };
         if !icon.is_null() {
             let mode = matches!(label.as_str(), "中" | "英");
-            let size = sc(16).min(rc.bottom - rc.top).min(rc.right - rc.left);
-            let x = rc.left + (rc.right - rc.left - size - if mode { sc(16) } else { 0 }).max(0) / 2;
+            let size = (sc(16) as f32 * scale).round() as i32;
+            let gap = if mode { sc(6) } else { 0 }; // air between the IME icon (拼) and the mode word (中)
+            let x = rc.left + (rc.right - rc.left - size - gap - if mode { (sc(16) as f32 * scale).round() as i32 } else { 0 }) / 2;
             DrawIconEx(dc, x, (rc.top + rc.bottom - size) / 2, icon, size, size, 0, null_mut(), DI_NORMAL);
             if !mode { return }
-            rc.left = x + size;
+            rc.left = x + size + gap;
         }
-        text(dc, &label, rc, color, DT_CENTER);
+        let old = SelectObject(dc, scaled_font(GetCurrentObject(dc, OBJ_FONT as u32) as HFONT, scale));
+        text(dc, &label, expand(rc, scale), color, DT_CENTER);
+        SelectObject(dc, old);
     });
 }
 

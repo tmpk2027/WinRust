@@ -139,13 +139,14 @@ unsafe fn draw(dc: HDC, pw: i32, ph: i32) {
         if i == sel {
             fill(dc, tile, mix(p.bg, p.accent, 0.22), sc(20));
             fill(dc, RECT { left: tile.left, top: tile.top, right: tile.right, bottom: tile.top + sc(2) }, flow_colour(), sc(2));
-        } else if hover == Some(i) {
-            fill(dc, tile, mix(p.bg, p.text, 0.07), sc(20));
         }
+        // hover grows the icon itself, no grey tile (the bar's rule); the selection keeps its tint
+        let grow = if hover == Some(i) { 1.12 } else if i == sel { 1.06 } else { 1.0 };
         let Some(app) = APPS.with_borrow(|a| a.get(ai).map(|a| (a.name.clone(), a.path.clone()))) else { continue };
         let ic = cached_icon(&app.1, icon_px.max(sc(48)));
         if !ic.is_null() {
-            crate::mac::draw_icon(dc, ic, ((tile.left + tile.right - icon_px) / 2) as f32, (tile.top + sc(12)) as f32, icon_px as f32, 0.0);
+            let size = icon_px as f32 * grow;
+            crate::mac::draw_icon(dc, ic, (tile.left + tile.right) as f32 / 2.0 - size / 2.0, tile.top as f32 + sc(12) as f32 - (size - icon_px as f32) / 2.0, size, 0.0);
         }
         SelectObject(dc, f_small);
         let name = RECT { left: tile.left + sc(4), top: tile.top + sc(12) + icon_px + sc(6), right: tile.right - sc(4), bottom: tile.bottom - sc(4) };

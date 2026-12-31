@@ -30,14 +30,18 @@ pub(crate) fn layout_with_inset(w: i32, inset: i32) -> Layout {
     let showdesk_x = w - pad - sliver;
     let end = showdesk_x - inset;
     let clock = (end - clock_w(), end);
+    // Smooth: real air between the right-hand capsules (content gap, so each capsule keeps
+    // its pad and end icons/text clear the rim instead of sitting on it); other styles keep
+    // the old tight grouping exactly.
+    let grp = if smooth_style() { sc(18) } else { sc(4) };
     let power = if power_keys().is_empty() {
         (clock.0, clock.0)
     } else {
-        (clock.0 - sc(4) - sc(32) * power_keys().len() as i32, clock.0 - sc(4))
+        (clock.0 - grp - sc(32) * power_keys().len() as i32, clock.0 - grp)
     };
-    let sys = (power.0 - sc(4) - sys_w(), power.0 - sc(4));
-    let wid = (sys.0 - widgets::width() - argus::width(), sys.0);
-    let apps = (wid.0 - sc(TRAY_SLOT) * tray_count() as i32, wid.0);
+    let sys = (power.0 - grp - sys_w(), power.0 - grp);
+    let wid = (sys.0 - grp - widgets::width() - argus::width(), sys.0 - grp);
+    let apps = (wid.0 - grp - sc(TRAY_SLOT) * tray_count() as i32, wid.0 - grp);
     let sl = i18n::style::start_left();
     let btns_len = primary_n() as i32;
     let lead = lead_keys().len() as i32;
@@ -47,7 +51,7 @@ pub(crate) fn layout_with_inset(w: i32, inset: i32) -> Layout {
         let labeled_n = labeled.iter().filter(|&&on| on).count() as i32;
         let idle_pins = labeled.iter().skip(1).filter(|&&on| !on).count() as i32;
         let compact_n = lead + i32::from(!sl) + idle_pins;
-        let right_edge = apps.0 - sc(8);
+        let right_edge = apps.0 - if smooth_style() { sc(20) } else { sc(8) };
         let base_left = sc(GEAR_X.0) + if gear_on_bar() { sc(GEAR_X.1 + 6) } else { 0 };
         let avail = (right_edge - (base_left + if sl { icon_max + gap } else { 0 })).max(1);
         let (bw, lw) = compute_widths(avail, gap, compact_n, labeled_n, icon_min, icon_max, label_max, fit_mode());
@@ -89,13 +93,13 @@ pub(crate) fn layout_with_inset(w: i32, inset: i32) -> Layout {
     let pitch = fit::compact_width(icon_px(), icon_air()); // the number `fit_content_w()` reserves per compact button
     let gear_air = if gear_on_bar() { sc(GEAR_X.1 + 6) } else { 0 };
     let left_min = sc(GEAR_X.0) + if sl { pitch + gap } else { 0 } + gear_air; // clear of the gear (and Start if pinned left)
-    let room = (apps.0 - sc(8) - left_min).max(sc(16)); // from the left end of the row to the tray icons
+    let room = (apps.0 - if smooth_style() { sc(20) } else { sc(8) } - left_min).max(sc(16)); // from the left end of the row to the tray icons
     // A content-fit bar is capped by the screen, so it squeezes its row like every other bar once the row is wider
     // than the room left of the tray, instead of painting its last buttons under the tray icons (#1915).
     let bw = fit::compact_slot(group_n, room, gap, pitch, sc(16));
     let group_w = group_n * (bw + gap) - gap;
     // ...but never so far right that the windows' buttons run into the tray: then the whole row shifts left
-    let right_limit = (apps.0 - sc(8) - group_w).max(left_min);
+    let right_limit = (apps.0 - if smooth_style() { sc(20) } else { sc(8) } - group_w).max(left_min);
     let start_left_x = if sl { sc(GEAR_X.0) } else { 0 };
     let gear_x = if sl { sc(GEAR_X.0) + bw + gap } else { sc(GEAR_X.0) };
     let x0 = if i18n::style::align_left() { left_min } else { ((w - group_w) / 2).clamp(left_min, right_limit) };
@@ -163,6 +167,7 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
         return power_keys().get(((x - l.power.0) / sc(32).max(1)) as usize).copied().unwrap_or(NONE);
     }
     if x >= l.sys.0 {
+        if x >= l.sys.1 { return NONE; } // the air between capsules is nobody's button (it answered USB/battery)
         let d = x - l.sys.0;
         if mac_dock() {
             let st = mac::status().0;
@@ -195,6 +200,7 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
         return if x < l.wid.0 + widgets::meter_width() { CPU_METER } else if let Some(k) = pill { k } else if x < l.wid.0 + widgets::own_width() { WIDGET } else { NONE };
     }
     if x >= l.apps.0 {
+        if x >= l.apps.1 { return NONE; } // the capsule gap after the tray is not one more tray icon
         // no chevron when nothing is hidden: the first kept icon then sits in its slot
         return TAPP + (x - l.apps.0) / sc(TRAY_SLOT).max(1) + i32::from(!tray::chevron_shown());
     }

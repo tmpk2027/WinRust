@@ -189,9 +189,9 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
         let animating = !settled || spinning || (animate && wide && size == Size::Compact && s.alpha > 0.0);
         // at rest the clock and the countdown are drawn once a second; the line never changes (drawn again now and
         // then all the same: the colours or the screen's scale may have)
-        // the flow rim runs at 10 fps while anything with a rim is up (the watch tick's own
+        // the flow rim runs at ~30 fps while anything with a rim is up (the watch tick's own
         // pace at rest, so no extra timer); the line at rest never changes
-        let every = if matches!(size, Size::Nub | Size::Hidden) { 10_000 } else if animate { 100 } else { 1000 };
+        let every = if matches!(size, Size::Nub | Size::Hidden) { 10_000 } else if animate { 33 } else { 1000 };
         let draw = animating || s.dirty || s.hover || size == Size::Card || t.saturating_sub(s.last_draw) >= every;
         if draw {
             s.last_draw = t;

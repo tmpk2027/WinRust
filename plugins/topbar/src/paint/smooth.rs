@@ -10,8 +10,19 @@
 use super::*;
 use super::capsule::{capsule, capsule_spans, cluster_spans};
 
-/// How often the rim is repainted while it flows (bar_timer 51): 10 fps is plenty for a slow light.
-pub(crate) const FLOW_STEP_MS: u32 = 100;
+/// How often the rim is repainted while it flows: ~30 fps, paced by the screen
+/// (`frames::next`, re-asked until `flow_due`) instead of a 33 ms `SetTimer`, which is
+/// low-priority, coalesces under load and beats against 60/120/144 Hz — the head then
+/// jumped unevenly however cheap the rim draw is. At 10 fps it jumped several px a
+/// frame and read as stutter. Hidden/fullscreen bars run no timer.
+pub(crate) const FLOW_STEP_MS: u64 = 28;
+
+/// Whether a flow repaint is due: the first one at once, then at most one per step.
+/// Pure, so the pacing is tested without a screen.
+pub(crate) fn flow_due(last: u64, now: u64) -> bool {
+    last == 0 || now.saturating_sub(last) >= FLOW_STEP_MS
+}
+
 
 /// The primary bar's group content spans along its axis, in bar order: the Start/quick cluster(s),
 /// apps, tray, widgets, language/system status, power, clock. Empty groups leave no capsule.
@@ -68,7 +79,7 @@ pub(super) unsafe fn islands_in(dc: HDC, l: &Layout, w: i32, h: i32, clip: Optio
     // the bar is 8 px taller in this style (geometry::bar_h): capsules keep 5 px of air to its
     // edges, and a pill radius (half the capsule height) so the ends are fully round
     let (top, bot) = (sc(5), h - sc(5));
-    for (a, b) in capsule_spans(&group_spans(l), sc(6), sc(10), sc(28), sc(4), w - sc(4)) {
+    for (a, b) in capsule_spans(&group_spans(l), sc(6), sc(12), sc(28), sc(4), w - sc(4)) {
         if clip.is_some_and(|(x0, x1)| b < x0 || a > x1) {
             continue;
         }
@@ -82,7 +93,7 @@ pub(super) unsafe fn islands_vert(dc: HDC, l: &Layout, cr: RECT) {
         return;
     }
     let (left, right) = (sc(4), cr.right - sc(4));
-    for (a, b) in capsule_spans(&group_spans(l), sc(6), sc(10), sc(28), sc(4), cr.bottom - sc(4)) {
+    for (a, b) in capsule_spans(&group_spans(l), sc(6), sc(12), sc(28), sc(4), cr.bottom - sc(4)) {
         capsule(dc, RECT { left, top: a, right, bottom: b }, sc(18));
     }
 }
@@ -93,8 +104,7 @@ pub(crate) unsafe fn second_capsules(dc: HDC, content: &[(i32, i32)], axis: i32,
     if !smooth_style() {
         return;
     }
-    // tighter buttons here: 8 px still reads as a clear gap
-    for (a, b) in capsule_spans(content, sc(5), sc(8), sc(28), sc(4), axis - sc(4)) {
+    for (a, b) in capsule_spans(content, sc(6), sc(12), sc(28), sc(4), axis - sc(4)) {
         if vert {
             capsule(dc, RECT { left: sc(4), top: a, right: cross - sc(4), bottom: b }, sc(18));
         } else {
@@ -128,3 +138,16 @@ pub(super) unsafe fn drop_line(dc: HDC, l: &Layout, button: &DragButton, cur_x: 
     unsafe { fill(dc, RECT { left: x - w / 2, top: top + sc(4), right: x - w / 2 + w, bottom: bot - sc(4) }, rgb(pr, pg, pb), w) };
 }
 
+
+#[cfg(test)]
+mod flow_tests {
+    use super::{flow_due, FLOW_STEP_MS};
+
+    #[test]
+    fn flow_repaints_are_paced_not_bursty() {
+        assert!(flow_due(0, 10_000), "the first frame goes at once");
+        assert!(!flow_due(10_000, 10_000 + FLOW_STEP_MS - 1), "a vsync early waits");
+        assert!(flow_due(10_000, 10_000 + FLOW_STEP_MS), "due on the step");
+        assert!(flow_due(10_000, 60_000), "after a rest it goes at once, no catch-up burst");
+    }
+}

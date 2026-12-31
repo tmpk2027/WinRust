@@ -85,8 +85,8 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
             let rows = if PASS.with_borrow(|p| p.is_some()) { Vec::new() } else { wifi_rows().0 };
             let mut v: Vec<_> = rows.iter().enumerate().map(|(i, &(t, b))| (r(12, t, w - 12, b), Act::Net(i))).collect();
             NETS.with_borrow(|n| {
-                for (i, &(t, b)) in rows.iter().enumerate().filter(|(i, _)| n[*i].connected) {
-                    v.push((r(w - 12 - 108, t + 14, w - 24, b - 14), Act::NetOff(i)));
+                for (i, &(_, b)) in rows.iter().enumerate().filter(|(i, _)| net_picked(&n[*i])) {
+                    v.push((r(w - 24 - 116, b - 38, w - 24, b - 8), if n[i].connected { Act::NetOff(i) } else { Act::NetGo(i) }));
                 }
             });
             v.push((r(w - 58, 18, w - 16, 42), Act::WifiSwitch));

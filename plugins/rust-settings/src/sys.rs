@@ -34,6 +34,12 @@ pub fn set_hklm_string(key: &str, name: &str, v: &str) -> bool {
     unsafe { RegSetKeyValueW(HKEY_LOCAL_MACHINE, wide(key).as_ptr(), wide(name).as_ptr(), REG_SZ, w.as_ptr() as _, (w.len() * 2) as u32) == ERROR_SUCCESS }
 }
 
+/// Writes a REG_SZ (or REG_EXPAND_SZ when `expand`) under HKLM (requires administrator privileges).
+pub fn set_hklm_typed_string(key: &str, name: &str, v: &str, expand: bool) -> bool {
+    let w = wide(v);
+    unsafe { RegSetKeyValueW(HKEY_LOCAL_MACHINE, wide(key).as_ptr(), wide(name).as_ptr(), if expand { REG_EXPAND_SZ } else { REG_SZ }, w.as_ptr() as _, (w.len() * 2) as u32) == ERROR_SUCCESS }
+}
+
 /// Deletes a value under HKLM (requires administrator privileges); a value
 /// that is already gone counts as deleted.
 pub fn delete_hklm_value(key: &str, name: &str) -> bool {

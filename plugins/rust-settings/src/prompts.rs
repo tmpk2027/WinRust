@@ -31,8 +31,8 @@ pub(super) unsafe fn open_prompt_prefill(hwnd: HWND, pr: Prompt, prefill: &str) 
             Prompt::EapUser(_) => 64,
             Prompt::HotName => 32,
             Prompt::HotPass => 63,
-            Prompt::EnvName => 255,
-            Prompt::EnvValue(_) => 2047,
+            Prompt::EnvName(_) => 255,
+            Prompt::EnvValue(..) => 2047,
             _ => 128,
         };
         let mut rc: RECT = std::mem::zeroed();
@@ -165,8 +165,8 @@ pub(super) unsafe fn submit_prompt(hwnd: HWND) {
                     SendMessageW(ed as HWND, EM_SETSEL, 0, -1);
                 }
             }
-            Some(Prompt::EnvName) => rows::env_vars::submit_name(hwnd, &s),
-            Some(Prompt::EnvValue(name)) => rows::env_vars::submit_value(hwnd, name, &s),
+            Some(Prompt::EnvName(system)) => rows::env_vars::submit_name(hwnd, system, &s),
+            Some(Prompt::EnvValue(system, name)) => rows::env_vars::submit_value(hwnd, system, name, &s),
             Some(Prompt::NightSchedule) => match ext::submit_schedule(&s) { Ok(()) => { close_prompt(hwnd); refresh_page(hwnd); } Err(m) => APP.with_borrow_mut(|a| (a.prompt, a.msg) = (Some(Prompt::NightSchedule), Some(m))) },
             Some(Prompt::ManualIp(mut act, mut draft)) => match netops::manual_step(&draft, &s) {
                 Ok(Some(manual)) => { close_prompt(hwnd); act.manual = Some(manual); netops::run(act, note); }

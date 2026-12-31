@@ -58,10 +58,36 @@ fn args_string(args: &[&str], sid: Option<&str>) -> String {
         all.push("--sid");
         all.push(sid);
     }
-    all.iter()
-        .map(|a| if a.contains([' ', '"']) { format!("\"{}\"", a.replace('"', "\\\"")) } else { (*a).to_string() })
-        .collect::<Vec<_>>()
-        .join(" ")
+    all.iter().map(|a| quote_arg(a)).collect::<Vec<_>>().join(" ")
+}
+
+/// One argument as `CommandLineToArgvW` reads it back: quoted when it is
+/// empty or holds a space or a quote, backslashes doubled before a quote
+/// or the closing quote (a `Path` value ending in `\` stays one argument).
+fn quote_arg(a: &str) -> String {
+    if !a.is_empty() && !a.contains([' ', '"', '\t']) {
+        return a.to_string();
+    }
+    let mut out = String::from("\"");
+    let mut slashes = 0;
+    for c in a.chars() {
+        match c {
+            '\\' => slashes += 1,
+            '"' => {
+                out.push_str(&"\\".repeat(slashes * 2 + 1));
+                out.push('"');
+                slashes = 0;
+            }
+            _ => {
+                out.push_str(&"\\".repeat(slashes));
+                slashes = 0;
+                out.push(c);
+            }
+        }
+    }
+    out.push_str(&"\\".repeat(slashes * 2));
+    out.push('"');
+    out
 }
 
 /// Runs `exe` elevated through one UAC prompt and waits for its exit code.
@@ -122,5 +148,7 @@ mod tests {
         assert_eq!(args_string(&["--apply", "background"], Some("S-1-5-21-1-2-3-1001")), "--apply background --sid S-1-5-21-1-2-3-1001");
         assert_eq!(args_string(&["--apply"], None), "--apply");
         assert_eq!(args_string(&["a b"], None), "\"a b\"");
+        assert_eq!(args_string(&["env", "Path", ""], None), "env Path \"\"");
+        assert_eq!(args_string(&[r"C:\Program Files\app\"], None), r#""C:\Program Files\app\\""#);
     }
 }

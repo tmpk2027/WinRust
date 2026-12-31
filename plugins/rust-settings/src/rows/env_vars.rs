@@ -7,9 +7,9 @@
 //! write is read back before it is shown as done, and `WM_SETTINGCHANGE`
 //! "Environment" is broadcast so newly started programs pick the change up
 //! (programs already running keep the environment they started with).
-//! The machine variables (`HKLM\...\Session Manager\Environment`) are shown
-//! read-only; changing them needs administrator rights and stays in
-//! Windows Settings, as a labelled jump.
+//! The machine variables (`HKLM\...\Session Manager\Environment`) are
+//! edited the same way; saving one asks for administrator rights by
+//! default (one UAC prompt, see admin_opts.rs) and is read back.
 
 use super::*;
 
@@ -39,6 +39,14 @@ pub(crate) fn parse(values: Vec<(String, u32, Vec<u8>)>) -> Vec<Var> {
 
 pub(crate) fn user_vars() -> Vec<Var> {
     parse(winrust_common::reg::values(USER_PATH))
+}
+
+pub(crate) fn system_vars() -> Vec<Var> {
+    parse(winrust_common::reg::values(SYSTEM_PATH))
+}
+
+fn vars(system: bool) -> Vec<Var> {
+    if system { system_vars() } else { user_vars() }
 }
 
 /// A variable name Windows accepts: not empty, no `=` (the name/value
@@ -88,12 +96,12 @@ pub(crate) fn save(name: &str, value: &str) -> Result<String, String> {
 
 /// A click on a variable row (or the add row): the name prompt for a new
 /// variable, the value prompt (prefilled, selected) for an existing one.
-pub(crate) unsafe fn open(hwnd: HWND, name: Option<String>) {
+pub(crate) unsafe fn open(hwnd: HWND, system: bool, name: Option<String>) {
     unsafe {
         match name {
-            None => open_prompt(hwnd, Prompt::EnvName),
-            Some(name) => match find(&user_vars(), &name) {
-                Some(v) => open_prompt_prefill(hwnd, Prompt::EnvValue(v.name.clone()), &v.value.clone()),
+            None => open_prompt(hwnd, Prompt::EnvName(system)),
+            Some(name) => match find(&vars(system), &name) {
+                Some(v) => open_prompt_prefill(hwnd, Prompt::EnvValue(system, v.name.clone()), &v.value.clone()),
                 None => note(tf!("Переменной «{}» больше нет", "Variable \"{}\" no longer exists", zh: "变量“{}”已不存在", tw: "變數「{}」已不存在", uk: "Змінної «{}» більше немає", name)),
             },
         }
@@ -102,27 +110,28 @@ pub(crate) unsafe fn open(hwnd: HWND, name: Option<String>) {
 
 /// Enter on the name prompt: an existing variable (any case) opens its
 /// value for editing, a new name asks for the value.
-pub(crate) unsafe fn submit_name(hwnd: HWND, typed: &str) {
+pub(crate) unsafe fn submit_name(hwnd: HWND, system: bool, typed: &str) {
     unsafe {
         let name = typed.trim().to_string();
         if !valid_name(&name) {
-            APP.with_borrow_mut(|a| (a.prompt, a.msg) = (Some(Prompt::EnvName), Some(t!("Имя переменной: без знака = и не пустое", "Variable name: not empty and no = sign", zh: "变量名不能为空，也不能带 = 号", tw: "變數名不能為空，也不能帶 = 號", uk: "Назва змінної: не порожня і без знака =").into())));
+            APP.with_borrow_mut(|a| (a.prompt, a.msg) = (Some(Prompt::EnvName(system)), Some(t!("Имя переменной: без знака = и не пустое", "Variable name: not empty and no = sign", zh: "变量名不能为空，也不能带 = 号", tw: "變數名不能為空，也不能帶 = 號", uk: "Назва змінної: не порожня і без знака =").into())));
             return;
         }
-        match find(&user_vars(), &name) {
-            Some(v) => open_prompt_prefill(hwnd, Prompt::EnvValue(v.name.clone()), &v.value.clone()),
-            None => open_prompt(hwnd, Prompt::EnvValue(name)),
+        match find(&vars(system), &name) {
+            Some(v) => open_prompt_prefill(hwnd, Prompt::EnvValue(system, v.name.clone()), &v.value.clone()),
+            None => open_prompt(hwnd, Prompt::EnvValue(system, name)),
         }
     }
 }
 
 /// Enter on the value prompt: saves (or deletes, when cleared) and says so;
 /// a refused write keeps the prompt open with the reason.
-pub(crate) unsafe fn submit_value(hwnd: HWND, name: String, value: &str) {
+pub(crate) unsafe fn submit_value(hwnd: HWND, system: bool, name: String, value: &str) {
     unsafe {
-        match save(&name, value) {
+        let done = if system { super::admin_opts::save_system_env(&name, value) } else { save(&name, value) };
+        match done {
             Ok(m) => { close_prompt(hwnd); refresh_page(hwnd); note(m); }
-            Err(m) => APP.with_borrow_mut(|a| (a.prompt, a.msg) = (Some(Prompt::EnvValue(name)), Some(m))),
+            Err(m) => APP.with_borrow_mut(|a| (a.prompt, a.msg) = (Some(Prompt::EnvValue(system, name)), Some(m))),
         }
     }
 }
@@ -134,7 +143,7 @@ pub(crate) fn rows() -> Vec<Row> {
             Box::new(Row::Item(
                 t!("Новая переменная пользователя…", "New user variable…", zh: "新增用户变量…", tw: "新增使用者變數…", uk: "Нова змінна користувача…").into(),
                 String::new(),
-                Cmd::EnvVar(None),
+                Cmd::EnvVar(false, None),
             )),
             t!("Нажмите переменную ниже, чтобы изменить её значение; очистите значение и нажмите Enter, чтобы удалить. Уже запущенные программы увидят изменение после перезапуска.", "Click a variable below to change its value; clear the value and press Enter to delete it. Programs already running see the change after they restart.", zh: "点下面的变量改它的值；把值清空后按 Enter 就删除。已打开的程序重启后才看到新值。", tw: "點下面的變數改它的值；把值清空後按 Enter 就刪除。已開啟的程式重新啟動後才看到新值。", uk: "Клацніть змінну нижче, щоб змінити її значення; очистіть значення й натисніть Enter, щоб видалити. Запущені програми побачать зміну після перезапуску.").into(),
         ),
@@ -146,14 +155,17 @@ pub(crate) fn rows() -> Vec<Row> {
             t!("нет", "none", zh: "无", tw: "無", uk: "немає").into(),
         ));
     }
-    rows.extend(user.into_iter().map(|v| Row::Item(v.name.clone(), v.value, Cmd::EnvVar(Some(v.name)))));
-    rows.push(Row::Header(t!("Системные переменные (только чтение)", "System variables (read-only)", zh: "系统变量（只读）", tw: "系統變數（唯讀）", uk: "Системні змінні (лише читання)").into()));
-    rows.extend(parse(winrust_common::reg::values(SYSTEM_PATH)).into_iter().map(|v| Row::Info(v.name, v.value)));
-    rows.push(Row::Item(
-        t!("Изменить системные переменные…", "Change system variables…", zh: "修改系统变量…", tw: "修改系統變數…", uk: "Змінити системні змінні…").into(),
-        t!("нужны права администратора · в параметрах Windows", "needs administrator rights · in Windows Settings", zh: "需要管理员权限 · 在 Windows 设置中", tw: "需要系統管理員權限 · 在 Windows 設定中", uk: "потрібні права адміністратора · у параметрах Windows").into(),
-        Cmd::NativeSettings("ms-settings:about"),
+    rows.extend(user.into_iter().map(|v| Row::Item(v.name.clone(), v.value, Cmd::EnvVar(false, Some(v.name)))));
+    rows.push(Row::Header(t!("Системные переменные", "System variables", zh: "系统变量", tw: "系統變數", uk: "Системні змінні").into()));
+    rows.push(Row::Hint(
+        Box::new(Row::Item(
+            t!("Новая системная переменная…", "New system variable…", zh: "新增系统变量…", tw: "新增系統變數…", uk: "Нова системна змінна…").into(),
+            t!("нужны права администратора", "needs administrator rights", zh: "需要管理员权限", tw: "需要系統管理員權限", uk: "потрібні права адміністратора").into(),
+            Cmd::EnvVar(true, None),
+        )),
+        t!("Нажмите системную переменную, чтобы изменить её; при сохранении появится один запрос прав администратора, дальше всё продолжится само.", "Click a system variable to change it; saving asks for administrator rights once and then continues on its own.", zh: "点系统变量就能改；保存时弹一次管理员确认，点「是」后自动继续。", tw: "點系統變數就能改；儲存時彈一次系統管理員確認，點「是」後自動繼續。", uk: "Клацніть системну змінну, щоб змінити її; збереження раз запитає права адміністратора й далі продовжиться саме.").into(),
     ));
+    rows.extend(system_vars().into_iter().map(|v| Row::Item(v.name.clone(), v.value, Cmd::EnvVar(true, Some(v.name)))));
     rows
 }
 

@@ -1,6 +1,7 @@
 //! Windows Update through the Windows Update Agent COM API (documented): look for updates, download and install them.
-//! Searching and installing take minutes, so they run in a thread; the window shows `state()`. Installing needs administrator
-//! rights (Windows says "access denied" otherwise, which is reported as such).
+//! Searching and installing take minutes, so they run in a thread; the window shows `state()`. Installing asks for
+//! administrator rights by default (one UAC prompt into this exe again, `--admin wu …`, see rows/admin_opts.rs);
+//! already elevated, it installs here directly.
 //! Like the Settings app, the updates Windows installs by itself ("Available updates") are kept apart from the optional
 //! ones ("Optional updates": drivers, previews and the like), which are installed only when picked one by one (#335).
 use std::sync::Mutex;
@@ -166,64 +167,96 @@ fn agrees(title: &str, terms: &str) -> bool {
 }
 
 /// Downloads and installs the updates Windows would install by itself (`picked` false), or the optional ones picked.
+/// The note, the helper exit code (0 all or nothing, 3 some not, 1 failed) and the ids that really got installed.
+fn install_job(picked: bool, ids: &[String]) -> (String, u32, Vec<String>) {
+    let wanted = |f: &Found| if picked { f.optional && ids.contains(&f.id) } else { !f.optional };
+    let mut done_ids = Vec::new();
+    let mut run = || -> windows::core::Result<(String, u32)> {
+        unsafe {
+            let s = session()?;
+            let all = search(&s)?;
+            let found: IUpdateCollection = CoCreateInstance(&UpdateCollection, None, CLSCTX_INPROC_SERVER)?;
+            for i in 0..all.Count()? {
+                let u = all.get_Item(i)?;
+                if let Some(f) = describe(&u).filter(|f| wanted(f)) {
+                    if !u.EulaAccepted()?.as_bool() {
+                        if !agrees(&f.title, &u.EulaText()?.to_string()) {
+                            continue;
+                        }
+                        u.AcceptEula()?;
+                    }
+                    found.Add(&u)?;
+                    done_ids.push(f.id);
+                }
+            }
+            if found.Count()? == 0 {
+                return Ok((t!("Нечего устанавливать", "Nothing to install", ja: "インストールするものはありません", pt: "Nada para instalar", zh: "没有要安装的内容", es: "Nada que instalar", tw: "沒有可安裝的項目", uk: "Немає чого встановлювати", fr: "Rien à installer", de: "Nichts zu installieren", tr: "Yüklenecek bir şey yok").into(), 0));
+            }
+            let d = s.CreateUpdateDownloader()?;
+            d.SetUpdates(&found)?;
+            d.Download()?;
+            let inst = s.CreateUpdateInstaller()?;
+            inst.SetUpdates(&found)?;
+            let r = inst.Install()?;
+            // `done_ids` is in the order of `found`: keep only what really got installed
+            let asked = done_ids.len();
+            let mut i = 0;
+            done_ids.retain(|_| {
+                let ok = r.GetUpdateResult(i).and_then(|u| u.ResultCode()).is_ok_and(|c| c == orcSucceeded);
+                i += 1;
+                ok
+            });
+            if done_ids.len() < asked {
+                return Ok((tf!("Не установлено обновлений: {} из {}", "{} of {} updates were not installed", ja: "{} / {} 件の更新プログラムをインストールできませんでした", pt: "{} de {} atualizações não foram instaladas", zh: "有 {} 个更新未安装（共 {} 个）", es: "No se instalaron {} de {} actualizaciones", de: "{} von {} Updates wurden nicht installiert", fr: "{} mises à jour sur {} n’ont pas été installées", tr: "{}/{} güncelleme yüklenemedi", tw: "有 {} 個更新未安裝（共 {} 個）", uk: "Не встановлено оновлень: {} із {}", asked - done_ids.len(), asked), 3));
+            }
+            Ok((if r.RebootRequired()?.as_bool() { t!("Установлено. Нужна перезагрузка", "Installed. Restart to finish", ja: "インストールしました。完了するには再起動してください", pt: "Instalado. Reinicie para concluir", zh: "安装完成，需要重启", es: "Instaladas. Reinicia para terminar", de: "Installiert. Neustart zum Abschließen", fr: "Installation terminée. Redémarrez pour terminer", tr: "Yüklendi. Tamamlamak için yeniden başlat", tw: "已安裝。請重新啟動以完成更新", uk: "Установлено. Потрібне перезавантаження").into() } else { t!("Обновления установлены", "Updates installed", ja: "更新プログラムをインストールしました", pt: "Atualizações instaladas", zh: "更新已安装", es: "Actualizaciones instaladas", de: "Updates installiert", fr: "Mises à jour installées", tr: "Güncellemeler yüklendi", tw: "更新已安裝", uk: "Оновлення встановлено").into() }, 0))
+        }
+    };
+    match run() {
+        Ok((m, code)) => (m, code, done_ids),
+        Err(e) => (tf!("Не удалось установить: {}", "Could not install: {}", ja: "インストールできませんでした: {}", pt: "Não foi possível instalar: {}", zh: "无法安装：{}", es: "No se pudo instalar: {}", de: "Installation nicht möglich: {}", fr: "Impossible d’installer les mises à jour : {}", tr: "Yüklenemedi: {}", tw: "無法安裝：{}", uk: "Не вдалося встановити: {}", err_text(&e)), 1, done_ids),
+    }
+}
+
+/// Entry point for the elevated helper: `rust-settings.exe --admin wu <0|1> [update id…]`.
+pub fn install_cli(picked: bool, ids: &[String]) -> i32 {
+    install_job(picked, ids).1 as i32
+}
+
+/// A click on install: administrator rights by default (one UAC prompt
+/// into the helper), or directly when already elevated.
 pub fn install(picked: bool, done: impl FnOnce() + Send + 'static) {
     let ids = state().picked;
     start(t!("Загрузка и установка обновлений…", "Downloading and installing updates…", ja: "更新プログラムをダウンロードしてインストールしています…", pt: "Baixando e instalando atualizações…", zh: "正在下载并安装更新…", es: "Descargando e instalando actualizaciones…", de: "Updates werden heruntergeladen und installiert …", fr: "Téléchargement et installation des mises à jour…", tr: "Güncellemeler indiriliyor ve yükleniyor…", tw: "正在下載並安裝更新…", uk: "Завантаження та встановлення оновлень…"), done, move || {
-        let wanted = |f: &Found| if picked { f.optional && ids.contains(&f.id) } else { !f.optional };
-        let mut done_ids = Vec::new();
-        let mut run = || -> windows::core::Result<String> {
-            unsafe {
-                let s = session()?;
-                let all = search(&s)?;
-                let found: IUpdateCollection = CoCreateInstance(&UpdateCollection, None, CLSCTX_INPROC_SERVER)?;
-                for i in 0..all.Count()? {
-                    let u = all.get_Item(i)?;
-                    if let Some(f) = describe(&u).filter(|f| wanted(f)) {
-                        if !u.EulaAccepted()?.as_bool() {
-                            if !agrees(&f.title, &u.EulaText()?.to_string()) {
-                                continue;
-                            }
-                            u.AcceptEula()?;
-                        }
-                        found.Add(&u)?;
-                        done_ids.push(f.id);
+        if winrust_common::proc::elevated() {
+            let (note, _, done_ids) = install_job(picked, &ids);
+            with(|s| {
+                if let Some(f) = s.found.as_mut() {
+                    f.retain(|f| !done_ids.contains(&f.id));
+                }
+                s.picked.retain(|p| !done_ids.contains(p));
+            });
+            return note;
+        }
+        match crate::rows::admin_opts::install_updates(picked, &ids) {
+            None => t!("Запрос прав администратора отменён, обновления не установлены; нажмите ещё раз, чтобы запросить снова.", "Administrator prompt cancelled, the updates were not installed; click again to request rights again.", zh: "已取消管理员确认，更新没有安装；再点一次会重新请求权限。", tw: "已取消系統管理員確認，更新沒有安裝；再點一次會重新請求權限。", uk: "Запит прав адміністратора скасовано, оновлення не встановлено; натисніть ще раз, щоб запитати знову.").into(),
+            Some(code) => {
+                if code != 1 {
+                    // read the waiting list again so installed updates leave it
+                    if let Ok(c) = session().and_then(|s| search(&s)) {
+                        let t = list(&c);
+                        with(|s| {
+                            s.picked.retain(|p| t.iter().any(|f| f.optional && &f.id == p));
+                            s.found = Some(t);
+                        });
                     }
                 }
-                if found.Count()? == 0 {
-                    return Ok(t!("Нечего устанавливать", "Nothing to install", ja: "インストールするものはありません", pt: "Nada para instalar", zh: "没有要安装的内容", es: "Nada que instalar", tw: "沒有可安裝的項目", uk: "Немає чого встановлювати", fr: "Rien à installer", de: "Nichts zu installieren", tr: "Yüklenecek bir şey yok").into());
+                match code {
+                    0 => t!("Обновления установлены (или устанавливать было нечего)", "Updates installed (or there was nothing to install)", zh: "更新已安装（或没有需要安装的更新）", tw: "更新已安裝（或沒有需要安裝的更新）", uk: "Оновлення встановлено (або встановлювати було нічого)").into(),
+                    3 => t!("Часть обновлений не установилась; список обновлён, попробуйте ещё раз.", "Some updates were not installed; the list is refreshed, try again.", zh: "有部分更新没装上；列表已刷新，可以再试一次。", tw: "有部分更新沒裝上；清單已重新整理，可以再試一次。", uk: "Частина оновлень не встановилася; список оновлено, спробуйте ще раз.").into(),
+                    _ => t!("Не удалось установить обновления даже с правами администратора.", "Could not install the updates even with administrator rights.", zh: "即使有管理员权限更新也没装上，请重试。", tw: "即使有系統管理員權限更新也沒裝上，請重試。", uk: "Не вдалося встановити оновлення навіть із правами адміністратора.").into(),
                 }
-                let d = s.CreateUpdateDownloader()?;
-                d.SetUpdates(&found)?;
-                d.Download()?;
-                let inst = s.CreateUpdateInstaller()?;
-                inst.SetUpdates(&found)?;
-                let r = inst.Install()?;
-                // `done_ids` is in the order of `found`: keep only what really got installed
-                let asked = done_ids.len();
-                let mut i = 0;
-                done_ids.retain(|_| {
-                    let ok = r.GetUpdateResult(i).and_then(|u| u.ResultCode()).is_ok_and(|c| c == orcSucceeded);
-                    i += 1;
-                    ok
-                });
-                if done_ids.len() < asked {
-                    return Ok(tf!("Не установлено обновлений: {} из {}", "{} of {} updates were not installed", ja: "{} / {} 件の更新プログラムをインストールできませんでした", pt: "{} de {} atualizações não foram instaladas", zh: "有 {} 个更新未安装（共 {} 个）", es: "No se instalaron {} de {} actualizaciones", de: "{} von {} Updates wurden nicht installiert", fr: "{} mises à jour sur {} n’ont pas été installées", tr: "{}/{} güncelleme yüklenemedi", tw: "有 {} 個更新未安裝（共 {} 個）", uk: "Не встановлено оновлень: {} із {}", asked - done_ids.len(), asked));
-                }
-                Ok(if r.RebootRequired()?.as_bool() { t!("Установлено. Нужна перезагрузка", "Installed. Restart to finish", ja: "インストールしました。完了するには再起動してください", pt: "Instalado. Reinicie para concluir", zh: "安装完成，需要重启", es: "Instaladas. Reinicia para terminar", de: "Installiert. Neustart zum Abschließen", fr: "Installation terminée. Redémarrez pour terminer", tr: "Yüklendi. Tamamlamak için yeniden başlat", tw: "已安裝。請重新啟動以完成更新", uk: "Установлено. Потрібне перезавантаження").into() } else { t!("Обновления установлены", "Updates installed", ja: "更新プログラムをインストールしました", pt: "Atualizações instaladas", zh: "更新已安装", es: "Actualizaciones instaladas", de: "Updates installiert", fr: "Mises à jour installées", tr: "Güncellemeler yüklendi", tw: "更新已安裝", uk: "Оновлення встановлено").into() })
             }
-        };
-        let r = run();
-        match r {
-            Ok(m) => {
-                with(|s| {
-                    if let Some(f) = s.found.as_mut() {
-                        f.retain(|f| !done_ids.contains(&f.id));
-                    }
-                    s.picked.retain(|p| !done_ids.contains(p));
-                });
-                m
-            }
-            Err(e) => tf!("Не удалось установить: {}", "Could not install: {}", ja: "インストールできませんでした: {}", pt: "Não foi possível instalar: {}", zh: "无法安装：{}", es: "No se pudo instalar: {}", de: "Installation nicht möglich: {}", fr: "Impossible d’installer les mises à jour : {}", tr: "Yüklenemedi: {}", tw: "無法安裝：{}", uk: "Не вдалося встановити: {}", err_text(&e)),
         }
     });
 }

@@ -199,7 +199,7 @@ pub(crate) enum Cmd {
     /// a device tool by key (printers::open_tool), and Windows Settings > Printers for the rest.
     Printer(String), PrinterQueue(String), PrinterProps(String), PrinterPrefs(String), AddPrinter,
     SysTool(&'static str), NativeSettings(&'static str),
-    Optimize(u8), Startup(String), EnvVar(Option<String>), // EnvVar: a user environment variable by name (None: add one), see rows/env_vars.rs // Optimize: rows/optimize.rs 0 apply, 1 restore, 2 preview, 3 remove apps, 4 disable slimming groups, 5 restore them, 10+i/20+i one group // a startup entry ("u:name" HKCU / "m:name" HKLM): a click enables or disables it
+    Optimize(u8), Startup(String), EnvVar(bool, Option<String>), // EnvVar: a user environment variable by name (None: add one), see rows/env_vars.rs // Optimize: rows/optimize.rs 0 apply, 1 restore, 2 preview, 3 remove apps, 4 disable slimming groups, 5 restore them, 10+i/20+i one group // a startup entry ("u:name" HKCU / "m:name" HKLM): a click enables or disables it
     Net(netops::Action), RestorePoint, // Net: an action on a network adapter (enable/disable, DHCP renew, DNS/IP, category), see netops.rs; RestorePoint: create one now, see rows/restore_point.rs
 }
 pub(crate) struct Page {
@@ -229,7 +229,7 @@ pub(crate) struct Pick {
 
 pub(crate) enum Prompt {
     Ssid, Proxy(bool), // Proxy: the proxy address (false) or the proxy script address (true)
-    EnvName, EnvValue(String), // a new user environment variable's name, then its value (the name it edits)
+    EnvName(bool), EnvValue(bool, String), // a new environment variable (true: system, edited elevated)'s name, then its value (the name it edits)
     /// An 802.1X network: first the user name, then the password.
     EapUser(wifi::Net),
     EapPass(wifi::Net, String),

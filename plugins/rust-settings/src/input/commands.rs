@@ -205,7 +205,7 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                     Cmd::SysTool(key) => { if !printers::open_tool(key) { say(tf!("Не удалось открыть «{}»", "Could not open \"{}\"", zh: "无法打开“{}”", tw: "無法開啟「{}」", uk: "Не вдалося відкрити «{}»", label)); } }
                     Cmd::NativeSettings(uri) => winrust_common::settings::open_native(uri),
                     Cmd::Startup(key) => { say(rows::system_opts::toggle_startup(&key)); refresh_page(hwnd); }
-                    Cmd::EnvVar(name) => rows::env_vars::open(hwnd, name),
+                    Cmd::EnvVar(system, name) => rows::env_vars::open(hwnd, system, name),
                     Cmd::RestorePoint => rows::restore_point::run(note),
                     Cmd::RegionSystem => region::open_system(),
                     Cmd::Optimize(action) => rows::optimize::run(action, note),

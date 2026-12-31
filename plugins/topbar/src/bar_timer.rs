@@ -67,7 +67,7 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             // display off: nobody sees the bar hide or show; one look a second is
             // enough to be right when it comes back, four a second is idle wakeups
             thread_local!(static DARK_TICKS: Cell<u32> = const { Cell::new(0) });
-            if crate::display_on() || DARK_TICKS.replace(DARK_TICKS.get().wrapping_add(1)) % 4 == 0 {
+            if crate::display_on() || DARK_TICKS.replace(DARK_TICKS.get().wrapping_add(1)).is_multiple_of(4) {
                 tiler::watch();
                 fs_update(hwnd);
             }

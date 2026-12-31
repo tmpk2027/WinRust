@@ -81,9 +81,10 @@ impl App {
             let cell = R::new(xs[i], lay.header.t, xs[i + 1], lay.header.b);
             let fill = c.metric.map(|m| heat(&th, agg_value(d, m), 100.0));
             let hov = ui.hit == Hit::Header(i);
+            let key = sort.iter().position(|k| k.0 == n); // this column's place in a multi-column sort
             let back = match fill {
-                Some(f) if sort.0 != n => if hov { f.lerp(th.text, 0.06) } else { f },
-                _ if hov || sort.0 == n => if th.dark { th.heat1.lerp(th.bg, 0.45).lerp(fill.unwrap_or(th.bg), 0.5) } else { th.hover },
+                Some(f) if key.is_none() => if hov { f.lerp(th.text, 0.06) } else { f },
+                _ if hov || key.is_some() => if th.dark { th.heat1.lerp(th.bg, 0.45).lerp(fill.unwrap_or(th.bg), 0.5) } else { th.hover },
                 _ => th.bg,
             };
             g.fill(cell, back);
@@ -104,13 +105,18 @@ impl App {
                 let lr = R::new(inner.l + if i == 0 { g.px(12.0) } else { 0 }, if page == Page::Processes { cell.b - g.px(28.0) } else { cell.t }, inner.r, cell.b - if page == Page::Processes { g.px(2.0) } else { 0 });
                 g.text(lr, c.title, if page == Page::Processes { Font::Small } else { Font::Semibold }, if page == Page::Processes { dim } else { th.text });
             }
-            if sort.0 == n {
-                let ch = if sort.1 { '\u{E70D}' } else { '\u{E70E}' }; // стрелка вниз/вверх
+            if let Some(at) = key {
+                let ch = if sort[at].1 { '\u{E70D}' } else { '\u{E70E}' }; // стрелка вниз/вверх
                 let ar = R::new(cell.l + (cell.w() - g.px(16.0)) / 2, cell.t + g.px(0.0), cell.l + (cell.w() + g.px(16.0)) / 2, cell.t + g.px(12.0));
                 if c.metric.is_some() {
                     g.glyph(ar, ch, th.text, true);
                 } else {
                     g.glyph(R::new(cell.r - g.px(24.0), cell.t, cell.r - g.px(4.0), cell.t + g.px(14.0)), ch, dim, true);
+                }
+                if sort.len() > 1 {
+                    // the key's priority (1 = primary), beside its arrow
+                    let nr = if c.metric.is_some() { R::new(ar.r, cell.t, ar.r + g.px(14.0), cell.t + g.px(12.0)) } else { R::new(cell.r - g.px(38.0), cell.t, cell.r - g.px(24.0), cell.t + g.px(14.0)) };
+                    g.text(nr, &(at + 1).to_string(), Font::Small, dim);
                 }
             }
             if i > 0 {
@@ -244,13 +250,13 @@ mod tests {
         assert_eq!(d.ticks, 0);
         let expanded = std::collections::HashSet::new();
         for page in [Page::Processes, Page::Users, Page::Details, Page::Services] {
-            let ctx = BuildCtx { page, search: "", expanded: &expanded, sort: default_sort(page) };
+            let ctx = BuildCtx { page, search: "", expanded: &expanded, sort: vec![default_sort(page)] };
             assert!(build_rows(&d, &ctx).is_empty(), "{page:?}");
         }
-        let boost = BuildCtx { page: Page::Boost, search: "", expanded: &expanded, sort: default_sort(Page::Boost) };
+        let boost = BuildCtx { page: Page::Boost, search: "", expanded: &expanded, sort: vec![default_sort(Page::Boost)] };
         assert!(!build_rows(&d, &boost).is_empty());
         for page in [Page::Startup, Page::History, Page::Rules] {
-            let ctx = BuildCtx { page, search: "", expanded: &expanded, sort: default_sort(page) };
+            let ctx = BuildCtx { page, search: "", expanded: &expanded, sort: vec![default_sort(page)] };
             let _ = build_rows(&d, &ctx);
         }
         let items = crate::draw::perf_items(&d);

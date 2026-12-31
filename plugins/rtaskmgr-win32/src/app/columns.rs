@@ -1,4 +1,6 @@
 //! The table header as in Windows' Task Manager: right-click picks the columns, dragging a header moves its column.
+//! Sorting follows TreeDataGrid: a click cycles one column (first direction, reversed, back to the page default),
+//! Shift+click adds or cycles a secondary key, Ctrl+click clears to the page default.
 use super::*;
 
 /// A pressed column header: a click sorts, a drag moves the column.
@@ -40,6 +42,7 @@ impl App {
         let shown = order::shown(&self.col_order(page));
         let mut v: Vec<MI> = columns(page).iter().enumerate().skip(1).map(|(i, c)| MI::Check(c.title, Act::ToggleCol(i), shown.contains(&i))).collect();
         v.push(MI::Sep);
+        v.push(MI::Item(t!("Сбросить сортировку", "Clear sort", ja: "並べ替えを解除", pt: "Limpar ordenação", zh: "清除排序", es: "Borrar ordenación", de: "Sortierung löschen", fr: "Effacer le tri", tr: "Sıralamayı temizle", tw: "清除排序", cs: "Zrušit řazení", ko: "정렬 지우기", uk: "Скинути сортування"), Act::ClearSort));
         v.push(MI::Item(t!("Вернуть колонки по умолчанию", "Reset columns", ja: "列を既定に戻す", pt: "Restaurar colunas", zh: "恢复默认列", es: "Restablecer columnas", de: "Spalten zurücksetzen", fr: "Réinitialiser les colonnes", tr: "Sütunları sıfırla", tw: "重設欄位", cs: "Obnovit sloupce", ko: "열 초기화", uk: "Скинути стовпці"), Act::ResetCols));
         v
     }
@@ -48,10 +51,12 @@ impl App {
         let page = self.ui.borrow().page;
         let mut o = self.col_order(page);
         order::toggle(&mut o, col);
-        // sorted by a column that is gone, the list would look unsorted: go back to the name
-        let unsort = !order::shown(&o).contains(&self.ui.borrow().sort_of(page).0);
-        if unsort {
-            self.sort_by(page, (0, false));
+        // a sort key on a column that is gone would look unsorted: drop those keys, keep the rest
+        let shown = order::shown(&o);
+        let cur = self.ui.borrow().sort_of(page);
+        let kept: SortSpec = cur.iter().copied().filter(|k| shown.contains(&k.0)).collect();
+        if kept.len() != cur.len() {
+            self.sort_by(page, if kept.is_empty() { default_sorts(page) } else { kept });
         }
         self.set_col_order(page, Some(o));
     }
@@ -61,7 +66,12 @@ impl App {
         self.set_col_order(page, None);
     }
 
-    fn sort_by(&self, page: Page, by: (usize, bool)) {
+    pub(super) fn clear_sort(&self) {
+        let page = self.ui.borrow().page;
+        self.sort_by(page, default_sorts(page));
+    }
+
+    fn sort_by(&self, page: Page, by: SortSpec) {
         {
             let mut ui = self.ui.borrow_mut();
             ui.sorts.insert(page, by);
@@ -70,16 +80,18 @@ impl App {
             ui.rows.clear();
         }
         self.rebuild();
+        self.save_settings(); // the Processes sort (all keys) survives a restart
     }
 
-    /// A click on the shown header number `at`: sorts by it, a second click turns the order around.
+    /// A click on the shown header number `at` (see `next_sorts` for the plain / Shift / Ctrl meanings).
     fn sort_click(&self, page: Page, at: usize) {
         let by = {
             let ui = self.ui.borrow();
             let Some(i) = ui.lay.as_ref().and_then(|l| l.cols.get(at).copied()) else { return };
             let Some(c) = columns(page).get(i).copied() else { return };
-            let cur = ui.sort_of(page);
-            (i, if cur.0 == i { !cur.1 } else { c.align == Align::Right || c.metric.is_some() })
+            let first_desc = c.align == Align::Right || c.metric.is_some();
+            let (shift, ctrl) = unsafe { (GetKeyState(VK_SHIFT) < 0, GetKeyState(VK_CONTROL) < 0) };
+            next_sorts(&ui.sort_of(page), i, first_desc, default_sort(page), shift, ctrl)
         };
         self.sort_by(page, by);
     }
@@ -135,5 +147,67 @@ impl App {
     pub fn drop_line(&self, ui: &Ui, lay: &Lay) -> Option<i32> {
         let h = ui.head_drag.filter(|h| h.moving && h.page == ui.page)?;
         lay.col_x.get(order::drop_gap(&lay.col_x, h.at, ui.mouse.0)?).copied()
+    }
+}
+
+/// The sort after a header click, TreeDataGrid-style. Plain: one key, cycling first direction → reversed → the
+/// page default (tri-state clear). Shift: the column joins as the next key, then cycles, then leaves; removing
+/// the last key falls back to the page default, so the list is never silently unsorted. Ctrl: clear to default.
+fn next_sorts(cur: &[(usize, bool)], col: usize, first_desc: bool, default: (usize, bool), shift: bool, ctrl: bool) -> SortSpec {
+    if ctrl {
+        return vec![default];
+    }
+    if shift {
+        let mut out: SortSpec = cur.to_vec();
+        match out.iter().position(|k| k.0 == col) {
+            None => out.push((col, first_desc)),
+            Some(at) if out[at].1 == first_desc => out[at].1 = !first_desc,
+            Some(at) => {
+                out.remove(at);
+            }
+        }
+        return if out.is_empty() { vec![default] } else { out };
+    }
+    if cur == [(col, first_desc)] {
+        vec![(col, !first_desc)]
+    } else if cur == [(col, !first_desc)] && default != (col, !first_desc) {
+        vec![default]
+    } else {
+        vec![(col, first_desc)]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::next_sorts;
+
+    #[test]
+    fn a_plain_click_cycles_and_clears_to_the_default() {
+        let d = (2, true); // Processes: CPU descending
+        assert_eq!(next_sorts(&[d], 4, true, d, false, false), [(4, true)]);
+        assert_eq!(next_sorts(&[(4, true)], 4, true, d, false, false), [(4, false)]);
+        assert_eq!(next_sorts(&[(4, false)], 4, true, d, false, false), [d]);
+        // the default column itself just flips back and forth
+        assert_eq!(next_sorts(&[d], 2, true, d, false, false), [(2, false)]);
+        assert_eq!(next_sorts(&[(2, false)], 2, true, d, false, false), [d]);
+        // a plain click on a multi-key sort starts over with that one key
+        assert_eq!(next_sorts(&[(4, true), (2, true)], 0, false, d, false, false), [(0, false)]);
+    }
+
+    #[test]
+    fn shift_adds_cycles_and_removes_secondary_keys() {
+        let d = (2, true);
+        let two = next_sorts(&[d], 4, true, d, true, false);
+        assert_eq!(two, [(2, true), (4, true)]);
+        let flipped = next_sorts(&two, 4, true, d, true, false);
+        assert_eq!(flipped, [(2, true), (4, false)]);
+        assert_eq!(next_sorts(&flipped, 4, true, d, true, false), [d]);
+        // removing the only key falls back to the default, never to nothing
+        assert_eq!(next_sorts(&[(4, false)], 4, true, d, true, false), [d]);
+    }
+
+    #[test]
+    fn ctrl_click_clears_to_the_default() {
+        assert_eq!(next_sorts(&[(4, true), (0, false)], 0, false, (2, true), false, true), [(2, true)]);
     }
 }

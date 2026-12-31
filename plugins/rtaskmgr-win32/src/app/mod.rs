@@ -121,7 +121,7 @@ pub struct Ui {
     pub hold: Option<Vec<String>>,
     pub hover_list: bool,
     pub expanded: HashSet<String>,
-    pub sorts: HashMap<Page, (usize, bool)>,
+    pub sorts: HashMap<Page, SortSpec>,
     pub search: String,
     pub hit: Hit,
     pub mouse: (i32, i32),
@@ -142,8 +142,8 @@ pub struct Ui {
 }
 
 impl Ui {
-    pub fn sort_of(&self, p: Page) -> (usize, bool) {
-        self.sorts.get(&p).copied().unwrap_or_else(|| default_sort(p))
+    pub fn sort_of(&self, p: Page) -> SortSpec {
+        self.sorts.get(&p).cloned().unwrap_or_else(|| default_sorts(p))
     }
     pub fn page_has_search(&self) -> bool {
         matches!(self.page, Page::Processes | Page::Users | Page::Details | Page::Services | Page::Startup | Page::History | Page::Rules | Page::Connections)
@@ -202,6 +202,7 @@ pub enum Act {
     CopyPerf,
     ToggleCol(usize),
     ResetCols,
+    ClearSort,
 }
 
 /// `Ui::last_click` key of a click on the Performance graph (double-click there toggles the graph summary view).

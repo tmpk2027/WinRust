@@ -1,7 +1,7 @@
 use crate::{data::*, suspect};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use super::{
-    Page, Row, dec, exe_from_command, fmt_cpu, fmt_disk_ru, fmt_mem_ru,
+    Page, Row, SortSpec, dec, exe_from_command, fmt_cpu, fmt_disk_ru, fmt_mem_ru,
     rows::{child_name, friendly, host_of, is_webview, proc_row, section, service_host, shown_mem, sort_pairs, sort_rows, tenths},
     search::Query,
 };
@@ -10,7 +10,7 @@ pub struct BuildCtx<'a> {
     pub page: Page,
     pub search: &'a str,
     pub expanded: &'a HashSet<String>,
-    pub sort: (usize, bool),
+    pub sort: SortSpec,
 }
 
 
@@ -55,8 +55,8 @@ pub fn build_rows(d: &Data, c: &BuildCtx) -> Vec<Row> {
             // processes with a visible top-level window (what the search already reads the title of) go first, like Apps in Windows 11
             let titled: HashSet<u32> = d.procs.iter().filter(|p| p.title.is_some()).map(|p| p.pid).collect();
             let (mut windows, mut background): (Vec<_>, Vec<_>) = out.into_iter().partition(|(h, _)| h.pids.iter().any(|pid| titled.contains(pid)));
-            sort_pairs(&mut windows, c.sort);
-            sort_pairs(&mut background, c.sort);
+            sort_pairs(&mut windows, &c.sort);
+            sort_pairs(&mut background, &c.sort);
             let flat = |v: Vec<(Row, Vec<Row>)>| -> Vec<Row> { v.into_iter().flat_map(|(h, k)| std::iter::once(h).chain(k)).collect() };
             let (windows, background) = (section(t!("Текущие окна", "Current windows", ja: "現在のウィンドウ", pt: "Janelas atuais", zh: "当前窗口", es: "Ventanas actuales", de: "Aktuelle Fenster", fr: "Fenêtres actuelles", tr: "Geçerli pencereler", tw: "目前視窗", uk: "Поточні вікна"), "section:windows", windows.len(), flat(windows)), section(t!("Фоновые процессы", "Background processes", ja: "バックグラウンド プロセス", pt: "Processos em segundo plano", zh: "后台进程", es: "Procesos en segundo plano", de: "Hintergrundprozesse", fr: "Processus en arrière-plan", tr: "Arka plan işlemleri", tw: "背景處理程序", uk: "Фонові процеси"), "section:background", background.len(), flat(background)));
             windows.into_iter().chain(background).collect()
@@ -85,7 +85,7 @@ pub fn build_rows(d: &Data, c: &BuildCtx) -> Vec<Row> {
                 let kids: Vec<Row> = if expanded { (if open { &members } else { &found }).iter().map(|p| proc_row(d, format!("{key}#{}", p.pid), 1, child_name(d, p), &[p], false, false)).collect() } else { vec![] };
                 out.push((head, kids));
             }
-            sort_pairs(&mut out, c.sort);
+            sort_pairs(&mut out, &c.sort);
             out.into_iter().flat_map(|(h, k)| std::iter::once(h).chain(k)).collect()
         }
         Page::Details => d
@@ -215,7 +215,7 @@ pub fn build_rows(d: &Data, c: &BuildCtx) -> Vec<Row> {
         _ => vec![],
     };
     if !matches!(c.page, Page::Processes | Page::Users | Page::Boost | Page::Connections) {
-        sort_rows(&mut rows, c.sort, |r| r);
+        sort_rows(&mut rows, &c.sort, |r| r);
     }
     rows
 }

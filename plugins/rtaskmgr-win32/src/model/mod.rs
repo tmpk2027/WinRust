@@ -132,6 +132,15 @@ pub fn default_sort(p: Page) -> (usize, bool) {
     }
 }
 
+/// A multi-column sort (TreeDataGrid-style): keys in priority order, each
+/// (column index, descending). The first key is the primary sort.
+pub type SortSpec = Vec<(usize, bool)>;
+
+/// The page's default sort as a one-key spec.
+pub fn default_sorts(p: Page) -> SortSpec {
+    vec![default_sort(p)]
+}
+
 #[derive(Clone, Default)]
 pub struct Row {
     pub key: String,
@@ -254,7 +263,7 @@ mod tests {
         let mut d = Data::new(crate::store::Settings::default());
         crate::store::set_priority_rule(&mut d.rules, "app.exe", crate::sys::PRIORITIES[1].1);
         let expanded = HashSet::new();
-        let ctx = BuildCtx { page: Page::Rules, search: "", expanded: &expanded, sort: default_sort(Page::Rules) };
+        let ctx = BuildCtx { page: Page::Rules, search: "", expanded: &expanded, sort: vec![default_sort(Page::Rules)] };
         let enabled = build_rows(&d, &ctx);
         assert_eq!(enabled[0].cells[0], "app.exe");
         assert_eq!(enabled[0].cells[2], crate::sys::PRIORITIES[1].0);
@@ -301,7 +310,7 @@ mod tests {
             p.title = Some("w".into());
         }
         let exp = HashSet::new();
-        let rows = build_rows(&d, &BuildCtx { page: Page::Processes, search: "", expanded: &exp, sort: default_sort(Page::Processes) });
+        let rows = build_rows(&d, &BuildCtx { page: Page::Processes, search: "", expanded: &exp, sort: vec![default_sort(Page::Processes)] });
         let heads: Vec<usize> = rows.iter().enumerate().filter(|(_, r)| r.header).map(|(i, _)| i).collect();
         assert_eq!(heads.len(), 2);
         assert_eq!(rows[heads[0]].key, "section:windows");
@@ -316,7 +325,7 @@ mod tests {
         assert!(d.procs.iter().take(2).all(|p| first.contains(&p.pid)));
         // a search that only matches a background process leaves just that section
         let pid = d.procs.iter().find(|p| !first.contains(&p.pid)).map(|p| p.pid.to_string()).expect("a process without a window");
-        let found = build_rows(&d, &BuildCtx { page: Page::Processes, search: &pid, expanded: &exp, sort: default_sort(Page::Processes) });
+        let found = build_rows(&d, &BuildCtx { page: Page::Processes, search: &pid, expanded: &exp, sort: vec![default_sort(Page::Processes)] });
         let at = found.iter().position(|r| !r.header && r.pids.iter().any(|p| p.to_string() == pid)).expect("the searched process is listed");
         assert_eq!(found[..at].iter().rev().find(|r| r.header).map(|r| r.key.as_str()), Some("section:background"));
     }
@@ -331,9 +340,9 @@ mod tests {
         }
         let exp = HashSet::new();
         let q = crate::suspect::label(3).to_uppercase();
-        let rows = build_rows(&d, &BuildCtx { page: Page::Processes, search: &q, expanded: &exp, sort: default_sort(Page::Processes) });
+        let rows = build_rows(&d, &BuildCtx { page: Page::Processes, search: &q, expanded: &exp, sort: vec![default_sort(Page::Processes)] });
         assert!(rows.iter().any(|r| !r.header && r.pids.contains(&me)), "the flagged process is found by its label");
-        let low = build_rows(&d, &BuildCtx { page: Page::Processes, search: crate::suspect::label(1), expanded: &exp, sort: default_sort(Page::Processes) });
+        let low = build_rows(&d, &BuildCtx { page: Page::Processes, search: crate::suspect::label(1), expanded: &exp, sort: vec![default_sort(Page::Processes)] });
         assert!(low.iter().all(|r| !r.pids.contains(&me)), "another severity's label does not match it");
     }
 
@@ -388,7 +397,7 @@ mod tests {
         assert!(me.commit > 0, "a running process holds some commit charge");
         let cols = columns(Page::Details);
         let at = cols.iter().position(|c| c.title == "Выделено").expect("the Commit size column");
-        let rows = build_rows(&d, &BuildCtx { page: Page::Details, search: "", expanded: &HashSet::new(), sort: default_sort(Page::Details) });
+        let rows = build_rows(&d, &BuildCtx { page: Page::Details, search: "", expanded: &HashSet::new(), sort: vec![default_sort(Page::Details)] });
         assert!(rows.iter().all(|r| r.cells.len() == cols.len() && r.sortv.len() == cols.len() && r.heat.len() == cols.len()));
         let row = rows.iter().find(|r| r.pids == [std::process::id()]).expect("своя строка");
         assert_eq!(row.cells[at], fmt_mem_ru(me.commit));
@@ -402,12 +411,12 @@ mod tests {
         let t = crate::data::AppTotals { cpu_ms: 3_600_000, disk_r: 1 << 20, disk_w: 2 << 20, net_rx: 0, net_tx: 0, net_known: false };
         d.hist_totals.insert(key, (t, t));
         d.leak_flags.insert(pid, crate::data::LeakFlag { from: 100 << 20, to: 220 << 20, span_secs: 600 });
-        let rows = build_rows(&d, &BuildCtx { page: Page::Details, search: "", expanded: &HashSet::new(), sort: default_sort(Page::Details) });
+        let rows = build_rows(&d, &BuildCtx { page: Page::Details, search: "", expanded: &HashSet::new(), sort: vec![default_sort(Page::Details)] });
         let row = &rows[0];
         assert_eq!(row.cells.len(), columns(Page::Details).len());
         assert!(row.cells[7].contains('—') && row.cells[8].contains('—'), "net unknown, not zero: {:?}", row.cells);
         assert!(row.tip.contains("120") && row.sev == 1, "leak reason with numbers: {}", row.tip);
-        let rows = build_rows(&d, &BuildCtx { page: Page::Processes, search: "", expanded: &HashSet::new(), sort: default_sort(Page::Processes) });
+        let rows = build_rows(&d, &BuildCtx { page: Page::Processes, search: "", expanded: &HashSet::new(), sort: vec![default_sort(Page::Processes)] });
         let row = rows.iter().find(|r| r.pids.contains(&pid)).expect("process row");
         assert!(row.tip.contains("120"), "leak reason on Processes too: {}", row.tip);
     }
@@ -419,12 +428,12 @@ mod tests {
         let me = d.procs.iter().find(|p| p.pid == std::process::id()).expect("свой процесс").user.clone();
         assert!(!me.is_empty() && me != "СИСТЕМА", "свой токен должен читаться: {me}");
         let mut exp = HashSet::new();
-        let rows = build_rows(&d, &BuildCtx { page: Page::Users, search: "", expanded: &exp, sort: default_sort(Page::Users) });
+        let rows = build_rows(&d, &BuildCtx { page: Page::Users, search: "", expanded: &exp, sort: vec![default_sort(Page::Users)] });
         assert!(rows.iter().all(|r| r.depth == 0 && r.expandable));
         let mine = rows.iter().find(|r| r.cells[0] == me).expect("строка текущего пользователя");
         assert!(mine.pids.contains(&std::process::id()));
         exp.insert(mine.key.clone());
-        let rows2 = build_rows(&d, &BuildCtx { page: Page::Users, search: "", expanded: &exp, sort: default_sort(Page::Users) });
+        let rows2 = build_rows(&d, &BuildCtx { page: Page::Users, search: "", expanded: &exp, sort: vec![default_sort(Page::Users)] });
         assert!(rows2.iter().filter(|r| r.depth == 1).count() == mine.pids.len());
     }
 
@@ -446,7 +455,7 @@ mod tests {
         let (one, two) = (idle(120, 40, false), idle(120, 40, true));
         for page in [Page::Processes, Page::Users, Page::Details] {
             let exp = HashSet::from(["app07.exe".to_string(), "user:u".to_string()]);
-            let keys = |d: &Data| build_rows(d, &BuildCtx { page, search: "", expanded: &exp, sort: default_sort(page) }).into_iter().map(|r| r.key).collect::<Vec<_>>();
+            let keys = |d: &Data| build_rows(d, &BuildCtx { page, search: "", expanded: &exp, sort: vec![default_sort(page)] }).into_iter().map(|r| r.key).collect::<Vec<_>>();
             assert_eq!(keys(&one), keys(&two), "{page:?}");
         }
     }
@@ -472,19 +481,19 @@ mod tests {
         let mut d = Data::new(crate::store::Settings::default());
         d.refresh();
         let exp: HashSet<String> = HashSet::new();
-        let ctx = BuildCtx { page: Page::Processes, search: "", expanded: &exp, sort: default_sort(Page::Processes) };
+        let ctx = BuildCtx { page: Page::Processes, search: "", expanded: &exp, sort: vec![default_sort(Page::Processes)] };
         let rows = build_rows(&d, &ctx);
         assert!(!rows.is_empty() && rows.iter().all(|r| r.depth == 0));
         let multi = rows.iter().find(|r| r.expandable).expect("есть группа из нескольких процессов");
         let mut exp2 = HashSet::new();
         exp2.insert(multi.key.clone());
-        let ctx2 = BuildCtx { page: Page::Processes, search: "", expanded: &exp2, sort: default_sort(Page::Processes) };
+        let ctx2 = BuildCtx { page: Page::Processes, search: "", expanded: &exp2, sort: vec![default_sort(Page::Processes)] };
         let rows2 = build_rows(&d, &ctx2);
         assert!(rows2.len() > rows.len());
         assert!(rows2.iter().any(|r| r.depth == 1));
         // поиск по PID находит нужную группу
         let pid = std::process::id().to_string();
-        let ctx3 = BuildCtx { page: Page::Processes, search: &pid, expanded: &exp, sort: default_sort(Page::Processes) };
+        let ctx3 = BuildCtx { page: Page::Processes, search: &pid, expanded: &exp, sort: vec![default_sort(Page::Processes)] };
         assert!(build_rows(&d, &ctx3).iter().any(|r| r.pids.contains(&std::process::id())));
     }
 
@@ -514,7 +523,7 @@ mod tests {
 
         let me = std::process::id();
         let expanded = HashSet::new();
-        let ctx = BuildCtx { page: Page::Details, search: "", expanded: &expanded, sort: default_sort(Page::Details) };
+        let ctx = BuildCtx { page: Page::Details, search: "", expanded: &expanded, sort: vec![default_sort(Page::Details)] };
         let rows = build_rows(&d, &ctx);
         let row = rows.iter().find(|r| r.pids == [me]).expect("current process row");
         assert!(!row.cells[7].is_empty());

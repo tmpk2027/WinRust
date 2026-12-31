@@ -228,7 +228,10 @@ fn main() {
         hold: None,
         hover_list: false,
         expanded: HashSet::new(),
-        sorts: HashMap::from([(Page::Processes, (cfg.sort.min(7), cfg.desc))]),
+        sorts: HashMap::from([(Page::Processes, {
+            let keys: Vec<(usize, bool)> = cfg.sorts.iter().copied().filter(|k| k.0 < 8).collect();
+            if keys.is_empty() { vec![(cfg.sort.min(7), cfg.desc)] } else { keys }
+        })]),
         search: String::new(),
         hit: Hit::None,
         mouse: (0, 0),

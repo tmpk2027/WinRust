@@ -150,7 +150,8 @@ impl App {
         let ui = self.ui.borrow();
         let mut d = self.data.borrow_mut();
         d.cfg.view = NAV.iter().position(|n| n.0 == ui.page).unwrap_or(0);
-        let (sc, sd) = ui.sort_of(Page::Processes);
+        d.cfg.sorts = ui.sort_of(Page::Processes);
+        let (sc, sd) = d.cfg.sorts.first().copied().unwrap_or_else(|| default_sort(Page::Processes));
         d.cfg.sort = sc;
         d.cfg.desc = sd;
         d.cfg.rules = d.rules.clone();

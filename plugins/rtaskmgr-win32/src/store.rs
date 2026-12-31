@@ -74,6 +74,9 @@ pub struct Settings {
     pub view: usize,
     pub sort: usize,
     pub desc: bool,
+    /// Multi-column sort of the Processes page, keys in priority order; `sort`/`desc` mirror its first key
+    /// so an older version still reads the primary sort.
+    pub sorts: Vec<(usize, bool)>,
     pub pos: (i32, i32),
     pub size: (u32, u32),
     pub to_tray: bool,
@@ -99,7 +102,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { view: 0, sort: 2, desc: true, pos: (150, 60), size: (1000, 740), to_tray: false, tray_asked: false, theme: 2, etw: true, gpu_temp_always: false, ask_end: true, cpu_graph: 0, kernel_times: false, summary: false, tree: false, speed: 1, colw: HashMap::new(), cols: HashMap::new(), rules: vec![] }
+        Self { view: 0, sort: 2, desc: true, sorts: vec![(2, true)], pos: (150, 60), size: (1000, 740), to_tray: false, tray_asked: false, theme: 2, etw: true, gpu_temp_always: false, ask_end: true, cpu_graph: 0, kernel_times: false, summary: false, tree: false, speed: 1, colw: HashMap::new(), cols: HashMap::new(), rules: vec![] }
     }
 }
 
@@ -108,10 +111,24 @@ pub fn dir() -> PathBuf {
     base.join("rtaskmgr")
 }
 
+fn render_sorts(sorts: &[(usize, bool)]) -> String { sorts.iter().map(|(c, d)| format!("{c}:{}", *d as u8)).collect::<Vec<_>>().join(",") }
+
+/// "2:1,4:0" → keys in priority order; a column repeats or is out of range, the whole value is ignored.
+fn parse_sorts(v: &str) -> Option<Vec<(usize, bool)>> {
+    let mut out: Vec<(usize, bool)> = vec![];
+    for part in v.split(',') {
+        let (c, d) = part.split_once(':')?;
+        let c: usize = c.parse().ok().filter(|c| *c < 16)?;
+        if out.iter().any(|k| k.0 == c) || out.len() >= 8 { return None; }
+        out.push((c, d == "1"));
+    }
+    (!out.is_empty()).then_some(out)
+}
+
 pub fn render(s: &Settings) -> String {
     let mut t = format!(
-        "view={}\npsort={}\ndesc={}\nx={}\ny={}\nw={}\nh={}\nto_tray={}\ntray_asked={}\ntheme={}\nnetproc={}\ngputemp={}\naskend={}\ncpugraph={}\nkerneltimes={}\nsummary={}\ntree={}\nspeed={}\n",
-        s.view, s.sort, s.desc as u8, s.pos.0, s.pos.1, s.size.0, s.size.1, s.to_tray as u8, s.tray_asked as u8, s.theme, s.etw as u8, s.gpu_temp_always as u8, s.ask_end as u8, s.cpu_graph, s.kernel_times as u8, s.summary as u8, s.tree as u8, s.speed
+        "view={}\npsort={}\ndesc={}\npsorts={}\nx={}\ny={}\nw={}\nh={}\nto_tray={}\ntray_asked={}\ntheme={}\nnetproc={}\ngputemp={}\naskend={}\ncpugraph={}\nkerneltimes={}\nsummary={}\ntree={}\nspeed={}\n",
+        s.view, s.sort, s.desc as u8, render_sorts(&s.sorts), s.pos.0, s.pos.1, s.size.0, s.size.1, s.to_tray as u8, s.tray_asked as u8, s.theme, s.etw as u8, s.gpu_temp_always as u8, s.ask_end as u8, s.cpu_graph, s.kernel_times as u8, s.summary as u8, s.tree as u8, s.speed
     );
     for r in &s.rules {
         let act = match r.act {
@@ -141,12 +158,20 @@ pub fn render(s: &Settings) -> String {
 
 pub fn parse(text: &str) -> Settings {
     let mut s = Settings::default();
+    let mut sorts_seen = false;
     for line in text.lines() {
         let Some((k, v)) = line.split_once('=') else { continue };
         match k {
             "view" => s.view = v.parse().unwrap_or(s.view),
             "psort" => s.sort = v.parse().unwrap_or(s.sort), // «sort» из версии v1 имел другой смысл — не читаем
             "desc" => s.desc = v == "1",
+            "psorts" => {
+                if let Some(sorts) = parse_sorts(v) {
+                    (s.sort, s.desc) = sorts[0];
+                    s.sorts = sorts;
+                    sorts_seen = true;
+                }
+            }
             "x" => s.pos.0 = v.parse().unwrap_or(s.pos.0),
             "y" => s.pos.1 = v.parse().unwrap_or(s.pos.1),
             "w" => s.size.0 = v.parse().unwrap_or(s.size.0),
@@ -214,6 +239,9 @@ pub fn parse(text: &str) -> Settings {
     }
     // защита от мусора в файле: окно не должно быть крошечным или улетать за экран. Монитор слева или сверху от
     // главного — это отрицательные координаты; есть ли он сейчас, проверяет single::usable_position
+    if !sorts_seen {
+        s.sorts = vec![(s.sort, s.desc)]; // a file from before multi-column sort: the primary sort is the whole sort
+    }
     s.size = (s.size.0.clamp(640, 4000), s.size.1.clamp(480, 3000));
     s.pos = (s.pos.0.clamp(-16000, 16000), s.pos.1.clamp(-16000, 16000));
     s
@@ -366,6 +394,7 @@ mod tests {
         let mut s = Settings::default();
         s.view = 3;
         s.sort = 5;
+        s.sorts = vec![(5, false), (2, true)];
         s.theme = 1;
         s.etw = false;
         s.gpu_temp_always = true;
@@ -378,6 +407,17 @@ mod tests {
         s.colw.insert(3, vec![90.0]);
         s.cols.insert(0, vec![(0, true), (4, true), (2, false)]);
         assert_eq!(parse(&render(&s)), s);
+    }
+
+    #[test]
+    fn a_multi_column_sort_survives_and_garbage_is_ignored() {
+        let s = parse("psort=4\ndesc=0\npsorts=4:0,2:1\n");
+        assert_eq!(s.sorts, [(4, false), (2, true)]);
+        assert_eq!((s.sort, s.desc), (4, false));
+        // an old file without psorts keeps the primary sort; a bad psorts changes nothing
+        assert_eq!(parse("psort=4\ndesc=0\n").sorts, [(4, false)]);
+        assert_eq!(parse("psorts=4:0,4:1\n").sorts, [(2, true)]);
+        assert_eq!(parse("psorts=99:1\n").sorts, [(2, true)]);
     }
 
     #[test]

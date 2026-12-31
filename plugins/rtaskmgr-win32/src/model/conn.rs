@@ -57,7 +57,7 @@ pub(super) fn conn_rows(d: &Data, c: &BuildCtx, q: &str) -> Vec<Row> {
         })
         .filter(|r| q.is_empty() || r.cells.iter().any(|cell| cell.to_lowercase().contains(q)))
         .collect();
-    sort_rows(&mut rows, c.sort, |r| r);
+    sort_rows(&mut rows, &c.sort, |r| r);
     // Honest headings instead of a silently empty or speed-less list.
     let mut head: Vec<Row> = vec![];
     let note = |text: String| Row { key: format!("\0conn-note-{text}"), header: true, cells: vec![text], ..Default::default() };
@@ -88,7 +88,7 @@ mod tests {
             Conn { pid: 7, tcp: false, local: "0.0.0.0:53".into(), remote: String::new(), state: 0 },
         ];
         let expanded = HashSet::new();
-        let ctx = BuildCtx { page: Page::Connections, search: "", expanded: &expanded, sort: (6, true) };
+        let ctx = BuildCtx { page: Page::Connections, search: "", expanded: &expanded, sort: vec![(6, true)] };
         let rows = conn_rows(&d, &ctx, "");
         assert!(rows[0].header && rows[0].cells[0].contains("администратора"), "{}", rows[0].cells[0]);
         let tcp = rows.iter().find(|r| r.cells.get(2).is_some_and(|c| c == "TCP")).unwrap();

@@ -164,34 +164,38 @@ pub(super) fn shown_mem(bytes: u64) -> f64 {
     if mb >= 100.0 { mb.round() } else { tenths(mb) }
 }
 
-/// Sorts by a column. Processes and services that are equal there go by name and PID: they come out of hash maps, so without
-/// it the many rows at 0% would change places on every tick. An unknown number (NaN among numbers) is last in both directions.
-pub(super) fn sort_rows<T>(rows: &mut [T], (ci, desc): (usize, bool), row: impl Fn(&T) -> &Row) {
+/// Sorts by the keys in priority order (multi-column sort, TreeDataGrid-style): stable passes from the last key to
+/// the first, so equal rows on a key keep the order of the next key. Processes and services equal on every key go by
+/// name and PID: they come out of hash maps, so without it the many rows at 0% would change places on every tick.
+/// An unknown number (NaN among numbers) is last in both directions.
+pub(super) fn sort_rows<T>(rows: &mut [T], sort: &[(usize, bool)], row: impl Fn(&T) -> &Row) {
     if rows.len() < 2 {
         return;
     }
-    let number = |item: &T| row(item).sortv.get(ci).copied().unwrap_or(f64::NAN);
-    let text = |item: &T| row(item).cells.get(ci).map(|s| s.to_lowercase());
     if rows.iter().any(|item| !row(item).pids.is_empty()) {
         rows.sort_by_cached_key(|item| (row(item).cells.first().map(|s| s.to_lowercase()), row(item).pids.iter().min().copied()));
     }
-    // Cache Unicode lowercase keys once per row only for entirely textual columns.
-    if rows.iter().all(|item| number(item).is_nan()) {
-        if desc {
-            rows.sort_by_cached_key(|item| std::cmp::Reverse(text(item)));
+    for &(ci, desc) in sort.iter().rev() {
+        let number = |item: &T| row(item).sortv.get(ci).copied().unwrap_or(f64::NAN);
+        let text = |item: &T| row(item).cells.get(ci).map(|s| s.to_lowercase());
+        // Cache Unicode lowercase keys once per row only for entirely textual columns.
+        if rows.iter().all(|item| number(item).is_nan()) {
+            if desc {
+                rows.sort_by_cached_key(|item| std::cmp::Reverse(text(item)));
+            } else {
+                rows.sort_by_cached_key(text);
+            }
         } else {
-            rows.sort_by_cached_key(text);
+            rows.sort_by(|a, b| {
+                let (x, y) = (number(a), number(b));
+                let o = if desc { y.total_cmp(&x) } else { x.total_cmp(&y) };
+                x.is_nan().cmp(&y.is_nan()).then(o)
+            });
         }
-        return;
     }
-    rows.sort_by(|a, b| {
-        let (x, y) = (number(a), number(b));
-        let o = if desc { y.total_cmp(&x) } else { x.total_cmp(&y) };
-        x.is_nan().cmp(&y.is_nan()).then(o)
-    });
 }
 
-pub(super) fn sort_pairs(v: &mut [(Row, Vec<Row>)], sort: (usize, bool)) {
+pub(super) fn sort_pairs(v: &mut [(Row, Vec<Row>)], sort: &[(usize, bool)]) {
     sort_rows(v, sort, |pair| &pair.0);
     for (_, kids) in v {
         sort_rows(kids, sort, |r| r);
@@ -239,12 +243,12 @@ mod tests {
             (named("?????"), vec![]),
             (named("????"), vec![]),
         ];
-        sort_pairs(&mut groups, (0, true));
+        sort_pairs(&mut groups, &[(0, true)]);
         assert_eq!(groups.each_ref().map(|g| g.0.cells.first().map(String::as_str)),
                    [Some("?????"), Some("????"), Some("????"), None]);
         let names = |kids: &[Row]| kids.iter().map(|r| r.cells[0].clone()).collect::<Vec<_>>();
         assert_eq!(names(&groups[1].1), ["B", "b", "a"]);
-        sort_pairs(&mut groups, (0, false));
+        sort_pairs(&mut groups, &[(0, false)]);
         assert!(groups[0].0.cells.is_empty());
         assert_eq!(names(&groups[1].1), ["a", "B", "b"]);
     }
@@ -254,9 +258,21 @@ mod tests {
         let num = |name: &str, v: f64| Row { key: name.into(), cells: vec![name.into(), String::new()], sortv: vec![f64::NAN, v], ..Default::default() };
         for (desc, want) in [(false, ["low", "high", "none", "none2"]), (true, ["high", "low", "none", "none2"])] {
             let mut rows = vec![num("none", f64::NAN), num("high", 9.0), num("none2", f64::NAN), num("low", 1.0)];
-            sort_rows(&mut rows, (1, desc), |r| r);
+            sort_rows(&mut rows, &[(1, desc)], |r| r);
             assert_eq!(rows.iter().map(|r| r.key.as_str()).collect::<Vec<_>>(), want);
         }
+    }
+
+    #[test]
+    fn a_second_key_breaks_ties_of_the_first() {
+        let row = |name: &str, cpu: f64, mem: f64| Row { key: name.into(), cells: vec![name.into(), String::new(), String::new()], sortv: vec![f64::NAN, cpu, mem], ..Default::default() };
+        let mut rows = vec![row("a", 5.0, 1.0), row("b", 5.0, 9.0), row("c", 8.0, 0.0), row("d", 5.0, f64::NAN)];
+        // CPU descending first, memory descending inside equal CPU, unknown memory last
+        sort_rows(&mut rows, &[(1, true), (2, true)], |r| r);
+        assert_eq!(rows.iter().map(|r| r.key.as_str()).collect::<Vec<_>>(), ["c", "b", "a", "d"]);
+        // reversing only the second key flips the tie order, not the primary
+        sort_rows(&mut rows, &[(1, true), (2, false)], |r| r);
+        assert_eq!(rows.iter().map(|r| r.key.as_str()).collect::<Vec<_>>(), ["c", "a", "b", "d"]);
     }
 
     #[test]

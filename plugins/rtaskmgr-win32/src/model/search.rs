@@ -143,7 +143,7 @@ mod tests {
 
     fn build(d: &Data, page: Page, search: &str, open: &[&str]) -> Vec<Row> {
         let expanded = open.iter().map(|s| s.to_string()).collect();
-        build_rows(d, &BuildCtx { page, search, expanded: &expanded, sort: (0, false) }).into_iter().filter(|r| !r.header).collect()
+        build_rows(d, &BuildCtx { page, search, expanded: &expanded, sort: vec![(0, false)] }).into_iter().filter(|r| !r.header).collect()
     }
 
     fn keys(d: &Data, page: Page, search: &str, open: &[&str]) -> Vec<String> {

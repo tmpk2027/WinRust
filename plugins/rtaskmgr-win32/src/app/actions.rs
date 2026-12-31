@@ -141,6 +141,7 @@ impl App {
             }
             Act::ToggleCol(i) => return self.toggle_col(i),
             Act::ResetCols => return self.reset_cols(),
+            Act::ClearSort => return self.clear_sort(),
             Act::CopyPerf => {
                 let text = self.perf_text();
                 nwg::Clipboard::set_data_text(&self.win, &text);

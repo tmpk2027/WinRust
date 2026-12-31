@@ -82,7 +82,7 @@ pub(super) fn tree_rows(d: &Data, c: &BuildCtx, query: &Query, searching: bool) 
                 (pid, proc_row(d, key, depth, name, &[p], kids > 0, expanded))
             })
             .collect();
-        sort_rows(&mut level, c.sort, |(_, r)| r);
+        sort_rows(&mut level, &c.sort, |(_, r)| r);
         for (pid, row) in level {
             let expanded = row.expanded;
             out.push(row);
@@ -113,7 +113,7 @@ mod tests {
 
     fn rows(d: &Data, search: &str, expanded: &HashSet<String>) -> Vec<Row> {
         let q = search.to_lowercase();
-        let ctx = BuildCtx { page: crate::model::Page::Processes, search: &q, expanded, sort: (0, false) };
+        let ctx = BuildCtx { page: crate::model::Page::Processes, search: &q, expanded, sort: vec![(0, false)] };
         tree_rows(d, &ctx, &Query::new(d, &q), !q.is_empty())
     }
 

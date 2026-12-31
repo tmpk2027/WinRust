@@ -6,7 +6,7 @@ Task Manager opens this one. Test with `scripts\check.ps1 -p rtaskmgr-win32`. Us
 | File under `src/` | What |
 |---|---|
 | `main.rs`, `events.rs` | entry point, ETW self-check, and Win32/NWG event loop bindings |
-| `app/` (`mod`, `layout`, `mouse`, `clicks`, `columns`, `keyboard`, `menus`, `actions`, `row_actions`, `lifecycle`) | the window: UI state, layout, input, menus, actions, and lifecycle |
+| `app/` (`mod`, `layout`, `mouse`, `clicks`, `columns`, `keyboard`, `menus`, `actions`, `row_actions`, `lifecycle`) | the window: UI state, layout, input, menus, actions, and lifecycle; header sorting is multi-column (TreeDataGrid-style: plain click cycles one key to the page default, Shift+click adds/cycles a secondary key, Ctrl+click or the header menu clears; the Processes keys persist in `store.rs` `psorts`) |
 | `model/` (`mod`, `rows`, `build`, `order`) | pages, columns, table rows, per-page row construction, and which columns are shown in what order (cells, sort and widths keep the index in `columns()`) |
 | `data/` (`mod`, `gather`, `slow`, `cpu`, `refresh`, `warm`, `hints`) | system data: processes, services, startup, history, rules, and diagnostic hints; `gather` is the slow polling (a thread of its own per tick) with `slow` for what is read every few seconds (services, titles, GPU temperature), `cpu` computes CPU usage from kernel counters and `GetProcessTimes`, `refresh` puts its result into `Data` on the UI thread |
 | `draw/` (`mod`, `table`, `overlays`, `perf_view`, `perf_layout`, `perf_items`, `perf_names`), `ui/` (`mod`, `canvas`) | painting each page (GDI); theme, fonts, and drawing primitives |

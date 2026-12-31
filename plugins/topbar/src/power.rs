@@ -32,7 +32,7 @@ mod tests {
             let result = Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", "power::tests::taskbar_icon_sizes_reach_every_button_and_tray", "--nocapture"])
                 .env(CHILD, "1").env("APPDATA", &profile).env("ProgramData", &profile)
-                .env("WINRUST_STYLE", "win11-light").output().unwrap();
+                .env("WINRUST_STYLE", "road").output().unwrap(); // White road: the light style still on offer (win11-light was removed)
             let _ = std::fs::remove_dir_all(&profile);
             assert!(result.status.success() && String::from_utf8_lossy(&result.stdout).contains("1 passed"),
                 "{}\n{}", String::from_utf8_lossy(&result.stdout), String::from_utf8_lossy(&result.stderr));

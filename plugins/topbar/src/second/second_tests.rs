@@ -170,7 +170,7 @@ fn the_right_group_by_default_is_the_old_one() {
         }
         assert_eq!(s.tray_x(W, n + 1), W - 96); // the last cell meets the clock
         assert_eq!(s.hit(W, W - 96), Some(CLOCK));
-        assert_eq!(s.hit(W, W + 5), Some(CLOCK)); // past the edge, as before
+        assert_eq!(s.hit(W, W + 5), Some(NONE)); // past the clock capsule's edge is nobody's button
         assert_eq!(s.hit(W, W - 97), Some(if n == 0 { CHEV } else { TAPP + n as i32 - 1 }));
         assert_eq!(s.hit(W, s.tray_x(W, 0)), Some(CHEV));
         assert_eq!(s.hit(W, s.tray_x(W, 0) - 1), None);
@@ -188,8 +188,13 @@ fn a_hidden_tray_leaves_no_chevron_and_no_icons() {
     for x in -10..W + 10 {
         let h = s.hit(W, x);
         assert!(h.is_none() || h == Some(CLOCK), "{x}: {h:?}");
-        assert_eq!(h == Some(CLOCK), x >= W - 96, "{x}");
+        assert_eq!(h == Some(CLOCK), (W - 96..W).contains(&x), "{x}");
     }
+    // island alignment moves the clock capsule in from the edge: the empty room right of it hits nothing
+    let shifted = s.with_shift(-200);
+    assert_eq!(shifted.hit(W, W - 201), Some(CLOCK));
+    assert_eq!(shifted.hit(W, W - 200), None);
+    assert_eq!(shifted.hit(W, W - 1), None);
 }
 
 #[test]
@@ -237,7 +242,7 @@ fn a_zero_cell_divides_nothing_by_zero() {
     let s = Side::new(true, true, 2, 0, 0);
     assert_eq!((s.cell, s.width()), (1, 3));
     assert!((-5..W + 5).all(|x| s.hit(W, x).is_none_or(|h| [CLOCK, CHEV, TAPP, TAPP + 1].contains(&h))));
-    assert_eq!(s.hit(W, W), Some(CLOCK));
+    assert_eq!(s.hit(W, W), Some(NONE)); // a zero-width clock claims no cell, not even past the edge
     assert_eq!(s.hit(W, W - 1), Some(TAPP + 1));
     assert_eq!(Side::new(true, true, 2, -50, 28).clock_w, 0);
 }

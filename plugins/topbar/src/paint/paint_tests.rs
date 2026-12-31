@@ -255,7 +255,7 @@ fn widget_pills_respect_bar_opacity_and_glass() {
         widgets::paint_for(dc, 8, 4, 44, false, 128);
         GdiFlush();
         let px = std::slice::from_raw_parts(bits, (w * h) as usize);
-        let corner = (8 * w + 8 + sc(4) + 2) as usize;
+        let corner = (8 * w + 8 + sc(8) + 2) as usize; // pill starts after the 8px gap
         assert_eq!(composite_pixel(bg[corner], px[corner], 128), composite_pixel(bg[0], bg[0], 128),
             "translucent bar widget must not paint an opaque resting pill");
         let drawn = (8..40).flat_map(|y| (8..w).map(move |x| (y * w + x) as usize))
@@ -269,7 +269,7 @@ fn widget_pills_respect_bar_opacity_and_glass() {
         widgets::paint_for(dc, 8, 4, 44, false, 255);
         GdiFlush();
         let px_opaque = std::slice::from_raw_parts(bits, (w * h) as usize);
-        let pill_inside = (12 * w + 8 + sc(4) + 3) as usize;
+        let pill_inside = (12 * w + 8 + sc(8) + 3) as usize;
         assert_ne!(px_opaque[pill_inside], bg_opaque[pill_inside], "opaque bar widget should keep its pill backdrop");
 
         // Oxid glass dock: soft translucent wash lets the underlying glass tint show through instead of a solid pill.

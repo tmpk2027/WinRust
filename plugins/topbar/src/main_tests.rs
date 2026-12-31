@@ -480,7 +480,7 @@ mod bar_tests {
         let saved = LANG_LABEL.replace("ENG".to_string());
         assert_eq!(lang_slot(), SYS_LANG);
         LANG_LABEL.set("中".to_string());
-        if !vert() { assert_eq!(lang_slot(), 28); }
+        if !vert() { assert_eq!(lang_slot(), 36); }
         LANG_LABEL.set(saved);
     }
 

@@ -51,7 +51,18 @@ pub(super) fn page_for_with(arg: &str, has_topbar: bool) -> usize {
     if a.contains("personalization-background") {
         return WALL_PAGE; // also says "personal"
     }
-    let idx = PAGE_KEYS.iter().position(|ks| ks.iter().any(|k| a.contains(k))).unwrap_or(0);
+    // The longest matching word wins: "devices-touchpad" is the System page's
+    // touchpad rows, not Devices; "startupapps" is System, not Apps. Ties keep
+    // the earlier page ("keyboard" stays on Shortcuts).
+    let mut best = (0usize, 0usize);
+    for (i, ks) in PAGE_KEYS.iter().enumerate() {
+        if let Some(len) = ks.iter().filter(|k| a.contains(*k)).map(|k| k.len()).max() {
+            if len > best.0 {
+                best = (len, i);
+            }
+        }
+    }
+    let idx = best.1;
     if page_visible_with(idx, has_topbar) { idx } else { 0 }
 }
 

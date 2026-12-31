@@ -71,7 +71,7 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
             flip(Opt::FitContent);
             relook(true);
         }),
-        choice(t!("Расстояние между значками", "Space between icons", ja: "アイコンの間隔", pt: "Espaço entre os ícones", zh: "图标间距", es: "Espacio entre iconos", de: "Abstand zwischen Symbolen", fr: "Espace entre les icônes", tr: "Simgeler arası boşluk", tw: "圖示間距", ko: "아이콘 간격", uk: "Відстань між значками"), &spacings, crate::opt(Opt::Spacing), |v| {
+        choice(t!("Расстояние между значками", "Space between icons", ja: "アイコンの間隔", pt: "Espaço entre os ícones", zh: "图标间距", es: "Espacio entre iconos", de: "Abstand zwischen Symbolen", fr: "Espace entre les icônes", tr: "Simgeler arası boşluk", tw: "圖示間距", ko: "아이콘 간격", uk: "Відстань між значками"), &spacings, crate::spacing_value(), |v| {
             crate::set_opt(Opt::Spacing, v);
             second::invalidate();
             relook(true);

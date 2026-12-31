@@ -40,7 +40,6 @@ thread_local! {
     static AGE: Cell<u32> = const { Cell::new(0) };
 }
 
-/// What the dock being drawn or measured leaves out: nothing on the main one.
 pub(crate) fn hides() -> Hides {
     LENT.get().unwrap_or_default()
 }
@@ -50,7 +49,6 @@ pub(crate) fn lent() -> bool {
     LENT.get().is_some()
 }
 
-/// The icon of `b` for the dock being drawn: at the monitor's own pixel size on another one.
 pub(crate) unsafe fn icon_for(b: &Btn, ic: HICON) -> HICON {
     if lent() { crisp_icon(b, ic) } else { ic }
 }
@@ -82,18 +80,15 @@ unsafe fn with_cells<R>(mon: isize, f: impl FnOnce(&[usize]) -> R) -> R {
     out
 }
 
-/// `with_cells` for the dock `hwnd`, at its monitor's scale.
 unsafe fn as_dock<R>(hwnd: HWND, f: impl FnOnce(&[usize]) -> R) -> R {
     at_monitor(hwnd, || with_cells(crate::mon_id(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)), f))
 }
 
-/// A dock `w` wide and `h` high in the middle of the monitor's bottom edge, `gap` above it.
 fn centered([l, _, r, b]: [i32; 4], w: i32, h: i32, gap: i32) -> [i32; 4] {
     let x = l + (r - l - w) / 2;
     [x, b - gap - h, x + w, b - gap]
 }
 
-/// Where the dock of the monitor `m` (`id`: its `mon_id`) stands, at the scale in effect.
 pub(super) unsafe fn place_of(m: [i32; 4], id: isize) -> [i32; 4] {
     let w = with_cells(id, |_| mac::fitted_w(m[2] - m[0]));
     centered(m, w, bar_h(), crate::dock_gap())
@@ -242,6 +237,23 @@ pub(super) unsafe fn paint(hwnd: HWND) {
 
 fn state_rest(under: (bool, [i32; 4])) -> State {
     State { under, ..State::default() }
+}
+
+/// Runs a secondary bar's paint with its own hover/press animation lent in (as the dock
+/// paint does), framing while it moves; else a click's grow leaks to the main bar and freezes.
+pub(super) unsafe fn with_anim(hwnd: HWND, f: impl FnOnce()) {
+    let state = STATES.with_borrow_mut(|s| s.remove(&(hwnd as isize))).unwrap_or_default();
+    let main = (HV.replace(state.hv), PRESS.replace(state.press), crate::BUSY.replace(false));
+    f();
+    if crate::BUSY.get() { winrust_common::frames::next(hwnd, FRAME_TIMER); } else { KillTimer(hwnd, FRAME_TIMER); }
+    let (hv, press) = (HV.replace(main.0), PRESS.replace(main.1));
+    crate::BUSY.set(main.2);
+    STATES.with_borrow_mut(|s| s.insert(hwnd as isize, State { hv, press, ..state_rest(state.under) }));
+}
+/// Records a click on element `h` of a plain secondary bar, in `hit`'s own ids.
+pub(super) unsafe fn press_key(hwnd: HWND, h: i32) {
+    STATES.with_borrow_mut(|s| s.entry(hwnd as isize).or_default().press = (h, crate::now_ms()));
+    InvalidateRect(hwnd, null(), 0);
 }
 
 /// Flashes the element `h` (as `hit` gives it), as a click on the main dock does.

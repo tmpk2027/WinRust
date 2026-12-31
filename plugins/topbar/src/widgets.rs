@@ -31,7 +31,6 @@ static OWN: Mutex<Vec<String>> = Mutex::new(Vec::new()); // the built-in ones, l
 static OWN_KINDS: Mutex<Vec<i32>> = Mutex::new(Vec::new()); // their hit ids, parallel to OWN
 static TIMES: Mutex<Option<(std::time::Instant, (u64, u64))>> = Mutex::new(None); // when, and (idle, total) processor time at the last look
 
-/// Percent busy between two (idle, total) readings.
 fn busy(was: (u64, u64), now: (u64, u64)) -> u64 {
     let (idle, total) = (now.0.saturating_sub(was.0), now.1.saturating_sub(was.1));
     if total == 0 { 0 } else { (total.saturating_sub(idle) * 100 + total / 2) / total }
@@ -154,11 +153,12 @@ pub(crate) fn cpu_tip() -> String { LOAD.lock().unwrap().map_or_else(|| "CPU \u{
 unsafe fn paint_meter(dc: HDC, left: i32, mid: i32, w: i32) {
     let p = pal();
     let samples = LOAD.lock().unwrap().unwrap_or([0; HISTORY]);
-    let h = sc(18);
-    let start = left + (w - sc(23)) / 2;
+    let scale = press_scale(CPU_METER, hv(CPU_METER, HOT.get() == CPU_METER));
+    let h = (sc(18) as f32 * scale).round() as i32;
+    let start = left + (w - (sc(23) as f32 * scale).round() as i32) / 2;
     for (i, &pct) in samples.iter().enumerate() {
-        let x = i as i32 * 4;
-        let r = RECT { left: start + sc(x), right: start + sc(x + 3), top: mid - h / 2, bottom: mid - h / 2 + h };
+        let x = (i as f32 * 4.0 * scale).round() as i32;
+        let r = RECT { left: start + sc(x), right: start + sc(x) + (sc(3) as f32 * scale).round() as i32, top: mid - h / 2, bottom: mid - h / 2 + h };
         fill(dc, r, mix(p.bg, p.text, 0.14), sc(2));
         let height = ((h * pct as i32 + 50) / 100).max(sc(2));
         let color = if i == HISTORY - 1 { p.text } else { p.accent };
@@ -166,7 +166,6 @@ unsafe fn paint_meter(dc: HDC, left: i32, mid: i32, w: i32) {
     }
 }
 
-/// (idle, total) processor time so far.
 fn cpu_times() -> (u64, u64) {
     use windows_sys::Win32::System::Threading::GetSystemTimes;
     let mut t: [FILETIME; 3] = unsafe { zeroed() };
@@ -238,7 +237,6 @@ fn own() -> (Vec<String>, Vec<i32>, bool) {
     (v, kinds, changed)
 }
 
-/// What the bar being drawn or measured shows: nothing on another monitor's dock whose widgets are hidden.
 fn texts() -> Vec<String> {
     if second::hides().widgets {
         return Vec::new();
@@ -248,7 +246,6 @@ fn texts() -> Vec<String> {
     v
 }
 
-/// Once a second: true when a widget's text changed.
 pub(crate) fn poll() -> bool { muelle::tick();
     if crate::opt(Opt::ScreenWidget) == 0 { islands::screen_flush(); } // off saves today at once
     let (new, kinds, meter_changed) = own();
@@ -275,8 +272,8 @@ fn poll_mods() -> bool {
 /// At most 6 widgets of at most 40 characters: a mod must not push the tray off the bar.
 fn parse(s: &str) -> Vec<String> { winrust_common::mods::parse_widgets(s) }
 
-const PAD: i32 = 10; // inside a pill, each side
-const GAP: i32 = 4;
+const PAD: i32 = 12; // inside a pill, each side
+const GAP: i32 = 8; // between widget pills inside their capsule
 
 type Latched = std::collections::BTreeMap<i32, Vec<i32>>;
 /// The pill widths by the digit cell they were latched at: bars on monitors of different scales must not reset each other's.
@@ -340,23 +337,26 @@ pub(crate) unsafe fn paint_for(dc: HDC, x0: i32, top: i32, bot: i32, glass: bool
     let ws = slots(dc, f_small, &t); // the widths `width()` gave the layout: a pill keeps its size when it is repainted
     let mut x = x0 + meter + sc(GAP);
     let (pt, pb) = (top + sc(4), bot - sc(4));
+    let kinds = OWN_KINDS.lock().unwrap().clone();
     for (i, s) in t.iter().enumerate() {
         let w = ws.get(i).copied().unwrap_or(0);
         let r = RECT { left: x, top: pt, right: x + w, bottom: pb };
         let pill = mix(pal().bg, pal().hover, 0.8);
-        numflow::pill_ground(dc, r, pill, glass, alpha); // NumberFlow pill ground (iridescent halo in Colour glow)
-        SelectObject(dc, f_small);
+        numflow::pill_ground(dc, r, pill, glass, alpha); // resting ground; hover/click adds none, the text grows
+        let scale = kinds.get(i).map_or(1.0, |&k| press_scale(k, hv(k, HOT.get() == k)));
+        let font = scaled_font(f_small, scale);
+        SelectObject(dc, font);
         if let Some(p) = winrust_common::mods::parts::decode(s) {
-            draw::pill(dc, f_small, &p, RECT { left: x + sc(PAD), top: pt, right: x + w - sc(PAD), bottom: pb }, pill);
+            draw::pill(dc, font, &p, expand(RECT { left: x + sc(PAD), top: pt, right: x + w - sc(PAD), bottom: pb }, scale), pill);
         } else if s.contains('\n') {
             // the compact pill: one line per reading, each centred in its own half, never overlapping
             let slot = (pb - pt) / s.lines().count() as i32;
             for (k, l) in s.lines().enumerate() {
                 let lt = pt + k as i32 * slot;
-                text(dc, l, RECT { top: lt, bottom: lt + slot, ..r }, pal().text, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                text(dc, l, expand(RECT { top: lt, bottom: lt + slot, ..r }, scale), pal().text, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
             }
         } else {
-            numflow::paint(dc, f_small, s, r, pill); // NumberFlow rolling digits for readings like CPU 42%
+            numflow::paint(dc, font, s, expand(r, scale), pill); // NumberFlow rolling digits for readings like CPU 42%
         }
         x = r.right + sc(GAP);
     }

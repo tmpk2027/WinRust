@@ -155,12 +155,11 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
     let list = shown(hwnd);
     let (side, kept) = right(hwnd);
     let slots = slots(cr.bottom, &list, side.width());
-    let rad = bar_btn_rad();
     // Smooth capsules along the height, as on the horizontal bars: Start, apps, tray, clock
     {
         let mut groups = crate::row_groups(&list, &slots);
         if side.tray && (side.chev || side.icons > 0) {
-            groups.push((side.tray_x(cr.bottom, 0), cr.bottom - side.clock_w));
+            groups.push((side.tray_x(cr.bottom, 0), side.tray_end(cr.bottom)));
         }
         if side.clock {
             groups.push((cr.bottom - side.clock_w, cr.bottom - sc(6)));
@@ -178,17 +177,10 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
             let away = crate::opt(crate::Opt::OwnMonitor) != 0 && b.mon == 0;
             let act = !away && b.wins.contains(&fg);
             let att = !act && flash_phase() && flashing_in(&b.wins);
-            if att {
-                fill(dc, r, mix(pal().bg, pal().accent, 0.4), rad);
-            } else if act && opt(Opt::NoRunGrow) != 0 {
-                fill(dc, r, mix(pal().active, pal().accent, 0.12), rad);
-            } else if hot == i as i32 {
-                fill(dc, r, pal().hover, rad);
-            } else if titles && !away && !b.wins.is_empty() {
-                fill(dc, r, mix(pal().bg, pal().text, 0.05), rad);
-            }
+            let (th, tp) = (hv(i as i32, hot == i as i32), press_t(i as i32));
+            let grow = grow_scale(th, tp) * if att { 1.15 } else { 1.0 };
             if i == 0 {
-                crate::paint::start_logo(dc, r, 0.0, 0.0);
+                crate::paint::start_logo(dc, r, th, tp);
                 continue;
             }
             let ic = match b.pin {
@@ -200,17 +192,17 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
             let tr = run_t(b, !away && !b.wins.is_empty(), away);
             if titles {
                 let full = fit::side_icon(bh, icon_px().min(labeled_icon_cap()), sc(2));
-                let isz = (full as f32 * app_icon::running_scale(tr)).min((bh - sc(2)) as f32) as i32;
+                let isz = (full as f32 * app_icon::running_scale(tr).max(grow)).min((cr.right - sc(2)) as f32) as i32;
                 let (pl, gl) = bar_label_pad();
                 task_icon(dc, ic, lft + pl - (isz - full) / 2, mid - isz / 2, isz, att, &b.wins);
                 if !away && !b.wins.is_empty() {
                     let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
                     let tc = if act || att { pal().text } else if min { mix(pal().dim, pal().text, 0.3) } else { mix(pal().text, pal().dim, 0.15) };
-                    SelectObject(dc, f_txt);
-                    text(dc, &b.title, RECT { left: lft + pl + full + gl, right: rgt - pl, ..r }, tc, DT_LEFT);
+                    SelectObject(dc, scaled_font(f_txt, grow));
+                    text(dc, &b.title, expand_left(RECT { left: lft + pl + full + gl, right: rgt - pl, ..r }, grow), tc, DT_LEFT);
                 }
             } else {
-                let isz = ((bar_compact_icon() as f32 * app_icon::running_scale(tr)) as i32).min(bh - sc(2)).min(rgt - lft - sc(2)).max(sc(12));
+                let isz = ((bar_compact_icon() as f32 * app_icon::running_scale(tr).max(grow)) as i32).min(cr.right - sc(2)).max(sc(12));
                 task_icon(dc, ic, cx - isz / 2, mid - isz / 2, isz, att, &b.wins);
             }
             if !away && !b.wins.is_empty() {
@@ -235,40 +227,37 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
         };
         if side.chev {
             let c0 = cell(0);
-            if hot == CHEV { fill(dc, c0, tray::hover::color(), sc(8)); }
-            chevron(dc, cx, (c0.top + c0.bottom) / 2, icon_sc(5), if left { 90.0 } else { 270.0 }, pal().dim);
+            let scale = press_scale(CHEV, hv(CHEV, hot == CHEV));
+            chevron(dc, cx, (c0.top + c0.bottom) / 2, (icon_sc(5) as f32 * scale).round() as i32, if left { 90.0 } else { 270.0 }, pal().dim);
         }
         let size = sc(crate::tray::tray_px());
         TAPPS.with_borrow(|t| {
             for (k, &i) in kept.iter().enumerate() {
                 let Some(app) = t.get(i) else { continue };
-                if hot == TAPP + k as i32 {
-                    fill(dc, cell(k + usize::from(side.chev)), tray::hover::color(), sc(8));
-                }
                 let bounds = tray_icon_bounds(cr, &side, k, size);
-                icon_contrast::draw(dc, bounds.left, bounds.top, app.icon, size);
-                tray_attention(dc, i, bounds.left, bounds.top, size);
+                let size = (size as f32 * press_scale(TAPP + k as i32, hv(TAPP + k as i32, hot == TAPP + k as i32))).round() as i32;
+                let (ix0, iy0) = ((bounds.left + bounds.right - size) / 2, (bounds.top + bounds.bottom - size) / 2);
+                icon_contrast::draw(dc, ix0, iy0, app.icon, size);
+                tray_attention(dc, i, ix0, iy0, size);
             }
         });
     }
 
     if side.clock {
         let cb = RECT { left: sc(3), top: cr.bottom - side.clock_w, right: cr.right - sc(3), bottom: cr.bottom - sc(6) };
-        if hot == CLOCK {
-            fill(dc, RECT { left: lft, top: cb.top, right: rgt, bottom: cb.bottom }, tray::hover::color(), sc(8));
-        }
+        let scale = press_scale(CLOCK, hv(CLOCK, hot == CLOCK));
         let (tm, dt) = clock_texts_on(true);
         let week = settings::clock_format::week(&display_now());
         let end = if week.is_some() { cb.bottom - (cb.bottom - cb.top) / 3 } else { cb.bottom };
         let mid = (cb.top + end) / 2;
-        SelectObject(dc, f_bold);
-        text(dc, &tm, RECT { bottom: if dt.is_empty() { end } else { mid + sc(1) }, ..cb }, pal().text, DT_CENTER);
-        SelectObject(dc, f_small);
-        text(dc, &dt, RECT { top: mid - sc(1), bottom: end, ..cb }, mix(pal().dim, pal().text, 0.35), DT_CENTER);
+        SelectObject(dc, scaled_font(f_bold, scale));
+        text(dc, &tm, expand(RECT { bottom: if dt.is_empty() { end } else { mid + sc(1) }, ..cb }, scale), pal().text, DT_CENTER);
+        SelectObject(dc, scaled_font(f_small, scale));
+        text(dc, &dt, expand(RECT { top: mid - sc(1), bottom: end, ..cb }, scale), mix(pal().dim, pal().text, 0.35), DT_CENTER);
         if let Some(n) = week {
             let label = settings::clock_format::week_label(n);
             let label = if text_size(dc, f_small, &label).0 > cb.right - cb.left { n.to_string() } else { label };
-            text(dc, &label, RECT { top: end, ..cb }, mix(pal().dim, pal().text, 0.35), DT_CENTER);
+            text(dc, &label, expand(RECT { top: end, ..cb }, scale), mix(pal().dim, pal().text, 0.35), DT_CENTER);
         }
     }
 }

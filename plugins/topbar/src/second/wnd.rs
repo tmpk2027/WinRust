@@ -159,6 +159,36 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             KillTimer(hwnd, wp);
             InvalidateRect(hwnd, null(), 0);
         }
+        WM_TIMER if wp == 51 => {
+            // Colour glow's rim step, screen-paced per bar like the primary bar (bar_timer.rs)
+            thread_local!(static FLOW_LAST: RefCell<Vec<(isize, u64)>> = const { RefCell::new(Vec::new()) });
+            if crate::paint::flowing(hwnd) {
+                let now = crate::now_ms();
+                let due = FLOW_LAST.with_borrow_mut(|v| {
+                    v.retain(|&(h, _)| h == hwnd as isize || IsWindow(h as HWND) != 0);
+                    match v.iter_mut().find(|(h, _)| *h == hwnd as isize) {
+                        Some(e) if crate::paint::flow_due(e.1, now) => { e.1 = now; true }
+                        Some(_) => false,
+                        None => { v.push((hwnd as isize, now)); true }
+                    }
+                });
+                if due {
+                    let mut cr: RECT = zeroed();
+                    GetClientRect(hwnd, &mut cr);
+                    if vert() {
+                        InvalidateRect(hwnd, &RECT { right: sc(9), ..cr }, 0);
+                        InvalidateRect(hwnd, &RECT { left: cr.right - sc(9), ..cr }, 0);
+                    } else {
+                        InvalidateRect(hwnd, &RECT { bottom: sc(9), ..cr }, 0);
+                        InvalidateRect(hwnd, &RECT { top: cr.bottom - sc(9), ..cr }, 0);
+                    }
+                } else {
+                    winrust_common::frames::next(hwnd, 51);
+                }
+            } else {
+                KillTimer(hwnd, 51);
+            }
+        }
         WM_TIMER if wp == dock::EDGE_TIMER => update(BAR.load(Relaxed) as HWND),
         WM_TIMER if wp == dock::WALL_TIMER => dock::refresh(hwnd),
         WM_SETTINGCHANGE if wp == 0x14 && crate::mac_dock() => _ = SetTimer(hwnd, dock::WALL_TIMER, 700, None), // the wallpaper, once it is on screen
@@ -225,6 +255,7 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
         }
         WM_LBUTTONDOWN | WM_MBUTTONDOWN => {
             let h = over();
+            if h != NONE { dock::press_key(hwnd, h); } // the clicked icon/text grows, no background
             press_button(hwnd, h, msg, wp);
             InvalidateRect(hwnd, null(), 0);
         }
@@ -235,6 +266,7 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             crate::wheel_window(&wins, steps);
         }
         WM_RBUTTONDOWN => {
+            if over() != NONE { dock::press_key(hwnd, over()); }
             clear_toggle();
             right_click(hwnd, x, y);
             InvalidateRect(hwnd, null(), 0);

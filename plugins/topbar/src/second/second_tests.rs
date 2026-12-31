@@ -403,6 +403,28 @@ fn widgets_sit_left_of_the_tray_and_open_the_task_manager() {
 }
 
 #[test]
+fn smooth_groups_stand_apart_and_the_gaps_hit_nothing() {
+    const W: i32 = 1920;
+    // widgets + tray (chevron + 2 icons) + clock, 18 px of air between the capsules
+    let s = Side::new(true, true, 2, 96, 34).with_widgets(150).with_gap(18);
+    assert_eq!(s.width(), 150 + 18 + 3 * 34 + 18 + 96);
+    assert_eq!(s.tray_end(W), W - 96 - 18);
+    assert_eq!(s.tray_x(W, 0), W - 96 - 18 - 3 * 34);
+    assert_eq!(s.widgets_x(W) + 150 + 18, s.tray_x(W, 0), "the widgets end a gap before the tray");
+    // the gaps themselves are nobody's button, the groups beside them still answer
+    assert_eq!(s.hit(W, s.widgets_x(W) + 150), None);
+    assert_eq!(s.hit(W, s.tray_x(W, 0) - 1), None);
+    assert_eq!(s.hit(W, s.tray_end(W)), Some(NONE));
+    assert_eq!(s.hit(W, W - 97), Some(NONE));
+    assert_eq!(s.hit(W, s.tray_end(W) - 1), Some(TAPP + 1));
+    assert_eq!(s.hit(W, W - 96), Some(CLOCK));
+    // one group alone reserves no gap; no clock, the tray still meets the edge
+    assert_eq!(Side::new(false, true, 0, 96, 34).with_gap(18).width(), 96);
+    let edge = Side::new(true, false, 2, 96, 34).with_gap(18);
+    assert_eq!((edge.width(), edge.tray_end(W)), (3 * 34, W));
+}
+
+#[test]
 fn vertical_bar_column_layout_and_hit_testing() {
     const H: i32 = 1080;
     const CLOCK_H: i32 = 50;

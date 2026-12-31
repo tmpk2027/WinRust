@@ -136,8 +136,11 @@ pub(crate) fn cli(args: &[String]) -> i32 {
             }
             // Every install is a fresh install: a bulk component's old copy and residue
             // (folders, tasks, registry) are removed whole first, settings and personal
-            // files kept, even when it is already installed. Extras (debloat/purge) keep
-            // the old rule: installing them applies them, so an installed one is skipped.
+            // files kept, even when it is already installed. Applying extras
+            // (debloat/purge/wintools) keep the old rule: installing them applies them,
+            // so an installed one is skipped. Plain optional tools (dnr/rustrar/
+            // liquid-island/rust-explorer-app) are refreshed in place instead, so a
+            // stale or half-registered copy can be repaired by installing it again.
             let bulk: Vec<usize> = idx.iter().copied().filter(|&i| PLUGINS[i].bulk).collect();
             if !bulk.is_empty() {
                 if let Err(e) = clean_old(&bulk, wipe) {
@@ -148,7 +151,7 @@ pub(crate) fn cli(args: &[String]) -> i32 {
             // one that fails does not stop the rest
             let mut failed = false;
             for i in idx {
-                if !PLUGINS[i].bulk && (PLUGINS[i].installed)() {
+                if !PLUGINS[i].bulk && !refreshable_extra(PLUGINS[i].name) && (PLUGINS[i].installed)() {
                     say(&tf!("{} уже установлен", "{} is already installed", ja: "{} はインストール済みです", pt: "{} já está instalado", zh: "{} 已经安装", es: "{} ya está instalado", de: "{} ist bereits installiert", fr: "{} est déjà installé", tr: "{} zaten inik aslanım", tw: "{} 已經安裝", uk: "{} уже встановлено", PLUGINS[i].name));
                     continue;
                 }

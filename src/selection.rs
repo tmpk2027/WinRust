@@ -60,6 +60,14 @@ pub(crate) fn updatable_all(plugins: impl IntoIterator<Item = (usize, bool, bool
     plugins.into_iter().filter(|&(_, has_actions, bulk, installed)| has_actions && bulk && installed).map(|(i, ..)| i).collect()
 }
 
+/// Optional components that are plain tools: `install <name>` on an installed one refreshes
+/// its exe, shortcut and registry verbs in place (a repair/update), instead of skipping it.
+/// debloat/purge/wintools stay skipped: installing them applies them (or re-takes the system
+/// programs over), so an installed one is left alone until `update <name> --yes`.
+pub(crate) fn refreshable_extra(name: &str) -> bool {
+    matches!(name, "rust-explorer-app" | "rustrar" | "dnr" | "liquid-island")
+}
+
 /// Whether `update <plugin>` must require `--yes` and print the plugin's warning first.
 pub(crate) fn update_needs_yes(bulk: bool) -> bool {
     !bulk
@@ -165,6 +173,16 @@ mod tests {
         assert_eq!(update_action("topbar", true, false), Install);
         assert_eq!(update_action("extra", false, false), Confirm);
         assert_eq!(update_action("extra", false, true), Install);
+    }
+
+    #[test]
+    fn plain_optional_tools_refresh_on_install_applying_extras_do_not() {
+        for name in ["rust-explorer-app", "rustrar", "dnr", "liquid-island"] {
+            assert!(refreshable_extra(name), "{name}");
+        }
+        for name in ["debloat", "purge", "wintools", "topbar", "future-plugin"] {
+            assert!(!refreshable_extra(name), "{name}");
+        }
     }
 
     #[test]

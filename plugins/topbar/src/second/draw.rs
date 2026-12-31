@@ -53,20 +53,26 @@ pub(super) unsafe fn paint(hwnd: HWND) {
     winrust_common::dwrite::begin_text_frame(dc, cr.right, cr.bottom);
     let bg = if per_pixel { background(bits, cr.right, cr.bottom) } else { Vec::new() };
 
-    if vert() {
-        vertical::paint_vert(hwnd, dc, cr, [f_txt, f_small, f_glyph, f_bold]);
-    } else {
-        paint_horiz(hwnd, dc, cr, [f_txt, f_small, f_glyph, f_bold]);
-    }
+    // this bar's own hover/click grow animation, framed until it settles
+    super::dock::with_anim(hwnd, || {
+        if vert() {
+            vertical::paint_vert(hwnd, dc, cr, [f_txt, f_small, f_glyph, f_bold]);
+        } else {
+            paint_horiz(hwnd, dc, cr, [f_txt, f_small, f_glyph, f_bold]);
+        }
+    });
 
     winrust_common::dwrite::finish_text_frame();
     present(hwnd, wdc, dc, bits, &bg, cr, alpha, per_pixel, crate::dim::amount(hwnd));
     SelectObject(dc, of);
+    // Colour glow's rim flows here too, screen-paced like the primary bar (wnd.rs timer 51):
+    // without this the rim stood still until some other repaint happened to move it.
+    if crate::paint::flowing(hwnd) { winrust_common::frames::next(hwnd, 51); } else { KillTimer(hwnd, 51); }
     EndPaint(hwnd, &ps);
 }
 
 unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
-    let [_, f_small, _, f_bold] = fonts;
+    let [f_txt, f_small, f_glyph, f_bold] = fonts;
 
     let inset = if crate::smooth_style() { sc(5) } else { bar_btn_inset() };
     let (top, bot) = (inset, cr.bottom - inset);
@@ -76,7 +82,6 @@ unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     let list = shown(hwnd);
     let (side, kept) = right(hwnd);
     let slots = slots(cr.right, &list, side.width());
-    let rad = bar_btn_rad();
     // Smooth capsules: Start, apps, widgets, tray, clock — each its own, gaps between.
     // Content spans are the hit spans themselves, so clicks land exactly where they did.
     {
@@ -85,7 +90,7 @@ unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             groups.push((side.widgets_x(cr.right), side.widgets_x(cr.right) + side.widgets_w));
         }
         if side.tray && (side.chev || side.icons > 0) {
-            groups.push((side.tray_x(cr.right, 0), cr.right - side.clock_w));
+            groups.push((side.tray_x(cr.right, 0), side.tray_end(cr.right)));
         }
         if side.clock {
             groups.push((cr.right - side.clock_w, cr.right - sc(crate::BAR_EDGE)));
@@ -102,17 +107,11 @@ unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             let labeled = crate::show_labels() && i > 0 && !away && !b.wins.is_empty() && bw > sc(60);
             let act = !away && b.wins.contains(&fg);
             let att = !act && flash_phase() && flashing_in(&b.wins);
-            if att {
-                fill(dc, r, mix(pal().bg, pal().accent, 0.4), rad);
-            } else if act && opt(Opt::NoRunGrow) != 0 {
-                fill(dc, r, mix(pal().active, pal().accent, 0.12), rad);
-            } else if hot == i as i32 {
-                fill(dc, r, pal().hover, rad);
-            } else if labeled {
-                fill(dc, r, mix(pal().bg, pal().text, 0.05), rad);
-            }
+            // no background on hover/click: the icon (and label) grow past the cell instead
+            let (th, tp) = (hv(i as i32, hot == i as i32), press_t(i as i32));
+            let grow = grow_scale(th, tp) * if att { 1.15 } else { 1.0 };
             if i == 0 {
-                crate::paint::start_logo(dc, r, 0.0, 0.0);
+                crate::paint::start_logo(dc, r, th, tp);
                 continue;
             }
             let ic = match b.pin {
@@ -124,18 +123,20 @@ unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             let tr = run_t(b, !away && !b.wins.is_empty(), away);
             if labeled {
                 let base = icon_px().min(labeled_icon_cap()).min((bot - top - sc(8)).max(sc(12)));
-                let isz = (base as f32 * app_icon::running_scale(tr)).min((bot - top - sc(2)) as f32) as i32;
+                let isz = (base as f32 * app_icon::running_scale(tr).max(grow)).min((cr.bottom - sc(2)) as f32) as i32;
                 let (pl, gl) = bar_label_pad();
                 let ix = x + pl;
                 task_icon(dc, ic, ix - (isz - base) / 2, mid - isz / 2 - sc(1), isz, att, &b.wins);
                 let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
                 let tc = if act || att { pal().text } else if min { mix(pal().dim, pal().text, 0.3) } else { mix(pal().text, pal().dim, 0.15) };
-                text(dc, &b.title, RECT { left: ix + base + gl, top, right: x + bw - pl, bottom: bot - sc(2) }, tc, DT_LEFT);
+                SelectObject(dc, scaled_font(f_txt, grow));
+                text(dc, &b.title, expand_left(RECT { left: ix + base + gl, top, right: x + bw - pl, bottom: bot - sc(2) }, grow), tc, DT_LEFT);
+                SelectObject(dc, f_txt);
                 let pw = sc(8); // fixed short mark: active shows by colour, not length
                 let col = if act || att { pal().accent } else if min { mix(pal().dim, pal().bg, 0.45) } else { pal().dim };
                 app_mark(dc, RECT { left: x + (bw - pw) / 2, top: bot - bar_mark_gap(), right: x + (bw + pw) / 2, bottom: bot - sc(1) }, bw, &b.wins, col, act || att, false);
             } else {
-                let isz = (bar_compact_icon() as f32 * app_icon::running_scale(tr)) as i32; let isz = isz.min(bw - sc(2)).min(bot - top - sc(2));
+                let isz = ((bar_compact_icon() as f32 * app_icon::running_scale(tr).max(grow)) as i32).min(cr.bottom - sc(2));
                 task_icon(dc, ic, x + (bw - isz) / 2, mid - isz / 2 - sc(2), isz, att, &b.wins);
                 if !away && !b.wins.is_empty() {
                     let pw = sc(6); // fixed short pill: active shows by colour, not length
@@ -151,33 +152,32 @@ unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             RECT { left, top, right: left + side.cell, bottom: bot }
         };
         if side.chev {
-            if hot == CHEV { fill(dc, cell(0), tray::hover::color(), sc(8)); }
-            text(dc, if at_top() { "⌄" } else { "⌃" }, cell(0), pal().dim, DT_CENTER);
+            let scale = press_scale(CHEV, hv(CHEV, hot == CHEV));
+            SelectObject(dc, scaled_font(f_glyph, scale));
+            text(dc, if at_top() { "⌄" } else { "⌃" }, expand(cell(0), scale), pal().dim, DT_CENTER);
+            SelectObject(dc, f_glyph);
         }
         let size = sc(crate::tray::tray_px());
         TAPPS.with_borrow(|t| {
             for (k, &i) in kept.iter().enumerate() {
                 let Some(app) = t.get(i) else { continue };
-                if hot == TAPP + k as i32 {
-                    fill(dc, cell(k + usize::from(side.chev)), tray::hover::color(), sc(8));
-                }
                 let bounds = tray_icon_bounds(cr, &side, k, size);
-                icon_contrast::draw(dc, bounds.left, bounds.top, app.icon, size);
-                tray_attention(dc, i, bounds.left, bounds.top, size);
+                let size = (size as f32 * press_scale(TAPP + k as i32, hv(TAPP + k as i32, hot == TAPP + k as i32))).round() as i32;
+                let (ix0, iy0) = ((bounds.left + bounds.right - size) / 2, (bounds.top + bounds.bottom - size) / 2);
+                icon_contrast::draw(dc, ix0, iy0, app.icon, size);
+                tray_attention(dc, i, ix0, iy0, size);
             }
         });
     }
 
     if side.clock {
         let cb = RECT { left: cr.right - side.clock_w, top, right: cr.right - sc(crate::BAR_EDGE), bottom: bot };
-        if hot == CLOCK {
-            fill(dc, cb, tray::hover::color(), sc(8));
-        }
+        let scale = press_scale(CLOCK, hv(CLOCK, hot == CLOCK));
         let (tm, dt) = clock_texts();
-        SelectObject(dc, f_bold);
-        text(dc, &tm, RECT { bottom: if dt.is_empty() { cb.bottom } else { mid + sc(1) }, ..cb }, pal().text, DT_CENTER);
-        SelectObject(dc, f_small);
-        text(dc, &dt, RECT { top: mid - sc(1), ..cb }, mix(pal().dim, pal().text, 0.35), DT_CENTER);
+        SelectObject(dc, scaled_font(f_bold, scale));
+        text(dc, &tm, expand(RECT { bottom: if dt.is_empty() { cb.bottom } else { mid + sc(1) }, ..cb }, scale), pal().text, DT_CENTER);
+        SelectObject(dc, scaled_font(f_small, scale));
+        text(dc, &dt, expand(RECT { top: mid - sc(1), ..cb }, scale), mix(pal().dim, pal().text, 0.35), DT_CENTER);
     }
 
     if side.widgets_w > 0 {

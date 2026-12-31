@@ -6,11 +6,13 @@ use super::*;
 
 mod app_meta;
 mod devices;
+pub(crate) mod env_vars;
 mod elevate;
 pub(crate) mod fonts;
 pub(crate) mod optimize;
 mod pages;
 pub(crate) mod pause_updates;
+pub(crate) mod restore_point;
 pub(crate) mod storage_sense;
 mod system;
 pub(crate) mod system_more;

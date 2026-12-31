@@ -126,6 +126,8 @@ pub(crate) fn open_tool(key: &str) -> bool {
         "tasks" => "taskschd.msc",
         "computer" => "compmgmt.msc",
         "control" => "control.exe",
+        "protection" => "systempropertiesprotection.exe",
+        "restore" => "rstrui.exe",
         _ => return false,
     };
     winrust_common::launch::program(target)

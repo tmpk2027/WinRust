@@ -41,6 +41,27 @@ pub fn delete_hklm_value(key: &str, name: &str) -> bool {
     rc == ERROR_SUCCESS || rc == ERROR_FILE_NOT_FOUND
 }
 
+/// Writes a REG_SZ (or REG_EXPAND_SZ when `expand`) under HKCU; the key is created when missing.
+pub fn set_hkcu_typed_string(key: &str, name: &str, v: &str, expand: bool) -> bool {
+    let w = wide(v);
+    unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, wide(key).as_ptr(), wide(name).as_ptr(), if expand { REG_EXPAND_SZ } else { REG_SZ }, w.as_ptr() as _, (w.len() * 2) as u32) == ERROR_SUCCESS }
+}
+
+/// Deletes a value under HKCU; a value that is already gone counts as deleted.
+pub fn delete_hkcu_value(key: &str, name: &str) -> bool {
+    let rc = unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, wide(key).as_ptr(), wide(name).as_ptr()) };
+    rc == ERROR_SUCCESS || rc == ERROR_FILE_NOT_FOUND
+}
+
+/// Tells running programs the environment changed (new programs read the new
+/// values). In a thread: a hung window can hold the broadcast for seconds.
+pub fn announce_environment() {
+    std::thread::spawn(|| {
+        let what = wide("Environment");
+        unsafe { SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, what.as_ptr() as isize, SMTO_ABORTIFHUNG, 2000, null_mut()) };
+    });
+}
+
 /// Tells running programs the theme changed. In a thread: a hung window can hold the broadcast for seconds.
 pub fn announce_theme() {
     std::thread::spawn(|| {

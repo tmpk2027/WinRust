@@ -31,6 +31,8 @@ pub(super) unsafe fn open_prompt_prefill(hwnd: HWND, pr: Prompt, prefill: &str) 
             Prompt::EapUser(_) => 64,
             Prompt::HotName => 32,
             Prompt::HotPass => 63,
+            Prompt::EnvName => 255,
+            Prompt::EnvValue(_) => 2047,
             _ => 128,
         };
         let mut rc: RECT = std::mem::zeroed();
@@ -59,7 +61,7 @@ pub(super) unsafe fn open_prompt_prefill(hwnd: HWND, pr: Prompt, prefill: &str) 
 /// The field's text; the buffer it passed through is wiped (it may be a password).
 pub(super) unsafe fn edit_text(ed: isize) -> String {
     unsafe {
-        let mut buf = vec![0u16; 320];
+        let mut buf = vec![0u16; 4096];
         let n = GetWindowTextW(ed as HWND, buf.as_mut_ptr(), buf.len() as i32).max(0) as usize;
         let s = String::from_utf16_lossy(&buf[..n]);
         buf.fill(0);
@@ -142,14 +144,8 @@ pub(super) unsafe fn submit_prompt(hwnd: HWND) {
                 APP.with_borrow_mut(|a| (a.prompt, a.msg) = (Some(Prompt::HotPass), Some(t!("Пароль: от 8 до 63 символов латиницей", "Password: 8 to 63 ASCII characters", ja: "パスワード: ASCII 8 ～ 63 文字", pt: "Senha: de 8 a 63 caracteres ASCII", zh: "密码：8 到 63 个 ASCII 字符", es: "Contraseña: de 8 a 63 caracteres ASCII", de: "Kennwort: 8 bis 63 ASCII-Zeichen", fr: "Mot de passe : 8 à 63 caractères ASCII", tr: "Parola: 8-63 ASCII karakter", tw: "密碼：8 至 63 個 ASCII 字元", uk: "Пароль: від 8 до 63 символів латиницею").into())));
                 SendMessageW(ed as HWND, EM_SETSEL, 0, -1);
             }
-            Some(Prompt::HotName) => {
-                close_prompt(hwnd);
-                hotspot::configure(Some(s.trim().to_string()), None, ping);
-            }
-            Some(Prompt::HotPass) => {
-                close_prompt(hwnd);
-                hotspot::configure(None, Some(s.clone()), ping);
-            }
+            Some(Prompt::HotName) => { close_prompt(hwnd); hotspot::configure(Some(s.trim().to_string()), None, ping); }
+            Some(Prompt::HotPass) => { close_prompt(hwnd); hotspot::configure(None, Some(s.clone()), ping); }
             Some(Prompt::EapUser(n)) if s.trim().is_empty() => APP.with_borrow_mut(|a| (a.prompt, a.msg) = (Some(Prompt::EapUser(n)), Some(t!("Введите имя пользователя", "Enter the user name", ja: "ユーザー名を入力してください", pt: "Digite o nome de usuário", zh: "输入用户名", es: "Escribe el nombre de usuario", de: "Benutzernamen eingeben", fr: "Saisissez le nom d’utilisateur", tr: "Kullanıcı adını girin", tw: "請輸入使用者名稱", uk: "Введіть ім'я користувача").into()))),
             Some(Prompt::EapUser(n)) => open_prompt(hwnd, Prompt::EapPass(n, s.trim().to_string())),
             Some(Prompt::EapPass(n, user)) => match wifi::add_eap_and_connect(&n.ssid, &n.raw, n.eap.unwrap_or("WPA2"), &user, &s, false, Some(&n.iface)) {
@@ -169,6 +165,8 @@ pub(super) unsafe fn submit_prompt(hwnd: HWND) {
                     SendMessageW(ed as HWND, EM_SETSEL, 0, -1);
                 }
             }
+            Some(Prompt::EnvName) => rows::env_vars::submit_name(hwnd, &s),
+            Some(Prompt::EnvValue(name)) => rows::env_vars::submit_value(hwnd, name, &s),
             Some(Prompt::NightSchedule) => match ext::submit_schedule(&s) { Ok(()) => { close_prompt(hwnd); refresh_page(hwnd); } Err(m) => APP.with_borrow_mut(|a| (a.prompt, a.msg) = (Some(Prompt::NightSchedule), Some(m))) },
             Some(Prompt::ManualIp(mut act, mut draft)) => match netops::manual_step(&draft, &s) {
                 Ok(Some(manual)) => { close_prompt(hwnd); act.manual = Some(manual); netops::run(act, note); }

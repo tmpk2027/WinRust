@@ -246,6 +246,8 @@ pub(crate) fn rows() -> Vec<Row> {
         Row::Switch(t!("Разрешить удалённый рабочий стол", "Allow Remote Desktop", zh: "允许远程桌面", tw: "允許遠端桌面", uk: "Дозволити віддалений робочий стіл").into(), remote_on, Op::SysOpt(10)),
         jump(t!("Параметры удалённого рабочего стола…", "Remote Desktop settings…", zh: "远程桌面设置…", tw: "遠端桌面設定…", uk: "Параметри віддаленого робочого столу…"), "ms-settings:remotedesktop"),
     ]);
+    rows.extend(super::restore_point::rows());
+    rows.extend(super::env_vars::rows());
     rows
 }
 

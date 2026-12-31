@@ -350,7 +350,7 @@ mod tests {
     fn groups_parse_and_have_own_files() {
         let gs = ["updaters", "defender", "ntfs", "dns", "background", "vbs", "promo", "telemetry", "ai", "bing", "perf"].map(|g| Group::parse(g).unwrap());
         let files: std::collections::HashSet<_> = gs.iter().map(|g| g.file()).chain([Group::Base.file()]).collect();
-        assert_eq!(files.len(), 11);
+        assert_eq!(files.len(), 12);
         assert_eq!((Group::parse("x"), Group::parse("DEFENDER")), (None, Some(Group::Defender)));
     }
 

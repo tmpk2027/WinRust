@@ -254,8 +254,8 @@ mod tests {
         assert!(alerts_enabled(2, false));
         assert_eq!(alert_percent(0), 100);
         assert_eq!(alert_percent(4), 180);
-        assert_eq!(alert_dims(1.5, false), (294.0, 42.0));
-        assert_eq!(alert_dims(1.5, true), (294.0, 48.0));
+        assert_eq!(alert_dims(1.5, false), (312.0, 48.0));
+        assert_eq!(alert_dims(1.5, true), (312.0, 54.0));
     }
 
     #[test]

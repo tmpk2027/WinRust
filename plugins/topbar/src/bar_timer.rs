@@ -132,7 +132,11 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             // light spends most of its trip); paint redraws the rim from the clock.
             thread_local!(static FLOW_LAST: Cell<u64> = const { Cell::new(0) });
             if paint::flowing(hwnd) && !paint::flow_due(FLOW_LAST.get(), now_ms()) {
-                winrust_common::frames::next(hwnd, 51);
+                // sleep until just before the step instead of waking on every vsync (kernel idle spin)
+                match paint::flow_wait_ms(FLOW_LAST.get(), now_ms()) {
+                    0 => winrust_common::frames::next(hwnd, 51),
+                    wait => _ = SetTimer(hwnd, 51, wait, None),
+                }
             } else if paint::flowing(hwnd) {
                 FLOW_LAST.set(now_ms());
                 let mut cr: RECT = zeroed();

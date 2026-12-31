@@ -23,6 +23,15 @@ pub(crate) fn flow_due(last: u64, now: u64) -> bool {
     last == 0 || now.saturating_sub(last) >= FLOW_STEP_MS
 }
 
+/// How long to sleep before asking the screen again when a frame came early: waking on every
+/// vsync (up to 165/s per bar) just to find the step not due yet is kernel idle spin. Sleep
+/// until just before the step, then one screen-paced ask lands the repaint on a frame.
+/// 0 means due now (or close enough that the screen ask is the wait).
+pub(crate) fn flow_wait_ms(last: u64, now: u64) -> u32 {
+    if flow_due(last, now) { return 0; }
+    (FLOW_STEP_MS - now.saturating_sub(last)).saturating_sub(4) as u32
+}
+
 
 /// The primary bar's group content spans along its axis, in bar order: the Start/quick cluster(s),
 /// apps, tray, widgets, language/system status, power, clock. Empty groups leave no capsule.
@@ -141,7 +150,7 @@ pub(super) unsafe fn drop_line(dc: HDC, l: &Layout, button: &DragButton, cur_x: 
 
 #[cfg(test)]
 mod flow_tests {
-    use super::{flow_due, FLOW_STEP_MS};
+    use super::{flow_due, flow_wait_ms, FLOW_STEP_MS};
 
     #[test]
     fn flow_repaints_are_paced_not_bursty() {
@@ -149,5 +158,8 @@ mod flow_tests {
         assert!(!flow_due(10_000, 10_000 + FLOW_STEP_MS - 1), "a vsync early waits");
         assert!(flow_due(10_000, 10_000 + FLOW_STEP_MS), "due on the step");
         assert!(flow_due(10_000, 60_000), "after a rest it goes at once, no catch-up burst");
+        assert_eq!(flow_wait_ms(10_000, 10_000), (FLOW_STEP_MS - 4) as u32, "early frame sleeps instead of waking every vsync");
+        assert_eq!(flow_wait_ms(10_000, 10_000 + FLOW_STEP_MS - 4), 0, "close to due: the screen ask is the wait");
+        assert_eq!(flow_wait_ms(0, 10_000), 0);
     }
 }

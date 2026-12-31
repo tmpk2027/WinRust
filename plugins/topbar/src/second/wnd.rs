@@ -183,7 +183,12 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                         InvalidateRect(hwnd, &RECT { top: cr.bottom - sc(9), ..cr }, 0);
                     }
                 } else {
-                    winrust_common::frames::next(hwnd, 51);
+                    // sleep until just before the step instead of waking on every vsync (kernel idle spin)
+                    let last = FLOW_LAST.with_borrow(|v| v.iter().find(|(h, _)| *h == hwnd as isize).map_or(0, |e| e.1));
+                    match crate::paint::flow_wait_ms(last, now) {
+                        0 => winrust_common::frames::next(hwnd, 51),
+                        wait => _ = SetTimer(hwnd, 51, wait, None),
+                    }
                 }
             } else {
                 KillTimer(hwnd, 51);

@@ -187,7 +187,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 }) {
                     retop(h);
                 }
-                WATCH_MS
+                100 // at rest ten looks a second (the comment above): 33 ms forever is kernel idle spin
             };
             // display off: nothing to watch at frame rate; just after wake the equalizer and the
             // spring wait out the settle (hover and an asking card stay at full rate: input first)

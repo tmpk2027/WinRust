@@ -2,6 +2,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 use super::*;
 
+#[cfg(test)]
 pub(crate) fn mask_match(mask: &str, name: &str) -> bool {
     mask_match_low(&mask.to_lowercase(), name)
 }

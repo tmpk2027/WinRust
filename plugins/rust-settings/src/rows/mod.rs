@@ -12,6 +12,7 @@ pub(crate) mod elevate;
 pub(crate) mod fonts;
 pub(crate) mod optimize;
 mod pages;
+pub(crate) mod perf;
 pub(crate) mod pause_updates;
 pub(crate) mod pen;
 pub(crate) mod restore_point;

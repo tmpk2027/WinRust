@@ -64,8 +64,13 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             }
         }
         _ if wp == 3 => {
-            tiler::watch();
-            fs_update(hwnd);
+            // display off: nobody sees the bar hide or show; one look a second is
+            // enough to be right when it comes back, four a second is idle wakeups
+            thread_local!(static DARK_TICKS: Cell<u32> = const { Cell::new(0) });
+            if crate::display_on() || DARK_TICKS.replace(DARK_TICKS.get().wrapping_add(1)) % 4 == 0 {
+                tiler::watch();
+                fs_update(hwnd);
+            }
         }
         _ if wp == tray::hover::TIMER => tray::hover::show(hwnd),
         _ if wp == 44 => edge_watch(hwnd),
@@ -121,9 +126,14 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             }
         }
         _ if wp == LANG_TIMER => {
-            refresh_lang();
-            drop_target::poll(); // a drag held over a button of an elevated bar (no drop target there) brings its window forward
-            popups::poll_brightness_osd();
+            // display off: the indicator is unseen; skip the IME query (a message to
+            // another process 12x a second for a Chinese layout) and the OSD poll.
+            // The timer keeps its period, so wake needs no re-arming.
+            if crate::display_on() {
+                refresh_lang();
+                drop_target::poll(); // a drag held over a button of an elevated bar (no drop target there) brings its window forward
+                popups::poll_brightness_osd();
+            }
         }
         _ if wp == 51 => {
             // Colour glow's rim light step, screen-paced: a frame that comes early re-asks
@@ -161,8 +171,8 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             // window events since the last look (win_event): one refresh for the whole burst; defer until a slide lands so
             // EnumWindows / WM_GETICON / multi-bar repaints do not hitch the bar animation
             KillTimer(hwnd, 8);
-            if bar_sliding() {
-                WIN_DIRTY.set(true);
+            if bar_sliding() || !crate::display_on() {
+                WIN_DIRTY.set(true); // the 1 s tick refreshes it once the display is back
                 return;
             }
             WIN_DIRTY.set(false);
@@ -195,14 +205,15 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             refresh_status();
             note_front();
             argus::poll(hwnd); // an Argus readings strip is taken over, followed, or given back here
-            if widgets::poll() {
+            if crate::display_on() && widgets::poll() { // display off: pill texts nobody sees, sampled again on wake
                 if HOT.get() == CPU_METER && IsWindowVisible(TIPWND.get()) != 0 {
                     show_tip(widgets::cpu_tip(), tip_cx(&bar_layout(hwnd), CPU_METER), false);
                 }
                 invalidate_widgets(BAR.load(Relaxed) as HWND); // this tick may run on another window
                 second::invalidate_widgets();
             }
-            if !idle_gap && TICK.get() % 5 == 2 {
+            if crate::display_on() && (WIN_DIRTY.get() || (!idle_gap && TICK.get() % 5 == 2)) {
+                WIN_DIRTY.set(false);
                 refresh_windows(); // safety net for a window event the hook did not report (staggered off the other nets)
             }
             if !idle_gap && TICK.get() % 30 == 17 {

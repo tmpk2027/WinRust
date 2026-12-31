@@ -56,9 +56,7 @@ fn todo_change(cx: i32, f: impl FnOnce(&mut Vec<Todo>)) {
     todo_menu(cx); // reopen on the fresh list: ticking several in a row stays one flow
 }
 
-fn save_failed() {
-    crate::island::toast(t!("保存失败，文件没有改动", "Could not save; the file was left unchanged", zh: "保存失败，文件没有改动", tw: "儲存失敗，檔案沒有改動", es: "No se pudo guardar; el archivo no cambió", uk: "Не вдалося зберегти; файл не змінено"));
-}
+fn save_failed() { crate::island::toast(t!("保存失败，文件没有改动", "Could not save; the file was left unchanged", zh: "保存失败，文件没有改动", tw: "儲存失敗，檔案沒有改動", es: "No se pudo guardar; el archivo no cambió", uk: "Не вдалося зберегти; файл не змінено")); }
 
 /// The checklist menu: click a row to tick/untick it, its × deletes it, then add / open file / capsule.
 pub(crate) fn todo_menu(cx: i32) {
@@ -87,16 +85,18 @@ pub(crate) fn todo_menu(cx: i32) {
             set_capsule(true);
         }
     });
-    crate::fly::menu_closer(move |i| {
-        if i < n { todo_change(cx, |v| { if i < v.len() { v.remove(i); } }); }
-    });
+    crate::fly::menu_closer(move |i| { if i < n { todo_change(cx, |v| { if i < v.len() { v.remove(i); } }); } });
 }
 
-// sticky note: topbar-note.txt, the pill shows its first line
-
+// sticky note: topbar-note.txt, the pill shows its first line; read at most once in
+// 5 s, like the to-do/countdown pills (the bar polls every second)
 pub(super) fn note_text() -> String {
+    static LAST: std::sync::Mutex<Option<(std::time::Instant, String)>> = std::sync::Mutex::new(None);
+    let mut last = LAST.lock().unwrap();
+    if let Some((at, s)) = &*last && at.elapsed() < std::time::Duration::from_secs(5) { return s.clone(); }
     let first = note_first();
-    if first.is_empty() { "✎ –".into() } else { format!("✎ {}", truncate(&first, 14)) }
+    let s = if first.is_empty() { "✎ –".into() } else { format!("✎ {}", truncate(&first, 14)) };
+    *last = Some((std::time::Instant::now(), s.clone())); s
 }
 
 pub(crate) fn note_first() -> String {

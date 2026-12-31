@@ -20,6 +20,11 @@
 //   telemetry  telemetry services and tasks off, advertising ID and personalised tracking off
 //   ai         Copilot, Recall (no snapshots, cannot be enabled) and Click to Do off, AI Fabric service off
 //   bing       no Bing web results in Windows Search, Edge sidebar/Copilot entry points and page context off
+//   perf       CPU/memory/GPU one-click: foreground scheduling, no power throttling, svchost consolidation,
+//              background Store apps out, hardware GPU scheduling, Game Mode on, capture and MPO off,
+//              standby list purged once (cache rebuilds itself)
+// debloat --clean              CPU/memory/GPU one-click cleanup: standby list purged, GPU shader caches wiped
+//                              (administrator rights requested once; nothing journaled, caches rebuild themselves)
 // debloat --status <group>...  prints on/off; exit code 0 = on (an undo journal, per-user or system, exists;
 //                              a per-user-only apply of a mixed group therefore reads as on)
 //
@@ -27,10 +32,12 @@
 // browser updaters (a browser must patch itself quickly), Microsoft domains in hosts (Defender flags that as hijacking).
 // Side effect worth knowing: Edge shows "managed by your organization" while its two policies below are set.
 mod apply;
+mod clean;
 mod catalog;
 mod elevate;
 mod items;
 mod journal;
+mod perf;
 mod plan;
 mod probe;
 mod restore;
@@ -69,7 +76,7 @@ fn main() {
     let mut groups = vec![];
     for g in &names {
         let Some(group) = Group::parse(g).or_else(|| (system_run && g.eq_ignore_ascii_case("base")).then_some(Group::Base)) else {
-            eprintln!("{}", tf!("неизвестная группа '{g}' (updaters, defender, ntfs, dns, background, vbs, promo, telemetry, ai, bing)", "unknown group '{g}' (updaters, defender, ntfs, dns, background, vbs, promo, telemetry, ai, bing)", ja: "不明なグループ '{g}' (updaters、defender、ntfs、dns、background、vbs)", pt: "grupo desconhecido '{g}' (updaters, defender, ntfs, dns, background, vbs, promo, telemetry, ai, bing)", zh: "未知的组 '{g}'（updaters、defender、ntfs、dns、background、vbs、promo、telemetry、ai、bing）", es: "grupo desconocido '{g}' (updaters, defender, ntfs, dns, background, vbs, promo, telemetry, ai, bing)", de: "unbekannte Gruppe '{g}' (updaters, defender, ntfs, dns, background, vbs, promo, telemetry, ai, bing)", fr: "groupe inconnu '{g}' (updaters, defender, ntfs, dns, background, vbs, promo, telemetry, ai, bing)", tr: "'{g}' grubu bilinmiyor (updaters, defender, ntfs, dns, background, vbs, promo, telemetry, ai, bing)", tw: "未知的群組 '{g}'（updaters、defender、ntfs、dns、background、vbs、promo、telemetry、ai、bing）", uk: "невідома група '{g}' (updaters, defender, ntfs, dns, background, vbs, promo, telemetry, ai, bing)"));
+            eprintln!("{}", tf!("неизвестная группа '{g}' (updaters, defender, ntfs, dns, background, vbs, promo, telemetry, ai, bing, perf)", "unknown group '{g}' (updaters, defender, ntfs, dns, background, vbs, promo, telemetry, ai, bing, perf)", ja: "不明なグループ '{g}' (updaters、defender、ntfs、dns、background、vbs)", pt: "grupo desconhecido '{g}' (updaters, defender, ntfs, dns, background, vbs, promo, telemetry, ai, bing, perf)", zh: "未知的组 '{g}'（updaters、defender、ntfs、dns、background、vbs、promo、telemetry、ai、bing、perf）", es: "grupo desconocido '{g}' (updaters, defender, ntfs, dns, background, vbs, promo, telemetry, ai, bing, perf)", de: "unbekannte Gruppe '{g}' (updaters, defender, ntfs, dns, background, vbs, promo, telemetry, ai, bing, perf)", fr: "groupe inconnu '{g}' (updaters, defender, ntfs, dns, background, vbs, promo, telemetry, ai, bing, perf)", tr: "'{g}' grubu bilinmiyor (updaters, defender, ntfs, dns, background, vbs, promo, telemetry, ai, bing, perf)", tw: "未知的群組 '{g}'（updaters、defender、ntfs、dns、background、vbs、promo、telemetry、ai、bing、perf）", uk: "невідома група '{g}' (updaters, defender, ntfs, dns, background, vbs, promo, telemetry, ai, bing, perf)"));
             std::process::exit(2); // before anything is changed
         };
         groups.push(group);
@@ -79,6 +86,22 @@ fn main() {
     }
     let has = |f: &str| args.iter().any(|a| a == f);
     // apply/undo run all groups together so the system part asks at most once
+    if has("--clean") {
+        // Settings already elevates this exe on click; a direct run asks once itself.
+        let r = if probe::elevated() {
+            clean::clean()
+        } else {
+            match elevate::run_elevated(&["--clean".to_string()]) {
+                Ok(0) => Ok(()),
+                Ok(code) => Err(format!("clean: {code}")),
+                Err(elevate::ElevateError::Cancelled) => Err(t!("подтверждение администратора отменено: очистка не выполнена", "administrator confirmation was cancelled: the cleanup was not done", zh: "管理员确认已取消：清理未执行", tw: "系統管理員確認已取消：清理未執行", uk: "підтвердження адміністратора скасовано: очищення не виконано").into()),
+                Err(elevate::ElevateError::Failed(e)) => Err(e),
+            }
+        };
+        elevate::child_verdict(result_file.as_deref(), r.is_ok());
+        if let Err(e) = r { eprintln!("{e}"); std::process::exit(1); }
+        return;
+    }
     if has("--apply-system") || has("--undo-system") || has("--apply") || has("--undo") {
         let r = if has("--apply-system") {
             apply_system(&groups)
@@ -325,7 +348,7 @@ mod tests {
 
     #[test]
     fn groups_parse_and_have_own_files() {
-        let gs = ["updaters", "defender", "ntfs", "dns", "background", "vbs", "promo", "telemetry", "ai", "bing"].map(|g| Group::parse(g).unwrap());
+        let gs = ["updaters", "defender", "ntfs", "dns", "background", "vbs", "promo", "telemetry", "ai", "bing", "perf"].map(|g| Group::parse(g).unwrap());
         let files: std::collections::HashSet<_> = gs.iter().map(|g| g.file()).chain([Group::Base.file()]).collect();
         assert_eq!(files.len(), 11);
         assert_eq!((Group::parse("x"), Group::parse("DEFENDER")), (None, Some(Group::Defender)));
@@ -346,7 +369,7 @@ mod tests {
     #[test]
     fn group_scopes_match_their_items() {
         assert!(Group::Base.has_user_items() && Group::Background.has_user_items());
-        for g in [Group::Promo, Group::Telemetry, Group::Ai, Group::Bing] {
+        for g in [Group::Promo, Group::Telemetry, Group::Ai, Group::Bing, Group::Perf] {
             assert!(g.has_user_items() && g.has_system_items(), "{}", g.name());
         }
         for g in [Group::Updaters, Group::Defender, Group::Ntfs, Group::Dns, Group::Vbs] {
@@ -356,7 +379,7 @@ mod tests {
         assert!(regs().iter().any(|r| reg_is_user(r.0)));
         assert!(bg_regs().iter().any(|r| reg_is_user(r.0)));
         assert!(ntfs_regs().iter().chain(&vbs_regs()).all(|r| !reg_is_user(r.0)));
-        for list in [crate::slim::promo_regs(), crate::slim::telemetry_regs(), crate::slim::ai_regs(), crate::slim::bing_regs()] {
+        for list in [crate::slim::promo_regs(), crate::slim::telemetry_regs(), crate::slim::ai_regs(), crate::slim::bing_regs(), crate::perf::perf_regs()] {
             assert!(list.iter().any(|r| reg_is_user(r.0)) && list.iter().any(|r| !reg_is_user(r.0)));
             let mut seen = std::collections::HashSet::new();
             assert!(list.iter().all(|r| seen.insert((r.0.to_lowercase(), r.1.to_lowercase()))), "duplicate target");

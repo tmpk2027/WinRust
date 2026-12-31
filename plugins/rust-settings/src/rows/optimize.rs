@@ -13,7 +13,7 @@ use super::*;
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 const NEW_CONSOLE: u32 = 0x0000_0010; // CREATE_NEW_CONSOLE
-fn exe(rel: &str) -> Option<PathBuf> {
+pub(crate) fn exe(rel: &str) -> Option<PathBuf> {
     let p = winrust_common::install::component_path(rel);
     p.is_file().then_some(p)
 }
@@ -45,7 +45,7 @@ const GROUPS: [(&str, &str); 4] = [
     ("ai", "undo-ai.txt"),
     ("bing", "undo-bing.txt"),
 ];
-fn journal(file: &str) -> bool {
+pub(crate) fn journal(file: &str) -> bool {
     let user = winrust_common::install::local_data_dir().map(|d| d.join("debloat").join(file));
     let system = PathBuf::from(winrust_common::launch::program_data_dir()).join("winrust-debloat").join(file);
     [user, Some(system)].into_iter().flatten().any(|p| std::fs::metadata(&p).is_ok_and(|m| m.is_file() && m.len() > 0))
@@ -71,10 +71,8 @@ fn group_on(i: usize) -> bool {
     }
 }
 fn slim_on(i: usize) -> Option<bool> { exe(r"debloat\debloat.exe").map(|_| group_on(i)) }
-fn promo_on() -> Option<bool> { slim_on(0) }
-fn telemetry_on() -> Option<bool> { slim_on(1) }
-fn ai_on() -> Option<bool> { slim_on(2) }
-fn bing_on() -> Option<bool> { slim_on(3) }
+fn promo_on() -> Option<bool> { slim_on(0) } fn telemetry_on() -> Option<bool> { slim_on(1) }
+fn ai_on() -> Option<bool> { slim_on(2) } fn bing_on() -> Option<bool> { slim_on(3) }
 fn slim_state_text() -> String {
     if exe(r"debloat\debloat.exe").is_none() {
         return t!("未安装", "Not installed", zh: "未安装", tw: "未安裝", uk: "Не встановлено").into();
@@ -93,11 +91,9 @@ const CLASSIC_KEY: &str = r"Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c9
 
 pub(crate) fn rows() -> Vec<Row> {
     let head = |s: &str| Row::Header(s.into());
-    let hint = |label: String, value: String, cmd: Cmd, text: &str| {
-        Row::Hint(Box::new(Row::Item(label, value, cmd)), text.into())
-    };
+    let hint = |label: String, value: String, cmd: Cmd, text: &str| Row::Hint(Box::new(Row::Item(label, value, cmd)), text.into());
     let switch = |row: Row, text: &str| Row::Hint(Box::new(row), text.into());
-    vec![
+    let mut rows = vec![
         head(t!("系统精简", "System slimming", zh: "系统精简", tw: "系統精簡", uk: "Спрощення системи")),
         hint(
             t!("一键禁用（前四项）", "Disable all four in one click", zh: "一键禁用（前四项）", tw: "一鍵停用（前四項）", uk: "Вимкнути всі чотири в один клік").into(),
@@ -126,6 +122,8 @@ pub(crate) fn rows() -> Vec<Row> {
         switch(Row::Switch(t!("5 右键默认显示全部选项（经典菜单）", "5 Right-click shows all options (classic menu)", zh: "5 右键默认显示全部选项（经典菜单）", tw: "5 右鍵預設顯示全部選項（經典功能表）", uk: "5 Правий клік показує всі пункти (класичне меню)").into(), classic_on, Op::Slim(4)),
             t!("默认开：WinRust 资源管理器和桌面右键直接出完整菜单，原生资源管理器也不再先出简版再点显示更多选项；关=回到简版短菜单。原生那边可能要重启资源管理器或重新登录才生效", "On by default: WinRust Explorer and the desktop open the full menu at once, and native Explorer skips the compact menu with Show more options; off = back to the short menu. The native side may need an Explorer restart or sign-in", zh: "默认开：WinRust 资源管理器和桌面右键直接出完整菜单，原生资源管理器也不再先出简版再点显示更多选项；关=回到简版短菜单。原生那边可能要重启资源管理器或重新登录才生效", tw: "預設開：WinRust 檔案總管和桌面右鍵直接出完整功能表，原生檔案總管也不再先出簡版再點顯示其他選項；關=回到簡版短功能表。原生那邊可能要重新啟動檔案總管或重新登入才生效", uk: "Увімкнено за замовчуванням: Провідник WinRust і стіл одразу відкривають повне меню, а рідний Провідник пропускає компактне меню з «Показати більше параметрів»; вимкнено = коротке меню. Рідній стороні може знадобитися перезапуск Провідника чи вхід"),
         ),
+    ];
+    rows.extend(super::perf::rows()); rows.extend([
         head(t!("一键优化", "One-click optimization", zh: "一键优化", tw: "一鍵最佳化", uk: "Оптимізація в один клік")),
         hint(
             t!("一键优化（关广告追踪、Copilot、Recall）", "Optimize now (ads, tracking, Copilot, Recall off)", zh: "一键优化（关广告追踪、Copilot、Recall）", tw: "一鍵最佳化（關廣告追蹤、Copilot、Recall）", uk: "Оптимізувати (реклама, стеження, Copilot, Recall вимкнено)").into(),
@@ -151,7 +149,7 @@ pub(crate) fn rows() -> Vec<Row> {
             Cmd::Optimize(3),
             t!("卸载系统预装的推广应用（不含 OneDrive 和 Edge，不动商店、设置和运行库）；卸掉的只能从商店或 winget 装回", "Removes preinstalled promotional apps (not OneDrive or Edge; Store, Settings and runtimes stay); removed apps come back only from the Store or winget", zh: "卸载系统预装的推广应用（不含 OneDrive 和 Edge，不动商店、设置和运行库）；卸掉的只能从商店或 winget 装回", tw: "解除安裝系統預裝的推廣應用程式（不含 OneDrive 和 Edge，不動商店、設定和執行階段）；卸掉的只能從商店或 winget 裝回", uk: "Видаляє попередньо встановлені рекламні програми (без OneDrive і Edge; Store, параметри та середовища лишаються); повернути можна лише зі Store або winget"),
         ),
-    ]
+    ]); rows
 }
 
 /// (exe relative path, fixed arguments, console window?) for each action.
@@ -163,6 +161,8 @@ fn plan(action: u8) -> Option<(&'static str, &'static [&'static str], bool)> {
         3 => (r"purge\purge.exe", &["--apply"], false),
         4 => (r"debloat\debloat.exe", &["--apply", "promo", "telemetry", "ai", "bing"], false),
         5 => (r"debloat\debloat.exe", &["--undo", "promo", "telemetry", "ai", "bing"], false),
+        6 => (r"debloat\debloat.exe", &["--apply", "perf"], false), 7 => (r"debloat\debloat.exe", &["--undo", "perf"], false),
+        8 => (r"debloat\debloat.exe", &["--clean"], false), // CPU/memory/GPU cleanup
         10 => (r"debloat\debloat.exe", &["--apply", "promo"], false),
         11 => (r"debloat\debloat.exe", &["--apply", "telemetry"], false),
         12 => (r"debloat\debloat.exe", &["--apply", "ai"], false),
@@ -179,16 +179,15 @@ fn plan(action: u8) -> Option<(&'static str, &'static [&'static str], bool)> {
 /// undo with a sentinel left (broader optimization/outside) is partial, never "restored".
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Verdict { Full, Partial }
-fn verdict(action: u8, on: [bool; 4], journaled: [bool; 4], bg: bool) -> Verdict {
+fn verdict(action: u8, on: [bool; 4], journaled: [bool; 4], bg: bool, perf: bool) -> Verdict {
     let full = match action {
         4 => on.iter().all(|&v| v), 5 => on.iter().all(|&v| !v),
         10..=13 => on[(action - 10) as usize],
         20..=23 => !on[(action - 20) as usize] && !journaled[(action - 20) as usize],
-        0 => bg, 1 => !bg, _ => true, // purge: no journal to read back
+        0 => bg, 1 => !bg, 6 => perf, 7 => !perf, _ => true, // purge: no journal to read back
     };
     if full { Verdict::Full } else { Verdict::Partial }
 }
-
 /// Runs one action in a thread and reports the real outcome; a missing exe or
 /// a failed run is said out loud, never shown as success.
 pub(crate) fn run(action: u8, note: fn(String)) {
@@ -211,6 +210,8 @@ pub(crate) fn run(action: u8, note: fn(String)) {
         t!("正在请求管理员权限，请在系统弹窗点「是」，随后自动继续…", "Requesting administrator rights: choose Yes in the system prompt and it continues on its own…", zh: "正在请求管理员权限，请在系统弹窗点「是」，随后自动继续…", tw: "正在請求系統管理員權限，請在系統彈窗點「是」，隨後自動繼續…", uk: "Запит прав адміністратора: натисніть «Так» у системному вікні, далі все продовжиться саме…").into()
     } else if matches!(action, 4 | 10..=13) {
         t!("正在禁用…", "Disabling…", zh: "正在禁用…", tw: "正在停用…", uk: "Вимкнення…").into()
+    } else if action == 8 {
+        t!("正在清理…", "Cleaning…", zh: "正在清理…", tw: "正在清理…", uk: "Очищення…").into()
     } else if matches!(action, 5 | 20..=23) {
         t!("正在恢复…", "Restoring…", zh: "正在恢复…", tw: "正在還原…", uk: "Відновлення…").into()
     } else {
@@ -219,9 +220,9 @@ pub(crate) fn run(action: u8, note: fn(String)) {
     std::thread::spawn(move || {
         let outcome = super::elevate::execute(&path, args, admin);
         let ok = outcome == super::elevate::Outcome::Done(0);
-        let partial = ok && verdict(action, [0, 1, 2, 3].map(group_on), [0, 1, 2, 3].map(|i| journal(GROUPS[i].1)), applied()) == Verdict::Partial;
+        let partial = ok && verdict(action, [0, 1, 2, 3].map(group_on), [0, 1, 2, 3].map(|i| journal(GROUPS[i].1)), applied(), journal("undo-perf.txt")) == Verdict::Partial;
         note(if partial {
-            if matches!(action, 1 | 5 | 20..=23) {
+            if matches!(action, 1 | 5 | 7 | 20..=23) {
                 t!("本组记录已恢复，但仍有值被一键优化或外部关着，开关还会显示已禁用；请再用对应的恢复行", "This group's record is restored, but some values are still held off by one-click optimization or outside, so the switch still shows disabled; use the matching restore row too", zh: "本组记录已恢复，但仍有值被一键优化或外部关着，开关还会显示已禁用；请再用对应的恢复行", tw: "本組記錄已還原，但仍有值被一鍵最佳化或外部關著，開關還會顯示已停用；請再用對應的還原行", uk: "Запис цієї групи відновлено, але частину значень досі тримає вимкненою оптимізація або зовні, тож перемикач ще показує вимкнено; скористайтеся й відповідним рядком відновлення").into()
             } else {
                 t!("没全部完成：回读发现还有项目没禁用成功，开关状态以实际为准", "Not fully done: read-back shows some items did not disable; the switch shows the real state", zh: "没全部完成：回读发现还有项目没禁用成功，开关状态以实际为准", tw: "沒全部完成：回讀發現還有項目沒停用成功，開關狀態以實際為準", uk: "Не все виконано: зворотне читання показує, що частина пунктів не вимкнулася; перемикач показує справжній стан").into()
@@ -230,6 +231,9 @@ pub(crate) fn run(action: u8, note: fn(String)) {
             match action {
                 1 => t!("已恢复优化前的设置", "Restored the settings from before optimization", zh: "已恢复优化前的设置", tw: "已還原最佳化前的設定", uk: "Налаштування до оптимізації відновлено").into(),
                 4 | 10..=13 => t!("已禁用，部分项目重启或重新登录后生效", "Disabled; some items apply after a restart or sign-in", zh: "已禁用，部分项目重启或重新登录后生效", tw: "已停用，部分項目重新啟動或重新登入後生效", uk: "Вимкнено; частина пунктів діє після перезапуску чи входу").into(),
+                6 => t!("CPU / 内存 / GPU 优化完成，待机缓存已释放；部分项目重启后生效", "CPU / memory / GPU optimization done, standby cache released; some items apply after a restart", zh: "CPU / 内存 / GPU 优化完成，待机缓存已释放；部分项目重启后生效", tw: "CPU / 記憶體 / GPU 最佳化完成，待機快取已釋放；部分項目重新啟動後生效", uk: "Оптимізацію CPU / пам'яті / GPU завершено, резервний кеш звільнено; частина пунктів діє після перезапуску").into(),
+                8 => t!("清理完成：待机缓存已释放，GPU 着色器缓存已清理（首次启动游戏可能略卡）", "Cleanup done: standby cache released and GPU shader caches cleared (first game launch may stutter a little)", zh: "清理完成：待机缓存已释放，GPU 着色器缓存已清理（首次启动游戏可能略卡）", tw: "清理完成：待機快取已釋放，GPU 著色器快取已清理（首次啟動遊戲可能略卡）", uk: "Очищення завершено: резервний кеш звільнено, кеші шейдерів GPU очищено (перший запуск гри може трохи гальмувати)").into(),
+                7 => t!("已恢复成优化前的样子，部分项目重启后生效", "Restored to how it was before optimizing; some items apply after a restart", zh: "已恢复成优化前的样子，部分项目重启后生效", tw: "已還原成最佳化前的樣子，部分項目重新啟動後生效", uk: "Відновлено як було до оптимізації; частина пунктів діє після перезапуску").into(),
                 5 | 20..=23 => t!("已恢复成禁用前的样子", "Restored to how it was before disabling", zh: "已恢复成禁用前的样子", tw: "已還原成停用前的樣子", uk: "Відновлено як було до вимкнення").into(),
                 3 => t!("预装垃圾软件已卸载", "Preinstalled junk apps removed", zh: "预装垃圾软件已卸载", tw: "預裝垃圾軟體已解除安裝", uk: "Попередньо встановлений мотлох видалено").into(),
                 _ => t!("一键优化完成，部分项目重启或重新登录后生效", "Optimization done; some items apply after a restart or sign-in", zh: "一键优化完成，部分项目重启或重新登录后生效", tw: "一鍵最佳化完成，部分項目重新啟動或重新登入後生效", uk: "Оптимізацію завершено; частина пунктів діє після перезапуску чи входу").into(),
@@ -241,7 +245,6 @@ pub(crate) fn run(action: u8, note: fn(String)) {
         });
     });
 }
-
 
 /// A slimming switch click: groups 0..=3 apply or undo that one debloat
 /// group; 4 flips the classic full right-click menu (marker for our own
@@ -295,7 +298,6 @@ pub(crate) fn toggle(id: u8, note: fn(String)) {
         _ => {}
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -313,19 +315,25 @@ mod tests {
             assert_eq!(plan(20 + i).map(|p| p.1[0]), Some("--undo"));
             assert_eq!(plan(10 + i).map(|p| p.1[1]), plan(20 + i).map(|p| p.1[1]));
         }
-        assert!(plan(6).is_none() && plan(14).is_none() && plan(24).is_none());
+        assert_eq!(plan(6).map(|p| p.1), Some(&["--apply", "perf"][..]));
+        assert_eq!(plan(7).map(|p| p.1), Some(&["--undo", "perf"][..]));
+        assert_eq!(plan(8).map(|p| p.1), Some(&["--clean"][..]));
+        assert!(plan(9).is_none() && plan(14).is_none() && plan(24).is_none());
         // app removal never carries the OneDrive/Edge opt-ins
         assert!(!plan(3).unwrap().1.iter().any(|a| a.contains("onedrive") || a.contains("edge")));
     }
 
     #[test]
     fn verdict_never_calls_a_leftover_sentinel_restored() {
-        assert_eq!(verdict(20, [true, false, false, false], [false; 4], false), Verdict::Partial);
-        assert_eq!(verdict(20, [false; 4], [false; 4], false), Verdict::Full);
-        assert_eq!(verdict(5, [false, true, false, false], [false; 4], false), Verdict::Partial);
-        assert_eq!(verdict(4, [true; 4], [true; 4], false), Verdict::Full);
-        assert_eq!(verdict(11, [false; 4], [false; 4], false), Verdict::Partial);
-        assert_eq!(verdict(1, [false; 4], [false; 4], true), Verdict::Partial);
+        assert_eq!(verdict(20, [true, false, false, false], [false; 4], false, false), Verdict::Partial);
+        assert_eq!(verdict(20, [false; 4], [false; 4], false, false), Verdict::Full);
+        assert_eq!(verdict(5, [false, true, false, false], [false; 4], false, false), Verdict::Partial);
+        assert_eq!(verdict(4, [true; 4], [true; 4], false, false), Verdict::Full);
+        assert_eq!(verdict(11, [false; 4], [false; 4], false, false), Verdict::Partial);
+        assert_eq!(verdict(1, [false; 4], [false; 4], true, false), Verdict::Partial);
+        assert_eq!(verdict(6, [false; 4], [false; 4], false, true), Verdict::Full);
+        assert_eq!(verdict(6, [false; 4], [false; 4], false, false), Verdict::Partial);
+        assert_eq!(verdict(7, [false; 4], [false; 4], false, true), Verdict::Partial);
     }
 
     #[test]
@@ -356,6 +364,6 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(cmds, [4, 5, 0, 1, 2, 3]);
+        assert_eq!(cmds, [4, 5, 6, 8, 7, 0, 1, 2, 3]);
     }
 }

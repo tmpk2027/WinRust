@@ -57,11 +57,20 @@ fn needs_setup(icon: &str) -> String {
 /// The pill text for `kind`. The catalog reads locally; the rest answer from
 /// the cache while a worker refreshes, like the weather and GitHub pills.
 pub(super) fn text(kind: usize) -> String {
+    // the config file at most once in 5 s per pill, like `enabled`: the bar polls
+    // every second and a disk read per pill per second is idle churn for a file
+    // that changes when the user edits it (the fetch TTLs are far longer)
+    static CFG: Mutex<[Option<(Instant, String)>; 5]> = Mutex::new([const { None }; 5]);
+    let cfg = {
+        let mut cache = CFG.lock().unwrap();
+        if cache[kind].as_ref().is_none_or(|(at, _)| at.elapsed() >= Duration::from_secs(5)) {
+            cache[kind] = Some((Instant::now(), std::fs::read_to_string(config_file(kind)).unwrap_or_default()));
+        }
+        cache[kind].as_ref().unwrap().1.clone()
+    };
     if kind == 4 {
-        let file = std::fs::read_to_string(config_file(4)).unwrap_or_default();
-        return catalog::text(&catalog::picked(&file));
+        return catalog::text(&catalog::picked(&cfg));
     }
-    let cfg = std::fs::read_to_string(config_file(kind)).unwrap_or_default();
     let fingerprint = fingerprint(&cfg);
     {
         let cache = CACHE.lock().unwrap();

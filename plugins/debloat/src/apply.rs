@@ -147,6 +147,14 @@ fn apply_one(g: Group, system_only: bool) -> Result<Outcome, String> {
             }
             Group::Ai => apply_slim(crate::slim::ai_services(), crate::slim::ai_regs(), &mut log, admin, system_only)?,
             Group::Bing => apply_slim(vec![], crate::slim::bing_regs(), &mut log, admin, system_only)?,
+            Group::Perf => {
+                let (f, s) = apply_slim(vec![], crate::perf::perf_regs(), &mut log, admin, system_only)?;
+                // Immediate memory part: drop the standby cache once
+                // (needs the administrator rights this run already has;
+                // the cache rebuilds itself, so undo has nothing to do).
+                let purged = !admin || winrust_common::mem::purge_standby().is_ok();
+                (f + u32::from(!purged), s)
+            }
         })
     })();
     drop(log);

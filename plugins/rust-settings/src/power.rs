@@ -21,22 +21,22 @@ pub fn size(bytes: u64) -> String {
     else { format!("{} KB", bytes.div_ceil(1024)) }
 }
 
-/// "73%, on battery" / "100%, plugged in" / "No battery".
-pub fn battery(on_ac: u8, flag: u8, percent: u8) -> String {
-    if flag == 128 || flag == 255 || percent > 100 {
-        return t!("Нет батареи", "No battery", ja: "バッテリーなし", pt: "Sem bateria", zh: "无电池", es: "Sin batería", de: "Kein Akku", fr: "Aucune batterie", tr: "Pil yok", tw: "無電池", uk: "Немає батареї").into();
-    }
-    let src = if on_ac == 1 { t!("от сети", "plugged in", ja: "電源接続中", pt: "conectado à tomada", zh: "已接通电源", es: "enchufado", de: "am Netz", fr: "branché sur secteur", tr: "prize takılı", tw: "已接上電源", uk: "від мережі") } else { t!("от батареи", "on battery", ja: "バッテリー駆動", pt: "na bateria", zh: "使用电池", es: "con batería", de: "im Akkubetrieb", fr: "sur batterie", tr: "pilden çalışıyor", tw: "使用電池", uk: "від батареї") };
-    format!("{percent}%, {src}")
+/// "73%, on battery, about 2 h 5 min left" / "100%, plugged in, charging" / "No battery". SYSTEM_POWER_STATUS
+/// unknowns stay unknown (ACLineStatus/BatteryFlag/percent 255, BatteryLifeTime u32::MAX); only flag bit 128 is no battery.
+pub fn battery(on_ac: u8, flag: u8, percent: u8, life_secs: u32) -> String {
+    if flag & 128 != 0 { return t!("Нет батареи", "No battery", ja: "バッテリーなし", pt: "Sem bateria", zh: "未检测到电池", es: "Sin batería", de: "Kein Akku", fr: "Aucune batterie", tr: "Pil yok", tw: "未偵測到電池", uk: "Немає батареї").into(); }
+    let mut parts = vec![if percent <= 100 { format!("{percent}%") } else { t!("заряд неизвестен", "charge unknown", zh: "电量未知", tw: "電量未知", uk: "заряд невідомий").into() }];
+    parts.push(match on_ac { 1 => t!("от сети", "plugged in", ja: "電源接続中", pt: "conectado à tomada", zh: "已接通电源", es: "enchufado", de: "am Netz", fr: "branché sur secteur", tr: "prize takılı", tw: "已接上電源", uk: "від мережі").into(), 0 => t!("от батареи", "on battery", ja: "バッテリー駆動", pt: "na bateria", zh: "使用电池", es: "con batería", de: "im Akkubetrieb", fr: "sur batterie", tr: "pilden çalışıyor", tw: "使用電池", uk: "від батареї").into(), _ => t!("источник питания неизвестен", "power source unknown", zh: "供电状态未知", tw: "供電狀態未知", uk: "джерело живлення невідоме").into() });
+    if flag & 8 != 0 { parts.push(t!("заряжается", "charging", zh: "正在充电", tw: "正在充電", uk: "заряджається").into()); }
+    if flag & 4 != 0 { parts.push(t!("критически низкий заряд", "critically low", zh: "电量严重不足", tw: "電量嚴重不足", uk: "критично низький заряд").into()); } else if flag & 2 != 0 { parts.push(t!("низкий заряд", "low", zh: "电量低", tw: "電量低", uk: "низький заряд").into()); }
+    if on_ac == 0 && life_secs != u32::MAX && life_secs > 0 { parts.push(tf!("осталось примерно {}", "about {} left", zh: "预计剩余约 {}", tw: "預計剩餘約 {}", uk: "залишилося приблизно {}", remain_text(life_secs))); }
+    parts.join(", ")
 }
 
-pub fn battery_text() -> String {
-    let mut s: SYSTEM_POWER_STATUS = unsafe { std::mem::zeroed() };
-    if unsafe { GetSystemPowerStatus(&mut s) } == 0 {
-        return "?".into();
-    }
-    battery(s.ACLineStatus, s.BatteryFlag, s.BatteryLifePercent)
-}
+/// Remaining battery time in whole minutes (never "Never": that is a timeout, not a battery).
+fn remain_text(secs: u32) -> String { let mins = secs.div_ceil(60); let (h, m) = (mins / 60, mins % 60); if h == 0 { tf!("{} мин", "{} min", zh: "{} 分钟", tw: "{} 分鐘", uk: "{} хв", mins) } else if m == 0 { tf!("{} ч", "{} h", zh: "{} 小时", tw: "{} 小時", uk: "{} год", h) } else { tf!("{} ч {} мин", "{} h {} min", zh: "{} 小时 {} 分钟", tw: "{} 小時 {} 分鐘", uk: "{} год {} хв", h, m) } }
+
+pub fn battery_text() -> String { let mut s: SYSTEM_POWER_STATUS = unsafe { std::mem::zeroed() }; if unsafe { GetSystemPowerStatus(&mut s) } == 0 { return t!("не удалось прочитать", "could not be read", zh: "未能读到电池状态", tw: "未能讀到電池狀態", uk: "не вдалося прочитати").into(); } battery(s.ACLineStatus, s.BatteryFlag, s.BatteryLifePercent, s.BatteryLifeTime) }
 
 /// The battery's charge; None without a battery.
 pub fn percent() -> Option<u8> {
@@ -309,9 +309,21 @@ mod tests {
 
     #[test]
     fn battery_text_covers_no_battery_and_both_sources() {
-        assert_eq!(battery(1, 128, 255), "Нет батареи");
-        assert_eq!(battery(0, 0, 73), "73%, от батареи");
-        assert_eq!(battery(1, 8, 100), "100%, от сети");
+        assert_eq!(battery(1, 128, 255, u32::MAX), "Нет батареи");
+        assert_eq!(battery(0, 0, 73, u32::MAX), "73%, от батареи");
+        assert_eq!(battery(1, 8, 100, u32::MAX), "100%, от сети, заряжается");
+    }
+
+    #[test]
+    fn battery_unknowns_are_not_invented() {
+        // 255s are "unknown" in SYSTEM_POWER_STATUS, not "no battery" / "on battery".
+        assert_eq!(battery(255, 255, 255, u32::MAX), "заряд неизвестен, источник питания неизвестен");
+        assert_eq!(battery(0, 2, 15, 7500), "15%, от батареи, низкий заряд, осталось примерно 2 ч 5 мин");
+        assert_eq!(battery(0, 4, 3, 30), "3%, от батареи, критически низкий заряд, осталось примерно 1 мин");
+        // A remaining time while plugged in is not shown (Windows reports -1 or a stale estimate there).
+        assert_eq!(battery(1, 1, 90, 7500), "90%, от сети");
+        assert_eq!(remain_text(3600), "1 ч");
+        assert_eq!(remain_text(3599), "1 ч");
     }
 
     #[test]

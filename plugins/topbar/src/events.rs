@@ -23,6 +23,9 @@ pub(super) unsafe fn app_window() -> HWND {
 
 /// Repaints (GDI+, the costly part) only when something shown changed; `tick`: every 10th tick anyway as a safety net.
 pub(super) unsafe fn repaint_if_changed(hwnd: HWND, tick: bool) {
+    if tick && !crate::display_on() {
+        return; // display off: a full bar paint nobody sees; SIG keeps, so wake repaints
+    }
     if tick && mac_dock() {
         mac::tick(hwnd);
         second::tick();

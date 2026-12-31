@@ -30,7 +30,7 @@ pub(super) unsafe fn drag_out(hwnd: HWND, path: &str) -> bool {
 pub(super) fn privacy() -> (bool, bool) {
     let t = now();
     let (at, mic, cam) = PRIVACY.get();
-    if at != 0 && t.saturating_sub(at) < 500 {
+    if at != 0 && t.saturating_sub(at) < 2000 { // a full ConsentStore registry walk per cap: 2 s is notice enough, 500 ms was idle churn
         return (mic, cam);
     }
     let v = (cap_in_use("microphone"), cap_in_use("webcam"));

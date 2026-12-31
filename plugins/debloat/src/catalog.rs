@@ -148,6 +148,8 @@ pub(crate) enum Group {
     Telemetry,
     Ai,
     Bing,
+    // CPU / memory / GPU one-click performance (perf.rs)
+    Perf,
 }
 
 impl Group {
@@ -163,6 +165,7 @@ impl Group {
             "telemetry" => Group::Telemetry,
             "ai" => Group::Ai,
             "bing" => Group::Bing,
+            "perf" => Group::Perf,
             _ => return None,
         })
     }
@@ -179,11 +182,12 @@ impl Group {
             Group::Telemetry => "telemetry",
             Group::Ai => "ai",
             Group::Bing => "bing",
+            Group::Perf => "perf",
         }
     }
     /// Per-user (HKCU) items a standard user can apply and undo alone.
     pub(crate) fn has_user_items(self) -> bool {
-        matches!(self, Group::Base | Group::Background | Group::Promo | Group::Telemetry | Group::Ai | Group::Bing)
+        matches!(self, Group::Base | Group::Background | Group::Promo | Group::Telemetry | Group::Ai | Group::Bing | Group::Perf)
     }
     /// System items (services, HKLM, tasks, hosts, Defender): only an
     /// elevated re-run (one UAC prompt) applies or undoes them. Every group has some.
@@ -203,6 +207,7 @@ impl Group {
             Group::Telemetry => "undo-telemetry.txt",
             Group::Ai => "undo-ai.txt",
             Group::Bing => "undo-bing.txt",
+            Group::Perf => "undo-perf.txt",
         }
     }
 }

@@ -29,7 +29,7 @@ pub(super) unsafe fn watch(t: u64) {
     // The bar reads the volume once a second and whenever it changes it itself: that copy costs nothing. Asking the
     // sound device takes 5 ms, so it is asked only in the half second after a volume key, when the answer is news.
     // microphone / camera in use (Windows' ConsentStore, local only): say so once when it starts
-    if home_on() {
+    if home_on() && crate::display_on() { // display off: the notice would be unseen and the transition spent
         let now_priv = home::privacy();
         let was = ST.with_borrow_mut(|s| std::mem::replace(&mut s.priv_seen, now_priv));
         if now_priv != was && (now_priv.0 || now_priv.1) && !ST.with_borrow(|s| s.hover || s.pinned) {
@@ -47,7 +47,7 @@ pub(super) unsafe fn watch(t: u64) {
     let vol = Some(VOL.get()).filter(|v| v.0 >= 0);
     let name = OUTPUT_NAME.with_borrow(Clone::clone);
     let (pct, ac) = BAT.get();
-    let bright = ST.with_borrow(|s| t.saturating_sub(s.last_bright) >= 500).then(crate::fly::brightness_fast);
+    let bright = (crate::display_on() && ST.with_borrow(|s| t.saturating_sub(s.last_bright) >= 500)).then(crate::fly::brightness_fast);
     ST.with_borrow_mut(|s| {
         let open = s.hover || s.pinned; // an open island shows these in its own buttons
         if let Some(v) = vol {
@@ -189,10 +189,13 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
         let animating = !settled || spinning || (animate && wide && size == Size::Compact && s.alpha > 0.0);
         // at rest the clock and the countdown are drawn once a second; the line never changes (drawn again now and
         // then all the same: the colours or the screen's scale may have)
-        // the flow rim runs at ~30 fps while anything with a rim is up (the watch tick's own
-        // pace at rest, so no extra timer); the line at rest never changes
-        let every = if matches!(size, Size::Nub | Size::Hidden) { 10_000 } else if animate { 33 } else { 1000 };
-        let draw = animating || s.dirty || s.hover || size == Size::Card || t.saturating_sub(s.last_draw) >= every;
+        // Only the Colour-glow rim moves on a settled island, so only it earns the ~30 fps
+        // redraw; in every other style the settled picture is still and a full layered
+        // render ten times a second (the rest tick) is kernel/DWM idle spin. The
+        // equalizer/spinner set `animating` and still draw every tick. Display off:
+        // nothing is drawn at all (dirty/last_draw keep, so wake redraws at once).
+        let every = if matches!(size, Size::Nub | Size::Hidden) { 10_000 } else if animate && glow_style() { 33 } else { 1000 };
+        let draw = crate::display_on() && (animating || s.dirty || s.hover || size == Size::Card || t.saturating_sub(s.last_draw) >= every);
         if draw {
             s.last_draw = t;
             s.dirty = false;

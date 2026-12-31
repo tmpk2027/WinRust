@@ -31,6 +31,7 @@ pub(crate) fn plan(g: Group) {
         Group::Telemetry => (crate::slim::telemetry_services(), crate::slim::telemetry_regs()),
         Group::Ai => (crate::slim::ai_services(), crate::slim::ai_regs()),
         Group::Bing => (vec![], crate::slim::bing_regs()),
+        Group::Perf => (vec![], crate::perf::perf_regs()),
         _ => (vec![], vec![]),
     };
     // slow enumeration (schtasks) in the background while services and

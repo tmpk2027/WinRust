@@ -1,8 +1,7 @@
 //! Secondary bar layout, tray icon selection, and hit testing.
 use super::*;
 use super::monitors::invalidate;
-/// (left of the first button, button width) for `n` buttons on a bar `w` wide whose right `side` pixels hold the tray and
-/// the clock. Centred on the whole bar, pushed left only when the row would reach the right group.
+/// (left of first button, button width) for `n` buttons on a bar `w` wide, right `side` px for tray+clock: centred, pushed left only into the group.
 #[cfg(test)]
 pub(super) fn row(w: i32, n: i32, gap: i32, min: i32, max: i32, side: i32, left: bool) -> (i32, i32) { row_edge(w, n, gap, min, max, side, left, gap) }
 /// `row` with the bar-edge air (`edge`, wider than the button gap) kept clear at both ends.
@@ -11,8 +10,8 @@ pub(super) fn row_edge(w: i32, n: i32, gap: i32, min: i32, max: i32, side: i32, 
     let bw = ((room + gap) / n - gap).clamp(min, max); let used = n * (bw + gap) - gap;
     (if left { edge } else { ((w - used) / 2).min(w - side - edge - used).max(edge) }, bw)
 }
-/// The right group of a bar: widgets, the tray (a chevron cell only while folding, then `icons` cells) and the clock, each
-/// hidden by its setting. Plain numbers in this bar's pixels, so slots, hit test, paint and icon rects agree.
+/// The right group: widgets, tray (chevron only while folding, then `icons` cells) and clock, each hidden by its setting.
+/// Plain numbers in this bar's pixels, so slots, hit test, paint and icon rects agree.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Side {
     pub(super) tray: bool,
@@ -23,15 +22,15 @@ pub(super) struct Side {
     pub(super) chev: bool, // the fold/choose cell before the icons: gone while every icon shows (the default)
     pub(super) widgets_w: i32, // 0 without widgets
     pub(super) gap: i32, // air between the groups (Smooth capsules: as on the primary bar, so end icons clear the rim)
+    pub(super) tail: i32, // empty inset after the clock's painted capsule, inside clock_w (the bar-edge air)
     pub(super) shift: i32, // island alignment: the whole right group moved by this much (0 = spread, at the end)
 }
 impl Side {
     pub(super) fn new(tray: bool, clock: bool, icons: usize, clock_w: i32, cell: i32) -> Side {
-        Side { tray, clock, icons: if tray { icons } else { 0 }, clock_w: if clock { clock_w.max(0) } else { 0 }, cell: cell.max(1), chev: true, widgets_w: 0, gap: 0, shift: 0 }
+        Side { tray, clock, icons: if tray { icons } else { 0 }, clock_w: if clock { clock_w.max(0) } else { 0 }, cell: cell.max(1), chev: true, widgets_w: 0, gap: 0, tail: 0, shift: 0 }
     }
-    pub(super) fn with_chev(self, chev: bool) -> Side { Side { chev, ..self } }
-    pub(super) fn with_widgets(self, widgets_w: i32) -> Side { Side { widgets_w: widgets_w.max(0), ..self } }
-    pub(super) fn with_gap(self, gap: i32) -> Side { Side { gap: gap.max(0), ..self } }
+    pub(super) fn with_chev(self, chev: bool) -> Side { Side { chev, ..self } } pub(super) fn with_widgets(self, widgets_w: i32) -> Side { Side { widgets_w: widgets_w.max(0), ..self } }
+    pub(super) fn with_gap(self, gap: i32) -> Side { Side { gap: gap.max(0), ..self } } pub(super) fn with_tail(self, tail: i32) -> Side { Side { tail: if self.clock { tail.clamp(0, self.clock_w) } else { 0 }, ..self } }
     pub(super) fn with_shift(self, shift: i32) -> Side { Side { shift, ..self } }
     fn tray_cells(&self) -> i32 { if self.tray { self.icons as i32 + i32::from(self.chev) } else { 0 } }
     /// Groups actually standing there: widgets, a tray with a cell to show, the clock.
@@ -59,15 +58,10 @@ impl Side {
         })
     }
 }
-/// A button is about 1.5x the icon wide with a hair of air between buttons: tighter than Windows' 8 px padding so the row
-/// stays compact while the icons themselves are large (24 px through the app icon size, see `icon_px`).
-pub(super) const BTN_W: i32 = 36; // button width, logical px
-const BTN_GAP: i32 = 2; // gap between buttons, logical px
-pub(super) fn clock_w() -> i32 {
-    // Measure under at_monitor's scale (kept until a font, the scale or a text changes). The paint rectangle also leaves
-    // the bar-edge outer inset, like the primary bar.
-    super::clock_width::clock_cell() + sc(crate::BAR_EDGE)
-}
+/// A button is about 1.5x the icon wide with a hair of air between buttons, so the row stays compact while icons are large.
+pub(super) const BTN_W: i32 = 36; const BTN_GAP: i32 = 2; // button width / gap, logical px
+/// Clock cell plus the bar-edge outer inset the paint rectangle leaves (the Side's tail).
+pub(super) fn clock_w() -> i32 { super::clock_width::clock_cell() + sc(crate::BAR_EDGE) }
 pub(super) const CHEV: i32 = -20; // chooses the tray icons of this monitor
 const TRAY_W: i32 = 36; // same cell as the main bar TRAY_SLOT // one tray cell, logical px
 /// topbar-tray-monitors.txt: one "left,top<TAB>icon key" line per icon kept on a monitor.
@@ -112,7 +106,8 @@ pub(super) fn right(hwnd: HWND) -> (Side, Vec<usize>) {
     let widgets = if crate::opt(crate::Opt::SecondNoWidgets) == 0 { crate::widgets::width() } else { 0 };
     // Smooth: the primary bar's group air between capsules, so the tray's end icon and the clock clear their rims
     let gap = if crate::smooth_style() { sc(18) } else { 0 };
-    (Side::new(tray, clock, shown.len(), clock_len, sc(TRAY_W)).with_chev(!i18n::style::tray_all()).with_widgets(widgets).with_gap(gap), shown)
+    let tail = if vert() { sc(6) } else { sc(crate::BAR_EDGE) }; // the clock capsule's empty outer inset (draw.rs / vertical.rs)
+    (Side::new(tray, clock, shown.len(), clock_len, sc(TRAY_W)).with_chev(!i18n::style::tray_all()).with_widgets(widgets).with_gap(gap).with_tail(tail), shown)
 }
 /// Tray icon `slot` of `side`, `size` px square, on a bar whose client area is `client`.
 pub(super) fn tray_icon_bounds(client: RECT, side: &Side, slot: usize, size: i32) -> RECT {
@@ -205,9 +200,8 @@ pub(super) fn row_slots(w: i32, n: usize, gap: i32, min: i32, max: i32, side: i3
     let (x0, bw) = row_edge(w, n as i32, gap, min, max, side, left, sc(crate::BAR_EDGE).max(gap));
     (0..n).map(|slot| (x0 + slot as i32 * (bw + gap), bw)).collect()
 }
-/// Each button's (x, width) on a bar `width` wide whose right `side` pixels hold the tray and the clock (`Side::width`).
-/// Reserving room for up to 8 tray icons of the whole tray here, as before, squeezed the buttons on bars that show only a
-/// few of them.
+/// Each button's (x, width) on a bar `width` wide whose right `side` pixels hold the tray and the clock (`Side::width`):
+/// reserving room for the whole tray here, as before, squeezed bars that show only a few icons.
 pub(super) unsafe fn slots(width: i32, list: &[usize], side: i32) -> Vec<(i32, i32)> {
     if list.is_empty() {
         return Vec::new();
@@ -241,31 +235,36 @@ pub(super) unsafe fn slots(width: i32, list: &[usize], side: i32) -> Vec<(i32, i
         })
         .collect()
 }
-/// Island alignment on a secondary bar, as on the primary: the button row and the
-/// right group compact into one row and sit left/centred/right (along the height on
-/// a side bar). Spread and other styles return the layout untouched. Every caller
-/// (paint, hit, tray rects) goes through here so they cannot disagree.
+/// Island alignment on a secondary bar, as on the primary: button row + right group
+/// compact into one row left/centred/right (along the height on a side bar), every style
+/// but the Mac dock. Spread is untouched; paint/hit/tray rects all come through here.
 pub(super) unsafe fn aligned(width: i32, list: &[usize], side: Side) -> (Side, Vec<(i32, i32)>) {
     let base = slots(width, list, side.width());
     let align = i18n::style::island_align();
-    if !crate::smooth_style() || align == i18n::style::BarAlign::Spread {
+    if align == i18n::style::BarAlign::Spread {
         return (side, base);
     }
-    let edge = sc(crate::BAR_EDGE);
+    let gap = if crate::smooth_style() { sc(18) } else { sc(4) };
     let row_w = base.last().map_or(0, |&(x, w)| x + w) - base.first().map_or(0, |&(x, _)| x);
-    let side_w = side.width();
-    // as on the primary bar: a row sized for the spread layout must not push the tray and
-    // clock off the end when compacted; squeeze the buttons, keep the right group whole
-    let avail = (width - 2 * edge - side_w - if side_w > 0 { sc(18) } else { 0 }).max(sc(16));
+    // a spread-sized row must not push tray/clock off the end compacted: squeeze buttons, keep the group whole
+    let avail = aligned_avail(width, side.width() - side.tail, gap, sc(crate::BAR_EDGE), sc(16));
     let (base, row_w) = if row_w > avail && !base.is_empty() {
         let (x0, f) = (base[0].0, avail as f32 / row_w as f32);
         (base.into_iter().map(|(x, w)| (x0 + ((x - x0) as f32 * f) as i32, ((w as f32 * f) as i32).max(1))).collect::<Vec<_>>(), avail)
     } else { (base, row_w) };
-    let total = row_w + side_w + if row_w > 0 && side_w > 0 { sc(18) } else { 0 };
-    let start = i18n::style::align_start(align, width, total, edge);
+    let (start, shift) = aligned_math(width, row_w, side.width(), side.tail, gap, align, sc(crate::BAR_EDGE));
     let row_dx = base.first().map_or(0, |&(x, _)| start - x);
-    let side_shift = start + row_w + if row_w > 0 && side_w > 0 { sc(18) } else { 0 } - (width - side_w);
-    (side.with_shift(side_shift), base.into_iter().map(|(x, w)| (x + row_dx, w)).collect())
+    (side.with_shift(shift), base.into_iter().map(|(x, w)| (x + row_dx, w)).collect())
+}
+/// Room for the button row beside a right group of painted width `visual_side` (the
+/// clock's empty tail inset must not squeeze the row or skew the centring).
+pub(super) fn aligned_avail(width: i32, visual_side: i32, gap: i32, edge: i32, min_w: i32) -> i32 { (width - 2 * edge - visual_side - if visual_side > 0 { gap } else { 0 }).max(min_w) }
+/// (row start, right-group shift): row + group air + painted group width (`side_w` less
+/// the clock's empty `tail`) placed as one, so centred keeps equal air at both ends. Pure.
+pub(super) fn aligned_math(width: i32, row_w: i32, side_w: i32, tail: i32, gap: i32, align: i18n::style::BarAlign, edge: i32) -> (i32, i32) {
+    let (visual, air) = ((side_w - tail).max(0), if row_w > 0 && side_w > tail { gap } else { 0 });
+    let start = i18n::style::align_start(align, width, row_w + visual + air, edge);
+    (start, start + row_w + air - (width - side_w))
 }
 /// The right group's element at `x`, else the button `list[slot]` whose slot holds `x`, else NONE: the hit test of a bar
 /// `width` wide, pure.

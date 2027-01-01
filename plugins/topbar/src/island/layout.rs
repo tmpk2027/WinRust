@@ -73,7 +73,7 @@ pub(super) fn alert_scale() -> f32 {
 pub(crate) const CAPSULE_SIZES: [(u32, u32); 5] = [(1, 95), (0, 100), (2, 115), (3, 130), (4, 150)]; pub(crate) const PANEL_SIZES: [(u32, u32); 5] = [(1, 85), (0, 100), (2, 115), (3, 130), (4, 150)];
 fn form_scale(table: [(u32, u32); 5], o: Opt) -> f32 { table.iter().find(|v| v.0 == crate::opt(o)).map_or(100, |v| v.1) as f32 / 100.0 }
 fn capsule_scale() -> f32 { if super::screens::installed() { form_scale(CAPSULE_SIZES, Opt::IslandCapsuleSize) } else { 1.0 } } fn panel_scale() -> f32 { if super::screens::installed() { form_scale(PANEL_SIZES, Opt::IslandPanelSize) } else { 1.0 } }
-/// Each form at its own scale; heights keep a floor (the quick buttons / the panel controls), so
+/// Each form at its own scale; heights keep a floor (the panel controls), so
 /// below 100% mainly the width shrinks. Alerts and the agent pill/card keep their own sizes.
 pub(super) fn form_dims(s: Size, base: (f32, f32), capsule: f32, panel: f32) -> (f32, f32) { match s { Size::Compact => (base.0 * capsule, (base.1 * capsule).max(COMPACT.1)), Size::Expanded => (base.0 * panel, (base.1 * panel).max(92.0)), _ => base } }
 
@@ -188,7 +188,7 @@ pub(super) unsafe fn capsule_plan(timer: bool, music: bool, covered: bool) -> Ve
         return capsules::plan(capsules::Input { timer, ..Default::default() });
     }
     let privacy = home_on() && { let (mic, cam) = home::privacy(); mic || cam };
-    capsules::plan(capsules::Input { timer, music, stats: stats(), download: home_on() && home::download().is_some(), privacy, unread: home::unread() > 0, battery: BAT.get().0 >= 0, quick: true })
+    capsules::plan(capsules::Input { timer, music, stats: stats(), download: home_on() && home::download().is_some(), privacy, unread: home::unread() > 0, battery: BAT.get().0 >= 0 })
 }
 
 /// A notification push is wider than a volume readout, like a phone banner. The compact

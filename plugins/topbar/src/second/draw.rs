@@ -93,7 +93,7 @@ unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             groups.push((side.tray_x(cr.right, 0), side.tray_end(cr.right)));
         }
         if side.clock {
-            groups.push((cr.right + side.shift - side.clock_w, cr.right + side.shift - sc(crate::BAR_EDGE)));
+            groups.push((cr.right + side.shift - side.clock_w, cr.right + side.shift - side.tail));
         }
         groups.sort_unstable();
         crate::second_capsules(dc, &groups, cr.right, cr.bottom, false);

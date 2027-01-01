@@ -107,17 +107,18 @@ pub(crate) fn layout_with_inset(w: i32, inset: i32) -> Layout {
     compact(Layout { lead, gear_x, start_x, x0, bw, gap, power, apps, sys, wid, clock, showdesk_x, btn_x: Vec::new(), btn_w: Vec::new(), edge: x0 == left_min }, w, inset, x0 + group_w)
 }
 
-/// Island alignment (Smooth/Glow): the groups are compacted into one row — gear/start
-/// cluster, app row, tray, widgets, system, power, clock, with the usual capsule air
-/// between them — and the whole row is put left, centred or right. Spread (and every
-/// other style) keeps the layout above exactly: gear at one end, apps centred, clock
-/// at the other. Hit testing and painting read the same Layout, so clicks follow.
+/// Island alignment: the groups compact into one row (gear/start, apps, tray, widgets,
+/// system, power, clock, the style's group air between them) put left/centred/right, so
+/// centred keeps the same air at both ends. Every style but the Mac dock (its own centred
+/// shelf above) honours it — the popular presets set Centred for Dock/Lagoon/Win11 too and
+/// it silently did nothing there. Spread keeps the layout above exactly. Painting and hit
+/// testing read the same Layout, so clicks follow the capsules.
 fn compact(mut l: Layout, w: i32, inset: i32, row_end: i32) -> Layout {
     let align = i18n::style::island_align();
-    if !smooth_style() || align == i18n::style::BarAlign::Spread {
+    if align == i18n::style::BarAlign::Spread {
         return l;
     }
-    let (grp, edge, sl, gear) = (sc(18), sc(BAR_EDGE), i18n::style::start_left(), gear_on_bar());
+    let (grp, edge, sl, gear) = (if smooth_style() { sc(18) } else { sc(4) }, sc(BAR_EDGE), i18n::style::start_left(), gear_on_bar());
     let left_w = if sl {
         (if gear { l.gear_x + sc(GEAR_X.1) } else { l.start_x + l.bw }) - l.start_x
     } else if gear { sc(GEAR_X.1) } else { 0 };
@@ -171,7 +172,7 @@ fn compact(mut l: Layout, w: i32, inset: i32, row_end: i32) -> Layout {
             x = seg.1;
         }
     }
-    l.showdesk_x = w - edge; // Show Desktop stays at the screen corner, past the player
+    // Show Desktop stays where the spread layout put it: the screen corner, past the player
     l.edge = l.x0 <= edge;
     l
 }

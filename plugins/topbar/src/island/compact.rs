@@ -1,9 +1,9 @@
 //! The compact island's capsule contents (Smooth): each capsule of capsules.rs draws
-//! only its own real data inside its own rect — the clock/timer, the music, the stats,
-//! the privacy/unread/battery status and the quick buttons. The shapes themselves
+//! only its own real data inside its own rect — the clock/timer, the music, the stats
+//! and the privacy/unread/battery status. The shapes themselves
 //! (mask, glass, flow rim) are draw.rs + gfx.rs; this file is what is written on them.
 
-use super::capsules::{quick_buttons, rect, Cap, Capsule};
+use super::capsules::{rect, Cap, Capsule};
 use super::*;
 
 pub(super) struct Ctx<'a> {
@@ -17,8 +17,6 @@ pub(super) struct Ctx<'a> {
     pub left_ms: i64,
     pub media: Option<&'a crate::quick::Media>,
     pub phase: f32,
-    pub hot: Option<Btn>,
-    pub bg: u32,
     pub white: u32,
     pub dim: u32,
     pub accent: u32,
@@ -27,7 +25,6 @@ pub(super) struct Ctx<'a> {
 pub(super) unsafe fn draw(dc: HDC, fonts: &Fonts, c: &Ctx) {
     let h = sc(c.lh.round() as i32);
     let mid = c.top_pad + (h - c.top_pad) / 2;
-    let wash = |k: f32| mix(c.bg, c.white, k);
     for (i, cap) in c.caps.iter().enumerate() {
         let r = rect(c.caps, i, c.lw, c.lh, c.split);
         let line = RECT { top: c.top_pad, bottom: h, ..r };
@@ -89,26 +86,6 @@ pub(super) unsafe fn draw(dc: HDC, fonts: &Fonts, c: &Ctx) {
                 if pct >= 0 {
                     let bat_c = if ac { rgb(48, 209, 88) } else if pct <= 15 { rgb(255, 69, 58) } else { c.dim };
                     battery(dc, RECT { left: r.left + sc(4), top: mid - sc(10), right: r.right - sc(6), bottom: mid + sc(10) }, pct, ac, bat_c, c.dim, fonts);
-                }
-            }
-            Cap::Quick => {
-                for (br, b) in quick_buttons(c.caps, c.lw, c.lh, c.split) {
-                    let d = (br.bottom - br.top) as f32;
-                    let is_hot = c.hot == Some(b);
-                    if is_hot {
-                        let ring = RECT { left: br.left - sc(2), top: br.top - sc(2), right: br.right + sc(2), bottom: br.bottom + sc(2) };
-                        round_fill(dc, ring, c.accent, d + sc(4) as f32);
-                        round_fill(dc, br, c.bg, d);
-                    } else if b == Btn::Timer && c.timer {
-                        round_fill(dc, br, mix(c.bg, c.accent, 0.45), d);
-                    } else {
-                        round_fill(dc, br, wash(0.11), d);
-                    }
-                    // the glyph itself grows under the pointer (the bar's rule), the ring only frames it
-                    let gscale = if is_hot { 1.18 } else { 1.0 };
-                    SelectObject(dc, scaled_font(fonts.glyph, gscale));
-                    let g = match b { Btn::Output => G_OUTPUT, Btn::Shot => G_SHOT, _ => G_TIMER };
-                    text(dc, g, expand(br, gscale), c.white, DT_CENTER);
                 }
             }
         }

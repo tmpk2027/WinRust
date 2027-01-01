@@ -529,3 +529,28 @@ fn flyouts_menus_and_previews_open_beside_left_and_right_secondary_bars() {
     let narrow_left = bar_rect_edge(narrow, 60, Edge::Left);
     assert_eq!(panel_pos(false, Some(narrow), narrow_left, 360, 400, false, None, 8, Edge::Left), (1952, 672));
 }
+
+#[test]
+fn a_compacted_row_centres_on_its_painted_ends() {
+    use crate::i18n::style::BarAlign;
+    // bar 1920, buttons 600, right group 300 of which the clock's 22 px tail is empty air:
+    // centred means the painted ends (row start, clock capsule end) keep equal air
+    let (start, shift) = aligned_math(1920, 600, 300, 22, 18, BarAlign::Center, 22);
+    let painted_right = 1920 + shift - 22;
+    assert!((start - (1920 - painted_right)).abs() <= 1, "{start} vs {}", 1920 - painted_right);
+    assert_eq!(painted_right - start, 600 + 18 + 278);
+    // left/right hug their edge with the same painted end
+    let (start, shift) = aligned_math(1920, 600, 300, 22, 18, BarAlign::Left, 22);
+    assert_eq!((start, 1920 + shift - 22), (22, 22 + 896));
+    let (start, shift) = aligned_math(1920, 600, 300, 22, 18, BarAlign::Right, 22);
+    assert_eq!((1920 + shift - 22, start), (1920 - 22, 1920 - 22 - 896));
+    // no right group / no buttons: the rest still centres, no phantom gap or tail
+    let (start, shift) = aligned_math(1920, 600, 0, 0, 18, BarAlign::Center, 22);
+    assert_eq!((start, shift), (660, 660 + 600 - 1920));
+    let (start, shift) = aligned_math(1920, 0, 300, 22, 18, BarAlign::Center, 22);
+    assert!((start - (1920 - (1920 + shift - 22))).abs() <= 1);
+    // crowded: the row squeezes beside the painted group, never under the clock
+    assert_eq!(aligned_avail(1000, 278, 18, 22, 16), 1000 - 44 - 278 - 18);
+    assert_eq!(aligned_avail(300, 278, 18, 22, 16), 16);
+    assert_eq!(aligned_avail(1000, 0, 18, 22, 16), 1000 - 44);
+}

@@ -147,7 +147,7 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
         }
         let wide = playing;
         let note_wide = matches!(s.hud.as_ref().and_then(|h| h.action.as_ref()), Some(HudAction::Note(_)));
-        // the Smooth capsules for this moment (clock/timer, music, status, quick buttons):
+        // the Smooth capsules for this moment (clock/timer, music, status):
         // their total is the compact width, and opening springs their gaps shut
         let caps = capsule_plan(timer, playing, cov);
         let (tw, th) = dims_note(size, &caps, m.is_some(), note_wide);

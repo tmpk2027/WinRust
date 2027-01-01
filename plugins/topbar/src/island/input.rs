@@ -110,8 +110,8 @@ pub(super) unsafe fn handle(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option
                 }
                 None => {}
             }
-            // a quick-capsule click at rest does its job and stays compact: the dwell must not
-            // then open the panel under a pointer that only came to press one button
+            // a download-capsule click at rest does its job and stays compact: the dwell must
+            // not then open the panel under a pointer that only came to press it
             let at_rest = ST.with_borrow(|s| !s.hover && !s.pinned);
             if at_rest && ST.with_borrow(|s| s.split > 0.5) {
                 // the download capsule locates the file in its folder and stays compact

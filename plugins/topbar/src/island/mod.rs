@@ -73,7 +73,7 @@ const WM_AGENT: u32 = WM_APP + 44; // Claude Code said something (agent::pipe)
 
 // sizes in logical px (width, height)
 const NUB: (f32, f32) = (36.0, 4.0); // at rest
-const COMPACT: (f32, f32) = (182.0, 28.0); // the Smooth capsules at rest: clock + quick buttons (wider with music/status, capsules.rs)
+const COMPACT: (f32, f32) = (182.0, 28.0); // nominal folded size (the real width is the capsule plan's total, capsules.rs)
 const COMPACT_AGENT: (f32, f32) = (300.0, 28.0); // the Claude Code status pill: its own width, not the stats pill's
 const HUD: (f32, f32) = (208.0, 32.0); // a change, shown for a moment
 const EXPANDED: (f32, f32) = (360.0, 176.0); // with a player: track, waveform, home lines, position, controls
@@ -396,7 +396,7 @@ mod tests {
         assert!(w > 182.0 && h > COMPACT.1);
         let (w, h) = form_dims(Size::Expanded, EXPANDED_IDLE, 1.0, 1.3);
         assert!(w > EXPANDED_IDLE.0 && h > EXPANDED_IDLE.1);
-        // below 100% the heights keep their floors: quick buttons and panel controls stay inside
+        // below 100% the heights keep their floors: panel controls stay inside
         assert_eq!(form_dims(Size::Compact, (182.0, COMPACT.1), 0.95, 1.0).1, COMPACT.1);
         assert_eq!(form_dims(Size::Expanded, (304.0, 88.0), 1.0, 0.85), (304.0 * 0.85, 92.0));
         // alerts, the agent pill and the card are not resized by either form size

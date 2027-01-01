@@ -51,21 +51,17 @@ pub(super) fn next_output() {
     }
 }
 
-/// The button at this window point: the open island's controls, or — while the Smooth
-/// capsules are apart and no change is showing — the quick capsule's three buttons.
-/// The gaps and the other capsules have no button: clicks there are not the island's.
+/// The button at this window point: the open island's controls only. Folded, the
+/// capsules carry no buttons (sound/screenshot/timer live in the expanded island);
+/// the download capsule's click is handled in input.rs, the gaps are not the island's.
 pub(super) unsafe fn button_at(x: i32, y: i32) -> Option<(RECT, Btn)> {
     if let Some(found) = card::button_at(x, y) {
         return found;
     }
-    let (lw, lh, split, timer, busy) = ST.with_borrow(|s| (s.w, s.h, s.split, s.timer_end != 0, s.hud.is_some() || s.hover || s.pinned));
+    let (lw, lh, timer) = ST.with_borrow(|s| (s.w, s.h, s.timer_end != 0));
     let (w, hh) = (sc(lw as i32), sc(lh as i32));
     if !has_controls(hh) {
-        if busy || split < 0.5 || !on() {
-            return None;
-        }
-        let caps = capsule_plan(timer, media().is_some_and(|m| m.playing), covered());
-        return capsules::quick_buttons(&caps, lw, lh, split).into_iter().find(|(r, _)| hit(r, x, y));
+        return None; // folded: no buttons at all, however the pointer rests on it
     }
     let has_media = media().is_some();
     if home_on() {
@@ -99,7 +95,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             // Pause only on the actual alert. The strip above it still opens the island.
             let holding = alert && !was_open && hit.is_some_and(|(_, y)| y >= 0);
             let over = if on() && !holding { hit } else { None };
-            let hot = over.filter(|_| was_open || asking || !alert).and_then(|(x, y)| button_at(x, y)).map(|(_, b)| b); // the quick capsule lights up at rest too
+            let hot = over.filter(|_| was_open || asking || !alert).and_then(|(x, y)| button_at(x, y)).map(|(_, b)| b);
             // a pressed button is a drag (a window carried to the top edge) or a click meant for what is under the line
             // (a click on the open island never gets here as one: it is open already)
             let pressed = GetAsyncKeyState(1) < 0 || GetAsyncKeyState(2) < 0;
@@ -157,10 +153,11 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 (c, over.is_some() && !hover && !s.block, s.hover || s.pinned || asking)
             });
             // a change with an action (copy the code, drag the screenshot) takes clicks itself;
-            // so does the quick capsule at rest — WM_NCHITTEST then lets only its buttons through
+            // so do the folded capsules (wheel volume, the download click, drag to move) —
+            // WM_NCHITTEST then lets only the capsules themselves through, gaps click-through
             let actionable = ST.with_borrow(|s| s.hud.as_ref().is_some_and(|hud| hud.action.is_some() && !hud.expired(t)));
-            let quick = !fs && on() && !alert && ST.with_borrow(|s| s.split > 0.5 && s.alpha > 0.0 && s.h < 40.0);
-            set_through(h, !open && !actionable && !quick);
+            let compact = !fs && on() && !alert && ST.with_borrow(|s| s.split > 0.5 && s.alpha > 0.0 && s.h < 40.0);
+            set_through(h, !open && !actionable && !compact);
             if ST.with_borrow(|s| t.saturating_sub(s.last_watch) >= 80) {
                 ST.with_borrow_mut(|s| s.last_watch = t);
                 watch(t);

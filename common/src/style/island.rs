@@ -1,4 +1,4 @@
-//! Smooth/Glow island row alignment and size: how the whole row of capsules sits
+//! Island row alignment and size: how the whole row of capsules/groups sits
 //! along the bar (spread out as before, or compacted and put left/centre/right),
 //! and how tall the capsules are. Files in %APPDATA%\WinRust, re-read once a second.
 use super::CachedU8;

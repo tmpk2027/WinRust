@@ -263,10 +263,10 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             let line = if hover && b.phase.needs_me() { card::explain(&b, now()) } else { card::bubble_line(&b, now()) };
             text(dc, &line, RECT { left: sc(28), top: top_pad, right: w - sc(12), bottom: h }, if b.long_wait(now()) { card::AMBER } else { white }, DT_LEFT);
         } else {
-            // the Smooth capsules: clock/timer, music, status and quick buttons, each on its own
+            // the Smooth capsules: clock/timer, music and status, each on its own
             compact::draw(dc, &fonts, &compact::Ctx {
                 caps: &caps, lw, lh, split, top_pad, time: &time, timer, left_ms,
-                media: m, phase, hot, bg, white, dim, accent,
+                media: m, phase, white, dim, accent,
             });
         }
     }

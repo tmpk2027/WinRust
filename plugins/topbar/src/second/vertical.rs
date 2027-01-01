@@ -162,7 +162,7 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
             groups.push((side.tray_x(cr.bottom, 0), side.tray_end(cr.bottom)));
         }
         if side.clock {
-            groups.push((cr.bottom + side.shift - side.clock_w, cr.bottom + side.shift - sc(6)));
+            groups.push((cr.bottom + side.shift - side.clock_w, cr.bottom + side.shift - side.tail));
         }
         groups.sort_unstable();
         crate::second_capsules(dc, &groups, cr.bottom, cr.right, true);

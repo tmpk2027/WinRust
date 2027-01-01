@@ -13,6 +13,7 @@ mod steps;
 use plan::{Item, key, name_of};
 
 pub(super) fn start(h: HWND) {
+    if let Some(name) = ui::collection_name() { return rename_collection(h, &name); }
     let (list, _, paths) = selected();
     if paths.len() < 2 || paths.iter().any(sh::is_portable) { // a phone's files have no path to rename: one at a time, by the shell
         

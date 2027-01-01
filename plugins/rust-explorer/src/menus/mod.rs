@@ -7,7 +7,9 @@ mod launch;
 mod nav;
 mod runas;
 mod shelf_menu;
+mod collections_menu;
 pub(super) use shelf_menu::{shelf_add_label, shelf_append_bg, shelf_clear_bg, shelf_paste_bg, shelf_save_error};
+pub(super) use collections_menu::{collection_add, collection_readonly, collection_remove, collections_label, collections_menu, rename_collection};
 pub(super) use launch::*;
 pub(super) use nav::*;
 pub(super) use runas::{run_verb, script_verbs};
@@ -95,17 +97,22 @@ pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], shor
             add(MENU_LOCATION, "\u{E838}", t!("Открыть расположение файла", "Open file location", ja: "ファイルの場所を開く", pt: "Abrir local do arquivo", zh: "打开文件所在的位置", es: "Abrir ubicación del archivo", de: "Dateispeicherort öffnen", fr: "Ouvrir l’emplacement du fichier", tw: "開啟檔案位置", uk: "Відкрити розташування файлу"));
         }
         menu::sep(m);
-        add(MENU_CUT, "\u{E8C6}", t!("Вырезать", "Cut", ja: "切り取り", pt: "Recortar", zh: "剪切", es: "Cortar", de: "Ausschneiden", fr: "Couper", tw: "剪下", uk: "Вирізати"));
+        // in a collection there is no Cut/Rename of the originals, and Delete only drops the reference
+        if !ui::in_collection() {
+            add(MENU_CUT, "\u{E8C6}", t!("Вырезать", "Cut", ja: "切り取り", pt: "Recortar", zh: "剪切", es: "Cortar", de: "Ausschneiden", fr: "Couper", tw: "剪下", uk: "Вирізати"));
+        }
         add(MENU_COPY, "\u{E8C8}", t!("Копировать", "Copy", ja: "コピー", pt: "Copiar", zh: "复制", es: "Copiar", de: "Kopieren", fr: "Copier", tr: "Kopyala", tw: "複製", uk: "Копіювати"));
         add(MENU_COPY_PATH, "\u{E71B}", copy_path_label());
         reuse(MENU_SHELF_ADD, "\u{E710}");
+        reuse(MENU_COLLECTION_ADD, "\u{E8B7}");
         let share_entries = share::append_submenu(m, paths);
         if shortcut {
             add(MENU_SHORTCUT, "\u{E71B}", create_shortcut_label()); // Windows' own is in the long menu only (#1888)
             add(MENU_SHORTCUT_DESKTOP, "\u{E71B}", send_to_desktop_label());
         }
-        reuse(MENU_RENAME, "\u{E8AC}");
-        add(MENU_DELETE, "\u{E74D}", t!("Удалить", "Delete", ja: "削除", pt: "Excluir", zh: "删除", es: "Eliminar", de: "Löschen", fr: "Supprimer", tr: "Sil", tw: "刪除", uk: "Видалити"));
+        if !ui::in_collection() { reuse(MENU_RENAME, "\u{E8AC}"); }
+        let delete_label = if ui::in_collection() { collections_menu::collection_remove_label() } else { t!("Удалить", "Delete", ja: "削除", pt: "Excluir", zh: "删除", es: "Eliminar", de: "Löschen", fr: "Supprimer", tr: "Sil", tw: "刪除", uk: "Видалити") };
+        add(MENU_DELETE, "\u{E74D}", delete_label);
         menu::sep(m);
         reuse(MENU_EXTRACT, "\u{E896}");
         reuse(MENU_ZIP, "\u{E8B7}");
@@ -119,7 +126,7 @@ pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], shor
         reuse(MENU_CHECKSUM, "\u{E928}");
         reuse(MENU_LOCKSMITH, "\u{E72E}");
         add(MENU_PROPERTIES, "\u{E946}", properties_label());
-        add(MENU_MORE, "\u{E712}", more_label());
+        if !ui::in_collection() { add(MENU_MORE, "\u{E712}", more_label()); } // the shell menu could cut/delete the originals
         (menu::track_at(h, m, at) as u32, share_entries)
     }
 }
@@ -129,15 +136,11 @@ pub(super) fn print_label() -> &'static str { t!("Печать", "Print", ja: "�
 pub(super) fn rename_label() -> &'static str { t!("Переименовать", "Rename", ja: "名前の変更", pt: "Renomear", zh: "重命名", es: "Cambiar nombre", de: "Umbenennen", fr: "Renommer", tr: "Yeniden adlandır", tw: "重新命名", ko: "이름 바꾸기", uk: "Перейменувати") }
 
 /// The switch in the folder menu and in the desktop's View menu (#1425).
-pub(super) fn full_menu_label() -> &'static str {
-    t!("Полное меню Windows по правому щелчку", "Show the full Windows menu on right-click", ja: "右クリックで Windows の完全なメニューを表示", pt: "Mostrar o menu completo do Windows ao clicar com o botão direito", zh: "右键单击时显示完整的 Windows 菜单", es: "Mostrar el menú completo de Windows al hacer clic derecho", de: "Beim Rechtsklick das vollständige Windows-Menü anzeigen", fr: "Afficher le menu Windows complet au clic droit", tr: "Sağ tıklamada tam Windows menüsünü göster", tw: "按一下滑鼠右鍵時顯示完整的 Windows 功能表", ko: "마우스 오른쪽 단추를 클릭하면 전체 Windows 메뉴 표시", uk: "Повне меню Windows за правим клацанням")
-}
+pub(super) fn full_menu_label() -> &'static str { t!("Полное меню Windows по правому щелчку", "Show the full Windows menu on right-click", ja: "右クリックで Windows の完全なメニューを表示", pt: "Mostrar o menu completo do Windows ao clicar com o botão direito", zh: "右键单击时显示完整的 Windows 菜单", es: "Mostrar el menú completo de Windows al hacer clic derecho", de: "Beim Rechtsklick das vollständige Windows-Menü anzeigen", fr: "Afficher le menu Windows complet au clic droit", tr: "Sağ tıklamada tam Windows menüsünü göster", tw: "按一下滑鼠右鍵時顯示完整的 Windows 功能表", ko: "마우스 오른쪽 단추를 클릭하면 전체 Windows 메뉴 표시", uk: "Повне меню Windows за правим клацанням") }
 
 /// The folder `item` is worked on in. A search hit lies anywhere, not in `dir`, the folder the search started from. Elsewhere it
 /// stays `dir`: the desktop also shows the public desktop's items, whose own folder needs an administrator.
-fn item_folder<'a>(dir: &'a Path, item: &'a Path, searching: bool) -> &'a Path {
-    if searching { item.parent().unwrap_or(dir) } else { dir }
-}
+fn item_folder<'a>(dir: &'a Path, item: &'a Path, searching: bool) -> &'a Path { if searching { item.parent().unwrap_or(dir) } else { dir } }
 
 #[cfg(test)]
 #[test]
@@ -193,6 +196,7 @@ pub(super) fn item_menu_with(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<
     if matches!(paths, [p] if p.is_file()) { extra.push((MENU_CHECKSUM, checksum::label())); }
     if collage::applies(paths) { extra.push((MENU_COLLAGE, collage::label())); }
     if !paths.is_empty() { extra.push((MENU_SHELF_ADD, shelf_add_label())); }
+    if !paths.is_empty() && !desk() { extra.push((MENU_COLLECTION_ADD, collections_menu::collection_add_label())); }
     if matches!(paths, [p] if p.is_file() || p.is_dir()) { extra.push((MENU_LOCKSMITH, file_lock::label())); }
     // A running transfer must not take the right-click menu away: dropping our items here
     // forced the slow shell menu (it waits for every extension) for the whole copy, which
@@ -209,7 +213,7 @@ pub(super) fn item_menu_with(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<
     });
     // Windows' menu waits for every extension before it shows. It comes first only when there is nothing of ours to offer
     // (a phone), with Shift, which asks for its extended verbs, or when the user prefers it (#1425).
-    let picked = if extra.is_empty() || unsafe { GetKeyState(0x10) } < 0 || full_menu_on() {
+    let picked = if !ui::in_collection() && (extra.is_empty() || unsafe { GetKeyState(0x10) } < 0 || full_menu_on()) {
         sh::show(h, paths, extra, at, true)
     } else {
         let (id, share_entries) = quick_menu(h, paths, extra, can_make_shortcuts(paths, dir), at);
@@ -254,6 +258,7 @@ pub(super) fn item_menu_with(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<
         Ok(sh::MenuChoice::Custom(MENU_CHECKSUM)) => checksum::start(paths[0].clone()),
         Ok(sh::MenuChoice::Custom(MENU_COLLAGE)) => collage::start(paths.to_vec(), own.to_path_buf()),
         Ok(sh::MenuChoice::Custom(MENU_SHELF_ADD)) => if let Err(e) = shelf::add(paths) { warn(h, &shelf_save_error(&e)); },
+        Ok(sh::MenuChoice::Custom(MENU_COLLECTION_ADD)) => collection_add(h, paths),
         Ok(sh::MenuChoice::Custom(MENU_LOCKSMITH)) => file_lock::start(paths[0].clone()),
         Ok(sh::MenuChoice::Custom(MENU_SHORTCUT)) => {
             let made = make_shortcuts(h, paths, dir);

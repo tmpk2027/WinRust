@@ -6,6 +6,7 @@ use super::warn;
 /// "Paste shortcut", as in Explorer: a `.lnk` in `dir` for each file or folder on the clipboard ("name - Shortcut",
 /// numbered when taken). The clipboard keeps what it holds, also after a cut. Returns the shortcuts made.
 pub(crate) fn paste_shortcuts(h: HWND, dir: &PathBuf) -> Vec<PathBuf> {
+    if ui::in_collection() && *dir == cur_dir() { collection_readonly(h); return Vec::new(); }
     if zipx::split_zip(dir).is_some() { return Vec::new(); } // an archive is read-only here
     let Some((paths, _)) = sh::clip_get() else { return Vec::new() };
     make_shortcuts(h, &paths, dir)

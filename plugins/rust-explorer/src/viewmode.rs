@@ -18,6 +18,8 @@ pub(super) const SMOOTH_SCROLL: usize = ZEBRA_ROWS + 1;
 pub(super) const CHECKS: usize = SMOOTH_SCROLL + 1;
 /// Menu id of "Dual panels (DNR)".
 pub(super) const DNR: usize = CHECKS + 1;
+/// Menu id of "Collections" (virtual lists of references, Ctrl+Shift+L).
+pub(super) const COLLECTIONS: usize = DNR + 1;
 /// Picture sizes of the named icon views, in logical pixels.
 const VIEWS: [i32; 4] = [256, 96, 48, SMALL];
 
@@ -57,6 +59,8 @@ pub(super) unsafe fn append(m: HMENU) {
         menu::item(m, SMOOTH_SCROLL, "\u{E962}", ui::smooth_scroll::label(), ui::smooth_scroll::on());
         menu::sep(m);
         menu::item(m, DNR, "\u{E7F4}", &crate::dnr::label(), crate::dnr::on());
+        let hint = winrust_common::shortcuts::get(winrust_common::shortcuts::Action::ExplorerCollections).display();
+        menu::item(m, COLLECTIONS, "\u{E8B7}", &format!("{}\t{hint}", collections_label()), ui::in_collection());
         ownstyle::append(m);
     }
 }
@@ -71,6 +75,7 @@ pub(super) fn pick(h: HWND, id: usize) {
     if id == SMOOTH_SCROLL { return ui::smooth_scroll::toggle(); }
     if id == CHECKS { return ui::checks::toggle(); }
     if id == DNR { return unsafe { crate::dnr::toggle(h) }; }
+    if id == COLLECTIONS { return collections_menu(h); }
     match id.checked_sub(FIRST).and_then(|i| VIEWS.get(i)) {
         Some(&size) => set_thumb_size(h, size),
         None => set_thumbs(h, false),
@@ -100,11 +105,11 @@ mod tests {
 
     #[test]
     fn view_menu_ids_are_covered_and_disjoint_from_ownstyle() {
-        let range = FIRST..=DNR;
-        for id in [FIRST, DETAILS, COMPACT_VIEW, ZEBRA_ROWS, SMOOTH_SCROLL, CHECKS, DNR] {
+        let range = FIRST..=COLLECTIONS;
+        for id in [FIRST, DETAILS, COMPACT_VIEW, ZEBRA_ROWS, SMOOTH_SCROLL, CHECKS, DNR, COLLECTIONS] {
             assert!(range.contains(&id), "{id} must stay inside FIRST..=CHECKS");
         }
-        const { assert!(DNR < ownstyle::FIRST, "View menu ids must stay below ownstyle::FIRST") };
+        const { assert!(COLLECTIONS < ownstyle::FIRST, "View menu ids must stay below ownstyle::FIRST") };
         const { assert!(FIRST >= 100, "View menu ids must not collide with folder menu ids 1..=99") };
     }
 }

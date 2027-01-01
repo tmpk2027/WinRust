@@ -51,6 +51,7 @@ pub(super) fn taken_by_job(h: HWND, paths: &[PathBuf], open: bool) -> bool {
 
 /// Copy / Cut of `paths`, things in an archive too.
 pub(crate) fn copy_paths(h: HWND, paths: &[PathBuf], cut: bool) {
+    if cut && ui::in_collection() { return collection_readonly(h); }
     if taken_by_job(h, paths, false) { return; }
     match real_paths(paths) {
         Ok(p) => if let Err(e) = sh::clip_set(h, &p, cut && !in_zip()) { warn(h, &e.message()) },

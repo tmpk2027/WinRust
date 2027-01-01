@@ -110,6 +110,11 @@ pub(crate) unsafe fn key(h: HWND, vk: u32, mods: u32, _right: bool) -> bool {
     if mods == MOD_CONTROL && vk == 0x4F && !user_took(vk, mods) { toggle(h); return true; } // Ctrl+O
     if !on() { return false; }
     if user_took(vk, mods) { return false; }
+    // in a collection F5/F6/F7 and pack/unpack-here would move originals or write into the folder behind it
+    if ui::in_collection() && matches!((vk, mods), (0x74..=0x76, 0) | (0x74, MOD_ALT) | (0x71, MOD_SHIFT)) {
+        collection_readonly(h);
+        return true;
+    }
     match (vk, mods) {
         (VK_TAB, 0) | (VK_TAB, MOD_SHIFT) => focus_right(),
         (0x70, 0) => help(h),                                            // F1

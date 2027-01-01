@@ -88,6 +88,7 @@ pub(crate) fn recycle_paths(h: HWND, paths: &[PathBuf], asked: bool, p: &std::sy
 /// Delete to the Recycle Bin on a background thread with the progress dialog: pause, resume and cancel reach the
 /// shell through the operation's progress sink; WM_JOB records the undo and reloads.
 pub(crate) fn delete_in_background(h: HWND, paths: &[PathBuf]) {
+    if ui::in_collection() { return collection_remove(h, paths); } // references only, originals stay
     let Some(asked) = ask_delete::confirm(h, paths) else { return };
     if !jobs::recycle_delete(h as isize, paths.to_vec(), asked) { super::run::warn_busy(h); }
 }

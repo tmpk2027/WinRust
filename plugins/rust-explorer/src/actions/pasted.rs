@@ -9,6 +9,7 @@ thread_local! {
 
 /// Ctrl+V and the menus: pastes into `dir`, then lists the folder again.
 pub(crate) fn paste_here(h: HWND, dir: &PathBuf) {
+    if ui::in_collection() && *dir == cur_dir() { return collection_readonly(h); }
     BEFORE.set(selected().2);
     paste(h, dir);
     if ARRIVED.with_borrow(Vec::is_empty) && jobs::busy() { return; } // on its way: WM_JOB shows it

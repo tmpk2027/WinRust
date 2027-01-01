@@ -1,6 +1,7 @@
 //! rust-explorer: search, folder sizes and network drives.
 //! (split out of main.rs; shares its items through `super::*`).
 
+mod collection;
 mod gone;
 mod indexed;
 mod local;
@@ -19,6 +20,7 @@ use local::{Listed, scan_dir, wide_path};
 #[cfg(test)]
 pub(super) use local::{flip_layout, local_search};
 pub(super) use net::{clear_shares, map_drive_dialog, net_connect, net_list_shares, shares_of_cached, unc_root_server, unc_server, unc_share};
+pub(crate) use collection::{refresh_collection, show_collection};
 pub(crate) use recent::{Recent, opened_label, recent_allowed, recent_answered, recent_label, remote, show_recent};
 pub(crate) use scope::{SearchScope, drive_of, effective_scope, is_drive_root, next_scope, scope_chip_label, search_hint};
 pub(crate) use unified::hit_note;
@@ -75,6 +77,7 @@ pub(crate) fn find_pattern_wide(dir: &Path) -> Vec<u16> {
 
 fn search_title(q: &str, n: usize, where_: &str, more: &str, live: bool) -> String {
     if q == ui::RECENT { return recent_label().into(); } // shown like hits, but nobody searched
+    if let Some(t) = collection::title(q, n, where_) { return t; }
     if live {
         if n == 0 {
             tf!("поиск: {} - выполняется…{}", "search: {} - searching…{}", ja: "検索: {} - 検索中…{}", pt: "pesquisa: {} - procurando…{}", zh: "搜索：{} - 正在搜索…{}", es: "búsqueda: {} - buscando…{}", de: "Suche: {} - wird gesucht…{}", fr: "recherche : {} — recherche en cours…{}", tr: "arama: {} - aranıyor…{}", tw: "搜尋：{} - 搜尋中…{}", ko: "검색: {} - 검색 중…{}", uk: "пошук: {} - триває…{}", q, where_)

@@ -39,7 +39,7 @@ mod copy_conflicts;
 mod task_dialog; mod checksum; mod file_lock; mod collage; // checksum: SHA-256 of a file; file_lock: "Who is using this file" (Restart Manager); collage: 2-12 pictures into one PNG
 mod power; // the desktop's Alt+F4: shut down, restart, sleep, sign out
 mod ui; // the look: palette, painted tabs / toolbar / address pill / status line, dark theme
-mod pins; mod labels; mod shelf; // shelf: files picked in different folders, pasted together later // labels: colour labels of folders, the "Favorites" of the left pane (#2191)
+mod pins; mod labels; mod shelf; mod collections; // collections: named virtual lists of references, originals stay put // shelf: files picked in different folders, pasted together later // labels: colour labels of folders, the "Favorites" of the left pane (#2191)
 mod explorer_pins; // Windows Explorer's pinned Quick access folders, imported on first run (#1109)
 mod recycle; // rust-explorer --bin: the Recycle Bin window (restore, delete, empty) without Explorer
 mod desk_arrow; mod desk_icons; // high-DPI shell icons (SHIL_EXTRALARGE / SHIL_JUMBO) and drag ghost bitmaps; also the shortcut arrow

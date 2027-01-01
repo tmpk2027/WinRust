@@ -4,15 +4,7 @@ use crate::t;
 use std::path::PathBuf;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Tool {
-    Search,
-    Topbar,
-    Explorer,
-    TaskMgr,
-    PhotoView,
-    WizTree,
-    Spotify,
-}
+pub enum Tool { Search, Topbar, Explorer, TaskMgr, PhotoView, WizTree, Spotify }
 
 pub const TOOLS: [Tool; 7] = [Tool::Search, Tool::Topbar, Tool::Explorer, Tool::TaskMgr, Tool::PhotoView, Tool::WizTree, Tool::Spotify];
 
@@ -203,6 +195,7 @@ actions! {
     ExplorerBack, "explorer.back", Explorer, false, (A, 0x25), ("Назад", "Back", "戻る", "Voltar", "后退", "上一頁", "Назад", "Atrás", "Précédent", "Zurück", "Geri");
     ExplorerForward, "explorer.forward", Explorer, false, (A, 0x27), ("Вперёд", "Forward", "進む", "Avançar", "前进", "下一頁", "Уперед", "Adelante", "Suivant", "Vorwärts", "İleri");
     ExplorerProperties, "explorer.properties", Explorer, false, (A, 0x0D), ("Свойства", "Properties", "プロパティ", "Propriedades", "属性", "內容", "Властивості", "Propiedades", "Propriétés", "Eigenschaften", "Özellikler");
+    ExplorerCollections, "explorer.collections", Explorer, false, (C | S, 0x4C), ("Коллекции", "Collections", "コレクション", "Coleções", "虚拟集合", "虛擬集合", "Колекції", "Colecciones", "Collections", "Sammlungen", "Koleksiyonlar");
     ExplorerFullscreen, "explorer.fullscreen", Explorer, false, (0, 0x7A), ("Во весь экран", "Fullscreen", "全画面表示", "Tela cheia", "全屏", "全螢幕", "На весь екран", "Pantalla completa", "Plein écran", "Vollbild", "Tam ekran");
     TaskmgrToggle, "taskmgr.toggle", TaskMgr, true, (C | A, 0x54), ("Показать диспетчер задач", "Show the task manager", "タスクマネージャーを表示", "Mostrar gerenciador de tarefas", "唤起任务管理器", "顯示工作管理員", "Показати диспетчер завдань", "Mostrar el administrador de tareas", "Afficher le gestionnaire des tâches", "Task-Manager anzeigen", "Görev yöneticisini göster");
     TaskmgrSearch, "taskmgr.search", TaskMgr, false, (C, 0x46), ("Поиск процесса", "Search", "プロセス検索", "Pesquisar processo", "搜索进程", "搜尋處理程序", "Пошук процесу", "Buscar proceso", "Rechercher", "Suchen", "Ara");

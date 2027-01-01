@@ -31,6 +31,7 @@ fn resolve_explorer_shortcut(table: &winrust_common::shortcuts::Table, vk: u32, 
             Action::ExplorerNextTab,
             Action::ExplorerBack,
             Action::ExplorerForward,
+            Action::ExplorerCollections,
         ] {
             if is(a) { return Some(a); }
         }
@@ -123,6 +124,7 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
             }
             Action::ExplorerBack => unsafe { PostMessageW(h, WM_NAV, 1, 0); },
             Action::ExplorerForward => unsafe { PostMessageW(h, WM_NAV, 2, 0); },
+            Action::ExplorerCollections => collections_menu(h),
             Action::ExplorerProperties => unsafe { PostMessageW(h, WM_NAV, 3, 0); },
             Action::ExplorerRename => if !this_pc(&dir) && !in_zip() { batch_rename::start(h); }
             Action::ExplorerDelete => if !paths.is_empty() && !in_zip() {
@@ -142,6 +144,7 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
                 toggle_show_hidden();
                 reload_kept(h);
             }
+            Action::ExplorerRefresh if ui::in_collection() => refresh_collection(h),
             Action::ExplorerRefresh if ui::recent() => show_recent(h),
             Action::ExplorerRefresh => { // reload, then keep the selected rows (the renamed file) selected and in view
                 if showing_drives() { ui::nav_refresh(); }
@@ -155,6 +158,10 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
     let (active, tabs) = ST.with_borrow(|st| (st.active, st.tabs.len()));
     if let Some(i) = tab_key(&sc::snapshot(), vk, mods, active, tabs).filter(|_| !desk()) {
         if i != active { tab_select(h, i); }
+        return true;
+    }
+    if mods == sc::MOD_SHIFT && vk == 0x2E && ui::in_collection() && !paths.is_empty() {
+        collection_remove(h, &paths); // Shift+Delete too: references only, never the originals
         return true;
     }
     if mods == sc::MOD_SHIFT && vk == 0x2E && !paths.is_empty() && !in_zip() {

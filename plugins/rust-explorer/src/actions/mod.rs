@@ -134,6 +134,7 @@ pub(super) fn new_entry_with(dir: &PathBuf, base: &str, folder: bool, mut fill: 
 /// Makes a new folder or text document in `dir`, reloads the view and opens the name box on the new row.
 /// A failure is shown to the user; nothing changes silently.
 pub(super) fn create_entry(h: HWND, dir: &PathBuf, folder: bool) {
+    if ui::in_collection() && *dir == cur_dir() { return collection_readonly(h); }
     let base = if folder { new_folder_label() } else { new_text_name() };
     match new_entry(dir, base, folder) {
         Ok(name) => {

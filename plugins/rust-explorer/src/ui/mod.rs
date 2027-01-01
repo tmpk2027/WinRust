@@ -106,6 +106,13 @@ pub fn searching() -> bool { SEARCHING.with_borrow(|query| query.is_some()) }
 /// The left pane's "Recent files" row, no folder either; as a query (no file name has a colon): the list shows those files.
 pub const RECENT: &str = "::recent";
 pub fn recent() -> bool { SEARCHING.with_borrow(|q| q.as_deref() == Some(RECENT)) }
+/// A virtual collection on screen, as a query: the prefix (no file name has a colon) plus its name.
+/// Rows carry full paths like search hits, but Delete only removes the reference (collections.rs).
+pub const COLLECTION: &str = "::collection:";
+pub fn collection_name() -> Option<String> {
+    SEARCHING.with_borrow(|q| q.as_deref().and_then(|q| q.strip_prefix(COLLECTION)).map(str::to_string))
+}
+pub fn in_collection() -> bool { collection_name().is_some() }
 
 thread_local! {
     pub(crate) static ASKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -120,7 +127,7 @@ pub(crate) fn search_scope() -> crate::finding::SearchScope { SEARCH_SCOPE.get()
 pub(crate) fn set_search_scope(s: crate::finding::SearchScope) { SEARCH_SCOPE.set(s); }
 
 pub(crate) unsafe fn scope_chip_metrics(chrome: HWND, dir: &Path) -> Option<(String, i32)> {
-    if !(asking() || searching() && !recent()) { return None; }
+    if !(asking() || searching() && !recent() && !in_collection()) { return None; }
     let label = crate::finding::scope_chip_label(search_scope(), dir);
     let dc = GetDC(chrome);
     if dc.is_null() { return None; }

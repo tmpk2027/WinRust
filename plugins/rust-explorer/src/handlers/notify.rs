@@ -143,6 +143,7 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                 sort_column(h, list, c, asc);
             }
             code if code == LVN_BEGINDRAG || (code == LVN_BEGINRDRAG && !desk()) => {
+                if ui::in_collection() { return 0; } // dragging out could move an original; Ctrl+C copies
                 let (_, _, paths) = selected();
                 let paths = match real_paths(&paths) { Ok(p) => p, Err(e) => { warn(h, &e); return 0; } }; // out of a zip: real files first
                 drag_log(&format!("BEGINDRAG desk={} selected={}", desk(), paths.len()));
@@ -174,7 +175,7 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
             }
             LVN_BEGINLABELEDITW => {
                 EDITING.take();
-                if showing_drives() { return 1; }
+                if showing_drives() || ui::in_collection() { return 1; } // no renaming originals from a collection
                 let idx = usize::try_from((*(lp as *const NMLVDISPINFOW)).item.iItem).ok();
                 let row = idx.and_then(|i| ST.with_borrow(|st| st.rows.get(i).map(|r| (r.hdr, r.dir, r.name.clone()))));
                 if row.as_ref().is_some_and(|(hdr, _, name)| *hdr || name == BIN) { return 1; } // a heading or the Recycle Bin cannot be renamed

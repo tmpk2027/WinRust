@@ -80,6 +80,19 @@ pub(crate) fn about_storage_rows() -> Vec<Row> {
     rows
 }
 
+/// An identifier Windows shows on About, as read; missing or blank is said out loud, never invented.
+pub(crate) fn shown_id(value: Option<&str>) -> String {
+    match value.map(str::trim).filter(|v| !v.is_empty()) {
+        Some(v) => v.to_string(),
+        None => t!("неизвестно", "unknown", zh: "未知", tw: "未知", uk: "невідомо").into(),
+    }
+}
+
+/// The Device ID Windows Settings shows under System > About (SQMClient MachineId), read-only.
+fn device_id() -> String {
+    shown_id(sys::string(HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\SQMClient", "MachineId").as_deref())
+}
+
 pub(crate) fn pages() -> Vec<Page> {
     pages_for(|_| true)
 }
@@ -161,6 +174,7 @@ pub(crate) fn pages_for(build: impl Fn(usize) -> bool) -> Vec<Page> {
                 let mut rows = vec![
                     head(t!("Устройство", "Device", ja: "デバイス", pt: "Dispositivo", zh: "设备", es: "Dispositivo", de: "Gerät", fr: "Appareil", tr: "Aygıt", tw: "裝置", uk: "Пристрій")),
                     Row::Info(t!("Имя компьютера", "Computer name", ja: "コンピューター名", pt: "Nome do computador", zh: "计算机名", es: "Nombre del equipo", de: "Computername", fr: "Nom de l’ordinateur", tr: "Bilgisayar adı", tw: "電腦名稱", uk: "Ім'я комп'ютера").into(), std::env::var("COMPUTERNAME").unwrap_or_default()),
+                    Row::Info(t!("Идентификатор устройства", "Device ID", zh: "设备 ID", tw: "裝置 ID", uk: "Ідентифікатор пристрою").into(), device_id()),
                     Row::Info(t!("Процессор", "Processor", ja: "プロセッサ", pt: "Processador", zh: "处理器", es: "Procesador", de: "Prozessor", fr: "Processeur", tr: "İşlemci", tw: "處理器", uk: "Процесор").into(), cpu.clone()),
                     Row::Info(t!("Оперативная память", "Memory", ja: "メモリ", pt: "Memória", zh: "内存", es: "Memoria", de: "Arbeitsspeicher", fr: "Mémoire", tr: "Bellek", tw: "記憶體", uk: "Оперативна пам'ять").into(), ram.clone()),
                 ];
@@ -169,6 +183,7 @@ pub(crate) fn pages_for(build: impl Fn(usize) -> bool) -> Vec<Page> {
                     head("Windows"),
                     Row::Info(t!("Выпуск", "Edition", ja: "エディション", pt: "Edição", zh: "发行版", es: "Edición", fr: "Édition", tr: "Sürüm", tw: "發行版本", uk: "Випуск").into(), os_name(&reg("ProductName"), build)),
                     Row::Info(t!("Версия", "Version", ja: "バージョン", pt: "Versão", zh: "版本", es: "Versión", tr: "Versiyon", tw: "版本", uk: "Версія", fr: "Version", de: "Version", tr: "Sürüm").into(), reg("DisplayVersion")),
+                    Row::Info(t!("Идентификатор продукта", "Product ID", zh: "产品 ID", tw: "產品 ID", uk: "Ідентифікатор продукту").into(), shown_id(Some(&reg("ProductId")))),
                     Row::Info(t!("Сборка", "Build", ja: "ビルド", pt: "Compilação", zh: "内部版本", es: "Compilación", fr: "Numéro de build", tr: "Derleme", tw: "組建", uk: "Збірка").into(), reg("CurrentBuild")),
                     head("WinRust"),
                     Row::Info(t!("Версия", "Version", ja: "バージョン", pt: "Versão", zh: "版本", es: "Versión", tr: "Versiyon", tw: "版本", uk: "Версія", fr: "Version", de: "Version", tr: "Sürüm").into(), winrust_common::install::installed_version().unwrap_or_else(|| "-".into())),
@@ -200,4 +215,17 @@ pub(crate) fn page_visible_with(page: usize, has_topbar: bool) -> bool {
 
 pub(crate) fn page_visible(page: usize) -> bool {
     page_visible_with(page, topbar_installed())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shown_id_never_invents_an_identifier() {
+        assert_eq!(shown_id(Some(" {12345678-1234-1234-1234-1234567890AB} ")), "{12345678-1234-1234-1234-1234567890AB}");
+        assert_eq!(shown_id(Some("00331-10000-00001-AB123")), "00331-10000-00001-AB123");
+        assert_eq!(shown_id(None), "неизвестно");
+        assert_eq!(shown_id(Some("  ")), "неизвестно");
+    }
 }

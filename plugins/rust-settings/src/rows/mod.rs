@@ -12,6 +12,7 @@ pub(crate) mod env_vars;
 pub(crate) mod elevate;
 pub(crate) mod fonts;
 pub(crate) mod graphics;
+pub(crate) mod mouse_wheel;
 pub(crate) mod optimize;
 mod pages;
 pub(crate) mod sound_scheme;

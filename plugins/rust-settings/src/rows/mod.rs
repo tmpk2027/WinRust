@@ -5,6 +5,7 @@ use super::*;
 
 
 pub(crate) mod admin_opts;
+pub(crate) mod autoplay;
 mod app_meta;
 mod devices;
 pub(crate) mod developer;

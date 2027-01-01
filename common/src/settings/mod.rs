@@ -115,7 +115,7 @@ fn own_page(uri: &str) -> Option<Own> {
         "ms-settings:windowsupdate" => Some(Own::Page("update")),
         "ms-settings:about" => Some(Own::Page("about")),
         "ms-settings:shortcuts" | "ms-settings:keyboardshortcuts" => Some(Own::Page("shortcuts")),
-        "ms-settings:printers" | "ms-settings:devices" | "ms-settings:connecteddevices" => Some(Own::Page("devices")),
+        "ms-settings:printers" | "ms-settings:devices" | "ms-settings:connecteddevices" | "ms-settings:autoplay" => Some(Own::Page("devices")),
         _ => None,
     }
 }
@@ -290,6 +290,7 @@ mod tests {
         assert_eq!(own_page("ms-settings:shortcuts"), Some(Own::Page("shortcuts")));
         assert_eq!(own_page("ms-settings:printers"), Some(Own::Page("devices")));
         assert_eq!(own_page("ms-settings:connecteddevices"), Some(Own::Page("devices")));
+        assert_eq!(own_page("ms-settings:autoplay"), Some(Own::Page("devices")));
         assert_eq!(own_page("ms-settings:easeofaccess"), None);
         assert_eq!(own_page("ms-settings:sound; calc"), None);
     }

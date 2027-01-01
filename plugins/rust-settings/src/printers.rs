@@ -200,10 +200,10 @@ pub(crate) fn rows() -> Vec<Row> {
     }
     rows.push(Row::Item(t!("Принтеры в параметрах Windows…", "Printers in Windows Settings…", zh: "在 Windows 设置中打开打印机…", tw: "在 Windows 設定中開啟印表機…", uk: "Принтери в параметрах Windows…", es: "Impresoras en Configuración de Windows…", de: "Drucker in den Windows-Einstellungen …", fr: "Imprimantes dans les paramètres Windows…", tr: "Windows Ayarları'nda Yazıcılar…").into(), String::new(), Cmd::NativeSettings("ms-settings:printers")));
     rows.push(head(t!("Устройства ввода", "Input devices", zh: "输入设备", tw: "輸入裝置", uk: "Пристрої вводу", es: "Dispositivos de entrada", de: "Eingabegeräte", fr: "Périphériques d’entrée", tr: "Giriş aygıtları")));
+    rows.extend(crate::rows::autoplay::rows());
     for (label, uri) in [
         (t!("Жесты сенсорной панели…", "Touchpad gestures…", zh: "触控板手势…", tw: "觸控板手勢…", uk: "Жести сенсорної панелі…", es: "Gestos del panel táctil…", de: "Touchpad-Gesten …", fr: "Gestes du pavé tactile…", tr: "Dokunmatik yüzey hareketleri…"), "ms-settings:devices-touchpad"),
         (t!("Перо и Windows Ink", "Pen & Windows Ink", zh: "笔和 Windows Ink", tw: "手寫筆與 Windows Ink", uk: "Перо та Windows Ink", es: "Lápiz y Windows Ink", de: "Stift und Windows Ink", fr: "Stylet et Windows Ink", tr: "Kalem ve Windows Ink"), "ms-settings:pen"),
-        (t!("Автозапуск", "AutoPlay", zh: "自动播放", tw: "自動播放", uk: "Автозапуск", es: "Reproducción automática", de: "Automatische Wiedergabe", fr: "Exécution automatique", tr: "Otomatik Kullanım"), "ms-settings:autoplay"),
         (t!("USB", "USB", zh: "USB", tw: "USB", uk: "USB", es: "USB", de: "USB", fr: "USB", tr: "USB"), "ms-settings:usb"),
         (t!("Камера", "Camera", zh: "相机", tw: "相機", uk: "Камера", es: "Cámara", de: "Kamera", fr: "Caméra", tr: "Kamera"), "ms-settings:privacy-webcam"),
     ] {

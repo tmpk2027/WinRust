@@ -14,6 +14,7 @@ pub(crate) fn choices(op: Op) -> Option<(Vec<String>, Option<usize>)> {
     let list = match op {
         Op::SysOpt(id) => rows::system_opts::choices(id),
         Op::ServiceAct => rows::services::choices()?,
+        Op::TaskAct => rows::tasks::choices()?,
         Op::UiLang => (LANGS.iter().map(|l| l.name().to_string()).collect(), LANGS.iter().position(|l| *l == lang!())),
         Op::Region => region::choices(),
         Op::DeskIcon(id) => desk_icons::choices(id),
@@ -165,6 +166,10 @@ pub(crate) unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
         (Op::ServiceAct, _) => {
             if let Some(m) = rows::services::choose(i) { note(m); }
             unsafe { refresh_page(hwnd) }; // the service's state/start type line is read again
+        }
+        (Op::TaskAct, _) => {
+            if let Some(m) = rows::tasks::choose(i) { note(m); }
+            unsafe { refresh_page(hwnd) }; // the task's state line is read again
         }
         _ => {}
     }

@@ -20,6 +20,8 @@ pub(crate) mod pen;
 pub(crate) mod restore_point;
 pub(crate) mod services;
 pub(crate) mod storage_sense;
+pub(crate) mod tasks;
+pub(crate) mod tasks_com;
 mod system;
 pub(crate) mod system_more;
 pub(crate) mod system_opts;

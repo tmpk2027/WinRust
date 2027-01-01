@@ -1,13 +1,12 @@
 //! Settings actions that write HKLM (Remote Desktop, a machine startup
 //! entry, Fast Startup, a system environment variable, a service's
-//! start/stop/start type through the SCM) and installing
-//! Windows updates: Settings itself stays unelevated so per-user settings
-//! never land in another administrator's account, and a click on one of
-//! these asks for administrator rights by default — one UAC prompt into
-//! this exe again (`--admin …`, an allowlist: the helper takes nothing
-//! else), then the result is read back before it is shown as done.
-//! Already elevated, the write happens directly with no prompt. Saying
-//! no at the prompt changes nothing and is said out loud.
+//! start/stop/start type, a scheduled task's run/stop/enable/disable)
+//! and installing Windows updates: Settings stays unelevated so
+//! per-user settings never land in another administrator's account,
+//! and a click asks for administrator rights by default — one UAC
+//! prompt into this exe again (`--admin …`, an allowlist), then the
+//! result is read back before it is shown as done. Already elevated,
+//! the write happens directly; saying no changes nothing, said aloud.
 
 use super::*;
 
@@ -24,15 +23,25 @@ enum Op {
     Env(String, String),
     Wu(bool, Vec<String>),
     Service(String, String), // service name and action: start, stop, or a start mode (auto/delayed-auto/demand/disabled)
+    Task(String, String),    // scheduled-task path and action: run, stop, enable, disable
 }
 
 /// The service actions the helper takes; anything else is refused.
 const SERVICE_ACTIONS: [&str; 6] = ["start", "stop", "auto", "delayed-auto", "demand", "disabled"];
 
-/// A service name as the SCM spells it (no path separators or controls).
-fn valid_service_name(name: &str) -> bool {
-    !name.is_empty() && name.len() <= 256 && !name.chars().any(|c| c.is_control() || c == '/' || c == '\\')
+/// The scheduled-task actions the helper takes; anything else is refused.
+const TASK_ACTIONS: [&str; 4] = ["run", "stop", "enable", "disable"];
+
+/// A scheduled-task path (`\Folder\Name`): rooted, no empty/`.`/`..`
+/// segments or controls; existence is checked again in the helper.
+fn valid_task_path(path: &str) -> bool {
+    path.len() > 1 && path.len() <= 1024 && path.starts_with('\\') && !path.ends_with('\\')
+        && !path.chars().any(|c| c.is_control())
+        && path[1..].split('\\').all(|seg| !seg.is_empty() && seg != "." && seg != "..")
 }
+
+/// A service name as the SCM spells it (no path separators or controls).
+fn valid_service_name(name: &str) -> bool { !name.is_empty() && name.len() <= 256 && !name.chars().any(|c| c.is_control() || c == '/' || c == '\\') }
 
 fn bit(s: &str) -> Option<bool> {
     match s {
@@ -70,6 +79,9 @@ fn parse(args: &[String]) -> Option<Op> {
         [op, action, name] if op == "service" && SERVICE_ACTIONS.contains(&action.as_str()) && valid_service_name(name) => {
             Some(Op::Service(name.clone(), action.clone()))
         }
+        [op, action, path] if op == "task" && TASK_ACTIONS.contains(&action.as_str()) && valid_task_path(path) => {
+            Some(Op::Task(path.clone(), action.clone()))
+        }
         _ => None,
     }
 }
@@ -87,6 +99,7 @@ fn args_of(op: &Op) -> Vec<String> {
             v
         }
         Op::Service(name, action) => vec!["--admin".into(), "service".into(), action.clone(), name.clone()],
+        Op::Task(path, action) => vec!["--admin".into(), "task".into(), action.clone(), path.clone()],
     }
 }
 
@@ -122,6 +135,7 @@ fn write(op: &Op) -> bool {
             "stop" => winrust_common::svc::stop(name),
             mode => winrust_common::svc::set_start(name, mode),
         },
+        Op::Task(path, action) => super::tasks::apply(path, action) == 0,
     }
 }
 
@@ -143,13 +157,13 @@ fn verified(op: &Op) -> bool {
             "stop" => winrust_common::svc::state(name) == Some(1),  // SERVICE_STOPPED
             mode => winrust_common::svc::start_mode(name) == Some(mode),
         },
+        Op::Task(path, action) => super::tasks::verified(path, action),
     }
 }
 
-/// A service action in the process that holds administrator rights:
-/// 0 done and read back, 3 accepted but still starting/stopping after
-/// the wait, 1 refused or failed. Start/stop are waited for (up to
-/// about 15 s) so "done" means the state really changed.
+/// A service action with administrator rights: 0 done/read back,
+/// 3 still starting/stopping after the wait, 1 refused/failed.
+/// Start/stop wait (up to ~15 s) so "done" means the state changed.
 fn apply_service(name: &str, action: &str) -> i32 {
     let op = Op::Service(name.into(), action.into());
     if winrust_common::svc::start_mode(name).is_none() {
@@ -175,9 +189,8 @@ fn apply_service(name: &str, action: &str) -> i32 {
 }
 
 /// Entry point for the elevated helper: `rust-settings.exe --admin …`.
-/// Exit code: 0 done and read back, 1 refused/failed, 2 invalid
-/// arguments, 3 some updates were not installed (wu) or a service is
-/// still starting/stopping.
+/// Exit: 0 done/read back, 1 refused/failed, 2 invalid arguments,
+/// 3 some updates not installed, or a service/task not settled yet.
 pub(crate) fn run_cli(args: &[String]) -> i32 {
     let Some(op) = parse(args) else { return 2 };
     if let Op::Wu(picked, ids) = &op {
@@ -185,6 +198,9 @@ pub(crate) fn run_cli(args: &[String]) -> i32 {
     }
     if let Op::Service(name, action) = &op {
         return apply_service(name, action);
+    }
+    if let Op::Task(path, action) = &op {
+        return super::tasks::apply(path, action);
     }
     i32::from(!(write(&op) && verified(&op)))
 }
@@ -241,32 +257,35 @@ pub(crate) fn save_system_env(name: &str, value: &str) -> Result<String, String>
     })
 }
 
-/// A service action was picked: administrator rights by default (one
-/// UAC prompt), or directly when already elevated. Ok(true): done and
-/// read back; Ok(false): accepted, still starting/stopping;
-/// Err(message): it did not happen.
-pub(crate) fn service(name: &str, action: &str) -> Result<bool, String> {
+/// An action with an exit-code helper (a service or a scheduled
+/// task) was picked: administrator rights by default (one UAC
+/// prompt), or directly when already elevated. Ok(true): done and
+/// read back; Ok(false): accepted, still settling; Err: it did not happen.
+fn run_code(op: &Op, apply: &dyn Fn() -> i32) -> Result<bool, String> {
     if winrust_common::proc::elevated() {
-        return match apply_service(name, action) {
-            0 => Ok(true),
-            3 => Ok(false),
-            _ => Err(failed()),
-        };
+        return match apply() { 0 => Ok(true), 3 => Ok(false), _ => Err(failed()) };
     }
     let Some(exe) = std::env::current_exe().ok() else { return Err(failed()) };
-    let owned = args_of(&Op::Service(name.into(), action.into()));
+    let owned = args_of(op);
     let args: Vec<&str> = owned.iter().map(String::as_str).collect();
     match super::elevate::execute(&exe, &args, false) {
-        super::elevate::Outcome::Done(0) if verified(&Op::Service(name.into(), action.into())) => Ok(true),
+        super::elevate::Outcome::Done(0) if verified(op) => Ok(true),
         super::elevate::Outcome::Done(3) => Ok(false),
         super::elevate::Outcome::Cancelled => Err(cancelled()),
         _ => Err(failed()),
     }
 }
 
-/// Installing Windows updates from the unelevated window: one UAC prompt
-/// into the helper, which downloads and installs there. The exit code
-/// of `run_cli` (0 all, 3 some not, 1 failed), None when cancelled.
+pub(crate) fn service(name: &str, action: &str) -> Result<bool, String> {
+    run_code(&Op::Service(name.into(), action.into()), &|| apply_service(name, action))
+}
+
+pub(crate) fn task(path: &str, action: &str) -> Result<bool, String> {
+    run_code(&Op::Task(path.into(), action.into()), &|| super::tasks::apply(path, action))
+}
+
+/// Installing Windows updates: one UAC prompt into the helper, which
+/// downloads and installs there. Exit code, None when cancelled.
 pub(crate) fn install_updates(picked: bool, ids: &[String]) -> Option<u32> {
     let exe = std::env::current_exe().ok()?;
     let owned = args_of(&Op::Wu(picked, ids.to_vec()));
@@ -304,6 +323,10 @@ mod tests {
             args(&["service", "restart", "Spooler"]),
             args(&["service", "stop", ""]),
             args(&["service", "stop", r"a\b"]),
+            args(&["task", "delete", r"\WinRust\topbar"]),
+            args(&["task", "run", "topbar"]),
+            args(&["task", "run", r"\..\evil"]),
+            args(&["task", "run", r"\a\\b"]),
             args(&["shell", "calc"]),
         ] {
             assert_eq!(parse(&bad), None, "{bad:?}");
@@ -313,7 +336,7 @@ mod tests {
 
     #[test]
     fn helper_arguments_round_trip_through_parse() {
-        for op in [Op::Remote(true), Op::Startup("My App".into(), false), Op::Env("Path".into(), String::new()), Op::Service("Spooler".into(), "delayed-auto".into())] {
+        for op in [Op::Remote(true), Op::Startup("My App".into(), false), Op::Env("Path".into(), String::new()), Op::Service("Spooler".into(), "delayed-auto".into()), Op::Task(r"\Microsoft\Windows\Defrag\ScheduledDefrag".into(), "disable".into())] {
             let owned = args_of(&op);
             assert_eq!(parse(&owned[1..]), Some(op));
         }

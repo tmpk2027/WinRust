@@ -137,7 +137,7 @@ pub(crate) enum Op {
     EdgeSmartScreen,
     EdgePua,
     Cfa,
-    MemoryIntegrity, SysOpt(u8), Slim(u8), ServiceAct, // SysOpt: a System-page switch/picker, see rows/system_opts.rs; Slim: a slimming-group switch, see rows/optimize.rs; ServiceAct: the action list of the clicked service, see rows/services.rs
+    MemoryIntegrity, SysOpt(u8), Slim(u8), ServiceAct, TaskAct, // SysOpt: a System-page switch/picker, see rows/system_opts.rs; Slim: a slimming-group switch, see rows/optimize.rs; ServiceAct: the action list of the clicked service, see rows/services.rs
 }
 
 /// The languages the drop-down offers, in the order it shows them.
@@ -200,7 +200,7 @@ pub(crate) enum Cmd {
     Printer(String), PrinterQueue(String), PrinterProps(String), PrinterPrefs(String), AddPrinter,
     SysTool(&'static str), NativeSettings(&'static str),
     Optimize(u8), Startup(String), EnvVar(bool, Option<String>), // EnvVar: a user environment variable by name (None: add one), see rows/env_vars.rs // Optimize: rows/optimize.rs 0 apply, 1 restore, 2 preview, 3 remove apps, 4 disable slimming groups, 5 restore them, 10+i/20+i one group // a startup entry ("u:name" HKCU / "m:name" HKLM): a click enables or disables it
-    Net(netops::Action), RestorePoint, Service(String), // Net: an action on a network adapter (enable/disable, DHCP renew, DNS/IP, category), see netops.rs; RestorePoint: create one now, see rows/restore_point.rs; Service: a service by name, its action list opens, see rows/services.rs
+    Net(netops::Action), RestorePoint, Service(String), Task(String), // Net: an action on a network adapter (enable/disable, DHCP renew, DNS/IP, category), see netops.rs; RestorePoint: create one now, see rows/restore_point.rs; Service: a service by name, its action list opens, see rows/services.rs; Task: a scheduled task by path, its action list opens, see rows/tasks.rs
 }
 pub(crate) struct Page {
     pub(crate) title: String,

@@ -48,7 +48,8 @@ unsafe fn spi(action: u32, a: u32, b: *mut core::ffi::c_void) -> bool {
 // 35 pen writing hand, 36 pen visual effects, 37 pen cursor (see pen.rs),
 // 38 sound scheme (see sound_scheme.rs, on the Sound page),
 // 39..=41 graphics: windowed-games optimizations, Auto HDR, variable refresh rate
-// (see graphics.rs, on the Display page).
+// (see graphics.rs, on the Display page), 42 Developer Mode, 43 sideloading
+// (see developer.rs, HKLM through admin_opts).
 // The pickers are 0, 3, 4, 9, 27, 29, 30, 31, 32, 33, 34, 35, 38 (see labels/picker.rs).
 pub(crate) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
     match id {
@@ -125,6 +126,7 @@ pub(crate) fn toggle(id: u8) -> Option<String> {
         28 => system_more::toggle_animation(),
         36 | 37 => super::pen::toggle(id),
         39..=41 => super::graphics::toggle(id),
+        42 | 43 => return super::developer::toggle(id),
         8 => sys::set_hkcu_dword(ADV, "Hidden", if hidden_on().unwrap_or(false) { 2 } else { 1 }),
         // HKLM: a click asks for administrator rights by default (one UAC prompt, see admin_opts.rs)
         10 => return super::admin_opts::remote(!remote_on().unwrap_or(false)),
@@ -257,6 +259,7 @@ pub(crate) fn rows() -> Vec<Row> {
     ]);
     rows.extend(super::restore_point::rows());
     rows.extend(super::env_vars::rows());
+    rows.extend(super::developer::rows());
     rows
 }
 

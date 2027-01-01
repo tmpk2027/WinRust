@@ -1,5 +1,6 @@
 //! Settings actions that write HKLM (Remote Desktop, a machine startup
-//! entry, Fast Startup, a system environment variable, a service's
+//! entry, Fast Startup, Developer Mode/sideloading, a system
+//! environment variable, a service's
 //! start/stop/start type, a scheduled task's run/stop/enable/disable)
 //! and installing Windows updates: Settings stays unelevated so
 //! per-user settings never land in another administrator's account,
@@ -24,6 +25,7 @@ enum Op {
     Wu(bool, Vec<String>),
     Service(String, String), // service name and action: start, stop, or a start mode (auto/delayed-auto/demand/disabled)
     Task(String, String),    // scheduled-task path and action: run, stop, enable, disable
+    Unlock(String, bool),    // AppModelUnlock value name (developer.rs) and on/off
 }
 
 /// The service actions the helper takes; anything else is refused.
@@ -82,6 +84,9 @@ fn parse(args: &[String]) -> Option<Op> {
         [op, action, path] if op == "task" && TASK_ACTIONS.contains(&action.as_str()) && valid_task_path(path) => {
             Some(Op::Task(path.clone(), action.clone()))
         }
+        [op, name, on] if op == "developer" && [super::developer::DEV, super::developer::SIDELOAD].contains(&name.as_str()) => {
+            bit(on).map(|on| Op::Unlock(name.clone(), on))
+        }
         _ => None,
     }
 }
@@ -100,14 +105,13 @@ fn args_of(op: &Op) -> Vec<String> {
         }
         Op::Service(name, action) => vec!["--admin".into(), "service".into(), action.clone(), name.clone()],
         Op::Task(path, action) => vec!["--admin".into(), "task".into(), action.clone(), path.clone()],
+        Op::Unlock(name, on) => vec!["--admin".into(), "developer".into(), name.clone(), b(*on)],
     }
 }
 
 /// The stored name of a machine startup entry (any case), so the helper
 /// only ever flips the flag of an entry that really is in the Run key.
-fn machine_startup_name(name: &str) -> Option<String> {
-    sys::value_names(HKEY_LOCAL_MACHINE, RUN).into_iter().find(|n| n.eq_ignore_ascii_case(name))
-}
+fn machine_startup_name(name: &str) -> Option<String> { sys::value_names(HKEY_LOCAL_MACHINE, RUN).into_iter().find(|n| n.eq_ignore_ascii_case(name)) }
 
 /// The write itself, in whichever process holds administrator rights.
 fn write(op: &Op) -> bool {
@@ -136,6 +140,7 @@ fn write(op: &Op) -> bool {
             mode => winrust_common::svc::set_start(name, mode),
         },
         Op::Task(path, action) => super::tasks::apply(path, action) == 0,
+        Op::Unlock(name, on) => sys::set_hklm_dword(super::developer::KEY, name, u32::from(*on)),
     }
 }
 
@@ -158,6 +163,7 @@ fn verified(op: &Op) -> bool {
             mode => winrust_common::svc::start_mode(name) == Some(mode),
         },
         Op::Task(path, action) => super::tasks::verified(path, action),
+        Op::Unlock(name, on) => super::developer::unlock_on(sys::dword(HKEY_LOCAL_MACHINE, super::developer::KEY, name)) == *on,
     }
 }
 
@@ -229,19 +235,16 @@ fn run(op: Op) -> Option<String> {
 }
 
 /// The Remote Desktop switch was clicked; Some(message) when it did not happen.
-pub(crate) fn remote(on: bool) -> Option<String> {
-    run(Op::Remote(on))
-}
+pub(crate) fn remote(on: bool) -> Option<String> { run(Op::Remote(on)) }
 
 /// A machine (HKLM) startup entry was clicked; Err(message) when it did not happen.
-pub(crate) fn startup(name: &str, on: bool) -> Result<(), String> {
-    run(Op::Startup(name.into(), on)).map_or(Ok(()), Err)
-}
+pub(crate) fn startup(name: &str, on: bool) -> Result<(), String> { run(Op::Startup(name.into(), on)).map_or(Ok(()), Err) }
 
 /// The Fast Startup switch was clicked; Some(message) when it did not happen.
-pub(crate) fn fast_startup(on: bool) -> Option<String> {
-    run(Op::FastStartup(on))
-}
+pub(crate) fn fast_startup(on: bool) -> Option<String> { run(Op::FastStartup(on)) }
+
+/// A Developer Mode / sideloading switch was clicked; Some(message) when it did not happen.
+pub(crate) fn unlock(name: &str, on: bool) -> Option<String> { run(Op::Unlock(name.into(), on)) }
 
 /// A system environment variable was saved (empty value deletes it);
 /// the message for the bottom bar either way.
@@ -276,13 +279,9 @@ fn run_code(op: &Op, apply: &dyn Fn() -> i32) -> Result<bool, String> {
     }
 }
 
-pub(crate) fn service(name: &str, action: &str) -> Result<bool, String> {
-    run_code(&Op::Service(name.into(), action.into()), &|| apply_service(name, action))
-}
+pub(crate) fn service(name: &str, action: &str) -> Result<bool, String> { run_code(&Op::Service(name.into(), action.into()), &|| apply_service(name, action)) }
 
-pub(crate) fn task(path: &str, action: &str) -> Result<bool, String> {
-    run_code(&Op::Task(path.into(), action.into()), &|| super::tasks::apply(path, action))
-}
+pub(crate) fn task(path: &str, action: &str) -> Result<bool, String> { run_code(&Op::Task(path.into(), action.into()), &|| super::tasks::apply(path, action)) }
 
 /// Installing Windows updates: one UAC prompt into the helper, which
 /// downloads and installs there. Exit code, None when cancelled.
@@ -308,6 +307,7 @@ mod tests {
     #[test]
     fn only_the_allowlisted_actions_parse() {
         assert_eq!(parse(&args(&["remote", "1"])), Some(Op::Remote(true)));
+        assert_eq!(parse(&args(&["developer", "AllowDevelopmentWithoutDevLicense", "1"])), Some(Op::Unlock("AllowDevelopmentWithoutDevLicense".into(), true)));
         assert_eq!(parse(&args(&["fast-startup", "0", "--sid", "S-1-5-21-1"])), Some(Op::FastStartup(false)));
         assert_eq!(parse(&args(&["startup", "0", "SecurityHealth"])), Some(Op::Startup("SecurityHealth".into(), false)));
         assert_eq!(parse(&args(&["env", "Path", r"C:\bin;%SystemRoot%"])), Some(Op::Env("Path".into(), r"C:\bin;%SystemRoot%".into())));
@@ -327,6 +327,8 @@ mod tests {
             args(&["task", "run", "topbar"]),
             args(&["task", "run", r"\..\evil"]),
             args(&["task", "run", r"\a\\b"]),
+            args(&["developer", "AllowAllTrustedApps", "2"]),
+            args(&["developer", "SomethingElse", "1"]),
             args(&["shell", "calc"]),
         ] {
             assert_eq!(parse(&bad), None, "{bad:?}");
@@ -336,7 +338,7 @@ mod tests {
 
     #[test]
     fn helper_arguments_round_trip_through_parse() {
-        for op in [Op::Remote(true), Op::Startup("My App".into(), false), Op::Env("Path".into(), String::new()), Op::Service("Spooler".into(), "delayed-auto".into()), Op::Task(r"\Microsoft\Windows\Defrag\ScheduledDefrag".into(), "disable".into())] {
+        for op in [Op::Remote(true), Op::Startup("My App".into(), false), Op::Env("Path".into(), String::new()), Op::Service("Spooler".into(), "delayed-auto".into()), Op::Task(r"\Microsoft\Windows\Defrag\ScheduledDefrag".into(), "disable".into()), Op::Unlock("AllowAllTrustedApps".into(), false)] {
             let owned = args_of(&op);
             assert_eq!(parse(&owned[1..]), Some(op));
         }

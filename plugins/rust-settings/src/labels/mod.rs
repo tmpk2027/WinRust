@@ -54,6 +54,9 @@ pub(super) fn page_for_with(arg: &str, has_topbar: bool) -> usize {
     if a == "pen" || a.contains("ms-settings:pen") {
         return SYSTEM_PAGE; // pen rows are on the System page; bare "pen" as a word, not inside "open"
     }
+    if a.contains("ms-settings:developers") {
+        return SYSTEM_PAGE; // developer rows are at the end of the System page
+    }
     // The longest matching word wins: "devices-touchpad" is the System page's
     // touchpad rows, not Devices; "startupapps" is System, not Apps. Ties keep
     // the earlier page ("keyboard" stays on Shortcuts).

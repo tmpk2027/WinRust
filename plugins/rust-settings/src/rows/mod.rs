@@ -7,6 +7,7 @@ use super::*;
 pub(crate) mod admin_opts;
 mod app_meta;
 mod devices;
+pub(crate) mod developer;
 pub(crate) mod env_vars;
 pub(crate) mod elevate;
 pub(crate) mod fonts;

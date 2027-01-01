@@ -123,11 +123,13 @@ pub(crate) unsafe fn second_capsules(dc: HDC, content: &[(i32, i32)], axis: i32,
     }
 }
 
-/// Whether the rim light should be moving now: Colour glow, animations on, bar shown and no
-/// fullscreen app in front. Otherwise the rim is a still coloured line and no timer runs, so
-/// auto-hidden, fullscreen-covered and display-off bars cost nothing.
+/// Whether the rim light should be moving now: Colour glow at Premium liquid quality (motion
+/// on, transparency on, no contrast theme, no battery saver), bar shown, no fullscreen app.
+/// Otherwise the rim is a still line and no timer runs, so hidden bars cost nothing.
 pub(crate) unsafe fn flowing(hwnd: HWND) -> bool {
-    glow_style() && winrust_common::motion::enabled() && IsWindowVisible(hwnd) != 0 && !FULLSCREEN.load(Relaxed) && crate::display_on() && !crate::settling()
+    use winrust_common::{motion, ui_anim::{liquid_quality, LiquidQuality}};
+    let premium = liquid_quality(motion::enabled(), motion::transparency(), motion::high_contrast(), winrust_common::power_mode::battery_saver()) == LiquidQuality::Premium;
+    glow_style() && premium && !motion::glass_solid() && IsWindowVisible(hwnd) != 0 && !FULLSCREEN.load(Relaxed) && crate::display_on() && !crate::settling()
 }
 
 /// The dnd drop indicator: while a button is dragged, a pastel iridescent line marks the slot

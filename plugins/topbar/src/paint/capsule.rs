@@ -5,10 +5,9 @@
 use super::*;
 use windows_sys::Win32::Graphics::GdiPlus::{GdipCreatePen1, GdipDeleteGraphics, GdipDeletePen, GdipDrawLine, GdipSetPenColor, GdipSetPenEndCap, GdipSetPenStartCap, GdipSetPenWidth, LineCapRound, UnitPixel};
 
-/// Capsule spans for ordered content spans along one axis: each grows by `pad`, then neighbours
-/// closer than `min_gap` give back their padding and, if still too close, shrink into their own
-/// content (never below `min_w`) until the gap is clear. Crowded bars therefore keep separate
-/// capsules instead of merging, and no capsule ever covers the next group's content.
+/// Capsule spans for ordered content spans: each grows by `pad`, then neighbours closer than
+/// `min_gap` give back padding and shrink into their own air (never below `min_w`) until the gap
+/// is clear, so crowded bars keep separate capsules and none covers the next group's content.
 pub(crate) fn capsule_spans(content: &[(i32, i32)], pad: i32, min_gap: i32, min_w: i32, lo: i32, hi: i32) -> Vec<(i32, i32)> {
     let mut spans: Vec<(i32, i32)> = content.iter().filter(|&&(a, b)| b > a).map(|&(a, b)| ((a - pad).max(lo), (b + pad).min(hi))).collect();
     let kept: Vec<(i32, i32)> = content.iter().copied().filter(|&(a, b)| b > a).collect();
@@ -17,16 +16,14 @@ pub(crate) fn capsule_spans(content: &[(i32, i32)], pad: i32, min_gap: i32, min_
         if need <= 0 {
             continue;
         }
-        // split the shortfall: the left capsule gives half, the right one the rest, each bounded
-        // by keeping `min_w` of itself (or its whole content, when that is narrower)
+        // split the shortfall, each side keeping `min_w` of itself
         let left_room = (spans[i - 1].1 - (kept[i - 1].0 + min_w.min(kept[i - 1].1 - kept[i - 1].0))).max(0);
         let right_room = ((kept[i].1 - min_w.min(kept[i].1 - kept[i].0)) - spans[i].0).max(0);
         let give = (need / 2).min(left_room);
         spans[i - 1].1 -= give;
         spans[i].0 += (need - give).min(right_room);
         if spans[i].0 - spans[i - 1].1 < min_gap {
-            // truly crowded (the row is squeezed to fit): split what room there is at the
-            // midpoint between the two contents, so capsules still never overlap or swap order
+            // truly crowded: split at the contents' midpoint, never overlapping or swapping
             let mid = (kept[i - 1].1 + kept[i].0) / 2;
             spans[i - 1].1 = spans[i - 1].1.min(mid - min_gap / 2).max(kept[i - 1].0 + 1);
             spans[i].0 = spans[i].0.max(spans[i - 1].1 + 1).min(kept[i].1 - 1);
@@ -36,9 +33,8 @@ pub(crate) fn capsule_spans(content: &[(i32, i32)], pad: i32, min_gap: i32, min_
     spans
 }
 
-/// Merge spans that stand within `max_gap` of each other into one cluster each; a detached
-/// span (the gear while the row is centred) stays its own cluster instead of stretching one
-/// capsule over the empty bar between them. Pure: sorted output, contents untouched.
+/// Merge spans within `max_gap` into one cluster each; a detached span stays its own cluster
+/// instead of stretching one capsule over the empty bar. Pure.
 pub(crate) fn cluster_spans(spans: &[(i32, i32)], max_gap: i32) -> Vec<(i32, i32)> {
     let mut sorted: Vec<(i32, i32)> = spans.iter().copied().filter(|&(a, b)| b > a).collect();
     sorted.sort_unstable();
@@ -52,8 +48,7 @@ pub(crate) fn cluster_spans(spans: &[(i32, i32)], max_gap: i32) -> Vec<(i32, i32
     out
 }
 
-/// A secondary bar's button row as capsule content: Start (button 0) its own span, the apps
-/// one span from the first to the last, whichever of them the bar actually shows. Pure.
+/// A secondary bar's row as capsule content: Start its own span, the apps one span. Pure.
 pub(crate) fn row_groups(list: &[usize], slots: &[(i32, i32)]) -> Vec<(i32, i32)> {
     let span = |s: usize| slots.get(s).map(|&(x, w)| (x, x + w));
     let mut out = Vec::new();
@@ -67,44 +62,57 @@ pub(crate) fn row_groups(list: &[usize], slots: &[(i32, i32)]) -> Vec<(i32, i32)
     out
 }
 
-/// One capsule: deep black with the flowing iridescent rim in Colour glow, dark glass with a
-/// faint rim and a top highlight in Smooth. `rad` is capped at half the shorter side (a pill).
+/// One capsule: deep black + flowing rim in Colour glow, dark glass + faint rim in Smooth.
 pub(crate) unsafe fn capsule(dc: HDC, r: RECT, rad: i32) {
     let (w, h) = (r.right - r.left, r.bottom - r.top);
     if w < 8 || h < 8 {
         return;
     }
     let rad = rad.min(w / 2).min(h / 2).max(2);
+    // solid (transparency off / contrast theme): fully opaque, and flow_rim stays still
+    let solid = winrust_common::motion::glass_solid();
     if glow_style() {
-        // near opaque so white text stays readable on any wallpaper
-        mac::fill_round(dc, r.left as f32, r.top as f32, w as f32, h as f32, rad as f32, rgb(8, 8, 10), 0.92);
-        mac::wash(dc, RECT { left: r.left + sc(1), top: r.top + sc(1), right: r.right - sc(1), bottom: r.top + sc(2) }, 0.10, sc(1));
+        mac::fill_round(dc, r.left as f32, r.top as f32, w as f32, h as f32, rad as f32, rgb(8, 8, 10), if solid { 1.0 } else { 0.92 });
+        volume(dc, r, rad);
         flow_rim(dc, r, rad as f32, true);
     } else {
-        // dark glass: a solid-enough tint (the bar behind is clear, so a faint wash alone
-        // vanished on light wallpaper) under a glass wash and a rim catching the light
-        mac::fill_round(dc, r.left as f32, r.top as f32, w as f32, h as f32, rad as f32, pal().bg, 0.82);
+        mac::fill_round(dc, r.left as f32, r.top as f32, w as f32, h as f32, rad as f32, pal().bg, if solid { 1.0 } else { 0.82 });
         mac::wash(dc, r, 0.10, rad);
-        mac::wash(dc, RECT { left: r.left + sc(1), top: r.top + sc(1), right: r.right - sc(1), bottom: r.top + sc(2) }, 0.16, sc(1));
+        volume(dc, r, rad);
         flow_rim(dc, r, rad as f32, false);
     }
 }
 
-/// A flyout/menu panel's capsule ground (the rim is drawn by `panel_rim` after the style's
-/// backdrop tint, so the tint stays under the light instead of washing it out).
+/// The glass volume over the base fill (which never changes colour): a bright membrane under the
+/// top edge fading into a darkened foot, an inner dark seam, and bounce light along the bottom.
+/// Low-alpha films inset from the corners, so nothing spills past the capsule's own outline.
+unsafe fn volume(dc: HDC, r: RECT, rad: i32) {
+    let (w, h) = (r.right - r.left, r.bottom - r.top);
+    let inset = (rad / 2).max(sc(2)) as f32;
+    let band = (h / 3).clamp(sc(3), sc(28)) as f32;
+    let (x, bw) = (r.left as f32 + inset, w as f32 - 2.0 * inset);
+    if bw < 8.0 { return; }
+    mac::fill_round(dc, x, r.top as f32 + sc(2) as f32, bw, band, band / 2.0, rgb(255, 255, 255), 0.055);
+    mac::fill_round(dc, x, r.bottom as f32 - sc(2) as f32 - band, bw, band, band / 2.0, rgb(0, 0, 0), 0.10);
+    mac::fill_round(dc, x, r.top as f32 + sc(3) as f32, bw, sc(1).max(1) as f32, 0.5, rgb(0, 0, 0), 0.16);
+    mac::fill_round(dc, x, r.bottom as f32 - sc(4) as f32, bw, sc(1).max(1) as f32, 0.5, rgb(255, 255, 255), 0.08);
+}
+
+/// A flyout/menu panel's capsule ground (`panel_rim` draws the rim after the backdrop tint).
 pub(crate) unsafe fn panel_capsule(dc: HDC, r: RECT, rad: i32) {
     let (w, h) = (r.right - r.left, r.bottom - r.top);
     if w < 8 || h < 8 {
         return;
     }
     let rad = rad.min(w / 2).min(h / 2).max(2);
+    let solid = winrust_common::motion::glass_solid();
     if glow_style() {
-        mac::fill_round(dc, r.left as f32, r.top as f32, w as f32, h as f32, rad as f32, rgb(8, 8, 10), 0.97);
+        mac::fill_round(dc, r.left as f32, r.top as f32, w as f32, h as f32, rad as f32, rgb(8, 8, 10), if solid { 1.0 } else { 0.97 });
     } else {
-        mac::fill_round(dc, r.left as f32, r.top as f32, w as f32, h as f32, rad as f32, pal().bg, 0.94);
+        mac::fill_round(dc, r.left as f32, r.top as f32, w as f32, h as f32, rad as f32, pal().bg, if solid { 1.0 } else { 0.94 });
         mac::wash(dc, r, 0.06, rad);
     }
-    mac::wash(dc, RECT { left: r.left + sc(2), top: r.top + sc(1), right: r.right - sc(2), bottom: r.top + sc(2) }, 0.12, sc(1));
+    volume(dc, r, rad);
 }
 
 pub(crate) unsafe fn panel_rim(dc: HDC, r: RECT, rad: i32) {
@@ -112,16 +120,14 @@ pub(crate) unsafe fn panel_rim(dc: HDC, r: RECT, rad: i32) {
     flow_rim(dc, r, rad as f32, glow_style());
 }
 
-/// A popup's whole capsule surface in one call, for panels with no backdrop tint between the
-/// ground and the rim (tooltips, the screenshot notice, window previews).
+/// A popup's whole capsule surface in one call (tooltips, notices, window previews).
 pub(crate) unsafe fn panel_surface(dc: HDC, r: RECT, rad: i32) {
     panel_capsule(dc, r, rad);
     panel_rim(dc, r, rad);
 }
 
-/// The capsule's rim. In Colour glow: a faint iridescent line all round, plus (while flowing) a
-/// brighter head with a fading tail travelling round it. In Smooth: the same walk in a faint
-/// silver, still. Only the rim is drawn; the fill under it is already painted.
+/// The capsule's rim: faint iridescent line plus a travelling head in Colour glow, faint still
+/// silver in Smooth. Only the rim; the fill under it is already painted.
 unsafe fn flow_rim(dc: HDC, r: RECT, rad: f32, glow: bool) {
     let (x, y) = (r.left as f32 + 0.5, r.top as f32 + 0.5);
     let (w, h) = ((r.right - r.left) as f32 - 1.0, (r.bottom - r.top) as f32 - 1.0);
@@ -132,22 +138,14 @@ unsafe fn flow_rim(dc: HDC, r: RECT, rad: f32, glow: bool) {
     if g.is_null() {
         return;
     }
-    // hidden bars get no timer (flowing()) and a fullscreen app freezes the phase outright,
-    // so the rim never animates where nobody can see it or over a game
-    let phase = if glow && winrust_common::motion::enabled() && !FULLSCREEN.load(Relaxed) {
-        // the shared flow period and phase, so the rim stays in step with the drop line,
-        // the number pills and every other glowing surface instead of drifting against them
-        winrust_common::style::flow_phase()
-    } else {
-        -1.0 // animations off (or Smooth): the still line only
-    };
-    // segments by perimeter, capped: a clock capsule needs fewer than the whole app row, and
-    // seven capsules at a flat 80 each cost more pens per frame than the three old cards did
+    // solid glass, animations off, Smooth or a fullscreen app: the still line only (phase -1)
+    let phase = if glow && winrust_common::motion::enabled() && !winrust_common::motion::glass_solid() && !FULLSCREEN.load(Relaxed) {
+        winrust_common::style::flow_phase() // shared phase: every glowing surface stays in step
+    } else { -1.0 };
+    // segments by perimeter, capped: seven capsules at a flat 80 each cost too many pens
     let n = (((2.0 * (w + h)) / 20.0) as usize).clamp(40, 88);
     let pts: Vec<(f32, f32)> = (0..=n).map(|i| rim_point(x, y, w, h, rad, i as f32 / n as f32)).collect();
-    // One pen (and one halo pen) for the whole rim, recoloured per segment: creating and
-    // deleting a GDI+ pen per segment per capsule per frame was the flow's main cost and
-    // hitched the ~30 fps repaint. Colour/width setters are the cheap path (backdrop.rs).
+    // One pen (and one halo pen) recoloured per segment: per-segment pens hitched the repaint.
     let (mut pen, mut halo) = (null_mut(), null_mut());
     GdipCreatePen1(0, 1.0, UnitPixel, &mut pen);
     GdipCreatePen1(0, 1.0, UnitPixel, &mut halo);
@@ -161,25 +159,28 @@ unsafe fn flow_rim(dc: HDC, r: RECT, rad: f32, glow: bool) {
         let t = (i as f32 + 0.5) / n as f32;
         // distance behind the head, wrapping round: 0 at the head, growing along the tail
         let behind = if phase < 0.0 { 1.0 } else { (phase - t).rem_euclid(1.0) };
-        // Liquid Glass rim: alpha, width and refraction from one rule; the top edge catches more
-        // light, and the head is pulled toward the centre so the rim bends like through glass.
+        // rim alpha/width/refraction from one rule; the head bends toward the centre
         let topness = 1.0 - ((pts[i].1 - y) / h).clamp(0.0, 1.0);
         let (a, width, refract) = winrust_common::ui_anim::glass_edge(behind, topness);
         let (a, width) = if glow { (a, width) } else { (a * 0.55, width.min(1.2)) };
-        let pull = |p: (f32, f32)| {
-            let (cx, cy) = (x + w / 2.0, y + h / 2.0);
-            let (dx, dy) = (cx - p.0, cy - p.1);
+        let toward = |p: (f32, f32), d: f32| {
+            let (dx, dy) = (x + w / 2.0 - p.0, y + h / 2.0 - p.1);
             let len = (dx * dx + dy * dy).sqrt().max(0.001);
-            (p.0 + dx / len * refract * 0.4, p.1 + dy / len * refract * 0.4)
+            (p.0 + dx / len * d, p.1 + dy / len * d)
         };
-        let (p0, p1) = (pull(pts[i]), pull(pts[i + 1]));
+        let (p0, p1) = (toward(pts[i], refract * 0.4), toward(pts[i + 1], refract * 0.4));
         if glow && behind < 0.20 && !halo.is_null() {
-            // pastel liquid-glass halo under the travelling head: wider and softer than the rim
-            // itself, so the edge refracts like the reference video without glaring on black
+            // pastel halo under the travelling head, wider and softer than the rim itself
             let (pr, pg, pb) = winrust_common::ui_anim::pastel_glass(t - phase.max(0.0));
             GdipSetPenColor(halo, mac_argb(rgb(pr, pg, pb), a * 0.32));
             GdipSetPenWidth(halo, width + 3.0);
             GdipDrawLine(g, halo, p0.0, p0.1, p1.0, p1.1);
+            // dispersion: the head's fringe, hue-shifted and 1 px inside the rim, fading with it
+            let (dr, dg, db) = winrust_common::ui_anim::pastel_glass(t - phase.max(0.0) + 0.10);
+            let (q0, q1) = (toward(p0, 1.0), toward(p1, 1.0));
+            GdipSetPenColor(halo, mac_argb(rgb(dr, dg, db), a * 0.38 * (1.0 - behind / 0.20)));
+            GdipSetPenWidth(halo, 1.0);
+            GdipDrawLine(g, halo, q0.0, q0.1, q1.0, q1.1);
         }
         if pen.is_null() {
             continue;
@@ -199,8 +200,7 @@ fn mac_argb(c: u32, a: f32) -> u32 {
     ((a.clamp(0.0, 1.0) * 255.0).round() as u32) << 24 | (c & 255) << 16 | (c & 0xFF00) | (c >> 16 & 255)
 }
 
-/// The point at fraction `t` (0..1, clockwise from the top-left corner's arc start) of a rounded
-/// rectangle's rim, by arc length, so the light travels at an even speed round corners and straights.
+/// The point at fraction `t` of a rounded rectangle's rim, by arc length (even travel speed).
 fn rim_point(x: f32, y: f32, w: f32, h: f32, rad: f32, t: f32) -> (f32, f32) {
     let r = rad.min(w / 2.0).min(h / 2.0).max(0.0);
     let (sx, sy) = ((w - 2.0 * r).max(0.0), (h - 2.0 * r).max(0.0)); // straight runs
@@ -253,9 +253,7 @@ fn rim_point(x: f32, y: f32, w: f32, h: f32, rad: f32, t: f32) -> (f32, f32) {
     (x + r + r * a.cos(), y + r + r * a.sin())
 }
 
-/// The rim's iridescent colour at fraction `t` round the card: cyan -> violet -> magenta -> orange
-/// -> cyan, blended smoothly. The caller offsets `t` by the flow phase, so the colours travel with
-/// the light instead of sitting fixed on the card.
+/// The rim's iridescent colour at fraction `t`; the caller offsets it by the flow phase.
 fn rim_colour(t: f32) -> u32 { winrust_common::style::flow_colour(t) }
 
 #[cfg(test)]

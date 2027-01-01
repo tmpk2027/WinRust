@@ -123,6 +123,10 @@ pub(super) unsafe fn card(g: *mut GpGraphics, r: RECT, t: &Theme, d: i32) {
         if !t.glass {
             fill_rounded_on(g, r, t.card, 1.0, d);
             outline(g, r, t.sep, 1.0, 1.0, d);
+        } else if winrust_common::motion::glass_solid() {
+            // transparency off / contrast theme: the card's own colour, nearly opaque
+            gradient(g, r, argb(t.card, 0.97), argb(t.card, 0.93), d, false);
+            outline(g, r, t.sep, 1.0, 1.0, d);
         } else if t.light {
             gradient(g, r, argb(WHITE, 0.78), argb(WHITE, 0.62), d, false);
             outline(g, r, 0, 0.09, 1.0, d);
@@ -202,7 +206,17 @@ pub(super) unsafe fn switch(g: *mut GpGraphics, right: i32, cy: i32, at: Option<
         let centre = r.left + p(2) + (h - p(4)) / 2 + ((w - h) as f32 * pos) as i32;
         let x = (centre - kw / 2).clamp(r.left + p(2), r.right - p(2) - kw);
         let knob = if warm { mix(WHITE, rgb(255, 232, 196), at) } else { WHITE };
-        fill_rounded_on(g, RECT { left: x, top: r.top + p(2), right: x + kw, bottom: r.bottom - p(2) }, knob, 1.0, rd(h - p(4)));
+        let kr = RECT { left: x, top: r.top + p(2), right: x + kw, bottom: r.bottom - p(2) };
+        if t.square {
+            fill_rounded_on(g, kr, knob, 1.0, 0);
+        } else {
+            // a lens, not a disc: soft shadow under it, the track colour showing through a
+            // touch (alpha 0.92), and a highlight arc along its top
+            fill_rounded_on(g, RECT { top: kr.top + p(2), bottom: kr.bottom + p(2), ..kr }, 0, 0.18, rd(h - p(4)));
+            fill_rounded_on(g, kr, knob, 0.92, rd(h - p(4)));
+            let hl = RECT { left: x + p(4), top: kr.top + p(2), right: x + kw - p(4), bottom: kr.top + p(8) };
+            fill_rounded_on(g, hl, WHITE, 0.55, rd(p(6)));
+        }
     }
 }
 

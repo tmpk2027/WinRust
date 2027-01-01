@@ -14,6 +14,7 @@ pub(super) struct Fx {
     pub back_hover: bool,
     switches: HashMap<usize, f32>,
     scroll: f32,
+    nav: Option<f32>, // the sidebar lens's y (logical px); None until its first paint
     jump: bool, // the next frame shows the scroll position at once, see `jump`
     wheel: f32, // the part of a wheel step smaller than a pixel
     rest: f32,  // the same for the open list and the sidebar
@@ -101,6 +102,16 @@ impl Fx {
         self.switches.insert(i, v);
         v
     }
+    /// The sidebar's chosen-row lens gliding to `target` (logical px): first paint and still
+    /// (animations off) land at once, otherwise a spring-paced approach that keeps requesting
+    /// frames until it settles. The position survives `enter`: resetting it there would make
+    /// every page click jump, and the lens would never slide at all.
+    pub(super) fn nav_y(&mut self, target: f32) -> f32 {
+        let cur = self.nav.unwrap_or(target);
+        let n = self.step(cur, target, winrust_common::ui_anim::SPRING_LENS.0.sqrt());
+        self.nav = Some(n);
+        n
+    }
     pub(super) fn scroll(&mut self, target: i32) -> i32 {
         if std::mem::take(&mut self.jump) {
             self.scroll = target as f32;
@@ -186,6 +197,21 @@ mod tests {
         }
         assert_eq!(fx.scroll, 80_000.0);
         assert!(!fx.moving());
+    }
+
+    #[test]
+    fn the_nav_lens_glides_settles_and_still_jumps() {
+        let mut fx = Fx { dt: 0.016, ..Fx::default() };
+        assert_eq!(fx.nav_y(100.0), 100.0, "first paint lands, no slide from nowhere");
+        let mid = fx.nav_y(300.0);
+        assert!(mid > 100.0 && mid < 300.0 && fx.moving(), "gliding towards the row");
+        for _ in 0..200 { fx.moving = false; fx.nav_y(300.0); }
+        assert_eq!(fx.nav_y(300.0), 300.0);
+        assert!(!fx.moving(), "settled: no more frames requested");
+        fx.enter();
+        assert!(fx.nav_y(500.0) < 500.0, "enter keeps the lens: a page click still slides");
+        fx.still = true;
+        assert_eq!(fx.nav_y(500.0), 500.0, "animations off: straight there");
     }
 
     #[test]

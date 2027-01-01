@@ -1,22 +1,14 @@
-//! Micro-interaction curves and motion rules, learned from nine web UI libraries and reimplemented
-//! natively for WinRust's GDI painters (ideas only, no code copied): affectUI (restrained component
-//! taste: small, quick, never bouncy by default), NumberFlow (per-digit rolling with the sign kept
-//! in its own aligned column), Magic UI (press / hover micro-interactions), Liquid Glass (a bright
-//! refracting rim that is strongest where light hits), dnd kit (the drop slot is decided at slot
-//! midpoints and neighbours glide into the vacated space), Bezier Easing (two control points,
-//! solved exactly), Motion (frame-rate independent glides that can retarget mid-flight), React Bits
-//! (per-character / per-row stagger, dynamic rim light) and Animate UI (elastic switch knobs and a
-//! smooth loading sweep). Pure and allocation-light except `digit_roll`: painters call these per
-//! frame, so no clock, disk or window access, and hostile input is clamped instead of panicking.
+//! Micro-interaction curves and motion rules, learned from web UI libraries and reimplemented
+//! natively for WinRust's GDI painters (ideas only, no code copied): affectUI restraint, NumberFlow
+//! digit rolling, Magic UI press/hover, Liquid Glass refracting rims, dnd kit midpoint slots,
+//! Bezier Easing, Motion retargetable glides, React Bits stagger, Animate UI elastic knobs. Pure
+//! and allocation-light except `digit_roll`: no clock, disk or window access, hostile input clamped.
 
 pub fn clamp01(t: f32) -> f32 { if t.is_finite() { t.clamp(0.0, 1.0) } else { 0.0 } }
 
-/// The one duration scale for the whole shell (affectUI restraint: small and quick, closing
-/// faster than opening, nothing bouncy by default). Every surface reads these instead of
-/// copying numbers, so hover, panels, presses and digits move with one hand everywhere.
-/// MICRO: selection glides and press-in. HOVER: hover / row feedback. CLOSE: leaving.
-/// PANEL: a view or list settling in. OPEN: a panel growing out of the bar.
-/// PRESS: the click flash decaying. DIGIT: one NumberFlow roll.
+/// The one duration scale for the whole shell (small and quick, closing faster than opening,
+/// nothing bouncy by default): MICRO selection/press-in, HOVER feedback, CLOSE leaving, PANEL a
+/// view settling, OPEN a panel growing, PRESS click flash, DIGIT one NumberFlow roll.
 pub const DUR_MICRO_MS: f32 = 90.0;
 pub const DUR_HOVER_MS: f32 = 140.0;
 pub const DUR_CLOSE_MS: f32 = 170.0;
@@ -34,6 +26,17 @@ pub const DIGIT_STAGGER_MS: f32 = 45.0;
 /// target, ISLAND for the island's near-critical resize (a hint of overshoot, no bounce).
 pub const SPRING_SOFT: (f32, f32) = (320.0, 30.0);
 pub const SPRING_ISLAND: (f32, f32) = (700.0, 50.0);
+/// Liquid-glass tiers (three-step degradation after Flutter's, spring feel after Kyant's liquid
+/// glass, own numbers): Premium flows and refracts, Standard keeps a still rim (motion off or
+/// battery saver: no repaint timer), Solid is opaque with no flow (transparency off / contrast).
+/// SPRING_LENS glides a selection lens: stiff, just under critical damping, one hint of overshoot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LiquidQuality { Premium, Standard, Solid }
+pub const SPRING_LENS: (f32, f32) = (420.0, 36.0);
+pub fn liquid_quality(motion_on: bool, transparency: bool, high_contrast: bool, battery_saver: bool) -> LiquidQuality {
+    if !transparency || high_contrast { LiquidQuality::Solid }
+    else if !motion_on || battery_saver { LiquidQuality::Standard } else { LiquidQuality::Premium }
+}
 /// Exponential-approach speed (per second) that covers about 95% of the distance in `dur_ms`,
 /// so frame-rate independent glides share the duration scale above instead of magic speeds.
 pub fn approach_speed(dur_ms: f32) -> f32 { 3000.0 / dur_ms.max(1.0) }
@@ -61,8 +64,7 @@ impl Bezier {
         let v = 1.0 - u;
         3.0 * v * v * a + 6.0 * v * u * (b - a) + 3.0 * u * u * (1.0 - b)
     }
-    /// y at x: Newton steps from u = x, falling back to bisection whenever Newton would leave
-    /// [0, 1] or the slope is too flat to trust (flat control points are the hostile case).
+    /// y at x: Newton steps, falling back to bisection when Newton would leave [0, 1].
     pub fn eval(self, x: f32) -> f32 {
         let x = clamp01(x);
         if x == 0.0 || x == 1.0 { return x; }
@@ -84,9 +86,8 @@ impl Bezier {
 /// curve, so they all spring with the same hand.
 pub fn pop_t(elapsed_ms: f32) -> f32 { Bezier::POP.eval(elapsed_ms / DUR_POP_MS) }
 
-/// One popup frame: (opacity, scale, rise) — fade on the plain snap curve, grow from 96% with
-/// the spring's overshoot, and rise the last stretch into place (rise is the part still to go,
-/// in units of the caller's travel; negative for the overshoot past home).
+/// One popup frame: (opacity, scale, rise) — snap fade, grow from 96% with the spring's
+/// overshoot, rise the last stretch (negative past home).
 pub fn popup_frame(elapsed_ms: f32) -> (f32, f32, f32) {
     let t = pop_t(elapsed_ms);
     (Bezier::SNAP.eval(elapsed_ms / DUR_POP_MS), 0.96 + 0.04 * t, 1.0 - t)
@@ -114,10 +115,8 @@ pub struct DigitSlot {
     pub prev_alpha: f32,
 }
 
-/// NumberFlow digit rolling from `from` to `to` at progress `t`: columns stay right-aligned, the
-/// sign keeps its own column (so -9 -> 10 does not shift the digits), changed digits roll in the
-/// direction of the change with a small per-digit stagger from the right, unchanged digits sit
-/// still, and a leading digit that appears or vanishes fades in its own column.
+/// NumberFlow digit rolling from `from` to `to` at progress `t`: columns right-aligned, the sign
+/// in its own column, changed digits roll with a small stagger from the right, the rest sit still.
 pub fn digit_roll(from: i64, to: i64, t: f32) -> Vec<DigitSlot> {
     let t = clamp01(t);
     let digits = |v: i64| v.unsigned_abs().to_string();
@@ -161,16 +160,14 @@ pub fn drop_slot(axis: i32, x0: i32, bw: i32, gap: i32, count: i32, apps_left: i
     Some(((axis - x0 + gap / 2) / (bw + gap) - lead).clamp(1, count - 1))
 }
 
-/// Motion glide step: the part of the remaining distance one frame covers, so the glide lasts
-/// the same at any frame rate (0.3 for 16 ms). The first frame after a rest counts as 16 ms,
-/// and a long hitch can never teleport the item.
+/// Motion glide step: the part of the remaining distance one frame covers (0.3 for 16 ms), the
+/// same at any frame rate; a long hitch can never teleport the item.
 pub fn glide_part(ms: u64) -> f32 {
     1.0 - 0.7f32.powf(if ms > 100 { 1.0 } else { ms.min(50) as f32 / 16.0 })
 }
 
-/// dnd kit placeholder shift: while item `from` is dragged over slot `to`, every item between
-/// them shifts one slot toward the vacated place, eased by `t`; the dragged item and the rest
-/// do not move. In slot units, so the caller multiplies by its slot size.
+/// dnd kit placeholder shift: items between `from` and `to` shift one slot toward the vacated
+/// place, eased by `t`, in slot units; the dragged item and the rest do not move.
 pub fn dnd_shift(index: usize, from: usize, to: usize, t: f32) -> f32 {
     let e = Bezier::GLIDE.eval(t);
     if from < to && index > from && index <= to { -e }
@@ -178,8 +175,7 @@ pub fn dnd_shift(index: usize, from: usize, to: usize, t: f32) -> f32 {
     else { 0.0 }
 }
 
-/// Animate UI switch knob: position along the track (elastic arrival, clamped to the track so
-/// the knob never pokes out) and how much wider it stretches mid-travel (1 at rest).
+/// Animate UI switch knob: position along the track (elastic, clamped) and mid-travel stretch.
 pub fn switch_pos(at: f32) -> f32 { Bezier::PRESS.eval(at).clamp(0.0, 1.0) }
 pub fn switch_stretch(at: f32) -> f32 { 1.0 + 0.46 * (std::f32::consts::PI * clamp01(at)).sin().max(0.0) }
 
@@ -190,10 +186,9 @@ pub fn loading_offset(step: u64, steps: u64) -> f32 {
     Bezier::GLIDE.eval((step % steps) as f32 / (steps - 1) as f32)
 }
 
-/// Liquid Glass rim: (alpha, stroke width, refraction px) for a rim segment `behind` of a turn
-/// behind the travelling light's head (0 at the head, >= 0.2 at rest) and `topness` 0..1 for how
-/// near the top edge it is, where light catches. The head refracts: the caller pulls the segment
-/// that many px toward the card's centre, so the rim looks bent through glass, not just lit.
+/// Liquid Glass rim: (alpha, stroke width, refraction px) for a segment `behind` of a turn behind
+/// the light's head and `topness` 0..1. The caller pulls the head toward the centre by the
+/// refraction, so the rim looks bent through glass, not just lit.
 pub fn glass_edge(behind: f32, topness: f32) -> (f32, f32, f32) {
     let glow = if behind.is_finite() && behind < 0.20 {
         let k = 1.0 - behind.max(0.0) / 0.20;
@@ -203,9 +198,8 @@ pub fn glass_edge(behind: f32, topness: f32) -> (f32, f32, f32) {
     (alpha, 1.0 + 1.3 * glow, 2.2 * glow)
 }
 
-/// Pastel liquid-glass iridescence (the reference video's cyan / pink / violet / mint), softened
-/// so it can sit on WinRust's deep-black cards as a glow head, a switch track or a pill halo
-/// without turning the theme light or glaring. Wraps seamlessly; hostile input lands on cyan.
+/// Pastel liquid-glass iridescence (cyan / pink / violet / mint), softened for deep-black cards.
+/// Wraps seamlessly; hostile input lands on cyan.
 pub fn pastel_glass(t: f32) -> (u8, u8, u8) {
     const STOPS: [(u8, u8, u8); 4] = [(125, 211, 252), (249, 168, 212), (196, 181, 253), (167, 243, 208)];
     let t = if t.is_finite() { t.rem_euclid(1.0) } else { 0.0 } * STOPS.len() as f32;
@@ -215,9 +209,8 @@ pub fn pastel_glass(t: f32) -> (u8, u8, u8) {
     (ch(a.0, b.0), ch(a.1, b.1), ch(a.2, b.2))
 }
 
-/// One bar of the media card's progress waveform: a fixed, uneven silhouette (it encodes the
-/// real played fraction by which bars are lit, never fake audio levels) that breathes gently
-/// while playing and sits low and still when paused. `phase` is turns of the breathing cycle.
+/// One bar of the media card's progress waveform: a fixed silhouette (the real played fraction
+/// is which bars are lit) that breathes while playing and sits low and still when paused.
 pub fn wave_height(i: usize, phase: f32, playing: bool) -> f32 {
     let base = 0.45 + 0.30 * (i as f32 * 1.7).sin().abs() + 0.20 * (i as f32 * 0.6 + 1.3).sin().abs();
     if !playing || !phase.is_finite() {
@@ -327,6 +320,12 @@ mod tests {
         assert!(wave_height(3, 0.0, false) < wave_height(3, 0.0, true) || wave_height(3, 0.25, false) <= wave_height(3, 0.25, true));
         assert_eq!(wave_height(3, 0.0, false), wave_height(3, 9.0, false), "paused bars do not move");
         assert_ne!(wave_height(3, 0.0, true), wave_height(3, 0.25, true), "playing bars breathe");
+        assert_eq!(liquid_quality(true, true, false, false), LiquidQuality::Premium);
+        assert_eq!(liquid_quality(false, true, false, false), LiquidQuality::Standard, "motion off: still rim");
+        assert_eq!(liquid_quality(true, true, false, true), LiquidQuality::Standard, "battery saver: no flow timer");
+        assert_eq!(liquid_quality(true, false, false, false), LiquidQuality::Solid, "transparency off: opaque");
+        assert_eq!(liquid_quality(true, true, true, true), LiquidQuality::Solid, "contrast wins over saver");
+        assert!(SPRING_LENS.1 < 2.0 * SPRING_LENS.0.sqrt() && SPRING_LENS.1 > 1.6 * SPRING_LENS.0.sqrt(), "just under critical");
         assert_eq!(stagger_t(2, 80.0, 40.0, 220.0), 0.0, "not started yet");
         assert_eq!(stagger_t(0, 220.0, 40.0, 220.0), 1.0);
     }

@@ -27,11 +27,9 @@ pub(super) fn entries_with(pages: &[Page], query: &str, visible: impl Fn(usize) 
     find::hits_with(pages, query, visible)
 }
 
-pub(super) fn entries(pages: &[Page], query: &str) -> Vec<find::Hit> {
-    entries_with(pages, query, page_visible)
-}
+pub(super) fn entries(pages: &[Page], query: &str) -> Vec<find::Hit> { entries_with(pages, query, page_visible) }
 
-/// The text of a line; rows with the same name are told apart by their section.
+/// The text of a line; same-named rows are told apart by their section.
 fn line_text(e: &find::Hit, list: &[find::Hit], pages: &[Page]) -> String {
     let title = &pages[e.page].title;
     if e.name.is_empty() {
@@ -65,9 +63,7 @@ fn user_pill(ch: i32, dpi: i32) -> RECT {
 }
 
 /// How far the list can be scrolled (logical px) with `n` lines in a client area `ch` (logical px) high.
-pub(super) fn max_scroll(n: usize, ch: i32) -> i32 {
-    (NAV_TOP + NAV_H * n as i32 + 6 + FOOT - ch).max(0)
-}
+pub(super) fn max_scroll(n: usize, ch: i32) -> i32 { (NAV_TOP + NAV_H * n as i32 + 6 + FOOT - ch).max(0) }
 
 /// What is under (x, y) (device px).
 pub(super) fn at(a: &App, x: i32, y: i32, ch: i32) -> Option<Nav> {
@@ -101,7 +97,7 @@ fn scroll_to(i: usize, scroll: i32, ch: i32) -> i32 {
     scroll.max(NAV_TOP + top + NAV_H + 6 + FOOT - ch).min(top)
 }
 
-/// Keys of the search field: Up and Down pick a line, Enter opens the picked one, or the first; Enter and Esc end the search.
+/// Search-field keys: Up/Down pick, Enter opens, Enter/Esc end the search.
 pub(super) unsafe fn key(hwnd: HWND, k: VIRTUAL_KEY) {
     let picked = APP.with_borrow(|a| if let Some(Nav::Item(i)) = a.nav_hover { Some(i) } else { None });
     unsafe {
@@ -162,9 +158,7 @@ pub(super) unsafe fn close_search(hwnd: HWND) {
     }
 }
 
-fn user_name() -> String {
-    std::env::var("USERNAME").unwrap_or_default()
-}
+fn user_name() -> String { std::env::var("USERNAME").unwrap_or_default() }
 
 pub(super) unsafe fn paint(mem: HDC, a: &App, t: &Theme, ch: i32, searching: bool, ink: &mut Ink) {
     let p = |v: i32| v * a.dpi / 96;
@@ -226,11 +220,19 @@ pub(super) unsafe fn paint(mem: HDC, a: &App, t: &Theme, ch: i32, searching: boo
         let whole = std::mem::replace(&mut ink.clip, RECT { left: 0, top: p(NAV_TOP - 4), right: p(SIDE), bottom: foot });
         let saved = SaveDC(mem);
         IntersectClipRect(mem, 0, p(NAV_TOP - 4), p(SIDE), foot);
+        // one lens for the current row, gliding between rows in logical px (fx::nav_y), so
+        // scrolling carries it with the rows instead of leaving it trailing; home's logo is its own
+        let lens = list.iter().position(&current).map(|i| {
+            let y = fx::FX.with_borrow_mut(|f| f.nav_y((NAV_TOP + NAV_H * i as i32) as f32));
+            (y * a.dpi as f32 / 96.0).round() as i32 - scroll
+        });
         glass::with_canvas(mem, |g| {
+            if let Some(y) = lens {
+                let r = row(0);
+                glass::chosen(g, RECT { top: y, bottom: y + r.bottom - r.top, ..r }, t, rd(16));
+            }
             for (i, e) in list.iter().enumerate().filter(|(i, _)| shown(&row(*i))) {
-                if current(e) {
-                    glass::chosen(g, row(i), t, rd(16));
-                } else {
+                if !current(e) {
                     glass::fill_rounded_on(g, row(i), t.fg, 0.07 * hot(Nav::Item(i)), rd(16));
                 }
             }
@@ -268,14 +270,10 @@ pub(super) unsafe fn paint(mem: HDC, a: &App, t: &Theme, ch: i32, searching: boo
 }
 
 /// The green of "all is well" as text: darker on a light background.
-pub(super) fn good(t: &Theme) -> u32 {
-    if t.light { rgb(20, 128, 54) } else { mix(winrust_common::style::GOOD, rgb(255, 255, 255), 0.25) }
-}
+pub(super) fn good(t: &Theme) -> u32 { if t.light { rgb(20, 128, 54) } else { mix(winrust_common::style::GOOD, rgb(255, 255, 255), 0.25) } }
 
 /// The yellow of "look at this", on a light background the amber that shows there.
-pub(super) fn warn(t: &Theme) -> u32 {
-    if t.light { rgb(176, 104, 0) } else { winrust_common::style::WARN }
-}
+pub(super) fn warn(t: &Theme) -> u32 { if t.light { rgb(176, 104, 0) } else { winrust_common::style::WARN } }
 
 #[cfg(test)]
 mod tests {

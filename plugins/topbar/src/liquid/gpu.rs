@@ -197,6 +197,8 @@ impl App for Scene {
             self.img = Some(ctx.add_image(w, h, px));
         }
         ctx.theme.dark = !self.light;
+        ctx.theme.reduce_transparency = !winrust_common::motion::transparency();
+        ctx.theme.increase_contrast = winrust_common::motion::high_contrast();
         ctx.theme.adaptive = false;
         ctx.theme.glass_tint = self.tint;
         let s = ctx.screen;

@@ -82,7 +82,8 @@ impl Headless {
             clamp_size_and_ppp(width, height, pixels_per_point, gpu.device.limits().max_texture_dimension_2d);
         let renderer = Renderer::new(&gpu, TARGET_FORMAT);
         let mut ctx = Context::new();
-        ctx.quality = crate::Quality::Full;
+        // Auto, not Full: large glass steps down while frames run over budget, back up with room
+        ctx.quality = crate::Quality::Auto;
         let target = create_target(&gpu.device, width, height);
         Ok(Self {
             ctx,

@@ -118,10 +118,13 @@ pub(crate) unsafe fn button(ui: &Ui, b: Box4, label: &str, kind: u8, hot: bool) 
     let (fill, line, fg, wt) = match kind {
         0 => (ACCENT, ACCENT, ON_ACCENT, 700),
         1 => (rgb(38, 36, 56), rgb(110, 104, 140), TEXT, 600),
-        2 => (BAD, BAD, rgb(255, 255, 255), 700),
+        2 => (BAD, BAD, ON_ACCENT, 700),
         _ => (rgb(52, 52, 52), rgb(52, 52, 52), lerp(DIM, BG, 0.3), 600),
     };
     let (fill, line) = if hot && kind != 3 { (lerp(fill, rgb(255, 255, 255), 0.12), lerp(line, rgb(255, 255, 255), 0.2)) } else { (fill, line) };
+    // ink from the fill actually painted (hover lightens it): white on the danger red was
+    // 3.4:1 and on the hovered violet 3.5:1, both under AA; readable_on picks the dark ink
+    let fg = if kind == 0 || kind == 2 { winrust_common::style::readable_on(fill) } else { fg };
     ui.round(b, 4.0, fill, line);
     ui.text(label, b, 13.5, wt, fg, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 }

@@ -25,6 +25,9 @@ pub unsafe fn backdrop_rounded(dc: windows_sys::Win32::Graphics::Gdi::HDC, r: wi
 /// `dc` must be a valid device context for the whole call.
 pub unsafe fn backdrop(dc: windows_sys::Win32::Graphics::Gdi::HDC, r: windows_sys::Win32::Foundation::RECT, scale: f32) {
     use windows_sys::Win32::Graphics::GdiPlus::*;
+    if crate::motion::glass_solid() {
+        return; // transparency off / contrast theme: the caller's plain pal().bg stands, no glows or flow
+    }
     let s = style();
     let ruby = s == Style::Ruby;
     let glows = s.glows();
@@ -266,6 +269,8 @@ pub unsafe fn set_glass(hwnd: windows_sys::Win32::Foundation::HWND, tint: u32, a
     let u: Vec<u16> = "user32.dll\0".encode_utf16().collect();
     let Some(f) = (unsafe { GetProcAddress(GetModuleHandleW(u.as_ptr()), c"SetWindowCompositionAttribute".as_ptr() as *const u8) }) else { return };
     let f: Swca = unsafe { std::mem::transmute(f) };
+    // transparency off / contrast theme: acrylic would ignore both, so it is never enabled then
+    let alpha = if crate::motion::glass_solid() { None } else { alpha };
     // ACCENT_ENABLE_ACRYLICBLURBEHIND (4) takes an ABGR tint; ACCENT_DISABLED (0) takes the glass away
     let (r, g, b) = (tint & 255, (tint >> 8) & 255, (tint >> 16) & 255);
     let mut a = match alpha {

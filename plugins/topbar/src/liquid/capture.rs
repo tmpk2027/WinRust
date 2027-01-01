@@ -227,3 +227,21 @@ pub(super) fn cut(px: &mut [u32], w: i32, h: i32, radius: i32) -> Vec<(i32, i32)
     spans
 }
 
+/// `topbar --preview <panel>` with OXID_PREVIEW_SHOT=<file.bmp>: every frame is written to that file instead of
+/// A frame as a 32-bit BMP, top row first (the alpha is the glass's own).
+pub(super) fn picture(file: &std::path::Path, frame: &[u32], w: i32, h: i32) {
+    let bytes = frame.len() as u32 * 4;
+    let mut out = Vec::with_capacity(54 + bytes as usize);
+    out.extend_from_slice(b"BM");
+    for v in [54 + bytes, 0, 54, 40, w as u32, (-h) as u32] {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    out.extend_from_slice(&[1, 0, 32, 0]); // one plane, 32 bits
+    for v in [0u32, bytes, 2835, 2835, 0, 0] {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    out.extend(frame.iter().flat_map(|p| p.to_le_bytes()));
+    let _ = std::fs::write(file, out);
+}
+
+

@@ -289,7 +289,7 @@ pub(crate) unsafe fn tick() {
         }
         let now = mac::under(fg, w);
         let was = STATES.with_borrow_mut(|s| std::mem::replace(&mut s.entry(w as isize).or_default().under, now));
-        let due = now.0 && every > 0 && age.is_multiple_of(every) && HOT.get().1 == NONE && !fly::any_open();
+        let due = now.0 && every > 0 && age.is_multiple_of(every) && HOT.get().1 == NONE && !fly::any_open() && !liquid::look_paused();
         if due || now.0 != was.0 || (now.0 && now.1 != was.1) {
             refresh(w);
         }

@@ -1,8 +1,8 @@
 //! Glass surface baking (`base`), alpha finishing (`finish`), layered presentation (`present`), and PNG dump.
 
 use super::*;
-use super::capture::{Area, CACHE, HOME, bar_capture_area, cut, flat, grab_for, keep, look_again, take_look, trace};
-use super::fade::{Key, fade_frame};
+use super::capture::{Area, CACHE, HOME, bar_capture_area, cut, flat, grab_for, keep, look_again, picture, take_look, trace};
+use super::fade::{Key, fade_frame, pace};
 use super::gpu::{FAILS, Job, PAUSED, READY, STATE, TX};
 use super::tilt_fill::{TILT, show_tilted};
 
@@ -16,7 +16,9 @@ pub(crate) unsafe fn base(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i3
     let frame = std::slice::from_raw_parts_mut(bits, (w * h) as usize);
     let cfg = winrust_common::style::glass_cfg();
     let light = winrust_common::style::mac_light();
-    let gpu = cfg.liquid && mat != Mat::Label;
+    // transparency off / contrast theme: no capture, no GPU glass, flat system colour
+    let solid = winrust_common::motion::glass_solid();
+    let gpu = cfg.liquid && mat != Mat::Label && !solid;
     if gpu {
         warm();
     }
@@ -64,7 +66,12 @@ pub(crate) unsafe fn base(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i3
     CACHE.with_borrow_mut(|c| {
         let e = c.entry(id).or_default();
         e.live = live;
-        let key = Key { serial: if use_gpu { e.serial } else { 0 }, x: scene.left, y: scene.top, w, h, radius, mat: mat as u8, tint: cfg.tint, clarity: cfg.clarity, light, gpu: use_gpu };
+        let key = Key { serial: if use_gpu { e.serial } else { 0 }, x: scene.left, y: scene.top, w, h, radius, mat: mat as u8, tint: cfg.tint, clarity: cfg.clarity, light, gpu: use_gpu, solid };
+        // waiting out a full GPU queue: old glass stands until the pacer repaints at the deadline
+        if use_gpu && e.retry_at > crate::now_ms() && e.baked.len() == frame.len() && e.key.solid == solid {
+            frame.copy_from_slice(&e.baked);
+            return;
+        }
         if e.key != key || e.baked.len() != frame.len() {
             let t0 = std::time::Instant::now();
             let (sw, sh) = (w + 2 * m, h + 2 * m);
@@ -80,6 +87,7 @@ pub(crate) unsafe fn base(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i3
             let same = |a: &Key| Key { serial: a.serial, x: a.x, y: a.y, ..key } == *a;
             let mut asked = e.asked.take().filter(|a| use_gpu && same(&a.0));
             let mut made = key;
+            let mut queue_full = false;
             if use_gpu && asked.is_none() {
                 // the backdrop of the scene, cut from the copy and averaged down (black where it runs off the screen)
                 let (cw, ch) = (e.cap.right - e.cap.left, e.cap.bottom - e.cap.top);
@@ -116,7 +124,7 @@ pub(crate) unsafe fn base(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i3
                 }
                 let k = 1.0 / f as f32;
                 let (reply, got) = sync_channel(1);
-                let job = Job { hwnd: id, w: lw as u32, h: lh as u32, ppp: crate::SCALE.get().max(0.5) * k, bg, shape: [m as f32 * k, m as f32 * k, w as f32 * k, h as f32 * k, radius as f32 * k], mat, tint: cfg.tint as f32 / 100.0, clarity: cfg.clarity as f32 / 100.0, light };
+                let job = Job { hwnd: id, w: lw as u32, h: lh as u32, ppp: crate::SCALE.get().max(0.5) * k, bg, shape: [m as f32 * k, m as f32 * k, w as f32 * k, h as f32 * k, radius as f32 * k], mat, tint: guarded_tint(cfg.tint), clarity: guarded_clarity(cfg.clarity), light };
                 asked = match TX.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
                     Some(t) => match t.try_send((job, reply)) {
                         Ok(()) => Some((key, got, t0)),
@@ -125,7 +133,10 @@ pub(crate) unsafe fn base(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i3
                             STATE.store(3, Relaxed);
                             None
                         }
-                        Err(TrySendError::Full(_)) => None,
+                        Err(TrySendError::Full(_)) => {
+                            queue_full = true; // busy, not broken: back off below, do not spin
+                            None
+                        }
                     },
                     None => None,
                 };
@@ -150,25 +161,29 @@ pub(crate) unsafe fn base(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i3
                 // a busy GPU (4K, capture overlays) misses a few frames: pause and try again, never give up for good (#928)
                 if glass.is_some() {
                     FAILS.store(0, Relaxed);
+                    e.retry_at = 0;
                 } else {
-                    // counted in waited time: about a second in all, whatever the length of one wait
+                    // counted in waited time (~1s in all); a full queue is busy, not failing, never counts
                     let ms = wait.elapsed().as_millis() as u32 + 1;
-                    if FAILS.fetch_add(ms, Relaxed) + ms >= 1000 || hung {
+                    if !queue_full && (FAILS.fetch_add(ms, Relaxed) + ms >= 1000 || hung) {
                         FAILS.store(0, Relaxed);
                         PAUSED.store(crate::now_ms() + 30_000, Relaxed);
+                    }
+                    if e.asked.is_none() {
+                        // dropped/not taken: retry after a backoff, not next paint (that spun the UI)
+                        e.retry_at = crate::now_ms() + 33;
+                        pace();
                     }
                     if old {
                         e.key = Key::default();
                         trace("late", t0, w, h);
-                        if e.asked.is_none() {
-                            InvalidateRect(hwnd, std::ptr::null(), 0); // dropped or not taken: asks again
-                        }
                         frame.copy_from_slice(&e.baked);
                         return;
                     }
                 }
             }
-            let mut baked = vec![0xFF00_0000 | flat(mat, light); frame.len()];
+            let flat_px = if solid { let c = winrust_common::style::pal().bg; (c & 255) << 16 | (c & 0xFF00) | (c >> 16 & 255) } else { flat(mat, light) };
+            let mut baked = vec![0xFF00_0000 | flat_px; frame.len()];
             if let Some(px) = &glass {
                 // stretched back, between the four nearest: 8-bit fixed point
                 let at = |v: i32, max: i32| {
@@ -279,21 +294,3 @@ pub(crate) unsafe fn present(hwnd: HWND, dc: HDC, bits: *mut u32, w: i32, h: i32
     UpdateLayeredWindow(hwnd, null_mut(), &dst, &size, dc, &src, 0, &blend, ULW_ALPHA);
     trace("present", t0, w, h);
 }
-
-/// `topbar --preview <panel>` with OXID_PREVIEW_SHOT=<file.bmp>: every frame is written to that file instead of
-/// A frame as a 32-bit BMP, top row first (the alpha is the glass's own).
-pub(super) fn picture(file: &std::path::Path, frame: &[u32], w: i32, h: i32) {
-    let bytes = frame.len() as u32 * 4;
-    let mut out = Vec::with_capacity(54 + bytes as usize);
-    out.extend_from_slice(b"BM");
-    for v in [54 + bytes, 0, 54, 40, w as u32, (-h) as u32] {
-        out.extend_from_slice(&v.to_le_bytes());
-    }
-    out.extend_from_slice(&[1, 0, 32, 0]); // one plane, 32 bits
-    for v in [0u32, bytes, 2835, 2835, 0, 0] {
-        out.extend_from_slice(&v.to_le_bytes());
-    }
-    out.extend(frame.iter().flat_map(|p| p.to_le_bytes()));
-    let _ = std::fs::write(file, out);
-}
-

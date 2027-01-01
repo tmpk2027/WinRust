@@ -52,7 +52,26 @@ mod liquid_tests;
 pub(crate) static PICTURE: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
 
 pub(crate) use capture::{aside, forget, home, note, refresh};
+
+/// Whether the periodic look behind the glass is paused: a fullscreen app, a dark or
+/// locked screen, battery saver, or solid glass (transparency off / contrast theme)
+/// all make a fresh screen copy pure waste. A window arriving/leaving under the dock
+/// still refreshes at once; only the timed re-look waits.
+pub(crate) fn look_paused() -> bool {
+    crate::FULLSCREEN.load(Relaxed) || !crate::display_on() || winrust_common::power_mode::battery_saver() || winrust_common::motion::glass_solid()
+}
 pub(crate) use gpu::{ready, stop, warm};
 pub(crate) use strip::repaint_strip;
 pub(crate) use surface::{base, finish, present};
 pub(crate) use tilt_fill::{Span, adopt, fill, frame, release, tilt};
+
+/// The tint/clarity the glass is actually baked with. The extremes together (tint 0,
+/// clarity 100) are clear glass with text over whatever scrolls beneath: a floor of tint
+/// and a ceiling of clarity keep it legible. The settings themselves are left as chosen.
+pub(crate) fn guarded_tint(tint: u8) -> f32 {
+    tint.max(12) as f32 / 100.0
+}
+
+pub(crate) fn guarded_clarity(clarity: u8) -> f32 {
+    clarity.min(92) as f32 / 100.0
+}

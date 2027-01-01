@@ -197,7 +197,7 @@ pub(crate) unsafe fn update() {
     words.push((time, p_.text));
     // the glass looks behind itself again when more than the time changed, and now and then while it rests (not on its
     // way: the dock is still in the picture then)
-    let (fresh, look) = ST.with_borrow(|s| (s.sig != sig, s.sig != 0 && looks_again(s.still != still, v >= 1.0 && p <= 0.0, t.saturating_sub(s.look), look_ms())));
+    let (fresh, look) = ST.with_borrow(|s| (s.sig != sig, s.sig != 0 && !liquid::look_paused() && looks_again(s.still != still, v >= 1.0 && p <= 0.0, t.saturating_sub(s.look), look_ms())));
     let glass = ST.with_borrow_mut(|s| std::mem::take(&mut s.glass));
     if fresh || look || glass {
         if look {

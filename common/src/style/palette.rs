@@ -45,7 +45,28 @@ pub const GOOD: u32 = rgb(48, 209, 88);
 pub const WARN: u32 = rgb(255, 214, 10);
 pub const BAD: u32 = rgb(255, 69, 58);
 
+/// The contrast theme's own colours (COLOR_WINDOW & friends): in high contrast the user's
+/// system colours win over every style and custom colour, as Windows itself does.
+fn system_pal() -> &'static Pal {
+    use windows_sys::Win32::Graphics::Gdi::GetSysColor;
+    // COLOR_WINDOW, COLOR_WINDOWTEXT, COLOR_HIGHLIGHT, COLOR_GRAYTEXT
+    let c = [5, 8, 13, 17].map(|i| unsafe { GetSysColor(i) });
+    static CACHE: std::sync::Mutex<Vec<([u32; 4], &'static Pal)>> = std::sync::Mutex::new(Vec::new());
+    let mut v = CACHE.lock().unwrap();
+    if let Some(e) = v.iter().find(|e| e.0 == c) {
+        return e.1;
+    }
+    // hover/active stay the window colour: painters put `text` on them, and only the
+    // highlight pair (accent + readable_on) is guaranteed readable as a fill.
+    let p: &'static Pal = Box::leak(Box::new(Pal { bg: c[0], line: c[1], hover: c[0], active: c[0], accent: c[2], text: c[1], dim: c[3] }));
+    v.push((c, p));
+    p
+}
+
 pub fn pal() -> &'static Pal {
+    if crate::motion::high_contrast() {
+        return system_pal();
+    }
     let base = if style() == Style::Mac && mac_light() { &MAC_LIGHT } else { &PALS[ALL.iter().position(|&s| s == style()).unwrap_or(0)] };
     let Some(o) = custom_colors() else { return base };
     // one leaked copy per (style, overrides): a handful at most, and pal() has to hand out a reference
@@ -74,7 +95,21 @@ pub(super) fn custom_pal(base: &Pal, o: [u32; 7]) -> Pal {
         active: get(3, if derive { mix(bg, text, 0.12) } else { base.active }),
         accent: get(4, base.accent),
         text,
-        dim: get(6, if derive { mix(bg, text, 0.55) } else { base.dim }),
+        dim: get(6, if derive { readable_dim(bg, text) } else { base.dim }),
+    }
+}
+
+/// A derived dim colour that still reads on `bg`: the plain 55% mix fell to 2.5-4.2:1 for
+/// mid-tone custom backgrounds, so step toward the text colour until WCAG AA (4.5:1).
+/// An explicitly chosen dim colour is the user's and is not second-guessed.
+fn readable_dim(bg: u32, text: u32) -> u32 {
+    let mut t = 0.55f32;
+    loop {
+        let dim = mix(bg, text, t);
+        if contrast(dim, bg) >= 4.5 || t >= 1.0 {
+            return dim;
+        }
+        t = (t + 0.05).min(1.0);
     }
 }
 
@@ -154,7 +189,9 @@ pub(super) fn save_colors(c: [u32; 7]) -> io::Result<()> {
 
 /// A raised surface (a card, a tile): pure white on the light style, a step up from the background on the dark ones.
 pub fn card() -> u32 {
-    if style().light() {
+    if crate::motion::high_contrast() {
+        pal().bg // the contrast theme's window colour, no invented lift
+    } else if style().light() {
         rgb(255, 255, 255)
     } else if style().smooth_family() {
         mix(pal().bg, pal().text, 0.09) // the glass capsule lifts a step more off the deep ground
@@ -222,5 +259,26 @@ mod tests {
         assert_eq!(readable_on(rgb(94, 234, 212)), rgb(10, 10, 12));
         assert_eq!(readable_on(rgb(167, 139, 250)), rgb(10, 10, 12));
         assert_eq!(readable_on(rgb(0, 0, 128)), rgb(255, 255, 255));
+    }
+
+    #[test]
+    fn a_derived_dim_colour_reads_on_any_custom_background() {
+        // mid-tone backgrounds are where the plain 55% mix failed AA
+        for bg in [rgb(90, 90, 96), rgb(128, 120, 110), rgb(70, 110, 130), rgb(200, 190, 170), rgb(20, 20, 24), rgb(245, 245, 245)] {
+            for text in [rgb(255, 255, 255), rgb(0, 0, 0)] {
+                if contrast(text, bg) < 4.5 {
+                    continue; // the text itself does not read there; no dim can fix that
+                }
+                let dim = readable_dim(bg, text);
+                assert!(contrast(dim, bg) >= 4.5, "dim on {bg:#x} toward {text:#x}: {:.2}", contrast(dim, bg));
+            }
+        }
+        // an explicit dim colour is kept as chosen, a derived one is guarded
+        let mut o = [u32::MAX; 7];
+        o[0] = rgb(90, 90, 96);
+        o[5] = rgb(255, 255, 255);
+        assert!(contrast(custom_pal(&PALS[0], o).dim, o[0]) >= 4.5);
+        o[6] = rgb(100, 100, 100);
+        assert_eq!(custom_pal(&PALS[0], o).dim, rgb(100, 100, 100));
     }
 }

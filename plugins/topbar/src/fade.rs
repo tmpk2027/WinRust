@@ -6,10 +6,11 @@
 //! come from is put together pixel by pixel from what is known: where the glass is bare, where it was.
 //! Pure, so the rules can be tested without Windows. Pixels are premultiplied BGRA.
 
-/// How long the way takes when the glass looks behind itself every `look` seconds (0: only when a window moves): a
-/// second at most, and never longer than until the next look, so with a look every second it never stands still.
+/// How long the way takes when the glass looks behind itself every `look` seconds (0: only when a window moves):
+/// half a second at most, and never longer than until the next look. A full second at the default two-second look
+/// kept the dock blending (a full-frame mix per step) near half the time for no visible gain.
 pub(crate) fn length_ms(look: u8) -> u32 {
-    if look == 0 { 1000 } else { (look as u32 * 1000).min(1000) }
+    if look == 0 { 500 } else { (look as u32 * 1000).min(500) }
 }
 
 /// How far the way is after `ms` of `length` ms, 0..=256. Even steps: one way goes straight over into the next.
@@ -95,7 +96,7 @@ mod tests {
 
     #[test]
     fn it_takes_a_second_at_most_and_no_longer_than_until_the_next_look() {
-        assert_eq!([length_ms(0), length_ms(1), length_ms(2), length_ms(10)], [1000, 1000, 1000, 1000]);
+        assert_eq!([length_ms(0), length_ms(1), length_ms(2), length_ms(10)], [500, 500, 500, 500]);
         assert_eq!([part(0, 1000), part(500, 1000), part(1000, 1000), part(5000, 1000)], [0, 128, 256, 256]);
         assert_eq!(part(10, 0), 256, "no way to go: there at once");
     }

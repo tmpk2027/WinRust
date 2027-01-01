@@ -17,6 +17,9 @@ pub(super) struct Key {
     pub(super) clarity: u8,
     pub(super) light: bool,
     pub(super) gpu: bool,
+    /// Transparency off / contrast theme: flat system colour, never the baked glass.
+    /// In the key so flipping either switch rebakes instead of reusing transparent glass.
+    pub(super) solid: bool,
 }
 
 /// What a surface remembers between frames.
@@ -42,6 +45,9 @@ pub(super) struct Cache {
     /// A surface that stays (the dock) goes over to new glass in a moment (see fade.rs). `last`: the frame painted
     /// last, kept only for a surface `present` shows; `was`: the glass that frame was painted over, kept from when
     /// the glass is made anew until the next frame; `fade`: the way under way.
+    /// Earliest retry (now_ms) after the GPU queue was full or a job was dropped: until then
+    /// the old glass stands and no new backdrop is built (immediate re-asking spun the UI).
+    pub(super) retry_at: u64,
     pub(super) live: bool,
     pub(super) last: Vec<u32>,
     pub(super) was: Vec<u32>,
@@ -100,15 +106,18 @@ unsafe fn pacer() -> HWND {
     h
 }
 
-unsafe fn pace() {
+/// Wakes the pacer in about 33 ms: fade steps run at ~30 fps (a full-frame mix per step;
+/// at display rate a 165 Hz screen paid it five times as often for the same half second),
+/// and a surface waiting out its GPU retry backoff is painted again when it is due.
+pub(super) unsafe fn pace() {
     let h = pacer();
     if !h.is_null() {
-        winrust_common::frames::next(h, FADE_TIMER);
+        SetTimer(h, FADE_TIMER, 33, None);
     }
 }
 
 pub(super) unsafe fn stop_if_idle() {
-    if CACHE.with_borrow(|c| c.values().any(|e| e.fade.is_some())) {
+    if CACHE.with_borrow(|c| c.values().any(|e| e.fade.is_some() || e.retry_at > crate::now_ms())) {
         return;
     }
     let h = PACER.get();
@@ -126,14 +135,27 @@ unsafe extern "system" fn pacer_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
 }
 
 unsafe fn fade_tick(pacer: HWND) {
-    let targets: Vec<isize> = CACHE.with_borrow(|c| {
-        c.iter().filter_map(|(&id, e)| e.fade.is_some().then_some(id)).collect()
+    let now = crate::now_ms();
+    let (targets, retries): (Vec<isize>, Vec<isize>) = CACHE.with_borrow_mut(|c| {
+        let mut retries = Vec::new();
+        for (&id, e) in c.iter_mut() {
+            if e.retry_at != 0 && e.retry_at <= now {
+                e.retry_at = 0;
+                retries.push(id);
+            }
+        }
+        (c.iter().filter_map(|(&id, e)| e.fade.is_some().then_some(id)).collect(), retries)
     });
     for id in targets {
         fade_step(id as HWND);
     }
-    if CACHE.with_borrow(|c| c.values().any(|e| e.fade.is_some())) {
-        winrust_common::frames::next(pacer, FADE_TIMER);
+    for id in retries {
+        if IsWindow(id as HWND) != 0 {
+            InvalidateRect(id as HWND, std::ptr::null(), 0);
+        }
+    }
+    if CACHE.with_borrow(|c| c.values().any(|e| e.fade.is_some() || e.retry_at > now)) {
+        SetTimer(pacer, FADE_TIMER, 33, None);
     } else {
         KillTimer(pacer, FADE_TIMER);
     }

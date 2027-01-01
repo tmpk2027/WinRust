@@ -1,6 +1,7 @@
 use super::*;
 use super::capture::{Area, CACHE, bar_capture_area, take_look};
-use super::fade::{Cache, fade_frame_with};
+use super::fade::{Cache, Key, fade_frame_with};
+use super::{guarded_clarity, guarded_tint};
 
 /// The dock's frame over new glass: shown once more as it was, then on its way, then the new frame.
 #[test]
@@ -16,20 +17,20 @@ fn a_frame_over_new_glass_is_blended_in() {
     unsafe {
         assert!(fade_frame_with(hwnd, &mut frame, w, h, false, true));
         assert_eq!(frame, old, "no jump: the way starts at what is on screen");
-        // half a second later the dock is painted again (the same picture)
+        // a quarter of a second later the dock is painted again (the same picture)
         let back = |ms| CACHE.with_borrow_mut(|c| {
             let f = c.get_mut(&(hwnd as isize)).unwrap().fade.as_mut().unwrap();
             f.t0 -= Duration::from_millis(ms);
         });
-        back(500);
+        back(250);
         frame.copy_from_slice(&new);
         assert!(fade_frame_with(hwnd, &mut frame, w, h, false, true));
         let grey = frame[0] & 255;
         assert!((0x38..=0x48).contains(&grey), "half way after half the time: {grey:#x}");
-        back(600);
+        back(300);
         frame.copy_from_slice(&new);
         fade_frame_with(hwnd, &mut frame, w, h, false, true);
-        assert_eq!(frame, new, "there after a second");
+        assert_eq!(frame, new, "there after half a second");
         // the same glass again: nothing to go over to
         CACHE.with_borrow_mut(|c| {
             let e = c.get_mut(&(hwnd as isize)).unwrap();
@@ -53,9 +54,9 @@ fn a_frame_over_new_glass_is_blended_in() {
     forget(hwnd);
 }
 
-/// The pacer window drives a live glass fade to completion via `winrust_common::frames::next`.
+/// The pacer window drives a live glass fade to completion on its ~33 ms timer.
 #[test]
-fn vblank_pacer_completes_a_fade_and_stops() {
+fn pacer_completes_a_fade_and_stops() {
     unsafe {
         let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
         let hwnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_LAYERED, class.as_ptr(), std::ptr::null(), WS_POPUP, 0, 0, 4, 2, null_mut(), null_mut(), null_mut(), std::ptr::null());
@@ -67,7 +68,7 @@ fn vblank_pacer_completes_a_fade_and_stops() {
         });
         let mut frame = new.clone();
         assert!(fade_frame_with(hwnd, &mut frame, 4, 2, false, true));
-        // Backdate t0 so the first vblank tick finishes the fade instead of waiting 1000 ms.
+        // Backdate t0 so the first pacer tick finishes the fade instead of waiting it out.
         CACHE.with_borrow_mut(|c| {
             let f = c.get_mut(&(hwnd as isize)).unwrap().fade.as_mut().unwrap();
             f.t0 -= Duration::from_millis(1100);
@@ -185,4 +186,17 @@ fn gpu_can_be_let_go_and_started_again() {
     warm();
     wait();
     stop();
+}
+
+/// Solid (transparency off / contrast theme) is part of the cache key, and the tint/clarity
+/// extremes are guarded so clear glass never carries text over a busy backdrop.
+#[test]
+fn solid_is_in_the_key_and_extremes_are_guarded() {
+    assert!(Key { solid: true, ..Default::default() } != Key::default());
+    assert_eq!(guarded_tint(0), 0.12);
+    assert_eq!(guarded_tint(35), 0.35);
+    assert_eq!(guarded_tint(100), 1.0);
+    assert_eq!(guarded_clarity(100), 0.92);
+    assert_eq!(guarded_clarity(35), 0.35);
+    assert_eq!(guarded_clarity(0), 0.0);
 }

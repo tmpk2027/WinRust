@@ -300,7 +300,7 @@ pub fn open_note(n: &Note) -> Opened {
 mod tests {
     #[test]
     fn chat_apps_match_by_alias_exe_and_id() {
-        let n = |app: &str, aumid: &str| crate::notif::Note { id: 1, aumid: aumid.into(), app: app.into(), text: String::new(), sender: String::new() };
+        let n = |app: &str, aumid: &str| crate::notif::Note { id: 1, aumid: aumid.into(), app: app.into(), text: String::new(), sender: String::new(), reply: None };
         assert!(super::belongs(&n("微信", ""), "wechat.exe", ""));
         assert!(super::belongs(&n("QQ", "Tencent.QQ"), "qq.exe", ""));
         assert!(super::belongs(&n("", "wechat.exe"), "wechat.exe", "")); // a tray balloon carries the exe name
@@ -311,7 +311,7 @@ mod tests {
 
     #[test]
     fn sender_comes_from_the_toast_not_the_app_name() {
-        let mut n = crate::notif::Note { id: 1, aumid: "wechat.exe".into(), app: "微信".into(), text: "张三 你好".into(), sender: "张三".into() };
+        let mut n = crate::notif::Note { id: 1, aumid: "wechat.exe".into(), app: "微信".into(), text: "张三 你好".into(), sender: "张三".into(), reply: None };
         assert!(super::chat_app(&n));
         assert_eq!(super::sender_of(&n), "张三");
         n.sender = String::new();
@@ -328,7 +328,7 @@ mod tests {
 
     #[test]
     fn renamed_exes_and_hosts_match_by_group_not_by_substring() {
-        let n = |app: &str, aumid: &str| crate::notif::Note { id: 1, aumid: aumid.into(), app: app.into(), text: String::new(), sender: String::new() };
+        let n = |app: &str, aumid: &str| crate::notif::Note { id: 1, aumid: aumid.into(), app: app.into(), text: String::new(), sender: String::new(), reply: None };
         assert!(super::belongs(&n("微信", "Tencent.WeChat"), "Weixin.exe", "")); // WeChat 4.x
         assert!(super::belongs(&n("飞书", ""), "Lark.exe", ""));
         assert!(super::belongs(&n("Outlook", ""), "olk.exe", ""));
@@ -344,7 +344,7 @@ mod tests {
 
     #[test]
     fn catalog_launch_picks_one_app_or_none() {
-        let n = |app: &str, aumid: &str| crate::notif::Note { id: 1, aumid: aumid.into(), app: app.into(), text: String::new(), sender: String::new() };
+        let n = |app: &str, aumid: &str| crate::notif::Note { id: 1, aumid: aumid.into(), app: app.into(), text: String::new(), sender: String::new(), reply: None };
         let apps = vec![
             ("微信".to_string(), r"C:\Apps\Weixin\Weixin.exe".to_string()),
             ("QQ".to_string(), r"C:\Apps\QQ\QQ.exe".to_string()),

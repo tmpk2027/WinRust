@@ -5,6 +5,8 @@ use std::sync::{Mutex, atomic::{AtomicUsize, Ordering::{Acquire, Relaxed, Releas
 use std::time::{Duration, Instant, SystemTime};
 mod locate;
 mod open;
+pub mod reply;
+pub mod reply_ui;
 pub use open::{chat_app, open_note, Opened};
 use windows::UI::Notifications::{KnownNotificationBindings, Management::UserNotificationListener, Management::UserNotificationListenerAccessStatus, NotificationKinds, UserNotification};
 
@@ -17,6 +19,8 @@ pub struct Note {
     /// Who sent it, when the toast says so separately (its first text element, or a balloon's
     /// title): clicking a WeChat/QQ push uses it to find that conversation in the app.
     pub sender: String,
+    /// Quick-reply offer parsed from the toast, when the app provides one.
+    pub reply: Option<reply::Reply>,
 }
 
 /// How many the panel shows.
@@ -65,7 +69,7 @@ fn note(n: &UserNotification) -> windows::core::Result<Note> {
     let app = n.AppInfo().and_then(|a| a.DisplayInfo()).and_then(|d| d.DisplayName()).map(|s| s.to_string()).unwrap_or_default();
     let aumid = n.AppInfo().and_then(|a| a.AppUserModelId()).map(|s| s.to_string()).unwrap_or_default();
     let sender = if parts.len() > 1 { one_line(&parts[..1]) } else { String::new() };
-    Ok(Note { id: n.Id()?, aumid, app, text: one_line(&parts), sender })
+    Ok(Note { id: n.Id()?, aumid, app, text: one_line(&parts), sender, reply: None })
 }
 
 fn read() -> windows::core::Result<Option<Vec<Note>>> {
@@ -76,6 +80,7 @@ fn read() -> windows::core::Result<Option<Vec<Note>>> {
     let all = l.GetNotificationsAsync(NotificationKinds::Toast)?.join()?;
     let mut v: Vec<Note> = all.into_iter().filter_map(|n| note(&n).ok()).collect();
     v.reverse(); // newest first
+    reply::enrich(&mut v);
     Ok(Some(v))
 }
 
@@ -303,7 +308,7 @@ mod tests {
 
     #[test]
     fn only_what_came_since_the_last_look_is_fresh() {
-        let n = |id| super::Note { id, aumid: String::new(), app: String::new(), text: String::new(), sender: String::new() };
+        let n = |id| super::Note { id, aumid: String::new(), app: String::new(), text: String::new(), sender: String::new(), reply: None };
         let ids = |v: Vec<super::Note>| v.iter().map(|n| n.id).collect::<Vec<_>>();
         let mut seen = None;
         assert!(super::fresh(&mut seen, &[n(1), n(2)]).is_empty()); // the bar just started
@@ -313,7 +318,7 @@ mod tests {
 
     #[test]
     fn transient_empty_poll_and_reappearance_do_not_retoast() {
-        let n = |id| super::Note { id, aumid: String::new(), app: String::new(), text: String::new(), sender: String::new() };
+        let n = |id| super::Note { id, aumid: String::new(), app: String::new(), text: String::new(), sender: String::new(), reply: None };
         let ids = |v: Vec<super::Note>| v.iter().map(|n| n.id).collect::<Vec<_>>();
         let mut seen = None;
         assert!(super::fresh(&mut seen, &[n(1), n(2)]).is_empty());
@@ -325,7 +330,7 @@ mod tests {
 
     #[test]
     fn dismiss_and_clear_record_ids_only_after_initial_poll() {
-        let n = |id| super::Note { id, aumid: String::new(), app: String::new(), text: String::new(), sender: String::new() };
+        let n = |id| super::Note { id, aumid: String::new(), app: String::new(), text: String::new(), sender: String::new(), reply: None };
         let mut seen = None;
         super::record_seen(&mut seen, &[10]);
         assert!(seen.is_none());
@@ -336,7 +341,7 @@ mod tests {
 
     #[test]
     fn seen_history_is_bounded_and_preserves_live_ids() {
-        let n = |id| super::Note { id, aumid: String::new(), app: String::new(), text: String::new(), sender: String::new() };
+        let n = |id| super::Note { id, aumid: String::new(), app: String::new(), text: String::new(), sender: String::new(), reply: None };
         let mut seen = None;
         assert!(super::fresh(&mut seen, &[n(1)]).is_empty());
         // Long-lived id 1 stays live across > MAX_SEEN vanished notifications and a 1-poll gap.
@@ -411,7 +416,7 @@ mod tests {
 
     #[test]
     fn calendar_viewed_notifications_do_not_repop_after_closing() {
-        let n = |id| super::Note { id, aumid: String::new(), app: String::new(), text: String::new(), sender: String::new() };
+        let n = |id| super::Note { id, aumid: String::new(), app: String::new(), text: String::new(), sender: String::new(), reply: None };
         let ids = |v: Vec<super::Note>| v.iter().map(|n| n.id).collect::<Vec<_>>();
         // When SEEN is already initialized (normal poll happened before Calendar opened).
         let mut seen = None;
@@ -431,7 +436,7 @@ mod tests {
 
     #[test]
     fn opened_notification_marked_seen_does_not_repop() {
-        let n = |id| super::Note { id, aumid: String::new(), app: String::new(), text: String::new(), sender: String::new() };
+        let n = |id| super::Note { id, aumid: String::new(), app: String::new(), text: String::new(), sender: String::new(), reply: None };
         let ids = |v: Vec<super::Note>| v.iter().map(|n| n.id).collect::<Vec<_>>();
         // When SEEN is initialized and a clicked notification was not in SEEN yet.
         let mut seen = None;

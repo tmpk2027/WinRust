@@ -269,7 +269,7 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
     }
     // Launchpad (Ctrl+Alt+L), desktop icons (Ctrl+Alt+H) and always-on-top (Win+Ctrl+T):
     // the bar thread does the work, the hook only posts.
-    for (action, msg) in [(Action::BarLaunchpad, crate::launchpad::MSG), (Action::BarDesktopIcons, crate::desk_icons::MSG), (Action::BarAlwaysOnTop, crate::ontop::MSG)] {
+    for (action, msg) in [(Action::BarLaunchpad, crate::launchpad::MSG), (Action::BarDesktopIcons, crate::desk_icons::MSG), (Action::BarAlwaysOnTop, crate::ontop::MSG), (Action::BarReplyNote, crate::notif::reply_ui::MSG)] {
         if is(action) {
             if first_press(&WIN_HELD, k.vkCode, down0) {
                 eat_win();

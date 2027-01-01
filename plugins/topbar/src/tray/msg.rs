@@ -65,7 +65,7 @@ fn balloon(d: &[u8], name: &str) -> Option<notif::Note> {
     let app = if title.is_empty() { name.trim_end_matches(".exe").to_string() } else { title.clone() };
     // a chat balloon's title is the sender/conversation, not the app: keep it for locating the chat
     let sender = if title.eq_ignore_ascii_case(name.trim_end_matches(".exe")) { String::new() } else { title };
-    (!text.is_empty()).then(|| notif::Note { id: 0, aumid: name.to_string(), app, text, sender }) // aumid carries the exe name: clicking the push opens that app
+    (!text.is_empty()).then(|| notif::Note { id: 0, aumid: name.to_string(), app, text, sender, reply: None }) // aumid carries the exe name: clicking the push opens that app
 }
 
 /// Any process may send this (the bar lets WM_COPYDATA through UIPI), so a short payload is dropped here as well as by the

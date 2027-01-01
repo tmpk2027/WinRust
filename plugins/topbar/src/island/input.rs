@@ -38,7 +38,7 @@ pub(super) unsafe fn handle(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option
             ReleaseCapture();
             match drag::note_release(x, y) {
                 Some(drag::NoteAct::Open(n)) => drag::push_click(&n, false),
-                Some(drag::NoteAct::Clear) => drag::push_click(&crate::notif::Note { id: 0, aumid: String::new(), app: String::new(), text: String::new(), sender: String::new() }, true),
+                Some(drag::NoteAct::Clear) => drag::push_click(&crate::notif::Note { id: 0, aumid: String::new(), app: String::new(), text: String::new(), sender: String::new(), reply: None }, true),
                 Some(drag::NoteAct::Swipe(n)) => drag::swipe_away(&n),
                 None => {}
             }
@@ -212,11 +212,13 @@ pub(super) unsafe fn menu(h: HWND, lp: LPARAM) {
     }
     let pinned = ST.with_borrow(|s| s.pinned);
     let unread = home::unread() + ST.with_borrow(|s| s.note_queue.len());
-    let rows: [(usize, &str, bool); 5] = [
+    let reply_note = ST.with_borrow(|s| s.hud.as_ref().and_then(|h| h.action.clone())).and_then(|a| match a { HudAction::Note(n) if n.reply.is_some() => Some(n), _ => None });
+    let rows: [(usize, &str, bool); 6] = [
         (1, if pinned { t!("Не удерживать открытым", "Let it close by itself", tw: "不再保持展開", zh: "不再保持展开", es: "Dejar que se cierre", uk: "Не тримати відкритим") } else { t!("Удерживать открытым", "Keep it open", tw: "保持展開", zh: "保持展开", es: "Mantener abierto", uk: "Тримати відкритим") }, true),
         (2, t!("Уведомления", "Notifications", tw: "通知", zh: "通知", es: "Notificaciones", uk: "Сповіщення"), true),
         (3, t!("Очистить все уведомления", "Clear all notifications", tw: "清除全部通知", zh: "清除全部通知", es: "Borrar todas las notificaciones", uk: "Очистити всі сповіщення"), unread > 0),
         (4, t!("Настройки острова", "Island settings", tw: "動態島設定", zh: "灵动岛设置", es: "Ajustes de la isla", uk: "Налаштування острова"), true),
+        (6, t!("Ответить", "Reply", zh: "回复这条", tw: "回覆這條"), reply_note.is_some()),
         (5, t!("Скрыть сейчас", "Hide now", tw: "立即隱藏", zh: "立即隐藏", es: "Ocultar ahora", uk: "Сховати зараз"), true),
     ];
     for (id, label, enabled) in rows {
@@ -253,6 +255,7 @@ pub(super) unsafe fn menu(h: HWND, lp: LPARAM) {
             ST.with_borrow_mut(|s| (s.hover, s.pinned, s.block, s.dirty) = (false, false, true, true));
             open_bar_settings();
         }
+        6 => { if let Some(n) = reply_note { crate::notif::reply_ui::open(&n); } }
         5 => ST.with_borrow_mut(|s| {
             (s.hover, s.pinned, s.block) = (false, false, true);
             s.hud = None;

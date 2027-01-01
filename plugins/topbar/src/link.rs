@@ -3,8 +3,8 @@
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Link {
-    Wifi(i32),       // on wifi with internet, signal 0..100
-    NoInternet(i32), // on wifi, but no way out
+    Wifi(Option<i32>),       // on wifi with internet, signal 0..100 when Windows says
+    NoInternet(Option<i32>), // on wifi, but no way out
     Cable,           // internet over a wired (non-Wi-Fi) connection
     Offline,         // no connection at all
 }
@@ -15,7 +15,7 @@ pub(crate) fn wired_route(is_wifi: bool, hardware: bool) -> bool {
 }
 
 /// The icon state for the current connection.
-/// `wifi`: Wi-Fi signal 0..100, -1 when no Wi-Fi interface is connected.
+/// `wifi`: Wi-Fi signal 0..100, -2 connected but signal unknown, -1 when no Wi-Fi interface is connected.
 /// `online`: Windows sees a way to the internet.
 /// `wired`: the interface that carries the default route is a physical non-Wi-Fi adapter.
 pub(crate) fn link(wifi: i32, online: bool, wired: bool) -> Link {
@@ -25,8 +25,10 @@ pub(crate) fn link(wifi: i32, online: bool, wired: bool) -> Link {
         return if online { Link::Cable } else { Link::Offline };
     }
     match (wifi, online) {
-        (q, true) if q >= 0 => Link::Wifi(q),
-        (q, false) if q >= 0 => Link::NoInternet(q),
+        (q, true) if q >= 0 => Link::Wifi(Some(q)),
+        (q, false) if q >= 0 => Link::NoInternet(Some(q)),
+        (-2, true) => Link::Wifi(None),
+        (-2, false) => Link::NoInternet(None),
         (_, true) => Link::Cable,
         _ => Link::Offline,
     }
@@ -38,17 +40,19 @@ mod tests {
 
     #[test]
     fn wifi_states_are_kept() {
-        assert_eq!(link(80, true, false), Link::Wifi(80));
-        assert_eq!(link(80, false, false), Link::NoInternet(80)); // wifi without a way out: the warning icon
+        assert_eq!(link(80, true, false), Link::Wifi(Some(80)));
+        assert_eq!(link(80, false, false), Link::NoInternet(Some(80))); // wifi without a way out: the warning icon
+        assert_eq!(link(-2, true, false), Link::Wifi(None)); // connected, signal unknown: not cable, not 100%
+        assert_eq!(link(-2, false, false), Link::NoInternet(None));
         assert_eq!(link(-1, true, false), Link::Cable);
         assert_eq!(link(-1, false, false), Link::Offline); // nothing at all: the crossed-out wifi icon
     }
 
     #[test]
     fn a_virtual_route_does_not_hide_connected_wifi() {
-        assert_eq!(link(80, true, wired_route(false, false)), Link::Wifi(80));
-        assert_eq!(link(80, false, wired_route(false, false)), Link::NoInternet(80));
-        assert_eq!(link(80, true, wired_route(true, true)), Link::Wifi(80));
+        assert_eq!(link(80, true, wired_route(false, false)), Link::Wifi(Some(80)));
+        assert_eq!(link(80, false, wired_route(false, false)), Link::NoInternet(Some(80)));
+        assert_eq!(link(80, true, wired_route(true, true)), Link::Wifi(Some(80)));
         assert_eq!(link(80, true, wired_route(false, true)), Link::Cable);
         assert_eq!(link(-1, true, wired_route(false, false)), Link::Cable);
     }

@@ -75,7 +75,7 @@ fn value(id: &str) -> String {
         "clipboard" => clipboard(),
         "hostname" => std::env::var("COMPUTERNAME").unwrap_or_else(|_| dash("host")),
         "username" => std::env::var("USERNAME").unwrap_or_else(|_| dash("user")),
-        "wifi" => { let w = crate::WIFI.with(|c| c.get()); if w < 0 { dash("Wi-Fi") } else { format!("Wi-Fi {w}%") } }
+        "wifi" => { let w = crate::WIFI.with(|c| c.get()); if w == -1 { dash("Wi-Fi") } else if w < 0 { "Wi-Fi".into() } else { format!("Wi-Fi {w}%") } }
         "online" => if crate::INET.with(|c| c.get()) { "🌐 on".into() } else { "🌐 off".into() },
         "volume" | "muted" => { let (v, m) = crate::VOL.with(|c| c.get());
             if id == "muted" { if m { "🔇".into() } else { "🔊".into() } } else if v < 0 { dash("vol") } else { format!("vol {v}%") } }

@@ -2,6 +2,7 @@
 //! the rows the netsh fallback scan (`winrust_common::wlan_scan`) adds for it.
 
 use super::*;
+use super::wlan::{for_each_wlan, ssid_bytes, with_iface};
 
 /// The saved profile names of one adapter. Unlike the scan list this is not gated by the location permission,
 /// so a saved network stays one click away even while Windows hides every visible network (#279).
@@ -40,7 +41,7 @@ pub(super) fn fallback_nets(scan: &[winrust_common::wlan_scan::ScanNet], profile
         }
         // not seen by the scan (out of range, hidden, or netsh came back empty): signal and auth are unknown,
         // the saved profile is what connects, so the row only has to carry it
-        out.push(Net { ssid: p.clone(), raw: p.as_bytes().to_vec(), q: 0, secure: true, profile: Some(p.clone()), connected: connected.iter().any(|c| c == p), auth: 0, g: *g, adapter: String::new(), ways: vec![], conn: None });
+        out.push(Net { ssid: p.clone(), raw: p.as_bytes().to_vec(), q: -1, secure: true, profile: Some(p.clone()), connected: connected.iter().any(|c| c == p), auth: 0, g: *g, adapter: String::new(), ways: vec![], conn: None }); // q -1: signal unknown, not 0%
     }
     // The connected network itself, when neither the scan nor the profiles named it (a hidden SSID, a
     // profile renamed away from its SSID): without a row of its own nothing in the list says what the
@@ -49,7 +50,7 @@ pub(super) fn fallback_nets(scan: &[winrust_common::wlan_scan::ScanNet], profile
         if existing.iter().any(|n| n.ssid == *c || n.profile.as_deref() == Some(c.as_str())) || out.iter().any(|n| n.ssid == *c || n.profile.as_deref() == Some(c.as_str())) {
             continue;
         }
-        out.push(Net { ssid: c.clone(), raw: c.as_bytes().to_vec(), q: 0, secure: true, profile: Some(c.clone()), connected: true, auth: 0, g: *g, adapter: String::new(), ways: vec![], conn: None });
+        out.push(Net { ssid: c.clone(), raw: c.as_bytes().to_vec(), q: -1, secure: true, profile: Some(c.clone()), connected: true, auth: 0, g: *g, adapter: String::new(), ways: vec![], conn: None });
     }
     out
 }
@@ -58,12 +59,16 @@ pub(super) fn fallback_nets(scan: &[winrust_common::wlan_scan::ScanNet], profile
 /// first netsh read both came back empty): ask netsh once more and mark/add the row, so the panel
 /// never shows a plain saved list while the machine is on a network.
 pub(super) fn mark_connected(lists: &mut [(windows_sys::core::GUID, Vec<Net>, Vec<String>, bool)]) {
+    // netsh is refused while location is off (24H2+); the Network List Manager still names the
+    // connected network per adapter, so both sources mark rows (NLM only on its own adapter)
     let connected = winrust_common::wlan_scan::connected();
-    if connected.is_empty() {
+    let live = winrust_common::wlan_scan::connected_networks();
+    if connected.is_empty() && live.is_empty() {
         return;
     }
-    for (_, o, _, _) in lists.iter_mut() {
-        o.iter_mut().for_each(|n| n.connected |= connected.iter().any(|c| c == &n.ssid || n.profile.as_deref() == Some(c.as_str())));
+    for (g, o, _, _) in lists.iter_mut() {
+        let mine: Vec<&str> = live.iter().filter(|(id, _)| winrust_common::wlan_scan::same_guid(id, &winrust_common::wlan_scan::guid_text(g))).map(|(_, n)| n.as_str()).collect();
+        o.iter_mut().for_each(|n| n.connected |= connected.iter().any(|c| c == &n.ssid || n.profile.as_deref() == Some(c.as_str())) || mine.iter().any(|c| *c == n.ssid || n.profile.as_deref() == Some(c)));
     }
     // add a row only for a connected network no adapter listed (else a second connected row
     // for the same SSID would stand beside the real one)
@@ -71,6 +76,32 @@ pub(super) fn mark_connected(lists: &mut [(windows_sys::core::GUID, Vec<Net>, Ve
     if let Some((g, o, profiles, _)) = lists.first_mut() {
         o.extend(fallback_nets(&[], profiles, o, &missing, g));
     }
+}
+
+/// Fully connected to `ssid`: still authenticating does not count, a wrong password gets that far.
+/// While location hides the current connection (24H2+), the adapter state plus the Network List
+/// Manager's name decide instead, so a profile that did connect is never deleted as a failure.
+pub(super) unsafe fn connected_to(g: &windows_sys::core::GUID, ssid: &str) -> bool {
+    let direct = with_iface(g, |h, g| {
+        let (mut size, mut data) = (0u32, null_mut());
+        if WlanQueryInterface(h, g, wlan_intf_opcode_current_connection, null(), &mut size, &mut data, null_mut()) != 0 {
+            return None;
+        }
+        let at = &*(data as *const WLAN_CONNECTION_ATTRIBUTES);
+        let a = &at.wlanAssociationAttributes;
+        let ok = at.isState == wlan_interface_state_connected && ssid_label(ssid_bytes(&a.dot11Ssid)) == ssid;
+        WlanFreeMemory(data as *const _);
+        Some(ok)
+    })
+    .flatten();
+    if let Some(ok) = direct { return ok; }
+    let mut state_on = false;
+    for_each_wlan(|_, gg, st| if winrust_common::wlan_scan::guid_text(gg) == winrust_common::wlan_scan::guid_text(g) { state_on = st; });
+    if !state_on { return false; }
+    let live = winrust_common::wlan_scan::connected_networks();
+    // no name from NLM either: the adapter is connected to something and we cannot prove it is not
+    // this network, so the profile stays
+    live.iter().filter(|(id, _)| winrust_common::wlan_scan::same_guid(id, &winrust_common::wlan_scan::guid_text(g))).all(|(_, name)| name == ssid)
 }
 
 #[cfg(test)]
@@ -93,7 +124,7 @@ mod tests {
         let got: Vec<_> = rows.iter().map(|n| (n.ssid.as_str(), n.q, n.secure, n.profile.as_deref(), n.auth)).collect();
         // the connected network is not duplicated; Home connects by its saved profile, Cafe is open, and the
         // saved network netsh did not see is still listed so it can be joined by name
-        assert_eq!(got, [("Home", 80, true, Some("Home"), 7), ("Cafe", 50, false, None, 1), ("New", 65, true, None, 9), ("FarAway", 0, true, Some("FarAway"), 0)]);
+        assert_eq!(got, [("Home", 80, true, Some("Home"), 7), ("Cafe", 50, false, None, 1), ("New", 65, true, None, 9), ("FarAway", -1, true, Some("FarAway"), 0)]);
         assert!(rows[0].connected && !rows[1].connected, "the netsh-connected network is marked connected, not left connecting");
         // netsh empty too: the saved profiles alone remain
         let rows = fallback_nets(&[], &profiles, &[], &[], &g);

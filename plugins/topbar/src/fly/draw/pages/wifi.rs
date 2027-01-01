@@ -162,7 +162,8 @@ pub(in crate::fly::draw) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: H
                             // under the pointer the line shows the link details instead
                             Some((_, _, rx, tx)) if open => (format!("↓{rx} ↑{tx} {} · {}", t!("Мбит/с", "Mbps", ja: "Mbps", pt: "Mbps", zh: "Mbps", es: "Mbps", de: "Mbit/s", fr: "Mbit/s", tw: "Mbps", uk: "Мбіт/с"), auth_name(n.auth)), pal().dim),
                             Some((_, phy, ..)) => (format!("{phy} · {q}%"), pal().dim),
-                            None => (format!("{q}%"), pal().dim),
+                            None if q >= 0 => (format!("{q}%"), pal().dim),
+                            None => (t!("Подключено", "Connected", ja: "接続済み", pt: "Conectado", zh: "已连接", es: "Conectado", de: "Verbunden", fr: "Connecté", tr: "Bağlı", tw: "已連線", uk: "Підключено").into(), pal().dim),
                         }
                     } else if !n.secure {
                         (t!("Открытая сеть", "Open network", ja: "オープン ネットワーク", pt: "Rede aberta", zh: "开放网络", es: "Red abierta", de: "Offenes Netzwerk", fr: "Réseau ouvert", tr: "Açık ağ", tw: "開放式網路", uk: "Відкрита мережа").into(), WARN)

@@ -399,6 +399,11 @@ mod tests {
     fn capsule_and_panel_sizes_are_independent_and_default_to_the_old_size() {
         assert_eq!(CAPSULE_SIZES.iter().find(|v| v.0 == 0).unwrap().1, 100);
         assert_eq!(PANEL_SIZES.iter().find(|v| v.0 == 0).unwrap().1, 100);
+        // the small steps keep their own ids (5/6/7), so saved 95/85% picks never shift
+        for (id, pct) in [(5, 50), (6, 70), (7, 80)] {
+            assert_eq!(CAPSULE_SIZES.iter().find(|v| v.0 == id).unwrap().1, pct);
+            assert_eq!(PANEL_SIZES.iter().find(|v| v.0 == id).unwrap().1, pct);
+        }
         // 100% is exactly the size every island had; each form ignores the other's scale
         assert_eq!(form_dims(Size::Compact, (182.0, COMPACT.1), 1.0, 1.5), (182.0, COMPACT.1));
         assert_eq!(form_dims(Size::Expanded, EXPANDED_IDLE, 1.5, 1.0), EXPANDED_IDLE);

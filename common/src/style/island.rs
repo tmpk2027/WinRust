@@ -15,7 +15,7 @@ pub enum BarAlign {
 }
 
 pub const ISLAND_ALIGNS: [BarAlign; 4] = [BarAlign::Spread, BarAlign::Center, BarAlign::Right, BarAlign::Left];
-pub const ISLAND_SIZES: [u8; 5] = [80, 90, 100, 110, 125];
+pub const ISLAND_SIZES: [u8; 7] = [50, 70, 80, 90, 100, 110, 125];
 
 static ALIGN: CachedU8 = CachedU8::new("island-align.txt", 1); // centre: the whole row centred, not just the apps
 static SIZE: CachedU8 = CachedU8::new("island-size.txt", 100);

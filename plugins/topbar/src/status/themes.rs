@@ -92,7 +92,8 @@ fn plugged_mask(theme: u32, pct: i32) -> Option<[u8; AREA]> {
 
 pub(super) unsafe fn network(dc: HDC, cx: i32, cy: i32, side: i32, ink: u32) -> bool {
     let id = match net() {
-        Link::Wifi(q) => (arcs_lit(q) - 1) as usize,
+        Link::Wifi(Some(q)) => (arcs_lit(q) - 1) as usize,
+        Link::Wifi(None) => return false, // unknown signal: the drawn dot, no themed level
         Link::Offline => 3,
         Link::Cable => 4,
         Link::NoInternet(_) => return false, // preserve the warning and the signal level
@@ -105,7 +106,8 @@ pub(super) unsafe fn network(dc: HDC, cx: i32, cy: i32, side: i32, ink: u32) -> 
 // chosen by the panel, particularly on a filled accent badge.
 fn tile_id(i: usize, quality: i32) -> Option<usize> {
     match i {
-        0 if quality < 0 => Some(3),
+        0 if quality == -1 => Some(3),
+        0 if quality < 0 => None, // connected, signal unknown: fall back to the drawn glyph
         0 => Some((arcs_lit(quality) - 1) as usize),
         1..=11 => Some(12 + i),
         _ => None,

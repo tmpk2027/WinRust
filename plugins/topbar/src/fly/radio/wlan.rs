@@ -1,8 +1,8 @@
 use super::*;
 use super::adapters::{adapter_name, merge};
-use super::fallback::{fallback_nets, saved_profiles};
+use super::fallback::{connected_to, fallback_nets, saved_profiles};
 
-unsafe fn for_each_wlan(mut f: impl FnMut(HANDLE, &windows_sys::core::GUID, bool)) {
+pub(super) unsafe fn for_each_wlan(mut f: impl FnMut(HANDLE, &windows_sys::core::GUID, bool)) {
     let (mut h, mut ver) = (null_mut(), 0u32);
     if !winrust_common::wlan_api() || WlanOpenHandle(2, null(), &mut ver, &mut h) != 0 {
         return;
@@ -40,7 +40,7 @@ pub(super) fn ssid_bytes(ssid: &DOT11_SSID) -> &[u8] {
 /// (keeping ON-but-disconnected with an empty list on, and turning off without waiting for stale entries),
 /// falling back to visible networks only when no radio state is known.
 pub(in crate::fly) fn wifi_is_on(has_nets: bool, wifi_signal: i32, radio: Option<bool>) -> bool {
-    if wifi_signal >= 0 { true } else { radio.unwrap_or(has_nets) }
+    if wifi_signal != -1 { true } else { radio.unwrap_or(has_nets) } // -2: connected, signal unknown, still on
 }
 
 pub(in crate::fly) fn wifi_on() -> bool {
@@ -128,14 +128,22 @@ pub(in crate::fly) unsafe fn read_nets(scan: bool) -> NetworkSnapshot {
         lists.push((*g, o, profiles, blocked));
     });
     if denied {
-        // location is off for desktop apps: netsh still sees the networks, and the saved profiles connect by
-        // name, so the panel shows a real, joinable list instead of only asking for the permission (#279)
+        // location is off for desktop apps: the saved profiles connect by name, so the panel shows a
+        // real, joinable list instead of only asking for the permission (#279). netsh is refused too
+        // on 24H2+; the Network List Manager still names the connected network on each adapter, and
+        // a name is only trusted when it matches a saved profile or a scanned SSID on that adapter
         let (seen, connected) = (winrust_common::wlan_scan::scan(), winrust_common::wlan_scan::connected());
+        let live = winrust_common::wlan_scan::connected_networks();
         for (g, o, profiles, blocked) in &mut lists {
             if *blocked {
-                o.iter_mut().for_each(|n| n.connected |= connected.iter().any(|c| c == &n.ssid));
+                let mut mine = connected.clone();
+                for (id, name) in &live {
+                    let trusted = profiles.iter().any(|p| p == name) || seen.iter().any(|s| &s.ssid == name);
+                    if trusted && winrust_common::wlan_scan::same_guid(id, &winrust_common::wlan_scan::guid_text(g)) && !mine.contains(name) { mine.push(name.clone()); }
+                }
+                o.iter_mut().for_each(|n| n.connected |= mine.iter().any(|c| c == &n.ssid || n.profile.as_deref() == Some(c.as_str())));
                 if !profiles.is_empty() || !seen.is_empty() {
-                    o.extend(fallback_nets(&seen, profiles, o, &connected, g));
+                    o.extend(fallback_nets(&seen, profiles, o, &mine, g));
                 }
             }
         }
@@ -149,6 +157,11 @@ pub(in crate::fly) unsafe fn read_nets(scan: bool) -> NetworkSnapshot {
     }
     let several = lists.len() > 1;
     let mut nets = merge(lists.into_iter().map(|(g, o, _, _)| (if several { adapter_name(&g) } else { String::new() }, o)).collect());
+    // a connected row built from profiles alone has no signal of its own: the bar's live reading is it
+    let bar_q = WIFI.get();
+    if bar_q >= 0 {
+        nets.iter_mut().filter(|n| n.connected && n.q < 0).for_each(|n| n.q = bar_q);
+    }
     nets.truncate(7);
     // with a list on screen the permission note would only block it; it stays for the truly empty case
     let denied = denied && nets.is_empty();
@@ -253,21 +266,6 @@ fn drop_if_never_connects(ssid: String, g: windows_sys::core::GUID) {
     });
 }
 
-/// Fully connected to `ssid`: still authenticating does not count, a wrong password gets that far.
-unsafe fn connected_to(g: &windows_sys::core::GUID, ssid: &str) -> bool {
-    with_iface(g, |h, g| {
-        let (mut size, mut data) = (0u32, null_mut());
-        if WlanQueryInterface(h, g, wlan_intf_opcode_current_connection, null(), &mut size, &mut data, null_mut()) != 0 {
-            return false;
-        }
-        let at = &*(data as *const WLAN_CONNECTION_ATTRIBUTES);
-        let a = &at.wlanAssociationAttributes;
-        let ok = at.isState == wlan_interface_state_connected && ssid_label(ssid_bytes(&a.dot11Ssid)) == ssid;
-        WlanFreeMemory(data as *const _);
-        ok
-    })
-    .unwrap_or(false)
-}
 
 
 /// Wi-Fi radio on/off (the Wi-Fi tile), software radio of every adapter (first PHY of each).

@@ -13,7 +13,7 @@ thread_local! {
 }
 
 pub(crate) fn arcs_lit(q: i32) -> i32 {
-    if q >= 67 { 3 } else if q >= 34 { 2 } else { 1 }
+    if q >= 67 { 3 } else if q >= 34 { 2 } else if q >= 0 { 1 } else { 0 } // unknown signal: no arc lit, never a fake level
 }
 
 /// The Wi-Fi symbol drawn with anti-aliased arcs: `lit` of the 3 arcs in `on`, the rest in `off`, centered on (cx, cy),
@@ -101,8 +101,8 @@ pub(crate) unsafe fn net_icon(dc: HDC, cx: i32, cy: i32, s: i32, f_glyph: HFONT)
     if themes::network(dc, cx, cy, s * 5 / 4, pal().text) { return; }
     let (on, off) = (pal().text, mix(pal().dim, pal().bg, 0.45));
     match net() {
-        Link::Wifi(q) => wifi_glyph(dc, cx, cy, s, arcs_lit(q), on, off, 0),
-        Link::NoInternet(q) => wifi_glyph(dc, cx, cy, s, arcs_lit(q), mix(on, pal().bg, 0.3), off, 2),
+        Link::Wifi(q) => wifi_glyph(dc, cx, cy, s, q.map_or(0, arcs_lit), on, off, 0),
+        Link::NoInternet(q) => wifi_glyph(dc, cx, cy, s, q.map_or(0, arcs_lit), mix(on, pal().bg, 0.3), off, 2),
         Link::Offline => wifi_glyph(dc, cx, cy, s, 0, on, mix(pal().dim, pal().bg, 0.2), 1),
         Link::Cable => {
             SelectObject(dc, f_glyph);

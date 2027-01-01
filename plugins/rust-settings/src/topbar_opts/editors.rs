@@ -89,10 +89,10 @@ pub(super) fn extra_choices(id: u8) -> Option<(Vec<String>, Option<usize>)> {
         }
         // top island resting (capsule) and expanded (panel) sizes: ids into the bar's
         // CAPSULE_SIZES / PANEL_SIZES tables (0 = 100%), always settable; 28..=32 are hot corners
-        33 => Some((vec!["95%".into(), "100%".into(), "115%".into(), "130%".into(), "150%".into()],
-            [1u32, 0, 2, 3, 4].iter().position(|&v| v == read_opt("topbar-island-capsule-size.txt")))),
-        34 => Some((vec!["85%".into(), "100%".into(), "115%".into(), "130%".into(), "150%".into()],
-            [1u32, 0, 2, 3, 4].iter().position(|&v| v == read_opt("topbar-island-panel-size.txt")))),
+        33 => Some((vec!["50%".into(), "70%".into(), "80%".into(), "95%".into(), "100%".into(), "115%".into(), "130%".into(), "150%".into()],
+            [5u32, 6, 7, 1, 0, 2, 3, 4].iter().position(|&v| v == read_opt("topbar-island-capsule-size.txt")))),
+        34 => Some((vec!["50%".into(), "70%".into(), "80%".into(), "85%".into(), "100%".into(), "115%".into(), "130%".into(), "150%".into()],
+            [5u32, 6, 7, 1, 0, 2, 3, 4].iter().position(|&v| v == read_opt("topbar-island-panel-size.txt")))),
         _ => None,
     }
 }
@@ -101,8 +101,8 @@ pub(super) fn extra_choose(id: u8, i: usize) -> bool {
     match id {
         26 => if let Some(&s) = DIM_STRENGTHS.get(i) { write_opt("topbar-dim-strength.txt", if s == 70 { 0 } else { s }, 0); },
         27 => if let Some(&v) = DIM_DELAYS.get(i) { write_opt("topbar-dim-delay.txt", v, 0); },
-        33 => if let Some(&v) = [1u32, 0, 2, 3, 4].get(i) { write_opt("topbar-island-capsule-size.txt", v, 0); },
-        34 => if let Some(&v) = [1u32, 0, 2, 3, 4].get(i) { write_opt("topbar-island-panel-size.txt", v, 0); },
+        33 => if let Some(&v) = [5u32, 6, 7, 1, 0, 2, 3, 4].get(i) { write_opt("topbar-island-capsule-size.txt", v, 0); },
+        34 => if let Some(&v) = [5u32, 6, 7, 1, 0, 2, 3, 4].get(i) { write_opt("topbar-island-panel-size.txt", v, 0); },
         _ => return false,
     }
     true

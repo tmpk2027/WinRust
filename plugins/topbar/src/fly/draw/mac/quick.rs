@@ -49,7 +49,7 @@ pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn 
                 if i == 0 {
                     // the same arcs as the dock: lit by the signal, a cross when not connected
                     let faint = mix(ink, if on { pal().accent } else if light { rgb(225, 227, 232) } else { rgb(70, 72, 80) }, 0.55);
-                    wifi_glyph(dc, (rc.left + rc.right) / 2, (rc.top + rc.bottom) / 2 - sc(1), sc(15), if q >= 0 { arcs_lit(q) } else { 0 }, ink, faint, if q < 0 { 1 } else { 0 });
+                    wifi_glyph(dc, (rc.left + rc.right) / 2, (rc.top + rc.bottom) / 2 - sc(1), sc(15), if q >= 0 { arcs_lit(q) } else { 0 }, ink, faint, if q == -1 { 1 } else { 0 });
                 } else {
                     SelectObject(dc, f_glyph);
                     text(dc, glyph, rc, ink, DT_CENTER);

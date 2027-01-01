@@ -172,7 +172,7 @@ pub(crate) unsafe fn win_title(w: HWND) -> String {
 }
 
 pub(crate) fn set_opt(o: Opt, v: u32) {
-    let v = match o { Opt::FontPct if v != 0 => v.clamp(50, 200), Opt::HideDelay => v.min(30_000), Opt::ShotQuality if v != 0 => v.clamp(1, 100), Opt::IslandPreset | Opt::IslandScreenMode => v.min(2), Opt::IslandCapsuleSize | Opt::IslandPanelSize => v.min(4), _ => v };
+    let v = match o { Opt::FontPct if v != 0 => v.clamp(50, 200), Opt::HideDelay => v.min(30_000), Opt::ShotQuality if v != 0 => v.clamp(1, 100), Opt::IslandPreset | Opt::IslandScreenMode => v.min(2), Opt::IslandCapsuleSize | Opt::IslandPanelSize => v.min(7), _ => v };
     opt_vals()[o as usize].store(v, Relaxed);
     let bar = BAR.load(Relaxed) as HWND;
     if !bar.is_null() && matches!(o, Opt::Attention) { unsafe { PostMessageW(bar, ATTENTION_CHANGED, 0, 0); } }

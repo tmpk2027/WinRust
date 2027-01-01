@@ -579,12 +579,13 @@ mod bar_tests {
             WIRED.set(wired);
             net()
         };
-        assert!(at(80, true, false) == Link::Wifi(80));
-        assert!(at(80, false, false) == Link::NoInternet(80)); // wifi without a way out: the warning icon
+        assert!(at(80, true, false) == Link::Wifi(Some(80)));
+        assert!(at(80, false, false) == Link::NoInternet(Some(80)));
+        assert!(at(-2, true, false) == Link::Wifi(None)); // connected, signal unknown // wifi without a way out: the warning icon
         assert!(at(-1, true, false) == Link::Cable);
         assert!(at(-1, false, false) == Link::Offline); // nothing at all: the crossed-out wifi icon
         assert!(at(80, true, true) == Link::Cable); // a cable in use outranks connected wifi (#555)
-        assert_eq!((arcs_lit(0), arcs_lit(40), arcs_lit(100)), (1, 2, 3));
+        assert_eq!((arcs_lit(-2), arcs_lit(0), arcs_lit(40), arcs_lit(100)), (0, 1, 2, 3));
     }
 
     #[test]

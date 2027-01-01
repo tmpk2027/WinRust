@@ -68,8 +68,8 @@ pub(super) fn alert_scale() -> f32 {
     alert_percent(crate::opt(Opt::IslandAlertSize)) as f32 / 100.0
 }
 /// Capsules and panel size on their own (LiquidNotch-style), ids ordered like SIZES; 0 is 100%, the old size.
-pub(crate) const CAPSULE_SIZES: [(u32, u32); 5] = [(1, 95), (0, 100), (2, 115), (3, 130), (4, 150)]; pub(crate) const PANEL_SIZES: [(u32, u32); 5] = [(1, 85), (0, 100), (2, 115), (3, 130), (4, 150)];
-fn form_scale(table: [(u32, u32); 5], o: Opt) -> f32 { table.iter().find(|v| v.0 == crate::opt(o)).map_or(100, |v| v.1) as f32 / 100.0 }
+pub(crate) const CAPSULE_SIZES: [(u32, u32); 8] = [(5, 50), (6, 70), (7, 80), (1, 95), (0, 100), (2, 115), (3, 130), (4, 150)]; pub(crate) const PANEL_SIZES: [(u32, u32); 8] = [(5, 50), (6, 70), (7, 80), (1, 85), (0, 100), (2, 115), (3, 130), (4, 150)];
+fn form_scale(table: [(u32, u32); 8], o: Opt) -> f32 { table.iter().find(|v| v.0 == crate::opt(o)).map_or(100, |v| v.1) as f32 / 100.0 }
 fn capsule_scale() -> f32 { form_scale(CAPSULE_SIZES, Opt::IslandCapsuleSize) } fn panel_scale() -> f32 { form_scale(PANEL_SIZES, Opt::IslandPanelSize) }
 /// Folded height (notch included) / is-folded: fixed 40 px cut the 150% capsule out of clicks.
 pub(super) fn compact_h() -> f32 { (COMPACT.1 * capsule_scale()).max(COMPACT.1) + if notch() { NOTCH_EXTRA } else { 0.0 } }

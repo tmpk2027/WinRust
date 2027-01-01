@@ -1,7 +1,9 @@
 //! Visible Wi-Fi networks without the location permission: Windows 11 (24H2+) answers
 //! `WlanGetAvailableNetworkList` with ERROR_ACCESS_DENIED while location access is off for desktop apps, which
 //! used to leave both Wi-Fi lists empty behind a "turn on location" note. `netsh wlan show networks mode=bssid`
-//! is not gated that way, so it is the fallback scan. Its labels are localized (a Chinese Windows prints
+//! was the fallback scan; on 24H2+ netsh is refused the same way, so the connected network is
+//! cross-checked through the Network List Manager (`connected_networks`) and netsh only helps
+//! where it still answers (older Windows, location on). Its labels are localized (a Chinese Windows prints
 //! 身份验证 / 信号), so the parser reads the structure and the values, never the label text: an `SSID n :` header,
 //! a signal value of the form `85%`, and an authentication value (`WPA2-Personal`, `WPA2-个人`, `开放式`, …)
 //! followed by its encryption value (`CCMP`, `无`, …). Auth and cipher come back as the DOT11 numbers the WLAN
@@ -23,12 +25,14 @@ pub fn scan() -> Vec<ScanNet> {
     parse(&run_netsh(&["wlan", "show", "networks", "mode=bssid"]))
 }
 
-/// The SSIDs the adapters are connected to right now, from `netsh wlan show interfaces`: also readable
-/// while the location permission hides the scan and the current-connection query, which used to leave a
-/// connected network in the fallback list showing "Connecting…" forever. Blocks like `scan`.
+/// The SSIDs the adapters are connected to right now, from `netsh wlan show interfaces`. On Windows 11
+/// 24H2+ netsh is refused while location is off, exactly like the scan; `connected_networks` (NLM) is
+/// the source that still answers then. Blocks like `scan`.
 pub fn connected() -> Vec<String> {
     parse_interfaces(&run_netsh(&["wlan", "show", "interfaces"]))
 }
+
+pub use super::wlan_live::{connected_networks, guid_text, quality_of_rssi, same_guid, signal_quality};
 
 fn run_netsh(args: &[&str]) -> String {
     use std::io::Read;

@@ -184,16 +184,15 @@ unsafe fn ask_network() -> (i32, bool, bool) {
                 if let Some(on) = wlan_iface_radio_on(h, &ifc.InterfaceGuid) {
                     radio = Some(radio.unwrap_or(false) || on);
                 }
-                let (mut size, mut data) = (0u32, null_mut());
                 if ifc.isState != wlan_interface_state_connected {
                     continue;
                 }
-                if WlanQueryInterface(h, &ifc.InterfaceGuid, wlan_intf_opcode_current_connection, null(), &mut size, &mut data, null_mut()) == 0 {
-                    q = q.max((*(data as *const WLAN_CONNECTION_ATTRIBUTES)).wlanAssociationAttributes.wlanSignalQuality as i32); // strongest adapter wins
-                    WlanFreeMemory(data);
-                } else {
-                    // the details need the location permission (Windows 11 24H2): still Wi-Fi, never "cable" (#174)
-                    q = q.max(100);
+                // the real signal (realtime quality / RSSI answer even while location hides the
+                // current connection); unknown stays unknown (-2), never a made-up 100%
+                match winrust_common::wlan_scan::signal_quality(h, &ifc.InterfaceGuid) {
+                    Some(v) => q = q.max(v as i32), // strongest adapter wins
+                    None if q < 0 => q = -2,
+                    None => {}
                 }
             }
             set_wlan_radio(radio);

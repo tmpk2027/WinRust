@@ -104,7 +104,10 @@ pub const DOCK_HEIGHTS: [u8; 5] = [34, 38, 42, 44, 47];
 pub fn dock_sizes(icon: u8, dock: u8, old_icon: f32) -> (f32, f32) {
     let i = if icon > 0 { icon as f32 } else { old_icon };
     let d = if dock > 0 { dock as f32 } else { i + 9.0 };
-    (i.min(d - 7.0), d)
+    let i = i.min(d - 7.0);
+    // hover grows the icon to 1.5x: the dock must be tall enough to show it whole,
+    // or the window clipped it back to about 1.18x. A chosen height below that grows.
+    (i, d.max(i * 1.5 + 2.0))
 }
 
 /// How big the dock's side pieces are for a dock `dock` logical px high: the text (the clock, the language, the
@@ -252,4 +255,17 @@ pub fn save_glass(cfg: &GlassCfg) -> io::Result<()> {
 pub(super) fn invalidate_glass() {
     GLASS.invalidate();
     DOCK_APPS.invalidate();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::dock_sizes;
+
+    #[test]
+    fn the_dock_is_tall_enough_for_the_hover_growth() {
+        for (icon, dock, old) in [(0, 0, 38.0), (38, 47, 0.0), (24, 34, 0.0), (44, 30, 0.0)] {
+            let (i, d) = dock_sizes(icon, dock, old);
+            assert!(d >= i * 1.5 + 2.0, "{icon} {dock} {old}: icon {i} in dock {d} clips at 1.5x");
+        }
+    }
 }

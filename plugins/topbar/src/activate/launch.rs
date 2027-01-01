@@ -4,7 +4,10 @@ pub(crate) unsafe fn close_window(w: HWND) {
     if PostMessageW(w, WM_CLOSE, 0, 0) == 0 {
         let mut pid = 0u32;
         GetWindowThreadProcessId(w, &mut pid);
-        ShellExecuteW(null_mut(), wide("runas").as_ptr(), wide(&i18n::launch::system_program("taskkill.exe")).as_ptr(), wide(&format!("/PID {pid}")).as_ptr(), null(), SW_HIDE);
+        let taskkill = std::path::PathBuf::from(i18n::launch::system_program("taskkill.exe"));
+        if pid == 0 || !winrust_common::launch::elevated_args_hidden(&taskkill, &["/PID", &pid.to_string()]) {
+            crate::island::toast(t!("Окно не закрыто: запрос прав администратора отклонён", "Window not closed: the administrator request was declined", zh: "窗口没有关闭：管理员权限请求被取消", tw: "視窗沒有關閉：系統管理員權限請求被取消", uk: "Вікно не закрито: запит прав адміністратора відхилено"));
+        }
     }
 }
 

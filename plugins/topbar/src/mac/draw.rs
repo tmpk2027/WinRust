@@ -221,9 +221,10 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
 }
 
 /// Icon scale from the hover animation of this icon and its neighbours (0..1 each):
-/// +35% under the pointer, less beside it, and it eases back as the hover values fall.
+/// 1.5x under the pointer (the bar's hover rule), less beside it, easing back as hover falls.
+/// `dock_sizes` keeps the dock tall enough that the 1.5x icon is not clipped by the window.
 fn magnify(own: f32, near: f32, far: f32) -> f32 {
-    1.0 + 0.35 * (own.clamp(0.0, 1.0) + 0.55 * near.clamp(0.0, 1.0) + 0.22 * far.clamp(0.0, 1.0)).min(1.0)
+    1.0 + 0.5 * (own.clamp(0.0, 1.0) + 0.55 * near.clamp(0.0, 1.0) + 0.22 * far.clamp(0.0, 1.0)).min(1.0)
 }
 
 #[cfg(test)]
@@ -233,8 +234,8 @@ mod tests {
     #[test]
     fn magnification_fades_with_distance() {
         assert_eq!(magnify(0.0, 0.0, 0.0), 1.0);
-        assert!((magnify(1.0, 0.0, 0.0) - 1.35).abs() < 0.001);
+        assert!((magnify(1.0, 0.0, 0.0) - 1.5).abs() < 0.001);
         assert!(magnify(0.0, 1.0, 0.0) > magnify(0.0, 0.0, 1.0) && magnify(0.0, 0.0, 1.0) > 1.0);
-        assert_eq!(magnify(2.0, 2.0, 2.0), magnify(1.0, 0.0, 0.0), "clamped, never past +35%");
+        assert_eq!(magnify(2.0, 2.0, 2.0), magnify(1.0, 0.0, 0.0), "clamped, never past 1.5x");
     }
 }

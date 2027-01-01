@@ -70,12 +70,12 @@ pub(super) fn alert_scale() -> f32 {
 /// Capsules and panel size on their own (LiquidNotch-style), ids ordered like SIZES; 0 is 100%, the old size.
 pub(crate) const CAPSULE_SIZES: [(u32, u32); 5] = [(1, 95), (0, 100), (2, 115), (3, 130), (4, 150)]; pub(crate) const PANEL_SIZES: [(u32, u32); 5] = [(1, 85), (0, 100), (2, 115), (3, 130), (4, 150)];
 fn form_scale(table: [(u32, u32); 5], o: Opt) -> f32 { table.iter().find(|v| v.0 == crate::opt(o)).map_or(100, |v| v.1) as f32 / 100.0 }
-// the top island's size is always settable; presets/screen stay with liquid-island
 fn capsule_scale() -> f32 { form_scale(CAPSULE_SIZES, Opt::IslandCapsuleSize) } fn panel_scale() -> f32 { form_scale(PANEL_SIZES, Opt::IslandPanelSize) }
-/// Each form at its own scale; heights keep a floor (the panel controls), so
-/// below 100% mainly the width shrinks. Alerts and the agent pill/card keep their own sizes.
+/// Folded height (notch included) / is-folded: fixed 40 px cut the 150% capsule out of clicks.
+pub(super) fn compact_h() -> f32 { (COMPACT.1 * capsule_scale()).max(COMPACT.1) + if notch() { NOTCH_EXTRA } else { 0.0 } }
+pub(super) fn is_compact_h(h: f32, c: f32) -> bool { h <= c + 6.0 } // 6 px spring-overshoot slack
+/// Each form at its own scale; heights keep a floor, so below 100% mainly width shrinks.
 pub(super) fn form_dims(s: Size, base: (f32, f32), capsule: f32, panel: f32) -> (f32, f32) { match s { Size::Compact => (base.0 * capsule, (base.1 * capsule).max(COMPACT.1)), Size::Expanded => (base.0 * panel, (base.1 * panel).max(92.0)), _ => base } }
-
 pub(crate) unsafe fn preview_size(value: u32) {
     let sample = format!("{}%", alert_percent(value));
     ST.with_borrow_mut(|s| s.flash_prio(G_BELL, sample, -1, 1800, Prio::Note));

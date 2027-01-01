@@ -15,7 +15,11 @@ thread_local! {
 pub(super) fn frame_key(w: i32, h: i32, alpha: u8) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    (format!("{:?}", style()), w, h, alpha, at_top(), vert(), bar_h()).hash(&mut hasher);
+    let p = pal();
+    (format!("{:?}", style()), w, h, alpha, at_top(), vert(), bar_h(), p.bg, p.text, p.accent,
+     i18n::style::island_size()).hash(&mut hasher);
+    (format!("{:?}", i18n::style::island_align()), SCALE.get().to_bits(),
+     opt(Opt::FlatBar), SLOT.get()).hash(&mut hasher);
     hasher.finish()
 }
 

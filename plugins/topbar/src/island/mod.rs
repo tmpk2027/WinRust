@@ -231,6 +231,16 @@ thread_local! {
 static POLLING: AtomicBool = AtomicBool::new(false);
 static HWND_ISL: AtomicIsize = AtomicIsize::new(0); // for the media events' threads and the keyboard hook
 
+/// The island draws its own rim inside a clear layered window: DWM must add nothing
+/// (square corners, no border colour, no non-client rendering), on the host and on
+/// every mirror alike — otherwise its frame shows as a black line round the pill.
+pub(super) unsafe fn frameless(h: HWND) {
+    let (square, border, nc) = (1i32, 0xFFFF_FFFEu32, 1i32); // DONOTROUND / COLOR_NONE / NCRP_DISABLED
+    windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute(h, 33, &square as *const i32 as _, 4);
+    windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute(h, 34, &border as *const u32 as _, 4);
+    windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute(h, 2, &nc as *const i32 as _, 4);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -402,5 +412,14 @@ mod tests {
         // alerts, the agent pill and the card are not resized by either form size
         assert_eq!(form_dims(Size::Hud, HUD, 1.5, 1.5), HUD);
         assert_eq!(form_dims(Size::Agent, COMPACT_AGENT, 1.5, 1.5), COMPACT_AGENT);
+    }
+
+    #[test]
+    fn folded_height_threshold_follows_the_capsule_size() {
+        // 150% capsule is 42 px (46 with a notch), 130% with a notch 40.4: a fixed
+        // 40 px threshold dropped their clicks and wheel; the derived one keeps them
+        assert!(is_compact_h(42.0, 42.0) && is_compact_h(46.0, 46.0) && is_compact_h(40.4, 40.4));
+        assert!(is_compact_h(28.0, 28.0));
+        assert!(!is_compact_h(92.0, 46.0), "the expanded panel is not folded");
     }
 }

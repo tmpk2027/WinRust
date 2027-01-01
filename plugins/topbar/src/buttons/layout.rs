@@ -130,7 +130,7 @@ fn compact(mut l: Layout, w: i32, inset: i32, row_end: i32) -> Layout {
     // tray/system/clock off the end where they were clipped and invisible. Squeeze the
     // app row instead: the right-hand icons always stand whole inside the bar.
     // the player reservation (inset) is not ours: the row centres/squeezes in what is left of it
-    let usable = (w - inset).max(sc(16));
+    let usable = (w - inset - if win7() && !vert() { sc(showdesk_w()) } else { 0 }).max(sc(16)); // reserve Win7's Show Desktop strip past the clock
     let avail = (usable - 2 * edge - left_w - rights_w - if left_w > 0 { sc(6) } else { 0 }).max(sc(16));
     let main_w = if main_w > avail {
         let f = avail as f32 / main_w as f32;

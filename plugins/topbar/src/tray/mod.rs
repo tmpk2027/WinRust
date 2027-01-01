@@ -179,16 +179,24 @@ pub(crate) unsafe fn find_other(class: &str) -> HWND {
 /// Explorer's taskbars: the primary first (may be null), then one per other monitor. All of them: a second monitor's taskbar
 /// left visible made every tick re-hide the others, which explorer then showed again (5 Hz flicker, #252).
 pub(crate) unsafe fn tray() -> Vec<HWND> {
-    let (c, own, mut h, mut v) = (wide("Shell_SecondaryTrayWnd"), HOST_HWND.load(Relaxed) as HWND, null_mut(), vec![find_other("Shell_TrayWnd")]);
-    loop {
-        h = FindWindowExW(null_mut(), h, c.as_ptr(), null());
-        if h.is_null() {
-            return v;
-        }
-        if h != own {
-            v.push(h);
+    // every Explorer taskbar: the primary first (may be null), then any further
+    // Shell_TrayWnd (an Explorer restart can leave a second one, which only hiding
+    // the first left visible over our bar), then the secondary monitors' ones
+    let own = HOST_HWND.load(Relaxed) as HWND;
+    let mut v = vec![find_other("Shell_TrayWnd")];
+    for class in ["Shell_TrayWnd", "Shell_SecondaryTrayWnd"] {
+        let (c, mut h) = (wide(class), null_mut());
+        loop {
+            h = FindWindowExW(null_mut(), h, c.as_ptr(), null());
+            if h.is_null() {
+                break;
+            }
+            if h != own && !v.contains(&h) {
+                v.push(h);
+            }
         }
     }
+    v
 }
 
 /// Some apps allocate a fresh icon ID on every TaskbarCreated. Retry only missing windows (#552, #799).

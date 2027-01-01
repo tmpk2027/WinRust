@@ -84,6 +84,11 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
     }
     match msg {
         WM_TIMER if wp == TIMER => {
+            if !crate::display_on() {
+                // display off: no pointer/media/watch work at 1 Hz, just look again in a second
+                SetTimer(h, TIMER, 1000, None);
+                return 0;
+            }
             let t = now();
             let screen = screen();
             let fs = screen != Screen::Free;
@@ -156,7 +161,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             // so do the folded capsules (wheel volume, the download click, drag to move) —
             // WM_NCHITTEST then lets only the capsules themselves through, gaps click-through
             let actionable = ST.with_borrow(|s| s.hud.as_ref().is_some_and(|hud| hud.action.is_some() && !hud.expired(t)));
-            let compact = !fs && on() && !alert && ST.with_borrow(|s| s.split > 0.5 && s.alpha > 0.0 && s.h < 40.0);
+            let compact = !fs && on() && !alert && ST.with_borrow(|s| s.split > 0.5 && s.alpha > 0.0 && is_compact_h(s.h, compact_h()));
             set_through(h, !open && !actionable && !compact);
             if ST.with_borrow(|s| t.saturating_sub(s.last_watch) >= 80) {
                 ST.with_borrow_mut(|s| s.last_watch = t);

@@ -145,17 +145,29 @@ pub(crate) unsafe fn end_app(wins: &[HWND], dry: bool) {
     if dry || (pids.len() > own && !confirm_end(pids.len())) {
         return;
     }
+    // Windows asks for rights only for the processes that own the windows. Collect those
+    // this bar may not end and ask ONCE for all of them (one taskkill, every /PID):
+    // a prompt per pid, and cancelling one still prompted for the next. Helpers are
+    // ended where allowed and otherwise passed over without a prompt each.
+    let mut denied: Vec<String> = Vec::new();
+    let mut tree = false;
     for (i, pid) in pids.into_iter().enumerate() {
         let p = OpenProcess(1, 0, pid); // PROCESS_TERMINATE; works on elevated apps when the bar itself runs elevated
-        // Windows asks for rights only for the processes that own the windows (one prompt an app, as before). The
-        // rest of the app is ended where that is allowed: a helper that is gone already, or one this bar may not
-        // end, is passed over without a prompt each.
         if (p.is_null() || TerminateProcess(p, 1) == 0) && i < own {
-            let args = if root_sweep[i] { format!("/F /T /PID {pid}") } else { format!("/F /PID {pid}") };
-            ShellExecuteW(null_mut(), wide("runas").as_ptr(), wide(&winrust_common::launch::system_program("taskkill.exe")).as_ptr(), wide(&args).as_ptr(), null(), SW_HIDE);
+            denied.push(pid.to_string());
+            tree |= root_sweep[i];
         }
         if !p.is_null() {
             CloseHandle(p);
+        }
+    }
+    if !denied.is_empty() {
+        let mut args: Vec<&str> = vec!["/F"];
+        if tree { args.push("/T"); }
+        for pid in &denied { args.push("/PID"); args.push(pid); }
+        let taskkill = std::path::PathBuf::from(winrust_common::launch::system_program("taskkill.exe"));
+        if !winrust_common::launch::elevated_args_hidden(&taskkill, &args) {
+            crate::island::toast(t!("Процессы не завершены: запрос прав администратора отклонён", "Processes not ended: the administrator request was declined", zh: "进程没有结束：管理员权限请求被取消", tw: "處理程序沒有結束：系統管理員權限請求被取消", uk: "Процеси не завершено: запит прав адміністратора відхилено"));
         }
     }
 }

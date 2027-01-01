@@ -76,11 +76,11 @@ pub(super) unsafe fn place(hwnd: HWND) {
     mac_glass(hwnd);
     SetWindowRgn(hwnd, if dock() && !frameless && !style().square() && !dwm { CreateRoundRectRgn(0, 0, w + 1, bar_h() + 1, bar_h(), bar_h()) } else { null_mut() }, 1);
     if vert() {
-        SetWindowPos(hwnd, HWND_TOPMOST, bar_x(), bar_pos().1, bar_h(), cy, SWP_NOACTIVATE | SWP_NOZORDER | SWP_FRAMECHANGED); // FRAMECHANGED: drop a previous style's DWM frame/shadow
+        SetWindowPos(hwnd, HWND_TOPMOST, bar_x(), bar_pos().1, bar_h(), cy, SWP_NOACTIVATE | SWP_NOZORDER | SWP_FRAMECHANGED | SWP_NOCOPYBITS); // FRAMECHANGED: drop a previous style's DWM frame/shadow; NOCOPYBITS: no black old frame
     } else {
         // SWP_NOZORDER: the bar is topmost from its creation on. Raising it again here (this runs on every display change, which
         // a game switching into fullscreen causes) put it over the game and knocked that out of fullscreen, in a loop.
-        SetWindowPos(hwnd, HWND_TOPMOST, bar_pos().0, bar_y(), w, bar_h(), SWP_NOACTIVATE | SWP_NOZORDER | SWP_FRAMECHANGED);
+        SetWindowPos(hwnd, HWND_TOPMOST, bar_pos().0, bar_y(), w, bar_h(), SWP_NOACTIVATE | SWP_NOZORDER | SWP_FRAMECHANGED | SWP_NOCOPYBITS);
     }
     InvalidateRect(hwnd, null(), 0);
     second::sync();

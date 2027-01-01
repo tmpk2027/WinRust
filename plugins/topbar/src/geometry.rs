@@ -79,12 +79,14 @@ pub(super) unsafe fn bar_x_w() -> (i32, i32) {
     let free_x = |w: i32| dragbar::free_clamped((w, bar_h())).map_or(left + fit::centered_x(cx, w), |p| p.0);
     if mac_dock() {
         let w = mac::width();
-        let x = if align == i18n::style::BarAlign::Spread { free_x(w) } else { left + fit::aligned_x(cx, w, align) }; // spread: one shelf stays centred/free
+        let x = if align == i18n::style::BarAlign::Spread { free_x(w) } else { left + fit::aligned_x(cx, w, align, sc(10)) }; // spread: one shelf stays centred/free
         (x, w)
-    } else if dock() && align != i18n::style::BarAlign::Spread {
-        // adaptive: as wide as the islands themselves, placed left/centred/right on the screen
+    } else if (dock() || matches!(style(), Style::Dock | Style::Smooth | Style::Glow)) && !vert() && align != i18n::style::BarAlign::Spread {
+        // adaptive: as wide as the islands themselves, placed left/centred/right on the screen.
+        // Also at the top (dock() is bottom-only): a full-width clear window there blocked
+        // clicks on everything under its transparent parts.
         let w = fit::fitted_width(cx, natural_content_w(), 0);
-        (left + fit::aligned_x(cx, w, align), w)
+        (left + fit::aligned_x(cx, w, align, sc(10)), w)
     } else if dock() {
         // Smooth's islands span most of the width: at the dock's 3/5 the forced widget pills and the tray
         // squeezed the app row until icons shrank and the last ones ran under the tray (shown incomplete).
@@ -183,8 +185,9 @@ pub(super) fn icon_sc(v: i32) -> i32 {
     if mac_dock() {
         return ((v as f32 * mac::side().1 * display_scale()).round() as i32).max(1); // the Oxid dock: by its height
     }
-    // a shrunken island shrinks its symbols too, else the right-hand icons clip out of the capsule
-    let island = if smooth_style() && !vert() { i18n::style::island_size() as f32 / 100.0 } else { 1.0 };
+    // a shrunken island shrinks its symbols too, else the right-hand icons clip out of the capsule.
+    // Every style: the size setting was dead outside Smooth (and on side bars).
+    let island = i18n::style::island_size() as f32 / 100.0;
     sc((v as f32 * i18n::style::icon_size() as f32 / 100.0 * island).round() as i32).max(1)
 }
 
@@ -196,10 +199,11 @@ pub(super) fn bar_h() -> i32 {
     // Smooth's island cards need air above and below the icons: at the plain 48 px the card edge sat
     // 3 px from the bar edge and icons looked clipped by the rounded corners.
     let extra = if smooth_style() && !vert() { 8 } else { 0 };
-    // the island size setting scales the capsule height (100 = as before); the side bar's width is its icons'
-    if vert() { sc(fit::side_width(d, side_titles())) } else if smooth_style() {
+    // the island size setting scales the bar in every style (100 = as before), side bars too:
+    // it used to do nothing outside Smooth, a dead setting there
+    if vert() { i18n::style::island_scaled(sc(fit::side_width(d, side_titles())), i18n::style::island_size()) } else {
         i18n::style::island_scaled(sc(BAR_H + d + extra), i18n::style::island_size())
-    } else { sc(BAR_H + d + extra) }
+    }
 }
 
 pub(super) fn lang_slot() -> i32 {

@@ -13,14 +13,21 @@ pub(super) fn glow_row(y: i32, ramp: i32, lit: u32, bg: u32, flat: bool) -> u32 
 }
 
 /// Paints the general bar background over `cr`; `flat` leaves out the glow.
-pub(super) unsafe fn frosted_layer(dc: HDC, cr: RECT, flat: bool) {
+pub(crate) unsafe fn frosted_layer(dc: HDC, cr: RECT, flat: bool) {
     let h = cr.bottom;
     let lit = mix(pal().bg, pal().text, 0.045);
     if vert() {
-        fill(dc, cr, pal().bg, 0);
+        // lit from the edge facing the screen centre, fading toward the screen edge
+        let left = i18n::style::side() == i18n::style::Side::Left;
+        for x in 0..cr.right {
+            let d = if left { cr.right - 1 - x } else { x };
+            fill(dc, RECT { left: x, top: 0, right: x + 1, bottom: h }, glow_row(d, sc(18), lit, pal().bg, flat), 0);
+        }
     } else {
+        // a top bar is lit from below (its screen-centre edge), a bottom bar from above
         for y in 0..h {
-            fill(dc, RECT { left: 0, top: y, right: cr.right, bottom: y + 1 }, glow_row(y, sc(18), lit, pal().bg, flat), 0);
+            let d = if at_top() { h - 1 - y } else { y };
+            fill(dc, RECT { left: 0, top: y, right: cr.right, bottom: y + 1 }, glow_row(d, sc(18), lit, pal().bg, flat), 0);
         }
     }
     winrust_common::style::backdrop(dc, cr, sc(100) as f32 / 100.0);

@@ -70,6 +70,7 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             if crate::display_on() || DARK_TICKS.replace(DARK_TICKS.get().wrapping_add(1)).is_multiple_of(4) {
                 tiler::watch();
                 fs_update(hwnd);
+                hide_taskbar_if_shown(); // Explorer's sliver re-shows on hover: 250 ms, not the 1 s tick's window
             }
         }
         _ if wp == tray::hover::TIMER => tray::hover::show(hwnd),

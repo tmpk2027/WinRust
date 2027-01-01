@@ -87,7 +87,7 @@ unsafe fn as_dock<R>(hwnd: HWND, f: impl FnOnce(&[usize]) -> R) -> R {
 /// The dock on its monitor by the island alignment: centred same air both sides, left/right hug their edge, spread centres.
 fn aligned([l, _, r, b]: [i32; 4], w: i32, h: i32, gap: i32, align: i18n::style::BarAlign) -> [i32; 4] {
     let align = if align == i18n::style::BarAlign::Spread { i18n::style::BarAlign::Center } else { align };
-    let x = l + crate::fit::aligned_x(r - l, w, align);
+    let x = l + crate::fit::aligned_x(r - l, w, align, crate::sc(10));
     [x, b - gap - h, x + w, b - gap]
 }
 

@@ -19,6 +19,8 @@ pub(super) unsafe fn real_bar(m: [i32; 4]) -> [i32; 4] {
         let r = mi.rcMonitor;
         dock::place_of([r.left, r.top, r.right, r.bottom], crate::mon_id(mon))
     });
+    let dock = dock.or_else(|| known.then(|| { let r = mi.rcMonitor;
+        super::adaptive::rect([r.left, r.top, r.right, r.bottom], size, crate::mon_id(mon)) }).flatten());
     SCALE.set(scale);
     SetThreadDpiAwarenessContext(ctx);
     let edge = current_edge();
@@ -163,7 +165,8 @@ pub(crate) unsafe fn sync() {
             apply_opacity(w); // first: toggling WS_EX_LAYERED can reset the DWM attributes below
             crate::mac_glass(w); // frameless islands: drops DWM's outer frame; other styles: defaults back
             let b = real_bar(m);
-            SetWindowPos(w, HWND_TOPMOST, b[0], b[1], b[2] - b[0], b[3] - b[1], SWP_NOACTIVATE | SWP_FRAMECHANGED);
+            SetWindowPos(w, HWND_TOPMOST, b[0], b[1], b[2] - b[0], b[3] - b[1], SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_NOCOPYBITS); // no copied old frame: it showed as a black band on resize
+            super::adaptive::region(w, b);
             set_work_area(rect(work_edge(m, strip(m, b, edge), edge)));
             InvalidateRect(w, null(), 0);
         }

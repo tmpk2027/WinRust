@@ -24,6 +24,7 @@ thread_local! {
 }
 
 pub(crate) use bar::paint;
+pub(crate) use frosted::frosted_layer;
 pub(crate) use capsule::{panel_capsule, panel_rim, panel_surface, row_groups};
 pub(crate) use smooth::{flow_due, flow_wait_ms, flowing, second_capsules};
 pub(crate) use icons::{

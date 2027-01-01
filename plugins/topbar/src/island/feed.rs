@@ -24,6 +24,7 @@ pub(crate) unsafe fn update() {
         if h.is_null() {
             return;
         }
+        frameless(h); // square corners, no DWM border, no NC rendering: the pill draws its own rim
         let start = if winrust_common::motion::enabled() {
             (NUB.0 * 0.5, 2.0) // grows in from a dot
         } else {

@@ -33,14 +33,14 @@ pub(super) unsafe fn paint(hwnd: HWND) {
     SetBkMode(dc, TRANSPARENT as i32);
     let [f_txt, f_small, f_glyph, f_bold] = bar_fonts();
     let of = SelectObject(dc, f_txt);
-    let p = pal();
     if smooth && !bits.is_null() {
         std::slice::from_raw_parts_mut(bits, (cr.right * cr.bottom) as usize).fill(0);
     } else if crate::win7() {
         crate::paint::aero_layer(dc, cr); // the same aero pane as the main bar's
     } else {
+        // the main bar's frosted layer, not a flat fill (the two bars must match);
         // no edge hairline: it read as a black line above the taskbar (main bar alike)
-        fill(dc, cr, p.bg, 0);
+        crate::paint::frosted_layer(dc, cr, crate::opt(crate::Opt::FlatBar) != 0);
     }
     winrust_common::dwrite::begin_text_frame(dc, cr.right, cr.bottom);
     let bg = if per_pixel { background(bits, cr.right, cr.bottom) } else { Vec::new() };

@@ -71,15 +71,18 @@ pub(crate) const fn centered_x(screen_w: i32, content_w: i32) -> i32 {
 }
 
 /// Left edge of an adaptive (content-wide) island bar on a screen `screen_w` wide:
-/// centred keeps the same air on both sides, left/right hug their edge, spread
+/// centred keeps the same air on both sides, left/right hug their edge with `edge`
+/// px of air (a dock flush against the screen side looked glued on), spread
 /// starts at the left edge (its bar keeps the wide default width instead).
 /// A bar wider than the screen starts at the edge, never off-screen.
-pub(crate) const fn aligned_x(screen_w: i32, w: i32, align: winrust_common::style::BarAlign) -> i32 {
+pub(crate) const fn aligned_x(screen_w: i32, w: i32, align: winrust_common::style::BarAlign, edge: i32) -> i32 {
     use winrust_common::style::BarAlign;
+    let edge = if edge > 0 && w + 2 * edge <= screen_w { edge } else { 0 };
     let x = match align {
-        BarAlign::Spread | BarAlign::Left => 0,
+        BarAlign::Spread => 0,
+        BarAlign::Left => edge,
         BarAlign::Center => (screen_w - w) / 2,
-        BarAlign::Right => screen_w - w,
+        BarAlign::Right => screen_w - w - edge,
     };
     if x < 0 { 0 } else { x }
 }
@@ -137,15 +140,15 @@ mod tests {
         use winrust_common::style::BarAlign;
         // centred: the same empty air on the left and on the right
         for (screen, w) in [(1920, 1100), (1920, 1101), (1366, 900), (2560, 640)] {
-            let x = aligned_x(screen, w, BarAlign::Center);
+            let x = aligned_x(screen, w, BarAlign::Center, 10);
             assert!((x - (screen - w - x)).abs() <= 1, "{screen} {w} {x}");
         }
-        assert_eq!(aligned_x(1920, 1100, BarAlign::Left), 0);
-        assert_eq!(aligned_x(1920, 1100, BarAlign::Right), 820);
-        assert_eq!(aligned_x(1920, 1100, BarAlign::Spread), 0);
+        assert_eq!(aligned_x(1920, 1100, BarAlign::Left, 10), 10);
+        assert_eq!(aligned_x(1920, 1100, BarAlign::Right, 10), 810);
+        assert_eq!(aligned_x(1920, 1100, BarAlign::Spread, 10), 0);
         // wider than the screen: pinned to the edge, never off-screen
-        assert_eq!(aligned_x(800, 1100, BarAlign::Center), 0);
-        assert_eq!(aligned_x(800, 1100, BarAlign::Right), 0);
+        assert_eq!(aligned_x(800, 1100, BarAlign::Center, 10), 0);
+        assert_eq!(aligned_x(800, 1100, BarAlign::Right, 10), 0);
     }
 
     #[test]

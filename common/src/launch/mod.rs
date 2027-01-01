@@ -286,15 +286,16 @@ pub fn url(target: &str) -> bool {
 /// `ShellExecuteW("open", file, args)`: true when the shell started it.
 fn shell_execute_args(file: &str, args: &str) -> bool { shell_execute_verb("open", file, args) }
 
-/// Starts `exe` elevated through one UAC prompt (the user asked for a system-wide part); false when declined.
+/// Starts `exe` elevated through one UAC prompt; false when declined. Hidden: for taskkill.
 pub fn elevated_args(exe: &Path, args: &[&str]) -> bool { shell_execute_verb("runas", &exe.to_string_lossy(), &args.join(" ")) }
+pub fn elevated_args_hidden(exe: &Path, args: &[&str]) -> bool { shell_execute_show("runas", &exe.to_string_lossy(), &args.join(" "), true) }
 
-fn shell_execute_verb(verb: &str, file: &str, args: &str) -> bool {
-    use std::ptr::{null, null_mut};
-    use windows_sys::Win32::{UI::Shell::ShellExecuteW, UI::WindowsAndMessaging::SW_SHOWNORMAL};
+fn shell_execute_verb(verb: &str, file: &str, args: &str) -> bool { shell_execute_show(verb, file, args, false) }
+fn shell_execute_show(verb: &str, file: &str, args: &str, hide: bool) -> bool {
+    use std::ptr::{null, null_mut}; use windows_sys::Win32::{UI::Shell::ShellExecuteW, UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNORMAL}};
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
     let (verb, file_w, args_w) = (wide(verb), wide(file), wide(args));
-    unsafe { ShellExecuteW(null_mut(), verb.as_ptr(), file_w.as_ptr(), if args.is_empty() { null() } else { args_w.as_ptr() }, null(), SW_SHOWNORMAL) as isize > 32 }
+    unsafe { ShellExecuteW(null_mut(), verb.as_ptr(), file_w.as_ptr(), if args.is_empty() { null() } else { args_w.as_ptr() }, null(), if hide { SW_HIDE } else { SW_SHOWNORMAL }) as isize > 32 }
 }
 
 #[cfg(test)]

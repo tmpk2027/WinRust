@@ -11,8 +11,13 @@ by the fork maintainer in two ways:
 - **`WinRust.exe` itself** is Authenticode-signed (SHA-256) with the maintainer's own
   code-signing certificate, subject `CN=WinRust (tmpk2027), O=tmpk2027`, SHA-256
   fingerprint `BA:EB:23:E6:C5:B3:B0:2B:73:1B:06:77:EB:F6:AB:10:F0:6A:19:44:57:AF:23:8F:7A:EE:65:D9:8F:5D:5F:FF`.
-  The signing step is `scripts/sign-exe.sh`; signing happens before the release manifest
-  hashes the exe, so the signed bytes are what the manifest pins.
+  The signing step is `scripts/sign-exe.sh`, run by the maintainer on the built exe
+  before it is handed out; `scripts/release.ps1` likewise refuses to publish an
+  unsigned exe (it signs via a locally stored certificate named by
+  `WINRUST_CODESIGN_THUMBPRINT`, or takes a pre-signed exe via `WINRUST_SIGNED_EXE`)
+  and signs before the release manifest hashes the exe, so the signed bytes are what
+  the manifest pins. CI artifacts themselves are unsigned: the private key is never
+  put in CI or the repository, so a raw CI download is not a signed release.
 
 **Status:** that certificate is self-signed, not issued by a CA Windows trusts by default,
 so SmartScreen may still warn on a machine that has not imported the certificate

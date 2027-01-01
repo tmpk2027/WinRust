@@ -8,7 +8,9 @@ param([Parameter(Mandatory)][string]$Version, [string]$Notes)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 Set-Location $root
-if ($Version -notmatch '^v\d+\.\d+\.\d+(\.\d+)?$') { throw 'version must look like v0.8.9.104' }
+# three segments only: build.rs appends the CI build number as the fourth (0.8.9.<build>);
+# a four-segment version here made a five-segment file version
+if ($Version -notmatch '^v\d+\.\d+\.\d+$') { throw 'version must look like v0.8.9 (build.rs appends the build number)' }
 # the installer shows its own version (CARGO_PKG_VERSION) and compares it with the latest release
 $toml = Get-Content "$root\Cargo.toml" -Raw
 $toml = [regex]::Replace($toml, '(?m)^version = "[^"]*"', "version = `"$($Version.TrimStart('v'))`"", 1)
@@ -21,6 +23,18 @@ if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
 New-Item -ItemType Directory $dir | Out-Null
 $exe = Join-Path $dir 'WinRust.exe'
 Copy-Item "$root\target\release\plugin-launcher.exe" $exe -Force
+# Authenticode-sign BEFORE the manifest hashes the exe (CODE_SIGNING.md). The private key
+# never enters CI or the repo: set WINRUST_CODESIGN_THUMBPRINT to the maintainer cert in
+# the local store, or sign the built exe with scripts/sign-exe.sh and point
+# WINRUST_SIGNED_EXE at it. Unsigned releases stop here instead of shipping unsigned.
+if ($env:WINRUST_SIGNED_EXE) {
+    Copy-Item $env:WINRUST_SIGNED_EXE $exe -Force
+} elseif ($env:WINRUST_CODESIGN_THUMBPRINT) {
+    & signtool sign /sha1 $env:WINRUST_CODESIGN_THUMBPRINT /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $exe
+    if ($LASTEXITCODE) { throw 'Authenticode signing failed' }
+}
+$sig = Get-AuthenticodeSignature $exe
+if ($sig.Status -eq 'NotSigned') { throw 'WinRust.exe is not Authenticode-signed: set WINRUST_CODESIGN_THUMBPRINT or WINRUST_SIGNED_EXE (see CODE_SIGNING.md)' }
 $sha = { param($p) (Get-FileHash $p -Algorithm SHA256).Hash.ToLower() }
 # manifest names are the payload.txt names; the asset gets dots for spaces (GitHub would rename it that way anyway)
 $lines = @('winrust-manifest 1', "version $Version", "$(& $sha $exe) WinRust.exe")

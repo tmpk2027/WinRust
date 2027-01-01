@@ -178,7 +178,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
                     round_fill(dc, ring, accent, d + sc(4) as f32);
                     round_fill(dc, *r, bg, d);
                 }
-                let gscale = if is_hot { 1.18 } else { 1.0 }; // the glyph grows (the bar's rule), the ring only frames it
+                let gscale = if is_hot { 1.5 } else { 1.0 }; // the glyph grows 1.5x (the bar's hover rule), the ring only frames it
                 SelectObject(dc, scaled_font(fonts.glyph, gscale));
                 match b {
                     Btn::Date => {} // drawn with the date line above

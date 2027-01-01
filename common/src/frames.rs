@@ -48,8 +48,14 @@ fn pace() {
         let q = WAITING.lock().unwrap_or_else(|e| e.into_inner());
         drop(WAKE.wait_while(q, |q| q.is_empty()));
         let t = Instant::now();
-        // no composition to wait for (display off, remote session): it returns at once, do not spin
-        let composed = unsafe { DwmFlush() } >= 0 && t.elapsed() >= Duration::from_millis(1);
+        // no composition to wait for (display off, remote session): it returns at once, do not spin.
+        // But a call made just before vblank also returns in under 1 ms on a live display:
+        // that is a composed frame, not a dead one — retry once before backing off, or
+        // high-refresh animations stalled into the backoff sleep and juddered.
+        let mut composed = unsafe { DwmFlush() } >= 0 && t.elapsed() >= Duration::from_millis(1);
+        if !composed && unsafe { DwmFlush() } >= 0 && t.elapsed() >= Duration::from_millis(2) {
+            composed = true;
+        }
         if !composed {
             std::thread::sleep(Duration::from_millis(backoff_ms));
         }

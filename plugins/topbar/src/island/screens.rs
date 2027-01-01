@@ -203,6 +203,7 @@ pub(super) unsafe fn sync(host: HWND) {
                     null_mut(), null_mut(), GetModuleHandleW(null()), null())
             });
             if !h.is_null() {
+                frameless(h); // mirrors too: a mirror kept DWM's frame as a black outline
                 next.push((h, area));
             }
         }

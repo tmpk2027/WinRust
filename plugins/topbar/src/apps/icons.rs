@@ -137,7 +137,8 @@ pub(crate) fn icon_px() -> i32 {
     }
     // Auto follows the bar size the way Explorer's does: 16 / 24 / 32 px (#490). The general "Icons" percentage
     // scales the bar's other symbols, not these.
-    sc(app_icon::logical(i18n::style::bar_size(), i18n::style::icon_size(), opt(Opt::AppIconPx)))
+    // an 80% island is 80% tall: app icons shrink with it or hover/running growth clips
+    (sc(app_icon::logical(i18n::style::bar_size(), i18n::style::icon_size(), opt(Opt::AppIconPx))) as f32 * i18n::style::island_size() as f32 / 100.0).round().max(8.0) as i32
 }
 
 /// The largest icon a labeled button ("never combine") draws: 20 px unless the user chose an app icon size.

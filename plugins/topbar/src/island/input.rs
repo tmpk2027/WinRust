@@ -7,7 +7,7 @@ use super::*;
 /// capsules at rest (before the dwell opens it); a card or an actionable push keeps them.
 fn wheel_ok() -> bool {
     agent::lock().card.is_none()
-        && ST.with_borrow(|s| (s.hover || s.pinned || (s.split > 0.5 && s.alpha > 0.0 && s.h < 40.0)) && s.hud.as_ref().is_none_or(|hud| hud.action.is_none()))
+        && ST.with_borrow(|s| (s.hover || s.pinned || (s.split > 0.5 && s.alpha > 0.0 && is_compact_h(s.h, compact_h()))) && s.hud.as_ref().is_none_or(|hud| hud.action.is_none()))
 }
 
 /// Handles the message when it is one of ours; None lets the window procedure carry on.
@@ -262,9 +262,8 @@ pub(super) unsafe fn menu(h: HWND, lp: LPARAM) {
     }
 }
 
-/// WM_NCHITTEST: at rest the compact capsules take the pointer and the gaps between
-/// them belong to the window underneath, exactly as drawn. An open island, a card or
-/// an actionable change takes its whole rect.
+/// WM_NCHITTEST: the island is one drawn pill, so at rest its whole rect takes the
+/// pointer, exactly as drawn. An open island, a card or an actionable change likewise.
 pub(super) unsafe fn hit_test(h: HWND, lp: LPARAM) -> LRESULT {
     let open = ST.with_borrow(|s| s.hover || s.pinned || s.hud.as_ref().is_some_and(|hud| hud.action.is_some()));
     if open || agent::lock().card.is_some() {
@@ -273,14 +272,12 @@ pub(super) unsafe fn hit_test(h: HWND, lp: LPARAM) -> LRESULT {
     let mut r: RECT = zeroed();
     GetWindowRect(h, &mut r);
     let (x, y) = ((lp & 0xFFFF) as i16 as i32 - r.left, (lp >> 16 & 0xFFFF) as i16 as i32 - r.top);
-    // the compact capsules themselves take the pointer (wheel volume, download click, right
-    // menu, drag to move); the gaps between them stay click-through, as drawn
-    let (lw, lh, split, timer) = ST.with_borrow(|s| (s.w, s.h, s.split, s.timer_end != 0));
+    // the island is drawn as ONE pill (mask_shapes/glass_shapes), so the whole rect takes
+    // the pointer (wheel volume, download click, right menu, drag to move): the section
+    // gaps are painted glass, not holes, and must not let clicks fall through
+    let split = ST.with_borrow(|s| s.split);
     if split > 0.5 && on() && !covered() {
-        let caps = capsule_plan(timer, media().is_some_and(|m| m.playing), false);
-        if caps.iter().enumerate().any(|(i, _)| hit(&capsules::rect(&caps, i, lw, lh, split), x, y)) {
-            return HTCLIENT as LRESULT;
-        }
+        return HTCLIENT as LRESULT;
     }
     if wnd::button_at(x, y).is_some() { HTCLIENT as LRESULT } else { HTTRANSPARENT as LRESULT }
 }

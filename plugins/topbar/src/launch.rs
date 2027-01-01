@@ -46,8 +46,8 @@ pub(crate) fn purge_installed() -> bool {
 
 pub(super) unsafe fn open_purge() {
     let exe = winrust_common::install::component_path(r"purge\purge.exe");
-    if exe.is_file() {
-        ShellExecuteW(null_mut(), wide("runas").as_ptr(), wide(&exe.to_string_lossy()).as_ptr(), wide("--ask").as_ptr(), null(), SW_SHOWNORMAL);
+    if !exe.is_file() || !winrust_common::launch::elevated_args(&exe, &["--ask"]) {
+        crate::island::toast(t!("Очистка не запущена: компонент не установлен или запрос прав отклонён", "Purge did not start: not installed, or the administrator request was declined", zh: "清理没有启动：组件未安装，或管理员权限请求被取消", tw: "清理沒有啟動：元件未安裝，或系統管理員權限請求被取消", uk: "Очищення не запущено: компонент не встановлено або запит прав відхилено"));
     }
 }
 
@@ -115,8 +115,8 @@ pub(crate) unsafe fn open_disk_tool() {
 
 pub(super) unsafe fn open_cleaner() {
     let exe = winrust_common::install::component_path(r"rtaskmgr\rs-du.exe");
-    if exe.is_file() {
-        ShellExecuteW(null_mut(), wide("runas").as_ptr(), wide(&exe.to_string_lossy()).as_ptr(), wide("C: --clean --ask").as_ptr(), null(), SW_SHOWNORMAL);
+    if !exe.is_file() || !winrust_common::launch::elevated_args(&exe, &["C:", "--clean", "--ask"]) {
+        crate::island::toast(t!("Очистка диска не запущена: компонент не установлен или запрос прав отклонён", "Disk cleaner did not start: not installed, or the administrator request was declined", zh: "磁盘清理没有启动：组件未安装，或管理员权限请求被取消", tw: "磁碟清理沒有啟動：元件未安裝，或系統管理員權限請求被取消", uk: "Очищення диска не запущено: компонент не встановлено або запит прав відхилено"));
     }
 }
 

@@ -95,7 +95,12 @@ fn main() {
                     }
                 }
             }
-            ShellExecuteW(null_mut(), wide("runas").as_ptr(), wide(&exe).as_ptr(), wide(&format!("{mode} --elevated")).as_ptr(), null(), SW_SHOWNORMAL);
+            let started = ShellExecuteW(null_mut(), wide("runas").as_ptr(), wide(&exe).as_ptr(), wide(&format!("{mode} --elevated")).as_ptr(), null(), SW_SHOWNORMAL) as isize > 32;
+            if !started {
+                // declined at the UAC prompt: say so, never just vanish
+                let msg = t!("WinRust Disk не запущен: запрос прав администратора отклонён. Без них диски не прочитать.", "WinRust Disk did not start: the administrator request was declined. Without it the drives cannot be read.", zh: "WinRust Disk 没有启动：管理员权限请求被取消。没有权限读不了磁盘。", tw: "WinRust Disk 沒有啟動：系統管理員權限請求被取消。沒有權限讀不了磁碟。", uk: "WinRust Disk не запущено: запит прав адміністратора відхилено. Без них диски не прочитати.");
+                MessageBoxW(null_mut(), wide(msg).as_ptr(), wide("WinRust Disk").as_ptr(), MB_ICONWARNING);
+            }
             return;
         }
         SetProcessDPIAware();

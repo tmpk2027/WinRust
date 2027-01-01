@@ -1,16 +1,33 @@
 # Code signing policy
 
-**Status:** WinRust releases are **not code-signed yet**, so Windows SmartScreen may warn about them. We intend to apply to the SignPath Foundation. If accepted, this applies to signed releases:
+This repository is the tmpk2027 fork of WinRust. Every build handed out from here is signed
+by the fork maintainer in two ways:
 
-> Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/)
+- **Update manifests and the reviewed-mod list** are signed with the maintainer's ed25519
+  key (`tools/winrust-sign`). The public half is `update-key.pub`, built into the installer
+  and the mod store; the private half never enters the repository. An update whose
+  `manifest.sig` does not verify against that key is refused, and a mod only shows
+  "Checked by a moderator" when its bytes match the signed `mods/verified.txt`.
+- **`WinRust.exe` itself** is Authenticode-signed (SHA-256) with the maintainer's own
+  code-signing certificate, subject `CN=WinRust (tmpk2027), O=tmpk2027`, SHA-256
+  fingerprint `BA:EB:23:E6:C5:B3:B0:2B:73:1B:06:77:EB:F6:AB:10:F0:6A:19:44:57:AF:23:8F:7A:EE:65:D9:8F:5D:5F:FF`.
+  The signing step is `scripts/sign-exe.sh`; signing happens before the release manifest
+  hashes the exe, so the signed bytes are what the manifest pins.
+
+**Status:** that certificate is self-signed, not issued by a CA Windows trusts by default,
+so SmartScreen may still warn on a machine that has not imported the certificate
+(`WinRust-signing.cer`, shipped next to the exe) into its trusted stores. A CA-issued
+certificate (for example via the SignPath Foundation, if this fork is accepted) is still
+wanted; until then the signature proves the exe is the maintainer's build and was not
+changed after signing, and machines that trust the certificate verify it without warnings.
 
 ## Team
 
 | Role | Who |
 |---|---|
-| Committers (write access) | [Lemxy](https://github.com/Lemxy), [Gh0st2222](https://github.com/Gh0st2222), [theguy000](https://github.com/theguy000), [ValkyrieOS](https://github.com/ValkyrieOS) |
-| Reviewers (changes from non-committers) | the committers above |
-| Approvers (each signing request) | [Lemxy](https://github.com/Lemxy) |
+| Committers (write access) | [tmpk2027](https://github.com/tmpk2027) |
+| Reviewers (changes from non-committers) | the committer above |
+| Approvers (each signing request) | [tmpk2027](https://github.com/tmpk2027) |
 
 ## Privacy
 

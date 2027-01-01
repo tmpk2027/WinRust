@@ -305,11 +305,11 @@ mod tests {
         use i18n::style::BarAlign;
         assert_eq!(aligned([-1920, 0, 0, 1080], 900, 48, 4, BarAlign::Center), [-1410, 1028, -510, 1076]);
         assert_eq!(aligned([1920, -200, 3000, 1720], 1000, 60, 6, BarAlign::Center), [1960, 1654, 2960, 1714]);
-        // centred: same air both sides; left/right hug their edge; spread centres the one shelf
+        // centred: same air both sides; left/right keep 10px of air off their edge; spread centres
         let c = aligned([0, 0, 1920, 1080], 900, 48, 4, BarAlign::Center);
         assert_eq!(c[0], 1920 - c[2]);
-        assert_eq!(aligned([0, 0, 1920, 1080], 900, 48, 4, BarAlign::Left)[0], 0);
-        assert_eq!(aligned([0, 0, 1920, 1080], 900, 48, 4, BarAlign::Right)[2], 1920);
+        assert_eq!(aligned([0, 0, 1920, 1080], 900, 48, 4, BarAlign::Left)[0], 10);
+        assert_eq!(aligned([0, 0, 1920, 1080], 900, 48, 4, BarAlign::Right)[2], 1910);
         assert_eq!(aligned([0, 0, 1920, 1080], 900, 48, 4, BarAlign::Spread), c);
     }
 

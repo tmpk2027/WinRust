@@ -331,10 +331,11 @@ mod tests {
     #[test]
     fn the_docks_icon_and_height_are_set_apart() {
         use winrust_common::style::{dock_sizes, nearest_size, DOCK_HEIGHTS, DOCK_ICONS};
-        assert_eq!(dock_sizes(0, 0, 33.2), (33.2, 42.2)); // neither set: as before
+        // the dock grows so the 1.5x hover icon fits whole (icon*1.5+2), never shrinks
+        assert_eq!(dock_sizes(0, 0, 33.2), (33.2, 33.2 * 1.5 + 2.0)); // neither set
         assert_eq!(dock_sizes(24, 47, 33.2), (24.0, 47.0)); // a small icon in a tall dock
-        assert_eq!(dock_sizes(38, 34, 33.2), (27.0, 34.0)); // a big icon in a small dock: what fits
-        assert_eq!(dock_sizes(0, 34, 30.0), (27.0, 34.0));
+        assert_eq!(dock_sizes(38, 34, 33.2), (27.0, 42.5)); // a big icon in a small dock: what fits, grown
+        assert_eq!(dock_sizes(0, 34, 30.0), (27.0, 42.5));
         assert_eq!((nearest_size(&DOCK_ICONS, 33.2), nearest_size(&DOCK_HEIGHTS, 42.2)), (2, 2)); // M and M
         // the side text and symbols grow with the dock, whatever the icon: 11 to 16 px of text, 13 to 17 px symbols
         let px: Vec<(i32, i32)> = DOCK_HEIGHTS.iter().map(|&d| winrust_common::style::dock_side(d as f32)).map(|(t, g)| ((13.0 * t).round() as i32, (16.0 * g).round() as i32)).collect();

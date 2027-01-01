@@ -151,10 +151,11 @@ mod tests {
 
     #[test]
     fn the_three_sizes_are_sizes_the_settings_offer() {
-        // each one a dock the settings also have, with an icon that fits it (7 px of the height stay free)
+        // each one a dock the settings also have; the height grows so the 1.5x hover icon fits whole
         for i in SIZES {
             let (icon, dock) = st::dock_sizes(st::DOCK_ICONS[i], st::DOCK_HEIGHTS[i], 0.0);
-            assert_eq!((icon, dock), (st::DOCK_ICONS[i] as f32, st::DOCK_HEIGHTS[i] as f32));
+            assert_eq!(icon, st::DOCK_ICONS[i] as f32);
+            assert_eq!(dock, (st::DOCK_HEIGHTS[i] as f32).max(icon * 1.5 + 2.0));
         }
         // every size offered is found again
         assert_eq!(size_of(47), 2);

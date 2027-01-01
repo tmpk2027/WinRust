@@ -12,7 +12,7 @@ pub(super) struct Info {
     pub(super) fields: Vec<Field>,
     pub(super) icon: i32, // system image-list index; -1 = no icon
     pub(super) can_props: bool,
-    pub(super) pic: bool, // a picture or icon file: show its own image (and resolution) instead of the type icon
+    pub(super) preview: PreviewKind, // how the preview area shows this item
     pub(super) stamp: Stamp, // that file's size and time
 }
 
@@ -87,23 +87,25 @@ pub(super) fn snapshot() -> Info {
             let fields = drive_fields(&kind, cap);
             let path = PathBuf::from(root);
             let icon = if *icon >= 0 { *icon } else { info_icon(&path, true) };
-            return Info { path, name: title, fields, icon, can_props: true, pic: false, stamp: (0, 0) };
+            return Info { path, name: title, fields, icon, can_props: true, preview: PreviewKind::None, stamp: (0, 0) };
         }
         let name = if sel.count == 0 { pc_label().to_string() } else { selected_title(sel.count) };
-        return Info { path: PathBuf::from(THIS_PC), name, fields: vec![], icon: ui::stock_icon(SIID_DESKTOPPC), can_props: false, pic: false, stamp: (0, 0) };
+        return Info { path: PathBuf::from(THIS_PC), name, fields: vec![], icon: ui::stock_icon(SIID_DESKTOPPC), can_props: false, preview: PreviewKind::None, stamp: (0, 0) };
     }
     if let Some((name, is_dir, size, time, icon)) = &sel.first {
         if sel.count > 1 {
             let mut fields = vec![];
             if sel.bytes > 0 { fields.push(Field { cap: size_label(), val: size_text(sel.bytes) }); }
             let icon = if *icon >= 0 { *icon } else { info_icon(&dir.join(name), *is_dir) };
-            return Info { path: dir, name: selected_title(sel.count), fields, icon, can_props: false, pic: false, stamp: (0, 0) };
+            return Info { path: dir, name: selected_title(sel.count), fields, icon, can_props: false, preview: PreviewKind::None, stamp: (0, 0) };
         }
         let path = dir.join(name);
         let display = shown_name(name, false);
         let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(display);
-        // pictures and icons show their own image; never decode virtual (zip / portable) entries
-        let pic = !*is_dir && !in_zip() && !sh::is_portable(&dir) && is_picture(&path);
+        // a single real file previews on the right; never decode virtual (zip / portable) entries
+        let real = !*is_dir && !in_zip() && !sh::is_portable(&dir);
+        let pic = real && is_picture(&path);
+        let preview = if real { preview_kind(&path) } else { PreviewKind::None };
         let mut fields = vec![Field { cap: type_label(), val: type_text(name, *is_dir) }];
         if pic {
             if let Some((w, h)) = preview_dims(&path) { fields.push(Field { cap: resolution_label(), val: format!("{w} × {h}") }); }
@@ -118,13 +120,13 @@ pub(super) fn snapshot() -> Info {
             fields,
             icon: if *icon >= 0 { *icon } else { info_icon(&path, *is_dir) },
             can_props: name != BIN && !in_zip() && !sh::is_portable(&dir),
-            pic,
+            preview,
             stamp: (*size, *time),
         };
     }
     // nothing selected: the current folder itself
     if this_pc(&dir) {
-        return Info { path: dir, name: pc_label().to_string(), fields: vec![], icon: ui::stock_icon(SIID_DESKTOPPC), can_props: false, pic: false, stamp: (0, 0) };
+        return Info { path: dir, name: pc_label().to_string(), fields: vec![], icon: ui::stock_icon(SIID_DESKTOPPC), can_props: false, preview: PreviewKind::None, stamp: (0, 0) };
     }
     let zip_or_portable = in_zip() || sh::is_portable(&dir);
     let (name, mut fields) = match ui::drive_info(&dir.to_string_lossy()) {
@@ -136,7 +138,7 @@ pub(super) fn snapshot() -> Info {
         let date = fs::metadata(&dir).map(|m| date_text(m.last_write_time())).unwrap_or_default();
         if !date.is_empty() { fields.push(Field { cap: modified_label(), val: date }); }
     }
-    Info { path: dir.clone(), name, fields, icon: if there { info_icon(&dir, true) } else { general_icon(&dir.to_string_lossy(), true) }, can_props: !zip_or_portable, pic: false, stamp: (0, 0) }
+    Info { path: dir.clone(), name, fields, icon: if there { info_icon(&dir, true) } else { general_icon(&dir.to_string_lossy(), true) }, can_props: !zip_or_portable, preview: PreviewKind::None, stamp: (0, 0) }
 }
 
 /// The Properties button: a fixed-width button at the bottom left, whatever the pane width.

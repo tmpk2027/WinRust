@@ -370,7 +370,7 @@ mod tip_tests {
         assert_eq!(tip_text(NEW), "Создать");
         assert_eq!(tip_text(SEARCH), "Поиск");
         assert_eq!(tip_text(VIEW), "Просмотр");
-        assert_eq!(tip_text(SIDE), "Панель сведений");
+        assert_eq!(tip_text(SIDE), "Панель предпросмотра (Alt+P)");
         assert_eq!(tip_text(MORE), "Меню папки");
         assert_eq!(tip_text(PLUS), "Новая вкладка");
         assert_eq!(tip_text(CMD), "Вырезать");

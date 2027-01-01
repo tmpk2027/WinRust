@@ -50,6 +50,30 @@ unsafe fn draw_chars(dc: HDC, font: HFONT, chars: &[char], x: i32, y: i32, lh: i
     DrawTextW(dc, wide.as_ptr(), -1, &mut r, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
 }
 
+/// A text / document first page as a card, the whole page shrunk to fit the box (font shrinks, see
+/// `text_font_dip`); past the floor font the head shows, clipped at the card's edge.
+unsafe fn paint_text_page(dc: HDC, text: &str, x: i32, y: i32, bw: i32, bh: i32) {
+    let card = RECT { left: x, top: y, right: x + bw, bottom: y + bh };
+    ui::fill(dc, card, ui::mix(ui::pill(), pal().bg, 0.25), sc(8));
+    let edge = ui::mix(pal().line, pal().bg, 0.2);
+    ui::fill(dc, RECT { left: x, top: y, right: x + bw, bottom: y + 1 }, edge, 0);
+    ui::fill(dc, RECT { left: x, top: y + bh - 1, right: x + bw, bottom: y + bh }, edge, 0);
+    let pad = sc(12);
+    let inner_w = (bw - pad * 2).max(1);
+    let inner_h = (bh - pad * 2).max(1);
+    let scale = ui::scale().max(0.01);
+    let size = text_font_dip(text, (inner_w as f32 / scale) as i32, (inner_h as f32 / scale) as i32);
+    let font = ui::kept_font(size, 400, crate::ui::ui_face()) as HFONT;
+    SelectObject(dc, font);
+    SetTextColor(dc, pal().text);
+    let save = SaveDC(dc);
+    IntersectClipRect(dc, x + pad, y + pad, x + bw - pad, y + bh - pad);
+    let wide = w(text);
+    let mut r = RECT { left: x + pad, top: y + pad, right: x + bw - pad, bottom: y + bh - pad };
+    DrawTextW(dc, wide.as_ptr(), -1, &mut r, DT_LEFT | DT_TOP | DT_WORDBREAK | DT_NOPREFIX);
+    RestoreDC(dc, save);
+}
+
 pub(super) unsafe fn paint(h: HWND) {
     let mut ps: PAINTSTRUCT = std::mem::zeroed();
     let wdc = BeginPaint(h, &mut ps);
@@ -72,16 +96,26 @@ pub(super) unsafe fn paint(h: HWND) {
 
     let info = snapshot();
     let mut geo = geo_for(h, cr, &info);
-    // pictures and .ico files fill a wide preview area: its width follows the pane in 32 DIP steps, its height is
-    // capped and narrows with it; other files show their 48 DIP type icon
-    if info.pic {
-        match geo.shown {
+    // the preview area at the top: image / page / text fitted whole into it, a large icon for other files,
+    // the 48 DIP type icon for folders and when a preview could not be made
+    match info.preview {
+        PreviewKind::Image | PreviewKind::Page | PreviewKind::Text => match geo.shown {
             Shown::Image(b) => paint_image(dc, b as HBITMAP, geo.pad, geo.pad, geo.pic_w, geo.pic_h),
+            Shown::Text => match preview_text(&info.path, info.stamp) {
+                Some(text) => paint_text_page(dc, &text, geo.pad, geo.pad, geo.pic_w, geo.pic_h),
+                None => paint_icon(dc, info.icon, geo.pad, geo.pad, geo.icon_px),
+            },
             Shown::Failed => paint_icon(dc, info.icon, geo.pad, geo.pad, geo.icon_px),
-            Shown::Pending => {}
+            Shown::Pending => {
+                let r = RECT { left: geo.pad, top: geo.pad, right: geo.pad + geo.pic_w, bottom: geo.pad + geo.pic_h };
+                ui::fill(dc, r, ui::mix(ui::pill(), pal().bg, 0.4), sc(8));
+            }
+        },
+        PreviewKind::Icon => {
+            let px = sc(96).min(geo.pic_w.max(1));
+            paint_icon(dc, info.icon, geo.pad + (geo.pic_w - px) / 2, geo.pad, px);
         }
-    } else {
-        paint_icon(dc, info.icon, geo.pad, geo.pad, geo.icon_px);
+        PreviewKind::None => paint_icon(dc, info.icon, geo.pad, geo.pad, geo.icon_px),
     }
 
     let mut layout = build_layout(dc, &info, &geo);

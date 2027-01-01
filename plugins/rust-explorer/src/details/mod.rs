@@ -1,12 +1,10 @@
-//! The details pane on the right of the file list: the selected item's icon, name and details (type, size, location and
-//! date modified), with a Properties button at the bottom, like Windows Explorer's details pane. Pictures and icons show
-//! their own image fitted into a wide preview area (its width follows the pane) and their pixel size instead of the type
-//! icon. The name wraps to its full length and the fields follow it; the location wraps to as many lines as the path
-//! needs; folders have no size field. Text can be selected with the mouse and copied (Ctrl+C / Ctrl+A), captions
-//! excluded; overflowing content
-//! scrolls with the wheel. Toggled from the toolbar (ui.rs `SIDE`); its state is remembered in
-//! %APPDATA%\rust-explorer\details-pane. The left edge is a drag grip that resizes the pane like the navigation pane's
-//! splitter.
+//! The preview / details pane on the right of the file list, on by default: clicking a file shows a scaled-down
+//! preview of it whole (picture / icon / video fitted in; a document's page thumbnail or its text as a shrunk
+//! page; a text file's first page shrunk to fit; any other file's icon large), then name and details, with a
+//! Properties button at the bottom. The name and location wrap whole; folders have no size field. Text can be
+//! selected and copied (Ctrl+C / Ctrl+A), captions excluded; overflow scrolls with the wheel. Toggled from the
+//! toolbar (ui.rs `SIDE`) or Alt+P; closing is remembered in %APPDATA%\rust-explorer\details-pane-off (no file
+//! = on). The left edge is a drag grip that resizes the pane.
 #![allow(unsafe_op_in_unsafe_fn)]
 use super::*;
 use super::ui::sc;
@@ -18,7 +16,6 @@ const GRIP_KEY: i32 = 7200; // hover easing key of the left-edge drag grip (its 
 const WM_MOUSELEAVE: u32 = 0x02A3; // not exported under the enabled features
 const TIMER_DRAG: usize = 1; // coalesces pointer moves into one layout step per screen frame while the grip is dragged
 use crate::wm::WM_PREVIEW;
-
 const W_DIP: i32 = 300; // default pane width
 const MIN_W_DIP: i32 = 220; // narrowest the pane gets before the window is too narrow to show it
 const MAX_W_DIP: i32 = 480; // widest a drag can make it (same as the navigation pane)
@@ -36,11 +33,11 @@ const MAX_VALUE_LINES: usize = 2; // a long non-path value wraps to at most two 
 /// A picture's size and time: another pair means that the file was changed.
 type Stamp = (u64, u64);
 /// One decoded preview: the picture fitted into `px`, and the picture's own pixel size (None if it could not be read).
-struct Preview { seq: u64, path: PathBuf, px: i32, stamp: Stamp, bmp: isize, dims: Option<(u32, u32)> }
+struct Preview { seq: u64, path: PathBuf, px: i32, stamp: Stamp, bmp: isize, dims: Option<(u32, u32)>, text: Option<String> }
 /// What the picture area draws right now.
 #[derive(Clone, Copy)]
-enum Shown { Pending, Failed, Image(isize) }
-struct PreviewReq { seq: u64, hwnd: isize, path: PathBuf, px: i32, stamp: Stamp }
+enum Shown { Pending, Failed, Image(isize), Text }
+struct PreviewReq { seq: u64, hwnd: isize, path: PathBuf, px: i32, stamp: Stamp, kind: PreviewKind }
 
 /// A text selection in the pane: offsets into the flattened selectable text, plus that text so a repaint with another
 /// item drops the stale selection.
@@ -54,7 +51,6 @@ fn sel_range(s: &Selection) -> (usize, usize) {
 static PREVIEW_GEN: AtomicU64 = AtomicU64::new(0);
 static PREVIEW_TX: OnceLock<mpsc::Sender<PreviewReq>> = OnceLock::new();
 static PREVIEW_DONE: Mutex<Option<Preview>> = Mutex::new(None);
-
 thread_local! {
     static WND: Cell<isize> = const { Cell::new(0) };
     static ENABLED: Cell<bool> = const { Cell::new(false) };
@@ -74,7 +70,8 @@ thread_local! {
     static CONTENT_KEY: RefCell<Option<String>> = const { RefCell::new(None) }; // the item the pane shows, to reset SCROLL on change
 }
 
-fn marker() -> PathBuf { place_file().with_file_name("details-pane") }
+fn marker() -> PathBuf { place_file().with_file_name("details-pane") } // the old on-marker, cleaned up on toggle
+fn off_marker() -> PathBuf { place_file().with_file_name("details-pane-off") }
 fn width_file() -> PathBuf { place_file().with_file_name("details-pane-w") }
 
 fn drop_bitmap(bmp: isize) { if bmp != 0 { unsafe { DeleteObject(bmp as HGDIOBJ); } } }
@@ -150,10 +147,16 @@ fn preview_worker() -> &'static mpsc::Sender<PreviewReq> {
             let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
             for req in rx {
                 if req.seq != PREVIEW_GEN.load(Ord::Relaxed) { continue; }
-                let bmp = sh::image(&req.path, req.px).unwrap_or(0);
+                let bmp = if req.kind == PreviewKind::Text { 0 } else { sh::image(&req.path, req.px).unwrap_or(0) };
                 if req.seq != PREVIEW_GEN.load(Ord::Relaxed) { drop_bitmap(bmp); continue; }
-                let dims = picture_dims(&req.path);
-                let res = Preview { seq: req.seq, path: req.path, px: req.px, stamp: req.stamp, bmp, dims };
+                let dims = if req.kind == PreviewKind::Image { picture_dims(&req.path) } else { None };
+                // a document with a real page thumbnail needs no extracted text; a square type icon does
+                let page = bmp_dims(bmp).is_some_and(|(w, h)| page_like(w, h));
+                let text = if req.kind == PreviewKind::Text || (req.kind == PreviewKind::Page && !page) {
+                    if req.seq != PREVIEW_GEN.load(Ord::Relaxed) { drop_bitmap(bmp); continue; }
+                    content_text(&req.path)
+                } else { None };
+                let res = Preview { seq: req.seq, path: req.path, px: req.px, stamp: req.stamp, bmp, dims, text };
                 match PREVIEW_DONE.lock() {
                     Ok(mut done) => { if let Some(old) = done.replace(res) { drop_bitmap(old.bmp); } }
                     Err(_) => { drop_bitmap(res.bmp); continue; }
@@ -171,20 +174,39 @@ fn preview_worker() -> &'static mpsc::Sender<PreviewReq> {
 
 /// The preview of `path` at `px`: the bitmap on screen, a fresh request on its way, or a decode that failed. While a
 /// request for another `px` or a changed file is on its way, the picture already decoded is shown scaled until the new one arrives.
-fn shown_preview(h: HWND, path: &PathBuf, px: i32, stamp: Stamp) -> Shown {
-    let cached = PREVIEW.with_borrow(|p| p.as_ref().filter(|p| &p.path == path && p.px == px && p.stamp == stamp).map(|p| p.bmp));
-    if let Some(bmp) = cached { return if bmp != 0 { Shown::Image(bmp) } else { Shown::Failed }; }
+fn bmp_dims(bmp: isize) -> Option<(i32, i32)> {
+    if bmp == 0 { return None; }
+    let mut bm: BITMAP = unsafe { std::mem::zeroed() };
+    let ok = unsafe { GetObjectW(bmp as _, size_of::<BITMAP>() as i32, &mut bm as *mut _ as _) };
+    (ok != 0 && bm.bmWidth > 0 && bm.bmHeight > 0).then_some((bm.bmWidth, bm.bmHeight))
+}
+
+fn shown_preview(h: HWND, path: &PathBuf, px: i32, stamp: Stamp, kind: PreviewKind) -> Shown {
+    let px = if kind == PreviewKind::Text { 0 } else { px }; // text does not depend on the pane width
+    let cached = PREVIEW.with_borrow(|p| p.as_ref().filter(|p| &p.path == path && p.px == px && p.stamp == stamp)
+        .map(|p| (p.bmp, p.text.is_some())));
+    if let Some((bmp, has_text)) = cached {
+        let page = bmp_dims(bmp).is_some_and(|(w, h)| page_like(w, h));
+        return if page || (bmp != 0 && !has_text) { Shown::Image(bmp) }
+            else if has_text { Shown::Text }
+            else if bmp != 0 { Shown::Image(bmp) } else { Shown::Failed };
+    }
     let asked = PREVIEW_ASKED.with_borrow(|a| a.as_ref().is_some_and(|(p, q, s)| p == path && *q == px && *s == stamp));
     if !asked {
         PREVIEW_ASKED.with_borrow_mut(|a| *a = Some((path.clone(), px, stamp)));
         let seq = PREVIEW_GEN.fetch_add(1, Ord::Relaxed) + 1;
-        let _ = preview_worker().send(PreviewReq { seq, hwnd: h as isize, path: path.clone(), px, stamp });
+        let _ = preview_worker().send(PreviewReq { seq, hwnd: h as isize, path: path.clone(), px, stamp, kind });
     }
     let old = PREVIEW.with_borrow(|p| p.as_ref().filter(|p| &p.path == path && p.bmp != 0).map(|p| p.bmp));
     match old {
         Some(bmp) => Shown::Image(bmp),
         None => Shown::Pending,
     }
+}
+
+/// The preview text on screen for `path` at `stamp`, when it already arrived.
+fn preview_text(path: &Path, stamp: Stamp) -> Option<String> {
+    PREVIEW.with_borrow(|p| p.as_ref().filter(|p| p.path.as_path() == path && p.stamp == stamp).and_then(|p| p.text.clone()))
 }
 
 /// The pixel size of the picture on screen, when its preview already arrived.
@@ -235,7 +257,7 @@ pub(super) fn pane_w(cw: i32, nw: i32) -> i32 {
 fn on_grip(cr: &RECT, x: i32) -> bool { cr.right > 0 && x >= 0 && x < sc(GRIP_DIP) }
 
 pub(super) unsafe fn init(parent: HWND) {
-    ENABLED.set(marker().exists());
+    ENABLED.set(!off_marker().exists()); // on by default; only an explicit close turns it off
     let inst = GetModuleHandleW(ptr::null());
     let h = CreateWindowExW(0, w("RxDetails").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, parent, 0 as _, inst, ptr::null());
     WND.with(|w| w.set(h as isize));
@@ -245,13 +267,14 @@ pub(super) unsafe fn init(parent: HWND) {
 pub(super) unsafe fn toggle(h: HWND) {
     let on = !enabled();
     ENABLED.set(on);
-    let m = marker();
+    let (m, off) = (marker(), off_marker());
     if on {
-        if let Some(d) = m.parent() { let _ = fs::create_dir_all(d); }
-        let _ = fs::write(&m, "");
+        let _ = fs::remove_file(&off);
     } else {
-        let _ = fs::remove_file(&m);
+        if let Some(d) = off.parent() { let _ = fs::create_dir_all(d); }
+        let _ = fs::write(&off, "");
     }
+    let _ = fs::remove_file(&m); // the old on-marker means nothing now
     let mut cr: RECT = std::mem::zeroed();
     GetClientRect(h, &mut cr);
     ui::layout_children(cr.right, cr.bottom);
@@ -267,6 +290,8 @@ pub(super) fn refresh() {
 }
 
 
+mod content;
+use content::{PreviewKind, content_text, page_like, preview_kind, text_font_dip};
 mod layout;
 mod paint;
 mod snapshot;

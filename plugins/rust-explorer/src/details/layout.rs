@@ -73,9 +73,21 @@ pub(super) unsafe fn geo_for(h: HWND, cr: RECT, info: &Info) -> Geo {
     let avail = (cr.right - pad * 2).max(1);
     let step = sc(PIC_STEP_DIP).max(1);
     let pic_w = ((avail / step).max(1) * step).min(avail);
-    let pic_h = (pic_w * 3 / 4).min(sc(PIC_H_DIP));
-    let shown = if info.pic { shown_preview(h, &info.path, pic_w.max(pic_h), info.stamp) } else { Shown::Failed };
-    let area_h = if info.pic { match shown { Shown::Failed => icon_px, _ => pic_h } } else { icon_px };
+    // a page (document / text) is taller than a picture: portrait, but never more than about half the pane
+    let page = matches!(info.preview, PreviewKind::Page | PreviewKind::Text);
+    let pic_h = if page {
+        (pic_w * 4 / 3).min(sc(360)).min((cr.bottom * 55 / 100).max(sc(160)))
+    } else {
+        (pic_w * 3 / 4).min(sc(PIC_H_DIP))
+    };
+    let shown = if matches!(info.preview, PreviewKind::Image | PreviewKind::Page | PreviewKind::Text) {
+        shown_preview(h, &info.path, pic_w.max(pic_h), info.stamp, info.preview)
+    } else { Shown::Failed };
+    let area_h = match info.preview {
+        PreviewKind::Image | PreviewKind::Page | PreviewKind::Text => match shown { Shown::Failed => icon_px, _ => pic_h },
+        PreviewKind::Icon => sc(96),
+        PreviewKind::None => icon_px,
+    };
     let content_top = pad + area_h + sc(10);
     let content_bottom = btn.top - sc(8);
     Geo { pad, right, btn, content_top, content_bottom, icon_px, pic_w, pic_h, shown, scroll: SCROLL.get() }

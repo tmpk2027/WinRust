@@ -17,7 +17,7 @@ The file manager, Recycle Bin and desktop. `main.rs` wires modules, re-exports s
 | `desk_metrics.rs` | Desktop icon metrics: the icon size, the grid cell and the label font, in DIP. |
 | `desktop/` | the desktop: icon options and its background menu. |
 | `dnr/` | fixed drive rail on the left + the full file list on the right (optional dnr plugin: no component, no rail; View menu / Ctrl+O toggles, `--dnr` from dnr.exe): click a drive to open it on the right, F1-F10, Insert marking, Alt+F1/F2 drives, Alt+F7 top search (`text:` content, `all:` names+content), command line. |
-| `details/` | the details pane on the right of the list (`mod.rs`, `snapshot.rs`, `layout.rs`, `paint.rs`, `window.rs`). |
+| `details/` | the preview / details pane on the right of the list, on by default (toolbar / Alt+P closes it, remembered): a clicked file previews scaled-down whole — picture/icon/video fitted, document page thumbnail or extracted text page, text first page shrunk to fit, other files' icon large (`mod.rs`, `content.rs` kind + text extraction, `snapshot.rs`, `layout.rs`, `paint.rs`, `window.rs`). |
 | `file_lock/` | "Who is using this file" (right-click, one file/folder): Restart Manager owners via `in_use`, deep-black window on its own thread, end a confirmed ordinary process (`in_use/end.rs` revalidates). No shortcut. |
 | `edits.rs` | the subclassed edit boxes. |
 | `exact.rs` | std::fs for files whose name an ordinary path cannot say (`foo.`, `nul`): file jobs use it as `fs`; a row's file is `row_path`, never `dir.join(name)`. |

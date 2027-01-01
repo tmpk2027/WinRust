@@ -4,7 +4,6 @@ use super::*;
 use super::HOT;
 use super::draw::paint;
 use super::layout::*;
-use super::layout::clock_w;
 use super::layout::hit;
 
 const PREVIEW_TIMER: usize = 0x2550; // the pointer has rested on a button
@@ -87,7 +86,7 @@ unsafe fn button_cx(hwnd: HWND, i: i32) -> Option<i32> {
     let list = shown(hwnd);
     let slot = list.iter().position(|&x| x as i32 == i)?;
     let axis = if vert() { r.bottom } else { r.right };
-    let (s0, slen) = *slots(axis, &list, right(hwnd).0.width()).get(slot)?;
+    let (s0, slen) = *aligned(axis, &list, right(hwnd).0).1.get(slot)?;
     Some(if vert() { b.top } else { b.left } + s0 + slen / 2)
 }
 
@@ -101,7 +100,7 @@ unsafe fn right_click(hwnd: HWND, x: i32, y: i32) {
         GetWindowRect(hwnd, &mut b);
         let fallback = if v { b.top + y } else { b.left + x };
         let cx = match h {
-            CLOCK => if v { b.bottom - right(hwnd).0.clock_w / 2 } else { b.right - clock_w() / 2 },
+            CLOCK => { let (axis, side) = (if v { b.bottom - b.top } else { b.right - b.left }, aligned(if v { b.bottom - b.top } else { b.right - b.left }, &shown(hwnd), right(hwnd).0).0); (if v { b.top } else { b.left }) + axis + side.shift - side.tail - (side.clock_w - side.tail) / 2 }
             0.. => button_cx(hwnd, h).unwrap_or(fallback),
             _ => fallback,
         };
@@ -229,10 +228,11 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                     let mut cr = RECT::default();
                     GetClientRect(hwnd, &mut cr);
                     let (side, shown) = right(hwnd);
+                    let side = aligned(if vert() { cr.bottom } else { cr.right }, &shown, side).0;
                     if matches!(now.1, CLOCK | CHEV) {
                         let cell = match (now.1, vert()) {
-                            (CLOCK, true) => RECT { top: cr.bottom - side.clock_w, bottom: cr.bottom - sc(6), ..cr },
-                            (CLOCK, false) => RECT { left: cr.right - side.clock_w, right: cr.right - sc(6), ..cr },
+                            (CLOCK, true) => RECT { top: cr.bottom + side.shift - side.clock_w, bottom: cr.bottom + side.shift - side.tail, ..cr },
+                            (CLOCK, false) => RECT { left: cr.right + side.shift - side.clock_w, right: cr.right + side.shift - side.tail, ..cr },
                             (_, true) => { let top = side.tray_x(cr.bottom, 0); RECT { top, bottom: top + side.cell, ..cr } }
                             (_, false) => { let left = side.tray_x(cr.right, 0); RECT { left, right: left + side.cell, ..cr } }
                         };

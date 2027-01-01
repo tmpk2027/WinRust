@@ -54,6 +54,7 @@ mod tests {
             assert!(!bitmap.is_null() && !dc.is_null());
             let old = SelectObject(dc, bitmap);
             let mut l = layout(1920);
+            l.gear_x = sc(GEAR_X.0); // island alignment centres the Road row on 1920 now; pin the gear on the 512px bitmap like x0/power
             l.power = (304, 400);
             l.x0 = 80;
             l.bw = 48;

@@ -191,7 +191,7 @@ pub(crate) fn rows() -> Vec<Row> {
         (t!("Диспетчер устройств", "Device Manager", zh: "设备管理器", tw: "裝置管理員", uk: "Диспетчер пристроїв", es: "Administrador de dispositivos", de: "Geräte-Manager", fr: "Gestionnaire de périphériques", tr: "Aygıt Yöneticisi"), "devices"),
         (t!("Управление дисками", "Disk Management", zh: "磁盘管理", tw: "磁碟管理", uk: "Керування дисками", es: "Administración de discos", de: "Datenträgerverwaltung", fr: "Gestion des disques", tr: "Disk Yönetimi"), "disks"),
         (t!("Просмотр событий", "Event Viewer", zh: "事件查看器", tw: "事件檢視器", uk: "Перегляд подій", es: "Visor de eventos", de: "Ereignisanzeige", fr: "Observateur d’événements", tr: "Olay Görüntüleyicisi"), "events"),
-        (t!("Службы", "Services", zh: "服务", tw: "服務", uk: "Служби", es: "Servicios", de: "Dienste", fr: "Services", tr: "Hizmetler"), "services"),
+        (t!("Консоль служб Windows…", "Windows services console…", zh: "Windows 服务控制台…", tw: "Windows 服務主控台…", uk: "Консоль служб Windows…", es: "Consola de servicios de Windows…", de: "Windows-Dienstekonsole …", fr: "Console des services Windows…", tr: "Windows hizmet konsolu…"), "services"),
         (t!("Планировщик заданий", "Task Scheduler", zh: "任务计划程序", tw: "工作排程器", uk: "Планувальник завдань", es: "Programador de tareas", de: "Aufgabenplanung", fr: "Planificateur de tâches", tr: "Görev Zamanlayıcı"), "tasks"),
         (t!("Управление компьютером", "Computer Management", zh: "计算机管理", tw: "電腦管理", uk: "Керування комп'ютером", es: "Administración de equipos", de: "Computerverwaltung", fr: "Gestion de l’ordinateur", tr: "Bilgisayar Yönetimi"), "computer"),
         (t!("Панель управления", "Control Panel", zh: "控制面板", tw: "控制台", uk: "Панель керування", es: "Panel de control", de: "Systemsteuerung", fr: "Panneau de configuration", tr: "Denetim Masası"), "control"),
@@ -210,6 +210,7 @@ pub(crate) fn rows() -> Vec<Row> {
         rows.push(Row::Item(label.into(), t!("в параметрах Windows", "in Windows Settings", zh: "在 Windows 设置中", tw: "在 Windows 設定中", uk: "у параметрах Windows", es: "en Configuración de Windows", de: "in den Windows-Einstellungen", fr: "dans les paramètres Windows", tr: "Windows Ayarları'nda").into(), Cmd::NativeSettings(uri)));
     }
     rows.push(Row::Item(t!("Мышь и клавиатура", "Mouse & keyboard", zh: "鼠标和键盘", tw: "滑鼠與鍵盤", uk: "Миша та клавіатура", es: "Mouse y teclado", de: "Maus und Tastatur", fr: "Souris et clavier", tr: "Fare ve klavye").into(), String::new(), Cmd::OpenPage(SYSTEM_PAGE)));
+    rows.extend(crate::rows::services::rows());
     rows
 }
 

@@ -1,5 +1,6 @@
 //! Settings actions that write HKLM (Remote Desktop, a machine startup
-//! entry, Fast Startup, a system environment variable) and installing
+//! entry, Fast Startup, a system environment variable, a service's
+//! start/stop/start type through the SCM) and installing
 //! Windows updates: Settings itself stays unelevated so per-user settings
 //! never land in another administrator's account, and a click on one of
 //! these asks for administrator rights by default — one UAC prompt into
@@ -22,6 +23,15 @@ enum Op {
     FastStartup(bool),
     Env(String, String),
     Wu(bool, Vec<String>),
+    Service(String, String), // service name and action: start, stop, or a start mode (auto/delayed-auto/demand/disabled)
+}
+
+/// The service actions the helper takes; anything else is refused.
+const SERVICE_ACTIONS: [&str; 6] = ["start", "stop", "auto", "delayed-auto", "demand", "disabled"];
+
+/// A service name as the SCM spells it (no path separators or controls).
+fn valid_service_name(name: &str) -> bool {
+    !name.is_empty() && name.len() <= 256 && !name.chars().any(|c| c.is_control() || c == '/' || c == '\\')
 }
 
 fn bit(s: &str) -> Option<bool> {
@@ -57,6 +67,9 @@ fn parse(args: &[String]) -> Option<Op> {
         [op, picked, ids @ ..] if op == "wu" && ids.len() <= 64 && ids.iter().all(|id| valid_update_id(id)) => {
             bit(picked).map(|picked| Op::Wu(picked, ids.to_vec()))
         }
+        [op, action, name] if op == "service" && SERVICE_ACTIONS.contains(&action.as_str()) && valid_service_name(name) => {
+            Some(Op::Service(name.clone(), action.clone()))
+        }
         _ => None,
     }
 }
@@ -73,6 +86,7 @@ fn args_of(op: &Op) -> Vec<String> {
             v.extend(ids.iter().cloned());
             v
         }
+        Op::Service(name, action) => vec!["--admin".into(), "service".into(), action.clone(), name.clone()],
     }
 }
 
@@ -102,6 +116,12 @@ fn write(op: &Op) -> bool {
             sys::set_hklm_typed_string(SYSTEM_ENV, name, value, expand)
         }
         Op::Wu(..) => false, // updates install through wu::install_cli, not a registry write
+        // only a real Win32 service (start_mode is None for boot/system drivers and unknown names)
+        Op::Service(name, action) => winrust_common::svc::start_mode(name).is_some() && match action.as_str() {
+            "start" => winrust_common::svc::start(name),
+            "stop" => winrust_common::svc::stop(name),
+            mode => winrust_common::svc::set_start(name, mode),
+        },
     }
 }
 
@@ -118,16 +138,53 @@ fn verified(op: &Op) -> bool {
             Some(v) => v.value == *value,
         },
         Op::Wu(..) => false,
+        Op::Service(name, action) => match action.as_str() {
+            "start" => winrust_common::svc::state(name) == Some(4), // SERVICE_RUNNING
+            "stop" => winrust_common::svc::state(name) == Some(1),  // SERVICE_STOPPED
+            mode => winrust_common::svc::start_mode(name) == Some(mode),
+        },
     }
+}
+
+/// A service action in the process that holds administrator rights:
+/// 0 done and read back, 3 accepted but still starting/stopping after
+/// the wait, 1 refused or failed. Start/stop are waited for (up to
+/// about 15 s) so "done" means the state really changed.
+fn apply_service(name: &str, action: &str) -> i32 {
+    let op = Op::Service(name.into(), action.into());
+    if winrust_common::svc::start_mode(name).is_none() {
+        return 1;
+    }
+    if verified(&op) {
+        return 0;
+    }
+    if !write(&op) {
+        return i32::from(!verified(&op));
+    }
+    if !matches!(action, "start" | "stop") {
+        return i32::from(!verified(&op));
+    }
+    for _ in 0..60 {
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        if verified(&op) {
+            return 0;
+        }
+    }
+    let pending = if action == "start" { 2 } else { 3 }; // SERVICE_START_PENDING / SERVICE_STOP_PENDING
+    if winrust_common::svc::state(name) == Some(pending) { 3 } else { 1 }
 }
 
 /// Entry point for the elevated helper: `rust-settings.exe --admin …`.
 /// Exit code: 0 done and read back, 1 refused/failed, 2 invalid
-/// arguments, 3 some updates were not installed (wu only).
+/// arguments, 3 some updates were not installed (wu) or a service is
+/// still starting/stopping.
 pub(crate) fn run_cli(args: &[String]) -> i32 {
     let Some(op) = parse(args) else { return 2 };
     if let Op::Wu(picked, ids) = &op {
         return crate::wu::install_cli(*picked, ids);
+    }
+    if let Op::Service(name, action) = &op {
+        return apply_service(name, action);
     }
     i32::from(!(write(&op) && verified(&op)))
 }
@@ -184,6 +241,29 @@ pub(crate) fn save_system_env(name: &str, value: &str) -> Result<String, String>
     })
 }
 
+/// A service action was picked: administrator rights by default (one
+/// UAC prompt), or directly when already elevated. Ok(true): done and
+/// read back; Ok(false): accepted, still starting/stopping;
+/// Err(message): it did not happen.
+pub(crate) fn service(name: &str, action: &str) -> Result<bool, String> {
+    if winrust_common::proc::elevated() {
+        return match apply_service(name, action) {
+            0 => Ok(true),
+            3 => Ok(false),
+            _ => Err(failed()),
+        };
+    }
+    let Some(exe) = std::env::current_exe().ok() else { return Err(failed()) };
+    let owned = args_of(&Op::Service(name.into(), action.into()));
+    let args: Vec<&str> = owned.iter().map(String::as_str).collect();
+    match super::elevate::execute(&exe, &args, false) {
+        super::elevate::Outcome::Done(0) if verified(&Op::Service(name.into(), action.into())) => Ok(true),
+        super::elevate::Outcome::Done(3) => Ok(false),
+        super::elevate::Outcome::Cancelled => Err(cancelled()),
+        _ => Err(failed()),
+    }
+}
+
 /// Installing Windows updates from the unelevated window: one UAC prompt
 /// into the helper, which downloads and installs there. The exit code
 /// of `run_cli` (0 all, 3 some not, 1 failed), None when cancelled.
@@ -221,6 +301,9 @@ mod tests {
             args(&["startup", "1", ""]),
             args(&["env", "A=B", "x"]),
             args(&["wu", "1", "not-an-id"]),
+            args(&["service", "restart", "Spooler"]),
+            args(&["service", "stop", ""]),
+            args(&["service", "stop", r"a\b"]),
             args(&["shell", "calc"]),
         ] {
             assert_eq!(parse(&bad), None, "{bad:?}");
@@ -230,7 +313,7 @@ mod tests {
 
     #[test]
     fn helper_arguments_round_trip_through_parse() {
-        for op in [Op::Remote(true), Op::Startup("My App".into(), false), Op::Env("Path".into(), String::new())] {
+        for op in [Op::Remote(true), Op::Startup("My App".into(), false), Op::Env("Path".into(), String::new()), Op::Service("Spooler".into(), "delayed-auto".into())] {
             let owned = args_of(&op);
             assert_eq!(parse(&owned[1..]), Some(op));
         }

@@ -61,6 +61,12 @@ pub(super) fn click(x: i32, y: i32, cw: i32, ch: i32) -> Option<Act> {
                 let (l, r) = track(cw, a.dpi);
                 (x >= l - p(12) && x <= r + p(12)).then_some(Act::Slide(*src, x))
             }
+            // a service row opens its action list (start/stop/start type) like a Cycle row opens its values
+            Row::Item(_, _, Cmd::Service(name)) => {
+                rows::services::select(name);
+                let ((left, right), top) = (col(cw, a.dpi), p(ROWS_TOP + ROW_H * idx as i32) - p(a.scroll));
+                Some(Act::Pick(Op::ServiceAct, idx, RECT { left, top, right: right - p(12), bottom: top + p(ROW_H) - p(8) }))
+            }
             Row::Item(_, _, cmd) => Some(Act::Cmd(cmd.clone())),
             Row::Arrange(_) => Some(Act::Arr(x, y)),
             Row::Styles(k) => Some(Act::Gallery(x, *k)),

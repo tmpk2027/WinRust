@@ -70,6 +70,22 @@ pub fn set_start(name: &str, mode: &str) -> bool {
     .unwrap_or(false)
 }
 
+/// The current state (`SERVICE_STOPPED` 1, `SERVICE_START_PENDING` 2,
+/// `SERVICE_STOP_PENDING` 3, `SERVICE_RUNNING` 4, paused 7, ...).
+/// None when the service cannot be opened or queried.
+pub fn state(name: &str) -> Option<u32> {
+    with(name, SERVICE_QUERY_STATUS, |s| unsafe {
+        let mut st: SERVICE_STATUS = std::mem::zeroed();
+        (QueryServiceStatus(s, &mut st) != 0).then_some(st.dwCurrentState)
+    })
+    .flatten()
+}
+
+/// Asks a stopped service to start and does not wait. true when the request was accepted.
+pub fn start(name: &str) -> bool {
+    with(name, SERVICE_START, |s| unsafe { StartServiceW(s, 0, std::ptr::null()) != 0 }).unwrap_or(false)
+}
+
 /// Asks a running service to stop and does not wait. true when the request was accepted.
 pub fn stop(name: &str) -> bool {
     with(name, SERVICE_STOP, |s| unsafe {
@@ -88,5 +104,8 @@ mod tests {
         assert_eq!(super::start_mode("no-such-service-winrust"), None);
         assert!(!super::set_start("no-such-service-winrust", "demand"));
         assert!(!super::set_start("RpcEptMapper", "sometimes"), "unknown mode is refused before anything is opened");
+        assert_eq!(super::state("RpcEptMapper"), Some(4), "the RPC endpoint mapper is running");
+        assert_eq!(super::state("no-such-service-winrust"), None);
+        assert!(!super::start("no-such-service-winrust"));
     }
 }

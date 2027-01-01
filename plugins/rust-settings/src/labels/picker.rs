@@ -13,6 +13,7 @@ pub(crate) fn listed(op: Op) -> bool {
 pub(crate) fn choices(op: Op) -> Option<(Vec<String>, Option<usize>)> {
     let list = match op {
         Op::SysOpt(id) => rows::system_opts::choices(id),
+        Op::ServiceAct => rows::services::choices()?,
         Op::UiLang => (LANGS.iter().map(|l| l.name().to_string()).collect(), LANGS.iter().position(|l| *l == lang!())),
         Op::Region => region::choices(),
         Op::DeskIcon(id) => desk_icons::choices(id),
@@ -161,6 +162,10 @@ pub(crate) unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
         (Op::Screen, _) if !power::set_timeout(power::Timeout::Screen, i) => note(t!("Не удалось изменить время отключения экрана", "Could not change the screen-off time", zh: "无法更改息屏时间", tw: "無法變更螢幕關閉時間").into()),
         (Op::Sleep, _) if !power::set_timeout(power::Timeout::Sleep, i) => note(t!("Не удалось изменить время сна", "Could not change the sleep time", zh: "无法更改睡眠时间", tw: "無法變更睡眠時間").into()),
         (Op::SysOpt(id), _) => { if let Some(m) = rows::system_opts::apply_choice(id, i) { note(m); } }
+        (Op::ServiceAct, _) => {
+            if let Some(m) = rows::services::choose(i) { note(m); }
+            unsafe { refresh_page(hwnd) }; // the service's state/start type line is read again
+        }
         _ => {}
     }
 }

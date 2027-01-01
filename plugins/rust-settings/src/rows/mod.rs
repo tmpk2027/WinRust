@@ -18,6 +18,7 @@ pub(crate) mod perf;
 pub(crate) mod pause_updates;
 pub(crate) mod pen;
 pub(crate) mod restore_point;
+pub(crate) mod services;
 pub(crate) mod storage_sense;
 mod system;
 pub(crate) mod system_more;

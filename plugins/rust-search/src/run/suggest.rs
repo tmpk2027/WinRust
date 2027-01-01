@@ -137,7 +137,7 @@ pub fn suggest(text: &str, history: &[String], programs: &[String], folder: Opti
     for h in history.iter().filter(|h| h.to_lowercase().contains(&low)) {
         add(h, Src::History, &mut out);
     }
-    if low.chars().count() >= 3 {
+    if low.chars().count() >= 3 || (low.chars().count() >= 2 && !low.is_ascii()) { // two Chinese chars (设置/服务/画图) are a whole word
         // by what it does: "реестр" → regedit (short text would match half the list)
         for (i, k) in KNOWN.iter().enumerate().filter(|(_, k)| k.0.contains(&low) || k.1.to_lowercase().contains(&low) || k.2.to_lowercase().contains(&low) || k.3.to_lowercase().contains(&low) || k.4.to_lowercase().contains(&low) || k.5.to_lowercase().contains(&low) || k.6.to_lowercase().contains(&low) || winrust_common::tables::extra(k.2, k.2).to_lowercase().contains(&low)) {
             add(k.0, Src::Known(i), &mut out);

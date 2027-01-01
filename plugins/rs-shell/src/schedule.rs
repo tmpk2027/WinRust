@@ -80,6 +80,14 @@ pub(crate) fn apply() {
     };
     let applied = reg::get_dword(KEY, APPLIED).map(|v| v == 1);
     let last = reg::get_dword(KEY, LAST);
+    // Reconcile with the filter's real state too: a clean update / killed helper can leave
+    // SchedApplied saying "on" while Kelvin is 0 (night light silently auto-off), and the
+    // old code then never acted again inside the window.
+    // Once per overlay start only, so a manual toggle inside the window still stands.
+    static RECONCILED: AtomicBool = AtomicBool::new(false);
+    let kelvin_on = reg::get_dword(KEY, "Kelvin").is_some_and(|k| k > 0);
+    let on = in_window(now_minutes(), from, to);
+    let applied = if !RECONCILED.swap(true, Ordering::Relaxed) && applied == Some(on) && kelvin_on != on { None } else { applied };
     let Some(k) = next_kelvin(now_minutes(), from, to, applied, last) else { return };
     match quiet(settings_exe()).arg("--nightset").arg(k.to_string()).creation_flags(NO_WINDOW).spawn() {
         Ok(p) => {

@@ -13,6 +13,22 @@ pub(crate) fn st_install() -> Result<(), String> {
     let exe = st_dir().join("rust-settings.exe");
     if exe.is_file() && reg_dword(r"HKCU\Software\WinRust\NightLight", "Kelvin").is_some_and(|k| k > 0) {
         let _ = winrust_common::launch::executable_args(&exe, &["--nightlight"]);
+        // a clean update swept the Run value: write it back or the filter dies at reboot
+        let _ = run("reg", &["add", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "WinRustNightLight", "/t", "REG_SZ", "/d", &format!("\"{}\" --nightlight", exe.display()), "/f"]);
+    }
+    if player.is_file() && winrust_common::live_wallpaper::Live::load().active() {
+        let _ = run("reg", &["add", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "WinRustWallpaper", "/t", "REG_SZ", "/d", &format!("\"{}\"", player.display()), "/f"]);
+    }
+    // Desktop Display settings / Personalize must open our settings, not native: write the
+    // per-user verb override here too (a clean update sweeps it and the explorer process
+    // that used to rewrite it starts before rust-settings exists).
+    if exe.is_file() {
+        for (verb, page) in [("Display", "display"), ("Personalize", "personalization")] {
+            let key = format!(r"HKCU\Software\Classes\DesktopBackground\Shell\{verb}\command");
+            let cmd = format!("\"{}\" {page}", exe.display());
+            let _ = run("reg", &["add", &key, "/ve", "/t", "REG_SZ", "/d", &cmd, "/f"]);
+            let _ = run("reg", &["add", &key, "/v", "DelegateExecute", "/t", "REG_SZ", "/d", "", "/f"]);
+        }
     }
     r
 }

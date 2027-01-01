@@ -27,7 +27,7 @@ pub(crate) unsafe fn layout_nav_and_list(cw: i32, ch: i32) {
     // DNR: the fixed drive rail sits left of the list, the list takes everything right of it
     let lx = if dnr_on { sc(LIST_MARGIN) + crate::dnr::rail_w(cw) + sc(6) } else { nw + sc(LIST_MARGIN) };
     let side = crate::details::window();
-    let dw = if dnr_on { 0 } else { crate::details::pane_w((cw - sc(LIST_MARGIN)).max(0), nw) };
+    let dw = crate::details::pane_w((cw - sc(LIST_MARGIN)).max(0), if dnr_on { lx } else { nw }); // preview pane stays in DNR too
     let new_list_w = (cw - lx - dw).max(0);
     let new_client_w = (new_list_w - nc_w).max(0);
     let live = NAV_DRAG.get().is_some() || NAV_ANIM_ON.get() || crate::details::dragging();

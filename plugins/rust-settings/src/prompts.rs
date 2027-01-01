@@ -121,7 +121,7 @@ pub(super) unsafe fn submit_prompt(hwnd: HWND) {
                 APP.with_borrow_mut(|a| (a.prompt, a.msg) = (Some(Prompt::Ssid), Some(t!("Имя сети: от 1 до 32 байт", "Network name: 1 to 32 bytes", ja: "ネットワーク名: 1 ～ 32 バイト", pt: "Nome da rede: de 1 a 32 bytes", zh: "网络名称：1 到 32 字节", es: "Nombre de red: de 1 a 32 bytes", de: "Netzwerkname: 1 bis 32 Byte", fr: "Nom du réseau : 1 à 32 octets", tr: "Ağ adı: 1-32 bayt", tw: "網路名稱：1 至 32 位元組", uk: "Назва мережі: від 1 до 32 байтів").into())));
             }
             Some(Prompt::Ssid) => {
-                let n = wifi::Net { raw: s.as_bytes().to_vec(), ssid: s.clone(), quality: 0, connected: false, profile: None, sec: Some(wifi::Sec::Wpa2 { tkip: false }), eap: None, iface: std::mem::zeroed() };
+                let n = wifi::Net { raw: s.as_bytes().to_vec(), ssid: s.clone(), quality: None, connected: false, profile: None, sec: Some(wifi::Sec::Wpa2 { tkip: false }), eap: None, iface: std::mem::zeroed() };
                 open_prompt(hwnd, Prompt::Key(n, true));
             }
             Some(Prompt::Proxy(pac)) => {

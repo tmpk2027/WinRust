@@ -20,11 +20,14 @@ fn is_real_folder_bg(dir: &Path, searching: bool) -> bool {
 #[allow(unsafe_op_in_unsafe_fn)]
 unsafe fn try_shell_bg(h: HWND, dir: &Path, desktop: bool, at: Option<POINT>) -> bool {
     if sh::is_busy() { return false; }
+    if desktop { let _ = sync_desktop_settings_verbs(); } // a clean update may have swept the override
     let extra = [(MENU_BG_FULL, full_menu_label())];
     let picked = if desktop { sh::show(h, &[], &extra, at, false) } else { sh::show_folder_bg(h, dir, &extra, at) };
     match picked {
         Ok(sh::MenuChoice::Custom(id)) if id == MENU_BG_FULL => flip_full_menu(),
         Ok(sh::MenuChoice::Custom(id)) if id == MENU_PROPERTIES => properties(&dir.to_path_buf()),
+        Ok(sh::MenuChoice::Custom(id)) if id == MENU_DISPLAY => winrust_common::settings::open_own("ms-settings:display"),
+        Ok(sh::MenuChoice::Custom(id)) if id == MENU_PERSONALIZE => winrust_common::settings::open_own("ms-settings:personalization"),
         Ok(sh::MenuChoice::Paste) => { paste(h, &dir.to_path_buf()); reload(h); }
         Ok(sh::MenuChoice::Shell { mutates }) if !desktop => {
             if mutates { record_unsupported(); }

@@ -228,6 +228,8 @@ pub(super) fn item_menu_with(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<
         Ok(sh::MenuChoice::Custom(MENU_OPEN_TAB)) => if let [p] = paths { tab_open(p.clone()); },
         Ok(sh::MenuChoice::Custom(MENU_OPEN_WITH)) => openwith::open_with(h, &paths[0]),
         Ok(sh::MenuChoice::Custom(MENU_PRINT)) => sh::print_selection(windows::Win32::Foundation::HWND(h), paths),
+        Ok(sh::MenuChoice::Custom(MENU_DISPLAY)) => winrust_common::settings::open_own("ms-settings:display"),
+        Ok(sh::MenuChoice::Custom(MENU_PERSONALIZE)) => winrust_common::settings::open_own("ms-settings:personalization"),
         Ok(sh::MenuChoice::Custom(MENU_RUNAS)) => run_verb(h, &paths[0], "runas"),
         Ok(sh::MenuChoice::Custom(MENU_EDIT)) => run_verb(h, &paths[0], "edit"),
         Ok(sh::MenuChoice::Custom(MENU_PS_RUN)) => run_verb(h, &paths[0], "Windows.PowerShell.Run"),

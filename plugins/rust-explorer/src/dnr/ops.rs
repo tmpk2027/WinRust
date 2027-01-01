@@ -193,24 +193,17 @@ pub(crate) unsafe fn rail_key(h: HWND, vk: u32, mods: u32) -> bool {
     true
 }
 
-/// Timer: plugin removed while open -> drop the rail; the current drive moved -> repaint it.
+/// Timer: the current drive moved -> repaint the rail.
 pub(crate) fn tick() {
-    if D.with_borrow(|d| d.on) && !installed() {
-        D.with_borrow_mut(|d| { d.on = false; d.right_active = false; });
-        let root = D.with_borrow(|d| unsafe { GetAncestor(d.panel, GA_ROOT) });
-        if !root.is_null() {
-            let mut cr: RECT = unsafe { std::mem::zeroed() };
-            unsafe { GetClientRect(root, &mut cr); ui::layout_children(cr.right, cr.bottom); InvalidateRect(root, ptr::null(), 0); }
-        }
-        return;
-    }
     if !on() { return; }
     let cur = cur_dir();
     if !D.with_borrow(|d| d.auto_done) && !cur.as_os_str().is_empty() {
         D.with_borrow_mut(|d| d.auto_done = true);
         let root = D.with_borrow(|d| unsafe { GetAncestor(d.panel, GA_ROOT) });
+        // Only a This PC start is redirected (to the remembered folder, else the system
+        // drive). An explicitly opened folder is never hijacked to the remembered one.
         let right = right_dir();
-        if right.is_dir() && right != cur {
+        if this_pc(&cur) && right.is_dir() && right != cur {
             go(root, right);
         } else if this_pc(&cur) {
             if let Some(sys) = system_drive() { go(root, sys); }

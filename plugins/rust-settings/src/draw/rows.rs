@@ -149,7 +149,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     let (bx, by) = (inner.left + p(2), (r.top + r.bottom + bh) / 2);
                     for k in 0..4 {
                         let h = bh * (k + 1) / 4;
-                        let lit = (k as u32) < bars(nw.quality);
+                        let lit = nw.quality.is_some_and(|q| (k as u32) < bars(q)); // unknown signal lights no bar
                         let c = if !lit { t.off } else if nw.connected { t.accent } else { t.fg };
                         let x = bx + k * (bw + gap);
                         shape(mem, RECT { left: x, top: by - h, right: x + bw, bottom: by }, c, rd(2));

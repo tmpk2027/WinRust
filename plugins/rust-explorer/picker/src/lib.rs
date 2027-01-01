@@ -23,6 +23,7 @@ pub(crate) const STATUS: i32 = 1006;
 pub(crate) const NATIVE: i32 = 1007;
 pub(crate) const BACK: i32 = 1008;
 pub(crate) const PLACE: i32 = 1010;
+pub(crate) const DRIVE: i32 = 1020; // + drive index (0 = A:)
 pub(crate) const CLASS: &str = "WinRust.OpenPicker";
 
 pub(crate) fn w(text: &str) -> Vec<u16> { text.encode_utf16().chain(Some(0)).collect() }
@@ -136,7 +137,7 @@ unsafe fn run(h: HWND,v: &View,folder: PathBuf, filters:&[(&str,&str)], host:HWN
                 VK_RETURN if m.lParam & (1<<30)!=0=>continue,
                 VK_RETURN if m.hwnd==control(LOCATION)=>Some((LOCATION,0)),
                 VK_RETURN if on_list=>Some((LIST,LBN_DBLCLK)),
-                VK_RETURN if matches!(GetDlgCtrlID(m.hwnd),BACK|UP|NATIVE|IDCANCEL|1010..=1014)=>Some((GetDlgCtrlID(m.hwnd),0)),
+                VK_RETURN if matches!(GetDlgCtrlID(m.hwnd),BACK|UP|NATIVE|IDCANCEL|1010..=1014|1020..=1045)=>Some((GetDlgCtrlID(m.hwnd),0)),
                 VK_RETURN=>Some((IDOK,0)),
                 _=>match picker_shortcut(&winrust_common::shortcuts::snapshot(), vk, mods, on_list) {
                     Some(PickerKey::Up)=>Some((UP,0)),
@@ -165,6 +166,7 @@ unsafe fn run(h: HWND,v: &View,folder: PathBuf, filters:&[(&str,&str)], host:HWN
                 BACK=>history.last().cloned().map(|p|(p,false)),
                 UP=>current.parent().map(|p|(p.to_owned(),false)),
                 1010..=1014=>Some((place(id-PLACE),false)),
+                1020..=1045=>Some((PathBuf::from(format!("{}:\\", (b'A'+(id-DRIVE) as u8) as char)),false)),
                 LOCATION|IDOK if event==0=>{
                     let value=text(control(if id==IDOK { NAME }else{ LOCATION }));
                     let target=value.trim().trim_matches('"');

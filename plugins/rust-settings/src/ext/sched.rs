@@ -76,8 +76,19 @@ pub fn submit_schedule(text: &str) -> Result<(), String> {
             delete(TO);
         }
     }
-    // the overlay must re-read the window instead of keeping the state it set for the old one
-    delete(APPLIED);
+    // Mark the schedule as already applied for the current side of the window: setting
+    // 22:00-07:00 in the daytime must not instantly turn a manually-on filter off (and
+    // vice versa). The overlay still acts at the next window edge.
+    match w {
+        Some((from, to)) => {
+            let mut s: windows_sys::Win32::Foundation::SYSTEMTIME = unsafe { std::mem::zeroed() };
+            unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut s) };
+            let now = u32::from(s.wHour) * 60 + u32::from(s.wMinute);
+            let inside = if from < to { now >= from && now < to } else { now >= from || now < to };
+            sys::set_hkcu_dword(NIGHT, APPLIED, u32::from(inside));
+        }
+        None => delete(APPLIED),
+    }
     Ok(())
 }
 

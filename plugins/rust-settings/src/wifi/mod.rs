@@ -14,7 +14,7 @@ use windows_sys::{
 /// For `wlan_notification_acm_connection_complete` lParam is a `Box<(u32 reason, String profile)>` the window takes back.
 mod fallback;
 mod profile;
-use fallback::{current, fallback_nets, saved_profiles};
+use fallback::{current, saved_profiles};
 pub use profile::{add_and_connect, add_eap_and_connect, saved};
 pub const WM_WIFI: u32 = 0x8000 + 1; // WM_APP + 1
 /// What a profile for the network needs (from the auth/cipher it announces). None in `Net::sec`: 802.1X, left to Windows.
@@ -51,7 +51,7 @@ impl Sec {
 pub struct Net {
     pub ssid: String,
     pub raw: Vec<u8>, // the SSID's bytes: the name may not be UTF-8
-    pub quality: u32, // 0..=100
+    pub quality: Option<u32>, // 0..=100, None when Windows will not say (never a fake 0)
     pub connected: bool,
     pub profile: Option<String>, // saved profile name: these connect with one click
     pub sec: Option<Sec>,
@@ -182,7 +182,7 @@ pub fn list() -> Vec<Net> {
             Net {
                 ssid: String::from_utf8_lossy(&raw).into_owned(),
                 raw,
-                quality: n.wlanSignalQuality,
+                quality: Some(n.wlanSignalQuality),
                 connected: n.dwFlags & WLAN_AVAILABLE_NETWORK_CONNECTED != 0,
                 profile: (n.dwFlags & WLAN_AVAILABLE_NETWORK_HAS_PROFILE != 0).then(|| utf16(&n.strProfileName)),
                 sec: Sec::of(n.bSecurityEnabled != 0, n.dot11DefaultAuthAlgorithm, n.dot11DefaultCipherAlgorithm),
@@ -192,15 +192,7 @@ pub fn list() -> Vec<Net> {
         }));
         unsafe { WlanFreeMemory(nl as _) };
     }
-    // always cross-check current connections: the network in use reads 已连接/Disconnect, never Connect
-    let connected = winrust_common::wlan_scan::connected();
-    if !connected.is_empty() {
-        out.iter_mut().for_each(|n| n.connected |= connected.iter().any(|c| c == &n.ssid || n.profile.as_deref() == Some(c.as_str())));
-    }
-    if !blocked.is_empty() {
-        let seen = winrust_common::wlan_scan::scan();
-        for (guid, profiles) in &blocked { out.extend(fallback_nets(&seen, profiles, &out, &connected, guid)); }
-    }
+    fallback::cross_check(&mut out, &blocked, &c);
     let nets = tidy(out);
     DENIED.store(denied && nets.is_empty(), Ordering::Relaxed); // the note stays only for the truly empty case
     nets
@@ -302,7 +294,7 @@ mod tests {
     use super::profile::{eap_profile_xml, eap_user_xml, profile_xml};
 
     fn n(s: &str, q: u32, c: bool, p: Option<&str>) -> Net {
-        Net { ssid: s.into(), raw: s.as_bytes().to_vec(), quality: q, connected: c, profile: p.map(Into::into), sec: Some(Sec::Wpa2 { tkip: false }), eap: None, iface: unsafe { std::mem::zeroed() } }
+        Net { ssid: s.into(), raw: s.as_bytes().to_vec(), quality: Some(q), connected: c, profile: p.map(Into::into), sec: Some(Sec::Wpa2 { tkip: false }), eap: None, iface: unsafe { std::mem::zeroed() } }
     }
 
     #[test]
@@ -310,7 +302,7 @@ mod tests {
         let v = tidy(vec![n("a", 40, false, Some("a")), n("a", 90, false, None), n("", 99, false, None), n("b", 20, true, Some("b")), n("b", 20, false, None), n("c", 60, false, None)]);
         let got: Vec<_> = v.iter().map(|x| (x.ssid.as_str(), x.quality, x.connected, x.profile.is_some())).collect();
         // "a" keeps its saved profile although the stronger entry had none
-        assert_eq!(got, [("b", 20, true, true), ("a", 90, false, true), ("c", 60, false, false)]);
+        assert_eq!(got, [("b", Some(20), true, true), ("a", Some(90), false, true), ("c", Some(60), false, false)]);
     }
 
     #[test]
@@ -436,7 +428,7 @@ mod live {
     fn print_wifi() {
         println!("radio: {:?}", radio());
         for n in list() {
-            println!("{} q={} connected={} profile={:?} sec={:?} eap={:?}", n.ssid, n.quality, n.connected, n.profile, n.sec, n.eap);
+            println!("{} q={:?} connected={} profile={:?} sec={:?} eap={:?}", n.ssid, n.quality, n.connected, n.profile, n.sec, n.eap);
         }
     }
 }

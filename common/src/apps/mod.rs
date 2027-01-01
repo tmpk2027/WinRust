@@ -38,7 +38,7 @@ impl App {
     pub fn shortcut(path: impl Into<String>) -> Self {
         let path = path.into();
         let file = path.rsplit('\\').next().unwrap_or(&path);
-        let name = file.get(..file.len().saturating_sub(4)).unwrap_or(file).to_string();
+        let name = crate::tables::start_name(file.get(..file.len().saturating_sub(4)).unwrap_or(file)).to_string();
         Self::with_row(name, path)
     }
 }
@@ -57,7 +57,9 @@ pub fn id_of(row: &str) -> Option<&str> {
 /// An Apps folder id that is an app (a package's `Family!App`, a program path, a Windows component), not a document,
 /// manual or web link the folder also lists.
 pub fn is_app_id(id: &str) -> bool {
-    id.contains('!') || id.as_bytes().last_chunk::<4>().is_some_and(|t| t.eq_ignore_ascii_case(b".exe")) || id.starts_with("Microsoft.Windows.")
+    // .msc/.cpl are system consoles (Services, Device Manager...): filtering them out left only English .lnk names.
+    id.contains('!') || id.starts_with("Microsoft.Windows.")
+        || id.as_bytes().last_chunk::<4>().is_some_and(|t| [b".exe", b".msc", b".cpl"].iter().any(|e| t.eq_ignore_ascii_case(*e)))
 }
 
 /// A shortcut in a Start Menu programs folder (not one in its Startup folder): how desktop apps are found by file name.
@@ -289,7 +291,6 @@ pub(crate) fn start_menu_bases() -> Vec<std::path::PathBuf> {
     }
     bases
 }
-
 
 #[cfg(feature = "apps")]
 mod shell;

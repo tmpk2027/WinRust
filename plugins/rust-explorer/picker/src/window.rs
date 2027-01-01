@@ -50,6 +50,9 @@ pub(crate) unsafe fn layout(h: HWND,v: &View) {
     place(LOCATION,94,12,width-306,32);
     place(QUERY,width-202,12,190,32);
     for i in 0..5 { place(PLACE+i,12,58+i*39,142,34); }
+    // every drive letter under the places, compact rows (USB sticks included)
+    let mut row = 0;
+    for i in 0..26 { if !GetDlgItem(h,DRIVE+i).is_null() { place(DRIVE+i,12,258+row*31,142,27); row += 1; } }
     place(LIST,164,56,width-176,height-153);
     place(STATUS,14,height-91,width-28,19);
     place(NAME,14,height-67,width-245,28);
@@ -82,6 +85,16 @@ pub(crate) unsafe fn controls(h: HWND,v:&View, filters:&[(&str,&str)]) -> bool {
         t!("Документы","Documents",ja:"ドキュメント",pt:"Documentos",zh:"文档", es: "Documentos",tw:"文件", uk: "Документи"),
         t!("Изображения","Pictures",ja:"画像",pt:"Imagens",zh:"图片", es: "Imágenes",tw:"圖片", uk: "Зображення"),
     ].into_iter().enumerate() { add(PLACE+i as i32,"BUTTON",label,button); }
+    // Drive letters: the picker must reach every disk, not just the home folders.
+    {
+        use windows_sys::Win32::Storage::FileSystem::GetLogicalDrives;
+        let mask = GetLogicalDrives();
+        for i in 0..26u32 {
+            if mask & (1 << i) != 0 {
+                add(DRIVE+i as i32,"BUTTON",&format!("{}:", (b'A'+i as u8) as char),button);
+            }
+        }
+    }
     let list=add(LIST,"LISTBOX","",WS_TABSTOP|WS_VSCROLL|WS_BORDER|(LBS_NODATA|LBS_OWNERDRAWFIXED|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY) as u32);
     SendMessageW(list,LB_SETITEMHEIGHT,0,v.px(30) as _);
     add(STATUS,"STATIC","",0);

@@ -100,6 +100,13 @@ pub(super) fn intercepted_verb(target: &MenuTarget, verb: Option<&str>) -> Optio
     // Print (one or many real files) is ours: file by file on the main thread, so multi-select
     // really prints instead of vanishing through the menu worker. Phone files keep preflight.
     if verb == Some("print") && !target.paths().iter().any(is_portable) && is_printable_selection(target.paths()) { return Some(crate::MENU_PRINT); }
+    // Desktop background "Display settings" / "Personalize": ours, never native Settings,
+    // even when the HKCU verb override was swept by a clean update and not yet rewritten.
+    match verb {
+        Some("display") => return Some(crate::MENU_DISPLAY),
+        Some("personalize") => return Some(crate::MENU_PERSONALIZE),
+        _ => {}
+    }
     if target.paths().len() != 1 { return None; }
     // A folder's open/explore verbs belong to Explorer's handler: invoking them rebounds to a native
     // window whenever the folder binding is not ours. Open it ourselves instead; files pass through.

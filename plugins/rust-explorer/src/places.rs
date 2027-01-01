@@ -28,8 +28,12 @@ pub(super) fn reload_wall() {
     let ((vx, vy, cw, ch), fit) = (virt(), wall::fit());
     WALL_FIT.set(Some(fit));
     WALL_COPY.set(winrust_common::wallpaper::copy_stamp()); // before the load: a conversion landing during it still counts as new
-    let old = WALL.replace((wall::load(vx, vy, cw, ch, fit), cw, ch)).0;
-    if old != 0 { unsafe { windows_sys::Win32::Graphics::Gdi::DeleteObject(old as _) }; }
+    let new = wall::load(vx, vy, cw, ch, fit);
+    // A failed load (picture mid-conversion, file briefly gone) must not black the desktop:
+    // keep showing the old wallpaper until a new one really loads.
+    if new == 0 && WALL.get().0 != 0 { return; }
+    let old = WALL.replace((new, cw, ch)).0;
+    if old != 0 && old != new { unsafe { windows_sys::Win32::Graphics::Gdi::DeleteObject(old as _) }; }
 }
 
 /// Repaints the desktop when the wallpaper was changed (#188). Without explorer a change is not always announced, so the

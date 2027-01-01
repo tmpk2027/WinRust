@@ -29,7 +29,7 @@ pub(super) fn current(c: &Client, guid: &GUID) -> Option<Net> {
         let auth = at.wlanSecurityAttributes.dot11AuthAlgorithm;
         let cipher = at.wlanSecurityAttributes.dot11CipherAlgorithm;
         let ssid = String::from_utf8_lossy(&raw).into_owned();
-        Net { profile: Some(ssid.clone()), ssid, raw, quality: a.wlanSignalQuality, connected: true, sec: Sec::of(auth != DOT11_AUTH_ALGO_80211_OPEN || cipher != DOT11_CIPHER_ALGO_NONE, auth, cipher), eap: eap_of(true, auth), iface: *guid }
+        Net { profile: Some(ssid.clone()), ssid, raw, quality: Some(a.wlanSignalQuality), connected: true, sec: Sec::of(auth != DOT11_AUTH_ALGO_80211_OPEN || cipher != DOT11_CIPHER_ALGO_NONE, auth, cipher), eap: eap_of(true, auth), iface: *guid }
     });
     unsafe { WlanFreeMemory(data) };
     net.filter(|n| !n.raw.is_empty())
@@ -45,7 +45,7 @@ pub(super) fn fallback_nets(scan: &[winrust_common::wlan_scan::ScanNet], profile
         if existing.iter().any(|n| n.ssid == s.ssid) {
             continue;
         }
-        out.push(Net { ssid: s.ssid.clone(), raw: s.ssid.as_bytes().to_vec(), quality: s.quality, connected: connected.iter().any(|c| c == &s.ssid), profile: profiles.iter().find(|p| *p == &s.ssid).cloned(), sec: Sec::of(s.secure, s.auth, s.cipher), eap: eap_of(s.secure, s.auth), iface: *guid });
+        out.push(Net { ssid: s.ssid.clone(), raw: s.ssid.as_bytes().to_vec(), quality: Some(s.quality), connected: connected.iter().any(|c| c == &s.ssid), profile: profiles.iter().find(|p| *p == &s.ssid).cloned(), sec: Sec::of(s.secure, s.auth, s.cipher), eap: eap_of(s.secure, s.auth), iface: *guid });
     }
     for p in profiles {
         if existing.iter().any(|n| n.ssid == *p || n.profile.as_deref() == Some(p.as_str())) || out.iter().any(|n| n.ssid == *p) {
@@ -53,7 +53,7 @@ pub(super) fn fallback_nets(scan: &[winrust_common::wlan_scan::ScanNet], profile
         }
         // not seen by the scan (out of range, hidden, or netsh came back empty): the saved profile is what
         // connects, so the row only has to carry it
-        out.push(Net { ssid: p.clone(), raw: p.as_bytes().to_vec(), quality: 0, connected: connected.iter().any(|c| c == p), profile: Some(p.clone()), sec: None, eap: None, iface: *guid });
+        out.push(Net { ssid: p.clone(), raw: p.as_bytes().to_vec(), quality: None, connected: connected.iter().any(|c| c == p), profile: Some(p.clone()), sec: None, eap: None, iface: *guid });
     }
     // The connected network itself, when neither the scan nor the profiles named it (a hidden SSID, a
     // profile renamed away from its SSID): without a row of its own nothing in the list says what the
@@ -62,9 +62,35 @@ pub(super) fn fallback_nets(scan: &[winrust_common::wlan_scan::ScanNet], profile
         if existing.iter().any(|n| n.ssid == *c || n.profile.as_deref() == Some(c.as_str())) || out.iter().any(|n| n.ssid == *c || n.profile.as_deref() == Some(c.as_str())) {
             continue;
         }
-        out.push(Net { ssid: c.clone(), raw: c.as_bytes().to_vec(), quality: 0, connected: true, profile: Some(c.clone()), sec: None, eap: None, iface: *guid });
+        out.push(Net { ssid: c.clone(), raw: c.as_bytes().to_vec(), quality: None, connected: true, profile: Some(c.clone()), sec: None, eap: None, iface: *guid });
     }
     out
+}
+
+/// Cross-checks the list against the current connections: the network in use reads
+/// 已连接/Disconnect, never Connect. netsh is refused while location is off (24H2+); the Network
+/// List Manager still names the connected network per adapter, trusted only on its own adapter
+/// and a matching row (or a saved profile / scanned SSID for a fallback row). A connected row
+/// built from profiles alone gets the real signal, not a fake 0.
+pub(super) fn cross_check(out: &mut Vec<Net>, blocked: &[(GUID, Vec<String>)], c: &Client) {
+    let connected = winrust_common::wlan_scan::connected();
+    let live = winrust_common::wlan_scan::connected_networks();
+    out.iter_mut().for_each(|n| {
+        n.connected |= connected.iter().any(|x| x == &n.ssid || n.profile.as_deref() == Some(x.as_str()))
+            || live.iter().any(|(id, name)| winrust_common::wlan_scan::same_guid(id, &winrust_common::wlan_scan::guid_text(&n.iface)) && (name == &n.ssid || n.profile.as_deref() == Some(name.as_str())));
+    });
+    if !blocked.is_empty() {
+        let seen = winrust_common::wlan_scan::scan();
+        for (guid, profiles) in blocked {
+            let mut mine = connected.clone();
+            for (id, name) in &live {
+                let trusted = profiles.iter().any(|p| p == name) || seen.iter().any(|s| &s.ssid == name);
+                if trusted && winrust_common::wlan_scan::same_guid(id, &winrust_common::wlan_scan::guid_text(guid)) && !mine.contains(name) { mine.push(name.clone()); }
+            }
+            out.extend(fallback_nets(&seen, profiles, out, &mine, guid));
+        }
+    }
+    out.iter_mut().filter(|n| n.connected && n.quality.is_none()).for_each(|n| n.quality = winrust_common::wlan_scan::signal_quality(c.0, &n.iface));
 }
 
 #[cfg(test)]
@@ -72,7 +98,7 @@ mod tests {
     use super::*;
 
     fn n(s: &str, q: u32, c: bool, p: Option<&str>) -> Net {
-        Net { ssid: s.into(), raw: s.as_bytes().to_vec(), quality: q, connected: c, profile: p.map(Into::into), sec: Some(Sec::Wpa2 { tkip: false }), eap: None, iface: unsafe { std::mem::zeroed() } }
+        Net { ssid: s.into(), raw: s.as_bytes().to_vec(), quality: Some(q), connected: c, profile: p.map(Into::into), sec: Some(Sec::Wpa2 { tkip: false }), eap: None, iface: unsafe { std::mem::zeroed() } }
     }
 
     #[test]
@@ -95,7 +121,7 @@ mod tests {
         let got: Vec<_> = rows.iter().map(|n| (n.ssid.as_str(), n.quality, n.profile.as_deref(), n.sec, n.eap)).collect();
         // Home connects by its saved profile, Cafe joins open, Corp asks for enterprise credentials, the
         // connected network is not duplicated, and a saved network netsh missed is still listed by name
-        assert_eq!(got, [("Home", 80, Some("Home"), Some(Sec::Wpa2 { tkip: false }), None), ("Cafe", 50, None, Some(Sec::Open), None), ("Corp", 60, None, None, Some("WPA2")), ("New", 65, None, Some(Sec::Wpa3), None), ("Old", 30, None, Some(Sec::Wep { shared: false }), None), ("Enhanced", 45, None, Some(Sec::Owe), None), ("FarAway", 0, Some("FarAway"), None, None)]);
+        assert_eq!(got, [("Home", Some(80), Some("Home"), Some(Sec::Wpa2 { tkip: false }), None), ("Cafe", Some(50), None, Some(Sec::Open), None), ("Corp", Some(60), None, None, Some("WPA2")), ("New", Some(65), None, Some(Sec::Wpa3), None), ("Old", Some(30), None, Some(Sec::Wep { shared: false }), None), ("Enhanced", Some(45), None, Some(Sec::Owe), None), ("FarAway", None, Some("FarAway"), None, None)]);
         // the click decision inputs: saved connects at once, open/OWE need no key, WPA2/WPA3/WEP ask for one
         assert!(rows.iter().filter(|n| n.profile.is_some()).all(|n| n.ssid == "Home" || n.ssid == "FarAway"));
         assert_eq!(rows.iter().map(|n| n.sec.map(|s| s.needs_key())).collect::<Vec<_>>(), [Some(true), Some(false), None, Some(true), Some(true), Some(false), None]);

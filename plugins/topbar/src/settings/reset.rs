@@ -15,8 +15,10 @@ pub(super) unsafe fn reset_section(h: HWND, s: usize) {
     match s {
         0 => {
             st::Theme { name: String::new(), style: st::DEFAULT_STYLE, colors: [u32::MAX; 7], opacity: 100 }.apply();
+            st::set_island_align(st::BarAlign::Center); // the island rows live in this section
+            st::set_island_size(100);
             off!(Opt::PreviewGlass, Opt::DimIdle, Opt::DimStrength, Opt::DimDelay, Opt::FlatBar);
-            relook(false);
+            relook(true);
             second::invalidate();
         }
         1 => {

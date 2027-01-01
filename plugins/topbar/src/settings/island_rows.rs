@@ -23,17 +23,13 @@ pub(super) unsafe fn rows() -> Vec<Row> {
     ]
 }
 
-/// The island's form and screen (LiquidNotch-style, all optional, defaults keep the old island):
-/// an Essential/Complete preset, the resting capsules and the expanded panel sized on their own,
-/// and which display the island stands on. Appended to the island section by rows_extra; the
-/// settings search finds these rows by label and hint like every other row.
+/// The top island's size and screen: the resting capsule and the expanded panel
+/// sized on their own (always settable, defaults keep the old island), plus the
+/// LiquidNotch-style Essential/Complete preset and display choice when the
+/// optional liquid-island component is installed. Appended to the island section
+/// by rows_extra; the settings search finds these rows by label and hint.
 pub(super) unsafe fn form_rows() -> Vec<Row> {
-    if !island::installed() {
-        return vec![
-            head(t!("Форма и экран", "Form & screen", zh: "形态与屏幕", tw: "形態與螢幕", es: "Forma y pantalla", uk: "Форма й екран")),
-            Row::new(t!("Пресеты Essential/Complete, размеры капсул и панели, следование за указателем и выбор экрана — необязательный компонент LiquidNotch Island: установите его в WinRust (liquid-island), и эти настройки появятся здесь. Без него остров работает как раньше", "The Essential/Complete presets, capsule and panel sizes, follow-the-pointer and the display choice are the optional LiquidNotch Island component: install it in WinRust (liquid-island) and these settings appear here. Without it the island works as before", zh: "Essential/Complete 预设、胶囊与面板大小、跟随鼠标和指定显示器属于可选组件 LiquidNotch Island：在 WinRust 里安装 liquid-island 后，这些设置会出现在这里。没装时灵动岛和原来一样", tw: "Essential/Complete 預設、膠囊與面板大小、跟隨滑鼠和指定顯示器屬於可選元件 LiquidNotch Island：在 WinRust 裡安裝 liquid-island 後，這些設定會出現在這裡。沒裝時動態島和原來一樣", es: "Componente opcional LiquidNotch Island: instálalo en WinRust (liquid-island)", uk: "Необов'язковий компонент LiquidNotch Island: встановіть його у WinRust (liquid-island)"), Kind::Note, |_| {}),
-        ];
-    }
+    let installed = island::installed();
     let presets = [
         (0u32, t!("Своя", "Custom", zh: "自定义", tw: "自訂", es: "Personalizado", uk: "Власна").to_string()),
         (1, t!("Essential", "Essential", zh: "Essential 精简", tw: "Essential 精簡", es: "Essential", uk: "Essential").to_string()),
@@ -59,25 +55,31 @@ pub(super) unsafe fn form_rows() -> Vec<Row> {
         u32::MAX
     };
     let mut v = vec![
-        head(t!("Форма и экран", "Form & screen", zh: "形态与屏幕", tw: "形態與螢幕", es: "Forma y pantalla", uk: "Форма й екран")),
-        choice(t!("Пресет острова", "Island preset", zh: "灵动岛预设", tw: "動態島預設", es: "Preajuste de la isla", uk: "Пресет острова"), &presets, crate::opt(Opt::IslandPreset), |v| {
+        head(t!("Размер и экран верхнего острова", "Top island size & screen", zh: "顶部岛大小与屏幕", tw: "頂部島大小與螢幕", es: "Tamaño y pantalla de la isla superior", uk: "Розмір і екран верхнього острова")),
+    ];
+    if installed {
+        v.push(choice(t!("Пресет острова", "Island preset", zh: "灵动岛预设", tw: "動態島預設", es: "Preajuste de la isla", uk: "Пресет острова"), &presets, crate::opt(Opt::IslandPreset), |v| {
             crate::apply_island_preset(v);
             island::update();
-        }).hint(t!("Essential: тонкая черта и уведомления, без статистики, главной панели и кодов; Complete: часы, статистика, главная панель и коды. Ручное изменение любого из этих переключателей возвращает «Своя»", "Essential: a thin line and alerts, no stats, home panel or codes; Complete: clock pill, stats, home panel and codes. Changing any of those switches by hand goes back to Custom", zh: "Essential：细线+提醒，无统计/主页面板/验证码；Complete：时钟胶囊+统计+主页面板+验证码。手动改任一相关开关会自动变回自定义", tw: "Essential：細線+提醒，無統計/主頁面板/驗證碼；Complete：時鐘膠囊+統計+主頁面板+驗證碼。手動改任一相關開關會自動變回自訂", es: "Essential: línea fina y avisos; Complete: reloj, estadísticas, panel y códigos", uk: "Essential: тонка риска й сповіщення; Complete: годинник, статистика, панель і коди")),
-        choice(t!("Размер капсул в покое", "Resting capsule size", zh: "空闲胶囊大小", tw: "閒置膠囊大小", es: "Tamaño de las cápsulas", uk: "Розмір капсул у спокої"), &capsule, crate::opt(Opt::IslandCapsuleSize), |v| {
+        }).hint(t!("Essential: тонкая черта и уведомления, без статистики, главной панели и кодов; Complete: часы, статистика, главная панель и коды. Ручное изменение любого из этих переключателей возвращает «Своя»", "Essential: a thin line and alerts, no stats, home panel or codes; Complete: clock pill, stats, home panel and codes. Changing any of those switches by hand goes back to Custom", zh: "Essential：细线+提醒，无统计/主页面板/验证码；Complete：时钟胶囊+统计+主页面板+验证码。手动改任一相关开关会自动变回自定义", tw: "Essential：細線+提醒，無統計/主頁面板/驗證碼；Complete：時鐘膠囊+統計+主頁面板+驗證碼。手動改任一相關開關會自動變回自訂", es: "Essential: línea fina y avisos; Complete: reloj, estadísticas, panel y códigos", uk: "Essential: тонка риска й сповіщення; Complete: годинник, статистика, панель і коди")));
+    }
+    v.push(choice(t!("Размер верхнего острова в покое", "Top island resting size", zh: "顶部岛空闲大小", tw: "頂部島閒置大小", es: "Tamaño de la isla superior en reposo", uk: "Розмір верхнього острова у спокої"), &capsule, crate::opt(Opt::IslandCapsuleSize), |v| {
             crate::set_opt(Opt::IslandCapsuleSize, v);
             island::update();
-        }).hint(t!("только капсулы в покое; уведомления и раскрытая панель — своими размерами", "only the resting capsules; alerts and the expanded panel keep their own sizes", zh: "只改空闲时的胶囊；提醒和展开面板各有自己的大小", tw: "只改閒置時的膠囊；提醒和展開面板各有自己的大小", es: "solo las cápsulas en reposo", uk: "лише капсули у спокої")),
-        choice(t!("Размер раскрытой панели", "Expanded panel size", zh: "展开面板大小", tw: "展開面板大小", es: "Tamaño del panel expandido", uk: "Розмір розкритої панелі"), &panel, crate::opt(Opt::IslandPanelSize), |v| {
+        }).hint(t!("только капсулы в покое; уведомления и раскрытая панель — своими размерами", "only the resting capsules; alerts and the expanded panel keep their own sizes", zh: "只改顶部岛空闲时的大小；提醒和展开面板各有自己的大小", tw: "只改頂部島閒置時的大小；提醒和展開面板各有自己的大小", es: "solo la isla superior en reposo", uk: "лише верхній острів у спокої")));
+    v.push(choice(t!("Размер раскрытого верхнего острова", "Top island expanded size", zh: "顶部岛展开大小", tw: "頂部島展開大小", es: "Tamaño expandido de la isla superior", uk: "Розмір розкритого верхнього острова"), &panel, crate::opt(Opt::IslandPanelSize), |v| {
             crate::set_opt(Opt::IslandPanelSize, v);
             island::update();
-        }).hint(t!("только раскрытая панель; наведите указатель на верхний край, чтобы увидеть", "only the expanded panel; rest the pointer on the top edge to see it", zh: "只改展开后的面板；把鼠标停在屏幕顶部边缘即可看到", tw: "只改展開後的面板；把滑鼠停在螢幕頂端邊緣即可看到", es: "solo el panel expandido", uk: "лише розкрита панель")),
-        choice(t!("Экран острова", "Island screen", zh: "灵动岛所在屏幕", tw: "動態島所在螢幕", es: "Pantalla de la isla", uk: "Екран острова"), &modes, crate::opt(Opt::IslandScreenMode), |v| {
+        }).hint(t!("только раскрытая панель; наведите указатель на верхний край, чтобы увидеть", "only the expanded panel; rest the pointer on the top edge to see it", zh: "只改顶部岛展开后的大小；把鼠标停在屏幕顶部边缘即可看到", tw: "只改頂部島展開後的大小；把滑鼠停在螢幕頂端邊緣即可看到", es: "solo la isla superior expandida", uk: "лише розкритий верхній острів")));
+    if installed {
+        v.push(choice(t!("Экран острова", "Island screen", zh: "灵动岛所在屏幕", tw: "動態島所在螢幕", es: "Pantalla de la isla", uk: "Екран острова"), &modes, crate::opt(Opt::IslandScreenMode), |v| {
             crate::set_opt(Opt::IslandScreenMode, v);
             island::update();
-        }).hint(t!("«За указателем»: прижмите указатель к верхнему краю другого экрана и подождите — остров переедет туда; выбранный экран отключён — остров временно на мониторе панели", "Follow: push the pointer against another screen's top edge and rest it there, the island moves over; a chosen display that is away leaves the island on the bar's monitor meanwhile", zh: "跟随鼠标：把鼠标推到另一块屏的顶部边缘停一下，岛才迁移过去；指定的显示器不在时，岛暂时回到任务栏所在屏", tw: "跟隨滑鼠：把滑鼠推到另一塊螢幕的頂端邊緣停一下，島才遷移過去；指定的顯示器不在時，島暫時回到工作列所在螢幕", es: "Seguir: empuja el puntero al borde superior de otra pantalla y espera", uk: "За вказівником: притисніть вказівник до верхнього краю іншого екрана й зачекайте")),
-    ];
-    if !mons.is_empty() {
+        }).hint(t!("«За указателем»: прижмите указатель к верхнему краю другого экрана и подождите — остров переедет туда; выбранный экран отключён — остров временно на мониторе панели", "Follow: push the pointer against another screen's top edge and rest it there, the island moves over; a chosen display that is away leaves the island on the bar's monitor meanwhile", zh: "跟随鼠标：把鼠标推到另一块屏的顶部边缘停一下，岛才迁移过去；指定的显示器不在时，岛暂时回到任务栏所在屏", tw: "跟隨滑鼠：把滑鼠推到另一塊螢幕的頂端邊緣停一下，島才遷移過去；指定的顯示器不在時，島暫時回到工作列所在螢幕", es: "Seguir: empuja el puntero al borde superior de otra pantalla y espera", uk: "За вказівником: притисніть вказівник до верхнього краю іншого екрана й зачекайте")));
+    } else {
+        v.push(Row::new(t!("Пресеты Essential/Complete, следование за указателем и выбор экрана — необязательный компонент LiquidNotch Island: установите его в WinRust (liquid-island), и эти настройки появятся здесь", "The Essential/Complete presets, follow-the-pointer and the display choice are the optional LiquidNotch Island component: install it in WinRust (liquid-island) and those settings appear here", zh: "Essential/Complete 预设、跟随鼠标和指定显示器属于可选组件 LiquidNotch Island：在 WinRust 里安装 liquid-island 后，这些设置会出现在这里", tw: "Essential/Complete 預設、跟隨滑鼠和指定顯示器屬於可選元件 LiquidNotch Island：在 WinRust 裡安裝 liquid-island 後，這些設定會出現在這裡", es: "Componente opcional LiquidNotch Island: instálalo en WinRust (liquid-island)", uk: "Необов'язковий компонент LiquidNotch Island: встановіть його у WinRust (liquid-island)"), Kind::Note, |_| {}));
+    }
+    if installed && !mons.is_empty() {
         v.push(choice(t!("Выбранный экран острова", "Chosen island display", zh: "指定灵动岛显示器", tw: "指定動態島顯示器", es: "Pantalla elegida de la isla", uk: "Обраний екран острова"), &mons, cur, move |v| {
             let dev = devs.get(v as usize).cloned().unwrap_or_default();
             if island::set_screen_choice(&dev) {

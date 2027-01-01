@@ -9,9 +9,9 @@ thread_local! {
     static CHOICE: RefCell<(u64, Option<String>)> = const { RefCell::new((0, None)) };
 }
 
-/// The LiquidNotch form (presets, capsule/panel sizes, follow/chosen screen) is an optional
-/// component (`liquid-island` in the installer, bulk: false): without its marker the island is
-/// exactly the one every user already had, and the form settings stay dormant. Cached a second:
+/// The LiquidNotch presets and follow/chosen screen are an optional
+/// component (`liquid-island` in the installer, bulk: false): without its marker those
+/// settings stay dormant (the island's capsule/panel sizes are always settable). Cached a second:
 /// the scales and the host screen ask per frame. Uninstalling removes the marker; the form
 /// choices themselves stay on disk and come back if the component is installed again.
 pub(crate) fn installed() -> bool {

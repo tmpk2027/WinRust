@@ -84,15 +84,14 @@ unsafe fn as_dock<R>(hwnd: HWND, f: impl FnOnce(&[usize]) -> R) -> R {
     at_monitor(hwnd, || with_cells(crate::mon_id(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)), f))
 }
 
-fn centered([l, _, r, b]: [i32; 4], w: i32, h: i32, gap: i32) -> [i32; 4] {
-    let x = l + (r - l - w) / 2;
+/// The dock on its monitor by the island alignment: centred same air both sides, left/right hug their edge, spread centres.
+fn aligned([l, _, r, b]: [i32; 4], w: i32, h: i32, gap: i32, align: i18n::style::BarAlign) -> [i32; 4] {
+    let align = if align == i18n::style::BarAlign::Spread { i18n::style::BarAlign::Center } else { align };
+    let x = l + crate::fit::aligned_x(r - l, w, align);
     [x, b - gap - h, x + w, b - gap]
 }
 
-pub(super) unsafe fn place_of(m: [i32; 4], id: isize) -> [i32; 4] {
-    let w = with_cells(id, |_| mac::fitted_w(m[2] - m[0]));
-    centered(m, w, bar_h(), crate::dock_gap())
-}
+pub(super) unsafe fn place_of(m: [i32; 4], id: isize) -> [i32; 4] { aligned(m, with_cells(id, |_| mac::fitted_w(m[2] - m[0])), bar_h(), crate::dock_gap(), i18n::style::island_align()) }
 
 /// Paints a dock: its glass, then `content` over it.
 unsafe fn glass_bar(hwnd: HWND, content: impl FnOnce(HDC, RECT, [HFONT; 4])) {
@@ -303,8 +302,15 @@ mod tests {
 
     #[test]
     fn a_dock_stands_in_the_middle_above_the_edge() {
-        assert_eq!(centered([-1920, 0, 0, 1080], 900, 48, 4), [-1410, 1028, -510, 1076]);
-        assert_eq!(centered([1920, -200, 3000, 1720], 1000, 60, 6), [1960, 1654, 2960, 1714]);
+        use i18n::style::BarAlign;
+        assert_eq!(aligned([-1920, 0, 0, 1080], 900, 48, 4, BarAlign::Center), [-1410, 1028, -510, 1076]);
+        assert_eq!(aligned([1920, -200, 3000, 1720], 1000, 60, 6, BarAlign::Center), [1960, 1654, 2960, 1714]);
+        // centred: same air both sides; left/right hug their edge; spread centres the one shelf
+        let c = aligned([0, 0, 1920, 1080], 900, 48, 4, BarAlign::Center);
+        assert_eq!(c[0], 1920 - c[2]);
+        assert_eq!(aligned([0, 0, 1920, 1080], 900, 48, 4, BarAlign::Left)[0], 0);
+        assert_eq!(aligned([0, 0, 1920, 1080], 900, 48, 4, BarAlign::Right)[2], 1920);
+        assert_eq!(aligned([0, 0, 1920, 1080], 900, 48, 4, BarAlign::Spread), c);
     }
 
     #[test]

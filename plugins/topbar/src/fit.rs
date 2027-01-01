@@ -70,6 +70,20 @@ pub(crate) const fn centered_x(screen_w: i32, content_w: i32) -> i32 {
     (screen_w - content_w) / 2
 }
 
+/// Left edge of an adaptive (content-wide) island bar on a screen `screen_w` wide:
+/// centred keeps the same air on both sides, left/right hug their edge, spread
+/// starts at the left edge (its bar keeps the wide default width instead).
+/// A bar wider than the screen starts at the edge, never off-screen.
+pub(crate) const fn aligned_x(screen_w: i32, w: i32, align: winrust_common::style::BarAlign) -> i32 {
+    use winrust_common::style::BarAlign;
+    let x = match align {
+        BarAlign::Spread | BarAlign::Left => 0,
+        BarAlign::Center => (screen_w - w) / 2,
+        BarAlign::Right => screen_w - w,
+    };
+    if x < 0 { 0 } else { x }
+}
+
 pub(crate) const fn fitted_width(screen_w: i32, content_w: i32, min_w: i32) -> i32 {
     let screen_w = if screen_w > 0 { screen_w } else { 0 };
     let content_w = if content_w < screen_w { content_w } else { screen_w };
@@ -116,6 +130,22 @@ mod tests {
             assert!(side_width(d, true) >= 160, "{d}");
         }
         assert!(side_width(-12, true) < side_width(-6, true) && side_width(0, true) < side_width(8, true));
+    }
+
+    #[test]
+    fn an_adaptive_island_bar_lands_where_it_is_told() {
+        use winrust_common::style::BarAlign;
+        // centred: the same empty air on the left and on the right
+        for (screen, w) in [(1920, 1100), (1920, 1101), (1366, 900), (2560, 640)] {
+            let x = aligned_x(screen, w, BarAlign::Center);
+            assert!((x - (screen - w - x)).abs() <= 1, "{screen} {w} {x}");
+        }
+        assert_eq!(aligned_x(1920, 1100, BarAlign::Left), 0);
+        assert_eq!(aligned_x(1920, 1100, BarAlign::Right), 820);
+        assert_eq!(aligned_x(1920, 1100, BarAlign::Spread), 0);
+        // wider than the screen: pinned to the edge, never off-screen
+        assert_eq!(aligned_x(800, 1100, BarAlign::Center), 0);
+        assert_eq!(aligned_x(800, 1100, BarAlign::Right), 0);
     }
 
     #[test]

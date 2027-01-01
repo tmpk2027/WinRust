@@ -21,7 +21,7 @@ pub(super) unsafe fn theme_rows() -> Vec<Row> {
     // where WinRust Settings is installed its Personalization picks the theme and colours; the bar alone keeps them here
     let own = !in_settings();
     let mut v = vec![head(t!("Популярные стили", "Popular styles", zh: "流行样式", tw: "流行樣式", es: "Estilos populares", uk: "Популярні стилі"))];
-    // one tap: the look, with the island row centred at normal size (alignment/size below stay adjustable)
+    // one tap: the look only; the island alignment/size below are the user's and stay as picked
     for (s, name) in [
         (st::Style::Mac, t!("Apple (док macOS)", "Apple (macOS dock)", zh: "苹果（macOS 程序坞）", tw: "蘋果（macOS Dock）", es: "Apple (dock de macOS)", uk: "Apple (док macOS)")),
         (st::Style::Glow, t!("Цветной поток", "Colour glow", zh: "彩色流光", tw: "彩色流光", es: "Brillo de color", uk: "Кольорове сяйво")),
@@ -32,8 +32,6 @@ pub(super) unsafe fn theme_rows() -> Vec<Row> {
     ] {
         v.push(radio(name, s == style(), move || {
             st::set_style(s);
-            st::set_island_align(st::BarAlign::Center);
-            st::set_island_size(100);
             second::invalidate();
             relook(true);
         }));
@@ -46,9 +44,10 @@ pub(super) unsafe fn theme_rows() -> Vec<Row> {
         (st::BarAlign::Left, t!("Слева", "Left", zh: "靠左", tw: "靠左", es: "Izquierda", uk: "Ліворуч").to_string()),
     ], st::island_align(), |a| {
         st::set_island_align(a);
+        crate::dragbar::forget(); // an old dragged spot must not skew the alignment
         second::invalidate();
         relook(true);
-    }).hint(t!("Вся строка островов вместе: распределённая — как раньше, остальные — компактно в одном месте", "The whole island row together: spread is the old layout, the rest compact it in one place", zh: "整排岛一起对齐：分散是原来的样子，其余把整排收拢到一处", tw: "整排島一起對齊：分散是原來的樣子，其餘把整排收攏到一處", es: "Toda la fila de islas junta: distribuir es el diseño anterior", uk: "Весь ряд островів разом: розподілити — як раніше")));
+    }).hint(t!("Вся строка островов вместе и по ширине содержимого: по центру — одинаковый воздух слева и справа, распределённая — как раньше", "The whole island row together, as wide as its contents: centred keeps the same air on both sides, spread is the old layout", zh: "整排岛一起对齐，宽度随内容自适应：居中时左右空一样，分散是原来的样子", tw: "整排島一起對齊，寬度隨內容自適應：置中時左右空一樣，分散是原來的樣子", es: "Toda la fila de islas junta y del ancho de su contenido: centrada deja el mismo aire a ambos lados", uk: "Весь ряд островів разом і за шириною вмісту: по центру — однаковий простір з обох боків")));
     let sizes: Vec<_> = st::ISLAND_SIZES.into_iter().map(|n| (n, pct(n))).collect();
     v.push(choice(t!("Размер островов", "Island size", zh: "岛大小", tw: "島大小", es: "Tamaño de islas", uk: "Розмір островів"), &sizes, st::island_size(), |n| {
         st::set_island_size(n);

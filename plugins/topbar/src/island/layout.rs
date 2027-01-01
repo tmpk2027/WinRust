@@ -33,9 +33,7 @@ impl State {
 }
 
 /// The home panel (to-dos, notifications, calendar lines) in the open island.
-pub(super) fn home_on() -> bool { crate::opt(Opt::IslandHomeOff) == 0 }
-/// Login codes from local notifications, one click to copy (never sent anywhere).
-pub(super) fn code_on() -> bool { crate::opt(Opt::IslandCodeOff) == 0 }
+pub(super) fn home_on() -> bool { crate::opt(Opt::IslandHomeOff) == 0 } pub(super) fn code_on() -> bool { crate::opt(Opt::IslandCodeOff) == 0 } // login codes: one click to copy
 pub(super) fn on() -> bool {
     // the Smooth style is built around the centre pill: it is on there even without the island switch
     crate::opt_smooth(Opt::Island)
@@ -72,7 +70,8 @@ pub(super) fn alert_scale() -> f32 {
 /// Capsules and panel size on their own (LiquidNotch-style), ids ordered like SIZES; 0 is 100%, the old size.
 pub(crate) const CAPSULE_SIZES: [(u32, u32); 5] = [(1, 95), (0, 100), (2, 115), (3, 130), (4, 150)]; pub(crate) const PANEL_SIZES: [(u32, u32); 5] = [(1, 85), (0, 100), (2, 115), (3, 130), (4, 150)];
 fn form_scale(table: [(u32, u32); 5], o: Opt) -> f32 { table.iter().find(|v| v.0 == crate::opt(o)).map_or(100, |v| v.1) as f32 / 100.0 }
-fn capsule_scale() -> f32 { if super::screens::installed() { form_scale(CAPSULE_SIZES, Opt::IslandCapsuleSize) } else { 1.0 } } fn panel_scale() -> f32 { if super::screens::installed() { form_scale(PANEL_SIZES, Opt::IslandPanelSize) } else { 1.0 } }
+// the top island's size is always settable; presets/screen stay with liquid-island
+fn capsule_scale() -> f32 { form_scale(CAPSULE_SIZES, Opt::IslandCapsuleSize) } fn panel_scale() -> f32 { form_scale(PANEL_SIZES, Opt::IslandPanelSize) }
 /// Each form at its own scale; heights keep a floor (the panel controls), so
 /// below 100% mainly the width shrinks. Alerts and the agent pill/card keep their own sizes.
 pub(super) fn form_dims(s: Size, base: (f32, f32), capsule: f32, panel: f32) -> (f32, f32) { match s { Size::Compact => (base.0 * capsule, (base.1 * capsule).max(COMPACT.1)), Size::Expanded => (base.0 * panel, (base.1 * panel).max(92.0)), _ => base } }

@@ -3,11 +3,12 @@
 
 use super::*;
 
-/// How much a bar element's own content (icon or text, never a background) grows: a little
-/// under the pointer, more at the click, easing back. The layout never moves, so the grown
-/// content may spill past its cell and its capsule; neighbours stay exactly where they were.
+/// How much a bar element's own content (icon or text, never a background) grows:
+/// 1.5× under the pointer, a little more at the click, easing back. The layout
+/// never moves, so the grown content may spill past its cell and its capsule;
+/// neighbours stay exactly where they were.
 pub(crate) fn grow_scale(hover: f32, press: f32) -> f32 {
-    1.0 + 0.08 * hover.clamp(0.0, 1.0) + 0.24 * press.clamp(0.0, 1.0)
+    1.0 + 0.5 * hover.clamp(0.0, 1.0) + 0.15 * press.clamp(0.0, 1.0)
 }
 
 /// `grow_scale` for element `key` with its eased hover value `hover` (0..1).
@@ -72,8 +73,8 @@ mod tests {
     #[test]
     fn a_click_grows_the_content_and_never_shrinks_it() {
         assert_eq!(grow_scale(0.0, 0.0), 1.0);
-        assert!((grow_scale(1.0, 0.0) - 1.08).abs() < 0.001, "hover alone grows a little");
-        assert!((grow_scale(1.0, 1.0) - 1.32).abs() < 0.001, "the click peaks past the capsule");
+        assert!((grow_scale(1.0, 0.0) - 1.5).abs() < 0.001, "hover alone is one and a half times");
+        assert!((grow_scale(1.0, 1.0) - 1.65).abs() < 0.001, "the click peaks a little past the hover");
         assert_eq!(grow_scale(2.0, 2.0), grow_scale(1.0, 1.0), "clamped");
         assert_eq!(grow_scale(-1.0, -1.0), 1.0);
         let r = expand(RECT { left: 100, top: 10, right: 140, bottom: 50 }, 1.5);

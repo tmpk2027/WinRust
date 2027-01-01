@@ -66,7 +66,7 @@ pub(super) fn topbar_core_rows() -> Vec<Row> {
         Row::Header(t!("Популярные стили и острова", "Popular styles & islands", zh: "流行样式与岛", tw: "流行樣式與島", es: "Estilos populares e islas", uk: "Популярні стилі й острови").into()),
         row(t!("Популярный стиль", "Popular style", zh: "流行样式", tw: "流行樣式", es: "Estilo popular", uk: "Популярний стиль"), value::<11>, 11),
         hinted(row(t!("Выравнивание островов", "Island alignment", zh: "岛对齐", tw: "島對齊", es: "Alineación de islas", uk: "Вирівнювання островів"), value::<9>, 9),
-            t!("Вся строка островов вместе; распределённая — как раньше", "The whole island row together; spread is the old layout", zh: "整排岛一起对齐；分散是原来的样子", tw: "整排島一起對齊；分散是原來的樣子", es: "Toda la fila de islas junta; distribuir es el diseño anterior", uk: "Весь ряд островів разом; розподілити — як раніше")),
+            t!("Вся строка островов вместе и по ширине содержимого: по центру — одинаковый воздух слева и справа; распределённая — как раньше", "The whole island row together, as wide as its contents: centred keeps the same air on both sides; spread is the old layout", zh: "整排岛一起对齐，宽度随内容自适应：居中时左右空一样；分散是原来的样子", tw: "整排島一起對齊，寬度隨內容自適應：置中時左右空一樣；分散是原來的樣子", es: "Toda la fila de islas junta y del ancho de su contenido: centrada deja el mismo aire a ambos lados", uk: "Весь ряд островів разом і за шириною вмісту: по центру — однаковий простір з обох боків")),
         row(t!("Размер островов", "Island size", zh: "岛大小", tw: "島大小", es: "Tamaño de islas", uk: "Розмір островів"), value::<10>, 10),
     ]
 }
@@ -139,13 +139,17 @@ pub(super) fn choose(id: u8, i: usize) {
         6 => st::try_set_start_left(i == 1),
         7 => winrust_common::icons::try_set_variant(i as u8),
         8 => CORNERS.get(i).copied().map_or(Ok(()), st::try_set_corners),
-        9 => st::ISLAND_ALIGNS.get(i).copied().map_or(Ok(()), st::try_set_island_align),
-        10 => st::ISLAND_SIZES.get(i).copied().map_or(Ok(()), st::try_set_island_size),
-        11 => POPULAR.get(i).map_or(Ok(()), |&(s, _)| {
-            st::try_set_island_align(st::BarAlign::Center)?;
-            st::try_set_island_size(100)?;
-            st::try_set_style(s)
+        9 => st::ISLAND_ALIGNS.get(i).copied().map_or(Ok(()), |a| {
+            // an old dragged spot must not skew the alignment (the bar also
+            // lets alignment win on that axis; this clears it for spread too)
+            if let Some(appdata) = std::env::var_os("APPDATA") {
+                let _ = std::fs::remove_file(std::path::PathBuf::from(appdata).join("topbar-bar-pos.txt"));
+            }
+            st::try_set_island_align(a)
         }),
+        10 => st::ISLAND_SIZES.get(i).copied().map_or(Ok(()), st::try_set_island_size),
+        // a popular style is the look only: island alignment/size stay as picked
+        11 => POPULAR.get(i).map_or(Ok(()), |&(s, _)| st::try_set_style(s)),
         _ => return,
     };
     if res.is_err() {

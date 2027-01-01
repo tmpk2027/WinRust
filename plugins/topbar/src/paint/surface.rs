@@ -78,8 +78,8 @@ pub(super) unsafe fn bg_layer(wdc: HDC, cr: RECT) -> HDC {
     dc
 }
 
-/// The Windows 7 style's bar background: Aero glass (a bright upper half with a sharp break to a deeper lower half,
-/// and the hairline facing the windows). The bar is opaque over the desktop; this is the painted look.
+/// The Windows 7 style's bar background: Aero glass (a bright upper half with a sharp break to a deeper lower half).
+/// No edge hairline (it read as a black line above the taskbar). The bar is opaque over the desktop; this is the painted look.
 pub(crate) unsafe fn aero_layer(dc: HDC, cr: RECT) {
     let p = pal();
     let h = cr.bottom;
@@ -93,21 +93,17 @@ pub(crate) unsafe fn aero_layer(dc: HDC, cr: RECT) {
             fill(dc, RECT { left: x, top: 0, right: x + 1, bottom: h }, c, 0);
         }
         let left_side = i18n::style::side() == i18n::style::Side::Left;
-        let edge = if left_side { w - 1 } else { 0 };
-        fill(dc, RECT { left: edge, top: 0, right: edge + 1, bottom: h }, mix(p.line, p.text, 0.12), 0);
         let catch = if left_side { 0 } else { 1 };
         fill(dc, RECT { left: catch, top: 0, right: catch + 1, bottom: h }, mix(p.bg, p.text, 0.07), 0);
         return;
     }
-    // Sakura and Lagoon: the colour runs along the bar from the first glow to the second, with a bright edge to the windows
+    // Sakura and Lagoon: the colour runs along the bar from the first glow to the second
     if let Some([a, b, _]) = i18n::style::style().glows() {
         let step = sc(3).max(1);
         for x in (0..cr.right).step_by(step as usize) {
             let t = x as f32 / cr.right.max(1) as f32;
             fill(dc, RECT { left: x, top: 0, right: x + step, bottom: h }, mix(p.bg, mix(a, b, t), 0.22), 0);
         }
-        let edge = if at_top() { h - 2 } else { 0 };
-        fill(dc, RECT { left: 0, top: edge, right: cr.right, bottom: edge + 2 }, mix(p.bg, p.accent, 0.75), 0);
         return;
     }
     let half = (h / 2).max(1);
@@ -119,12 +115,6 @@ pub(crate) unsafe fn aero_layer(dc: HDC, cr: RECT) {
             mix(mix(p.bg, 0, 0.22), mix(p.bg, p.text, 0.06), t * t)
         };
         fill(dc, RECT { left: 0, top: y, right: cr.right, bottom: y + 1 }, c, 0);
-    }
-    // the hairline faces the windows
-    let edge = if at_top() { h - 1 } else { 0 };
-    fill(dc, RECT { left: 0, top: edge, right: cr.right, bottom: edge + 1 }, mix(p.line, p.text, 0.10), 0);
-    if !at_top() {
-        fill(dc, RECT { left: 0, top: 1, right: cr.right, bottom: 2 }, mix(p.bg, p.text, 0.07), 0);
     }
 }
 

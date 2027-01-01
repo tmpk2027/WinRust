@@ -445,6 +445,7 @@ mod bar_tests {
 
     #[test]
     fn a_far_off_appbar_edge_goes_back_to_the_screen_edge() {
+        assert_eq!(super::sane_edge(2, 1080), 0); // Explorer's hidden-taskbar sliver: no black strip reserved for it
         assert_eq!(super::sane_edge(48, 1080), 48); // another bar below ours: stack above it
         assert_eq!(super::sane_edge(540, 1080), 0); // half the screen (#106)
         assert_eq!(super::sane_edge(-20, 1080), 0);

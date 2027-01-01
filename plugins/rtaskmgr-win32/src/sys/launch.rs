@@ -96,6 +96,12 @@ pub fn run_elevated_task() -> bool {
     trusted && std::process::Command::new(&schtasks).args(["/run", "/tn", "rtaskmgr"]).creation_flags(0x0800_0000).status().is_ok_and(|s| s.success())
 }
 
+/// The arguments as one command-line tail for an elevated relaunch: an IFEO start passes
+/// the stock taskmgr.exe path first, and it may contain spaces.
+pub fn quote_args(args: &[String]) -> String {
+    args.iter().map(|a| if a.is_empty() || a.contains([' ', '"']) { format!("\"{}\"", a.replace('"', "\\\"")) } else { a.clone() }).collect::<Vec<_>>().join(" ")
+}
+
 /// Запускает себя заново с запросом UAC и аргументами `args`. true — пользователь согласился.
 pub fn relaunch_as_admin(args: &str) -> bool {
     let Ok(exe) = std::env::current_exe() else { return false };
@@ -315,6 +321,13 @@ mod tests {
         assert_eq!(split_args(r#""C:\My Apps\a.exe"  -v"#), Some((r"C:\My Apps\a.exe", "-v")));
         assert_eq!(split_args("msedge"), None);
         assert_eq!(split_args(r#""C:\My Apps\a.exe""#), None);
+    }
+
+    #[test]
+    fn a_relaunch_keeps_arguments_with_spaces_together() {
+        let args = vec![r"C:\Program Files\taskmgr.exe".to_string(), "/0".into(), "/startup".into()];
+        assert_eq!(quote_args(&args), r#""C:\Program Files\taskmgr.exe" /0 /startup"#);
+        assert_eq!(quote_args(&[]), "");
     }
 
     #[test]

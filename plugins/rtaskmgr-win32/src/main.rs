@@ -115,11 +115,17 @@ fn main() {
         sys::start_real_taskmgr(&args[1..].join(" "), false);
         return;
     }
-    // Без прав администратора диспетчер не закроет защищённые процессы (Malwarebytes и т.п.): перезапускаемся через
-    // задачу планировщика — с правами и без UAC. "--tray" передаём файлом: у задачи нет аргументов.
+    // Administrator by default: without it the task manager cannot end protected processes
+    // or read per-process network. A trusted HighestAvailable task elevates silently; any
+    // other interactive start asks UAC once (runas), never through the scheduled task, so
+    // the old unelevated-task relaunch loop cannot come back. Cancelling UAC still opens
+    // the task manager unelevated (the menu keeps "Restart as administrator") instead of
+    // opening nothing. The --tray autostart never prompts at logon: silent task or plain.
+    // "--tray" передаём файлом: у задачи нет аргументов.
     let tray_flag = store::dir().join("tray.flag");
     if !sys::is_admin() {
-        if args.iter().any(|a| a == "--tray") {
+        let tray = args.iter().any(|a| a == "--tray");
+        if tray {
             let _ = std::fs::create_dir_all(store::dir());
             let _ = std::fs::write(&tray_flag, "");
         }
@@ -127,6 +133,9 @@ fn main() {
             return;
         }
         let _ = std::fs::remove_file(&tray_flag);
+        if !tray && sys::relaunch_as_admin(&sys::quote_args(&args)) {
+            return;
+        }
     }
     // Только один экземпляр: второй запуск (Ctrl+Shift+Esc, ярлык, «Параметры» → автозагрузка) поднимает уже
     // открытое окно. Из автозагрузки — молча выходим, чтобы вход в систему не открывал окно сам.

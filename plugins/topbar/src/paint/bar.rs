@@ -20,8 +20,9 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     let previous = FRAME.get().bmp;
     let (dc, bits) = FRAME.with(|slot| frame_buffer(slot, wdc, cr.right, h, dib));
     if dc.is_null() { EndPaint(hwnd, &ps); return; }
-    // Keep the other pixels and the animation timers from the last full frame.
-    if previous == FRAME.get().bmp && !vert() && super::strip::repaint(hwnd, wdc, dc, bits, cr, ps.rcPaint, alpha) { EndPaint(hwnd, &ps); return; }
+    // Strip repaint keeps the last full frame's other pixels: only while style/size/alpha match it, else its old top edge survives.
+    let frame_key = super::strip::frame_key(cr.right, h, alpha);
+    if previous == FRAME.get().bmp && !vert() && super::strip::same_frame(frame_key) && super::strip::repaint(hwnd, wdc, dc, bits, cr, ps.rcPaint, alpha) { EndPaint(hwnd, &ps); return; }
     BUSY.set(false);
     if (style().glass() || frameless) && !bits.is_null() { std::slice::from_raw_parts_mut(bits, (cr.right * h) as usize).fill(0); }
     let _frame = style().glass().then(|| liquid::frame(dc, bits, cr.right, h));
@@ -43,7 +44,6 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     let of = SelectObject(dc, f_txt);
 
     'horiz: {
-
     if vert() {
         paint_vert(dc, cr, [f_txt, f_small, f_glyph, f_bold]);
         break 'horiz;
@@ -274,7 +274,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     } else {
         present(hwnd, wdc, dc, bits, &bg, cr, alpha, per_pixel, crate::dim::amount(hwnd));
     }
-    SelectObject(dc, of);
+    SelectObject(dc, of); super::strip::note_frame(frame_key);
     if BUSY.get() { winrust_common::frames::next(hwnd, 4); } else { KillTimer(hwnd, 4); } // next animation frame
     if super::smooth::flowing(hwnd) { winrust_common::frames::next(hwnd, 51); } else { KillTimer(hwnd, 51); } // Colour glow rim: screen-paced ~30 fps (smooth.rs)
     // the charging icon pulses: a repaint per step, only while charging

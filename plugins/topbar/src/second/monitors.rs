@@ -160,14 +160,10 @@ pub(crate) unsafe fn sync() {
         let want: Vec<[i32; 4]> = want.into_iter().map(|w| w.0).collect();
         let edge = current_edge();
         for (w, m) in bars() {
-            if crate::mac_dock() || crate::smooth_style() {
-                crate::mac_glass(w); // frameless islands: also drops DWM's outer border here
-            } else {
-                crate::liquid::release(w); // nothing to undo on a bar that had no glass
-            }
-            apply_opacity(w);
+            apply_opacity(w); // first: toggling WS_EX_LAYERED can reset the DWM attributes below
+            crate::mac_glass(w); // frameless islands: drops DWM's outer frame; other styles: defaults back
             let b = real_bar(m);
-            SetWindowPos(w, HWND_TOPMOST, b[0], b[1], b[2] - b[0], b[3] - b[1], SWP_NOACTIVATE);
+            SetWindowPos(w, HWND_TOPMOST, b[0], b[1], b[2] - b[0], b[3] - b[1], SWP_NOACTIVATE | SWP_FRAMECHANGED);
             set_work_area(rect(work_edge(m, strip(m, b, edge), edge)));
             InvalidateRect(w, null(), 0);
         }

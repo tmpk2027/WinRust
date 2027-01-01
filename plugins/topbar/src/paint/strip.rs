@@ -6,7 +6,21 @@ use super::surface::{bg_layer, composite_pixel};
 thread_local! {
     // Both horizontal layouts reserve Argus after the widgets.
     static SLOT: Cell<(i32, i32, i32)> = const { Cell::new((0, 0, 0)) }; // left, right, inset
+    static LAST_FULL: Cell<u64> = const { Cell::new(0) }; // frame_key of the last full repaint
 }
+
+/// What a full frame was drawn with. A strip repaint keeps every pixel outside the strip,
+/// so it is only safe while this is unchanged: switching style or size and then only
+/// invalidating the widgets left the old style's top hairline hanging above the capsules.
+pub(super) fn frame_key(w: i32, h: i32, alpha: u8) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    (format!("{:?}", style()), w, h, alpha, at_top(), vert(), bar_h()).hash(&mut hasher);
+    hasher.finish()
+}
+
+pub(super) fn same_frame(key: u64) -> bool { LAST_FULL.get() == key }
+pub(super) fn note_frame(key: u64) { LAST_FULL.set(key); }
 
 // Leave the tray's attention dot in the leading gap before the first pill or CPU meter.
 fn strip_left(x: i32) -> i32 { x + sc(2) }
@@ -35,6 +49,7 @@ pub(super) unsafe fn repaint(hwnd: HWND, wdc: HDC, dc: HDC, bits: *mut u32, cr: 
     let (x, end, inset) = SLOT.get();
     let (left, right) = super::scope::paint_span((w, h), [d.left, d.top, d.right, d.bottom], (strip_left(x), end));
     if (left, right) == (0, w) || crate::dim::amount(hwnd) > 0 { return false; } // only the full repaint darkens a dimmed bar
+    if smooth_style() && bits.is_null() { return false; } // never fall into the opaque background branch
 
     let strip = RECT { left, right, ..cr };
     let glass = style().glass();
@@ -88,4 +103,16 @@ pub(super) unsafe fn repaint(hwnd: HWND, wdc: HDC, dc: HDC, bits: *mut u32, cr: 
         pblend: &blend, dwFlags: ULW_ALPHA, prcDirty: &strip, ..zeroed()
     };
     UpdateLayeredWindowIndirect(hwnd, &info) != 0
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_style_or_size_change_forces_a_full_frame() {
+        // frame_key reads the live style, so compare through same/note instead: a fresh
+        // key differs from the noted one exactly when the inputs above change
+        super::note_frame(7);
+        assert!(super::same_frame(7));
+        assert!(!super::same_frame(8), "a different full frame must not strip-repaint");
+    }
 }

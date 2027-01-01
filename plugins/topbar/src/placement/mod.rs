@@ -76,11 +76,11 @@ pub(super) unsafe fn place(hwnd: HWND) {
     mac_glass(hwnd);
     SetWindowRgn(hwnd, if dock() && !frameless && !style().square() && !dwm { CreateRoundRectRgn(0, 0, w + 1, bar_h() + 1, bar_h(), bar_h()) } else { null_mut() }, 1);
     if vert() {
-        SetWindowPos(hwnd, HWND_TOPMOST, bar_x(), bar_pos().1, bar_h(), cy, SWP_NOACTIVATE | SWP_NOZORDER);
+        SetWindowPos(hwnd, HWND_TOPMOST, bar_x(), bar_pos().1, bar_h(), cy, SWP_NOACTIVATE | SWP_NOZORDER | SWP_FRAMECHANGED); // FRAMECHANGED: drop a previous style's DWM frame/shadow
     } else {
         // SWP_NOZORDER: the bar is topmost from its creation on. Raising it again here (this runs on every display change, which
         // a game switching into fullscreen causes) put it over the game and knocked that out of fullscreen, in a loop.
-        SetWindowPos(hwnd, HWND_TOPMOST, bar_pos().0, bar_y(), w, bar_h(), SWP_NOACTIVATE | SWP_NOZORDER);
+        SetWindowPos(hwnd, HWND_TOPMOST, bar_pos().0, bar_y(), w, bar_h(), SWP_NOACTIVATE | SWP_NOZORDER | SWP_FRAMECHANGED);
     }
     InvalidateRect(hwnd, null(), 0);
     second::sync();
@@ -100,22 +100,30 @@ pub(crate) unsafe fn mac_glass(hwnd: HWND) {
         liquid::release(hwnd);
         settings::apply_opacity(hwnd);
     }
-    if mac() || smooth_style() {
-        i18n::style::set_glass(hwnd, 0, None);
-        let none = 0xFFFF_FFFEu32; // DWMWA_COLOR_NONE: the glass/islands draw their own rim, no outer frame
-        DwmSetWindowAttribute(hwnd, 34, &none as *const u32 as _, 4);
-    } else {
-        i18n::style::set_glass(hwnd, 0, None);
-        let none = 0xFFFF_FFFFu32; // DWMWA_COLOR_DEFAULT
-        DwmSetWindowAttribute(hwnd, 34, &none as *const u32 as _, 4);
-    }
+    // Frameless bars (Mac glass, Smooth/Glow islands) draw their own rim inside a clear window:
+    // DWM must add nothing of its own, or its border/shadow shows as a black line along the
+    // window's top edge, above the capsules. Square corners, no border colour, and no
+    // non-client rendering at all; other styles get the defaults back.
+    let frameless = mac() || smooth_style();
+    i18n::style::set_glass(hwnd, 0, None);
+    // the corner too, on every bar: a secondary bar never goes through place(), so without
+    // this it kept DWM's default rounding (and its shadow line) in frameless styles, and
+    // kept square corners after switching back to a rounded dock
+    let corner: i32 = if frameless || (dock() && style().square()) { 1 } else if dock() { 2 } else { 0 };
+    DwmSetWindowAttribute(hwnd, 33, &corner as *const i32 as _, 4);
+    let border = if frameless { 0xFFFF_FFFEu32 } else { 0xFFFF_FFFFu32 }; // DWMWA_COLOR_NONE / DWMWA_COLOR_DEFAULT
+    DwmSetWindowAttribute(hwnd, 34, &border as *const u32 as _, 4);
+    let nc: i32 = if frameless { 1 } else { 0 }; // DWMNCRP_DISABLED / DWMNCRP_USEWINDOWSTYLE
+    DwmSetWindowAttribute(hwnd, 2, &nc as *const i32 as _, 4); // DWMWA_NCRENDERING_POLICY
 }
 
 /// How far from its screen edge the bar may sit after ABM_QUERYPOS (room left for other appbars). Explorer sometimes answers
 /// with a far-off edge (a stale or huge appbar entry), and the work area then shrank to half the screen (#106): past a
 /// quarter of the screen, or off it, the bar goes back to the edge.
 pub(super) fn sane_edge(offset: i32, size: i32) -> i32 {
-    if (0..=size / 4).contains(&offset) { offset } else { 0 }
+    // a few pixels is Explorer's hidden taskbar sliver, not another appbar: honouring it
+    // reserved a black strip between maximized windows and the bar that never healed
+    if offset <= 4 { 0 } else if offset <= size / 4 { offset } else { 0 }
 }
 
 pub(super) unsafe fn set_work_area(mut want: RECT) {

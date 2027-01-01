@@ -37,18 +37,10 @@ pub(super) unsafe fn paint(hwnd: HWND) {
     if smooth && !bits.is_null() {
         std::slice::from_raw_parts_mut(bits, (cr.right * cr.bottom) as usize).fill(0);
     } else if crate::win7() {
-        crate::paint::aero_layer(dc, cr); // the same aero pane as the main bar's, hairline included
+        crate::paint::aero_layer(dc, cr); // the same aero pane as the main bar's
     } else {
+        // no edge hairline: it read as a black line above the taskbar (main bar alike)
         fill(dc, cr, p.bg, 0);
-        if crate::opt(crate::Opt::FlatBar) == 0 {
-            let line = match current_edge() {
-                workarea::Edge::Top => RECT { left: 0, top: cr.bottom - 1, right: cr.right, bottom: cr.bottom },
-                workarea::Edge::Bottom => RECT { left: 0, top: 0, right: cr.right, bottom: 1 },
-                workarea::Edge::Left => RECT { left: cr.right - 1, top: 0, right: cr.right, bottom: cr.bottom },
-                workarea::Edge::Right => RECT { left: 0, top: 0, right: 1, bottom: cr.bottom },
-            };
-            fill(dc, line, p.line, 0);
-        }
     }
     winrust_common::dwrite::begin_text_frame(dc, cr.right, cr.bottom);
     let bg = if per_pixel { background(bits, cr.right, cr.bottom) } else { Vec::new() };

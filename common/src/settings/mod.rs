@@ -104,7 +104,7 @@ enum Own {
 fn own_page(uri: &str) -> Option<Own> {
     match uri.trim().to_ascii_lowercase().as_str() {
         "ms-settings:" => Some(Own::Home),
-        "ms-settings:display" | "ms-settings:nightlight" => Some(Own::Page("display")),
+        "ms-settings:display" | "ms-settings:nightlight" | "ms-settings:display-advancedgraphics" => Some(Own::Page("display")),
         "ms-settings:sound" => Some(Own::Page("sound")),
         "ms-settings:personalization-background" => Some(Own::Page("wallpaper")),
         "ms-settings:personalization" | "ms-settings:colors" | "ms-settings:personalization-colors" | "ms-settings:themes" => Some(Own::Page("personalization")),
@@ -276,6 +276,7 @@ mod tests {
         assert_eq!(own_page("ms-settings:"), Some(Own::Home));
         assert_eq!(own_page("  MS-Settings: "), Some(Own::Home));
         assert_eq!(own_page("ms-settings:display"), Some(Own::Page("display")));
+        assert_eq!(own_page("ms-settings:display-advancedgraphics"), Some(Own::Page("display")));
         assert_eq!(own_page("MS-Settings:Sound"), Some(Own::Page("sound")));
         assert_eq!(own_page("ms-settings:themes"), Some(Own::Page("personalization")));
         assert_eq!(own_page("ms-settings:powersleep"), Some(Own::Page("power")));

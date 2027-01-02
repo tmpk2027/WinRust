@@ -265,6 +265,8 @@ pub fn install(picked: bool, done: impl FnOnce() + Send + 'static) {
                 take_detail().unwrap_or_else(|| match code {
                     0 => t!("Обновления установлены (или устанавливать было нечего)", "Updates installed (or there was nothing to install)", zh: "更新已安装（或没有需要安装的更新）", tw: "更新已安裝（或沒有需要安裝的更新）").into(),
                     3 => t!("Часть обновлений не установилась; список обновлён, попробуйте ещё раз.", "Some updates were not installed; the list is refreshed, try again.", zh: "有部分更新没装上；列表已刷新，可以再试一次。", tw: "有部分更新沒裝上；清單已重新整理，可以再試一次。").into(),
+                    5 => t!("Не запущено: Windows отказала в запуске помощника, обновления не установлены.", "Never started: Windows refused to launch the helper, the updates were not installed.", zh: "没启动起来：Windows 拒绝启动辅助程序，更新没有安装。", tw: "沒啟動起來：Windows 拒絕啟動輔助程式，更新沒有安裝。").into(),
+                    6 => t!("Помощник не завершился за 10 минут и может ещё устанавливать в фоне: результат неизвестен, проверьте список позже.", "The helper did not finish within 10 minutes and may still be installing in the background: the result is unknown, check the list later.", zh: "辅助程序 10 分钟还没结束，可能还在后台安装：结果不确定，稍后查看列表。", tw: "輔助程式 10 分鐘還沒結束，可能還在背景安裝：結果不確定，稍後查看清單。").into(),
                     _ => t!("Не удалось установить обновления даже с правами администратора.", "Could not install the updates even with administrator rights.", zh: "即使有管理员权限更新也没装上，请重试。", tw: "即使有系統管理員權限更新也沒裝上，請重試。").into(),
                 })
             }

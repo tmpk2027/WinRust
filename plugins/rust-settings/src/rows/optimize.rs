@@ -30,12 +30,7 @@ fn state_text() -> String {
     }
 }
 /// The four slimming groups, in row order: debloat group name, undo file.
-const GROUPS: [(&str, &str); 4] = [
-    ("promo", "undo-promo.txt"),
-    ("telemetry", "undo-telemetry.txt"),
-    ("ai", "undo-ai.txt"),
-    ("bing", "undo-bing.txt"),
-];
+const GROUPS: [(&str, &str); 4] = [("promo", "undo-promo.txt"), ("telemetry", "undo-telemetry.txt"), ("ai", "undo-ai.txt"), ("bing", "undo-bing.txt")];
 pub(crate) fn journal(file: &str) -> bool {
     let user = winrust_common::install::local_data_dir().map(|d| d.join("debloat").join(file));
     let system = PathBuf::from(winrust_common::launch::program_data_dir()).join("winrust-debloat").join(file);
@@ -65,8 +60,7 @@ fn short_menu_marker() -> Option<PathBuf> {
     std::env::var_os("APPDATA").filter(|v| !v.is_empty()).map(|v| PathBuf::from(v).join(r"rust-explorer\short-menu"))
 }
 fn classic_on() -> Option<bool> {
-    // both sides, not just our marker: WinRust's menu (marker absent) and
-    // native Explorer's CLSID override (empty default value) must agree
+    // both sides must agree: our marker and native Explorer's CLSID override
     short_menu_marker().map(|m| classic_state(!m.exists(), native_classic()) == Classic::On)
 }
 fn native_classic() -> bool { winrust_common::reg::get_text(&format!(r"HKCU\{CLASSIC_KEY}"), "").as_deref() == Some("") }
@@ -144,8 +138,7 @@ fn plan(action: u8) -> Option<(&'static str, &'static [&'static str], bool)> {
     Some(match action {
         0 => (r"debloat\debloat.exe", &["--apply", "background"], false),
         1 => (r"debloat\debloat.exe", &["--undo", "background"], false),
-        2 => (r"purge\purge.exe", &[], true),
-        3 => (r"purge\purge.exe", &["--apply"], false),
+        2 => (r"purge\purge.exe", &[], true), 3 => (r"purge\purge.exe", &["--apply"], false),
         4 => (r"debloat\debloat.exe", &["--apply", "promo", "telemetry", "ai", "bing"], false),
         5 => (r"debloat\debloat.exe", &["--undo", "promo", "telemetry", "ai", "bing"], false),
         6 => (r"debloat\debloat.exe", &["--apply", "perf"], false), 7 => (r"debloat\debloat.exe", &["--undo", "perf"], false),
@@ -162,8 +155,7 @@ fn plan(action: u8) -> Option<(&'static str, &'static [&'static str], bool)> {
     })
 }
 
-/// Read-back verdict after debloat exits 0 (exit code alone is not success):
-/// undo with a sentinel left (broader optimization/outside) is partial, never "restored".
+/// Read-back verdict after debloat exits 0: a sentinel left is partial, never "restored".
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Verdict { Full, Partial }
 fn verdict(action: u8, on: [bool; 4], journaled: [bool; 4], bg: bool, perf: bool) -> Verdict {
@@ -175,8 +167,7 @@ fn verdict(action: u8, on: [bool; 4], journaled: [bool; 4], bg: bool, perf: bool
     };
     if full { Verdict::Full } else { Verdict::Partial }
 }
-/// Runs one action in a thread and reports the real outcome; a missing exe or
-/// a failed run is said out loud, never shown as success.
+/// Runs one action in a thread and reports the real outcome, never faked.
 pub(crate) fn run(action: u8, note: fn(String)) {
     let Some((rel, args, console)) = plan(action) else { return };
     let Some(path) = exe(rel) else {
@@ -204,8 +195,12 @@ pub(crate) fn run(action: u8, note: fn(String)) {
     } else {
         t!("正在优化…", "Optimizing…", zh: "正在优化…", tw: "正在最佳化…", uk: "Оптимізація…").into()
     });
+    let component = rel.split('\\').next().unwrap_or("debloat");
     std::thread::spawn(move || {
-        let outcome = super::elevate::execute(&path, args, admin);
+        // result-file lines name the failed item and reason (rows/opt_report.rs)
+        let report = super::elevate::execute_report(&path, args, admin, Some(component));
+        let outcome = report.outcome;
+        let parsed = super::opt_report::parse(&report.lines);
         let ok = outcome == super::elevate::Outcome::Done(0);
         let partial = ok && verdict(action, [0, 1, 2, 3].map(group_on), [0, 1, 2, 3].map(|i| journal(GROUPS[i].1)), applied(), journal("undo-perf.txt")) == Verdict::Partial;
         // name the items that did not take (apply) or are still held off (undo), per item
@@ -215,7 +210,12 @@ pub(crate) fn run(action: u8, note: fn(String)) {
             super::slim_state::items(i).into_iter().filter(|(_, done)| *done == undo).map(|(label, _)| label).collect::<Vec<_>>()
         }).collect();
         let named = super::slim_state::name_missing(&named);
-        note(if partial {
+        // failure first, each cause said separately (opt_report::failure); the
+        // note refreshes the page, so the switch re-reads the real state
+        let undo = matches!(action, 1 | 5 | 7 | 20..=23);
+        note(if let Some(text) = super::opt_report::failure(undo, &outcome, &parsed, &named, admin) {
+            text
+        } else if partial {
             if matches!(action, 1 | 5 | 7 | 20..=23) {
                 tf!("记录已恢复，但这些还被关着（外部或别的组）：{named}；开关状态以实际为准", "The record is restored, but these are still held off (outside or by another group): {named}; the switch shows the real state", zh: "记录已恢复，但这些还被关着（外部或别的组）：{named}；开关状态以实际为准", tw: "記錄已還原，但這些還被關著（外部或別的組）：{named}；開關狀態以實際為準", uk: "Запис відновлено, але це досі вимкнено (зовні або іншою групою): {named}; перемикач показує справжній стан")
             } else if named.is_empty() {
@@ -234,10 +234,9 @@ pub(crate) fn run(action: u8, note: fn(String)) {
                 3 => t!("预装垃圾软件已卸载", "Preinstalled junk apps removed", zh: "预装垃圾软件已卸载", tw: "預裝垃圾軟體已解除安裝", uk: "Попередньо встановлений мотлох видалено").into(),
                 _ => t!("一键优化完成，部分项目重启或重新登录后生效", "Optimization done; some items apply after a restart or sign-in", zh: "一键优化完成，部分项目重启或重新登录后生效", tw: "一鍵最佳化完成，部分項目重新啟動或重新登入後生效", uk: "Оптимізацію завершено; частина пунктів діє після перезапуску чи входу").into(),
             }
-        } else if outcome == super::elevate::Outcome::Cancelled {
-            t!("已取消管理员确认，这次没有执行；再点一次会重新请求权限", "Administrator prompt cancelled, nothing was run; click again to request rights again", zh: "已取消管理员确认，这次没有执行；再点一次会重新请求权限", tw: "已取消系統管理員確認，這次沒有執行；再點一次會重新請求權限", uk: "Запит адміністратора скасовано, нічого не виконано; клацніть ще раз, щоб запитати знову").into()
         } else {
-            t!("没完成，系统拒绝或优化组件出错，设置没有假装成功", "Did not finish (Windows refused or the optimization component failed); nothing is faked as done", zh: "没完成，系统拒绝或优化组件出错，设置没有假装成功", tw: "沒完成，系統拒絕或最佳化元件出錯，設定沒有假裝成功", uk: "Не завершено (Windows відмовила або компонент оптимізації дав збій); успіх не підроблено").into()
+            // unreachable (failure() covers it); kept against future variants
+            t!("没完成，设置没有假装成功", "Did not finish; nothing is faked as done", zh: "没完成，设置没有假装成功", tw: "沒完成，設定沒有假裝成功", uk: "Не завершено; успіх не підроблено").into()
         });
     });
 }

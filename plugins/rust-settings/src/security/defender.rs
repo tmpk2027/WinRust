@@ -52,11 +52,9 @@ pub(super) fn read_defender() {
         ping();
     });
 }
-
 pub(super) fn def_snapshot() -> Option<DefState> {
     DEF.lock().unwrap().clone()
 }
-
 /// The newest detections out of `wevtutil ... /f:xml` (newest event first; one detection logs several events).
 pub(super) fn parse(xml: &str) -> Vec<Threat> {
     let (mut seen, mut out) = (vec![], vec![]);
@@ -79,7 +77,6 @@ pub(super) fn parse(xml: &str) -> Vec<Threat> {
     }
     out
 }
-
 pub(super) fn read_threats() {
     if READING.swap(true, SeqCst) {
         return;
@@ -103,8 +100,6 @@ pub(super) fn read_threats() {
         ping();
     });
 }
-
-
 pub(crate) fn open_uri(hwnd: HWND, uri: &str) {
     if !is_defender_uri(uri) {
         return;
@@ -112,17 +107,13 @@ pub(crate) fn open_uri(hwnd: HWND, uri: &str) {
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     unsafe { ShellExecuteW(hwnd, wide("open").as_ptr(), wide(uri).as_ptr(), null(), null(), SW_SHOWNORMAL) };
 }
-
 pub(super) fn blocked_text() -> String {
     t!("Заблокировано политикой или защитой от подделки", "Blocked by policy or Tamper Protection", ja: "ポリシーまたは改ざん防止でブロックされました", pt: "Bloqueado por política ou proteção contra violação", zh: "被策略或篡改防护阻止", es: "Bloqueado por directiva o protección contra alteraciones", de: "Durch Richtlinie oder Manipulationsschutz blockiert", fr: "Bloqué par une stratégie ou la protection contre les falsifications", tr: "İlke veya kurcalama koruması tarafından engellendi", tw: "已遭原則或竄改防護封鎖", ko: "정책 또는 변조 방지로 차단됨", uk: "Заблоковано політикою або захистом від підробки").into()
 }
-
-/// A switch whose current state could not be read says so on click,
-/// instead of silently doing nothing (or guessing a direction).
+/// A switch whose state could not be read says so on click, never guesses.
 fn unknown_note() {
     note(t!("Состояние неизвестно: не удалось прочитать текущее значение, ничего не изменено", "Status unknown: the current value could not be read, nothing was changed", zh: "状态未知：无法读取当前值，没有做任何更改", tw: "狀態未知：無法讀取目前值，沒有做任何變更", uk: "Стан невідомий: не вдалося прочитати поточне значення, нічого не змінено").into());
 }
-
 pub(crate) fn toggle(op: Op) {
     let applied = t!("Применено", "Applied", ja: "適用しました", pt: "Aplicado", zh: "已应用", es: "Aplicado", de: "Übernommen", fr: "Appliqué", tr: "Uygulandı", tw: "已套用", ko: "적용됨", uk: "Застосовано").to_string();
     match op {
@@ -180,7 +171,6 @@ pub(crate) fn toggle(op: Op) {
         _ => {}
     }
 }
-
 pub(crate) fn toggle_defender(hwnd: HWND, kind: &str) {
     let Some(def) = def_snapshot().filter(|d| d.available) else {
         unknown_note();
@@ -207,7 +197,6 @@ pub(crate) fn toggle_defender(hwnd: HWND, kind: &str) {
         open_uri(hwnd, "windowsdefender://threatsettings/");
     }
 }
-
 pub(crate) fn add_exclusion(path: String) {
     if !valid_exclusion(&path) {
         note(t!("Исключение не добавлено: недопустимый путь", "Exclusion not added: invalid path", zh: "未添加排除项：路径无效", tw: "未新增排除項目：路徑無效", uk: "Виключення не додано: неприпустимий шлях").into());
@@ -232,11 +221,8 @@ pub(crate) fn remove_exclusion(path: String) {
     );
 }
 
-
-/// Puts a quarantined file back. Defender allows that to an administrator only, so this asks through UAC.
-/// "Restored" is claimed only when MpCmdRun's exit code says success and
-/// the file appeared where none was before; a file that was already
-/// there, or one that appeared despite a failed exit code, is said as such.
+/// Puts a quarantined file back (administrator only, so UAC). "Restored"
+/// needs MpCmdRun success and the file newly there; anything else is said.
 pub(crate) fn restore(path: String) {
     std::thread::spawn(move || {
         use windows_sys::Win32::{
@@ -251,15 +237,21 @@ pub(crate) fn restore(path: String) {
         info.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
         info.fMask = SEE_MASK_NOCLOSEPROCESS;
         (info.lpVerb, info.lpFile, info.lpParameters) = (verb.as_ptr(), exe.as_ptr(), args.as_ptr());
+        // cancelled (1223) / launch refused / timeout / exit code stay apart:
+        // "cancelled or gone from quarantine" must not cover all of them
         let mut exit_ok = None;
+        let mut why = 0u32; // 1 cancelled, 2 launch refused, 3 timed out
         unsafe {
-            if ShellExecuteExW(&mut info) != 0 && !info.hProcess.is_null() {
-                // a hung restore must not park this thread forever
+            if ShellExecuteExW(&mut info) == 0 || info.hProcess.is_null() {
+                why = if windows_sys::Win32::Foundation::GetLastError() == 1223 { 1 } else { 2 };
+            } else {
                 if WaitForSingleObject(info.hProcess, 120_000) == windows_sys::Win32::Foundation::WAIT_OBJECT_0 {
                     let mut code = 1u32;
                     if GetExitCodeProcess(info.hProcess, &mut code) != 0 {
                         exit_ok = Some(code == 0);
                     }
+                } else {
+                    why = 3;
                 }
                 CloseHandle(info.hProcess);
             }
@@ -270,7 +262,12 @@ pub(crate) fn restore(path: String) {
             RestoreVerdict::Restored => t!("Файл восстановлен", "File restored", ja: "ファイルを復元しました", pt: "Arquivo restaurado", zh: "文件已还原", es: "Archivo restaurado", de: "Datei wiederhergestellt", fr: "Fichier restauré", tr: "Dosya geri yüklendi", tw: "檔案已還原", ko: "파일을 복원했습니다", uk: "Файл відновлено"),
             RestoreVerdict::AlreadyThere => t!("Файл уже был на месте: восстановление не подтверждено", "The file was already there: the restore is not verified", zh: "文件原本就在那里：还原未得到确认", tw: "檔案原本就在那裡：還原未得到確認", uk: "Файл уже був на місці: відновлення не підтверджено"),
             RestoreVerdict::Unverified => t!("Файл на месте, но MpCmdRun не сообщил об успехе: восстановление не подтверждено", "The file is there, but MpCmdRun did not report success: the restore is not verified", zh: "文件已在那里，但 MpCmdRun 未报告成功：还原未得到确认", tw: "檔案已在那裡，但 MpCmdRun 未報告成功：還原未得到確認", uk: "Файл на місці, але MpCmdRun не повідомив про успіх: відновлення не підтверджено"),
-            RestoreVerdict::NotRestored => t!("Не восстановлено: отменено или файла уже нет в карантине", "Not restored: cancelled, or the file is no longer in quarantine", ja: "復元できませんでした: キャンセルされたか、検疫にありません", pt: "Não restaurado: cancelado ou o arquivo não está mais na quarentena", zh: "未还原：已取消，或文件已不在隔离区", es: "No restaurado: cancelado o el archivo ya no está en cuarentena", de: "Nicht wiederhergestellt: abgebrochen oder nicht mehr in Quarantäne", fr: "Non restauré : annulé ou fichier absent de la quarantaine", tr: "Geri yüklenmedi: iptal edildi veya dosya artık karantinada değil", tw: "未還原：已取消，或檔案已不在隔離區", ko: "복원하지 못했습니다: 취소했거나 격리 저장소에 없습니다", uk: "Не відновлено: скасовано або файлу вже немає в карантині"),
+            RestoreVerdict::NotRestored => match why {
+                1 => t!("Не восстановлено: запрос администратора отменён", "Not restored: the administrator prompt was cancelled", zh: "未还原：已取消管理员确认", tw: "未還原：已取消系統管理員確認", uk: "Не відновлено: запит адміністратора скасовано"),
+                2 => t!("Не восстановлено: Windows отказала в запуске MpCmdRun", "Not restored: Windows refused to launch MpCmdRun", zh: "未还原：Windows 拒绝启动 MpCmdRun", tw: "未還原：Windows 拒絕啟動 MpCmdRun", uk: "Не відновлено: Windows відмовила в запуску MpCmdRun"),
+                3 => t!("Не подтверждено: MpCmdRun не завершился за 2 минуты и может ещё работать", "Not verified: MpCmdRun did not finish within 2 minutes and may still be running", zh: "未确认：MpCmdRun 2 分钟还没结束，可能还在运行", tw: "未確認：MpCmdRun 2 分鐘還沒結束，可能還在執行", uk: "Не підтверджено: MpCmdRun не завершився за 2 хвилини і може ще працювати"),
+                _ => t!("Не восстановлено: MpCmdRun сообщил об ошибке, файла может уже не быть в карантине", "Not restored: MpCmdRun reported an error; the file may no longer be in quarantine", zh: "未还原：MpCmdRun 报告出错，文件可能已不在隔离区", tw: "未還原：MpCmdRun 回報出錯，檔案可能已不在隔離區", uk: "Не відновлено: MpCmdRun повідомив про помилку; файлу може вже не бути в карантині"),
+            },
         }.into());
     });
 }
@@ -285,15 +282,16 @@ pub(crate) fn defender(args: Vec<String>) {
         use std::os::windows::process::CommandExt;
         let exe = std::path::PathBuf::from(std::env::var_os("ProgramFiles").unwrap_or_default()).join(r"Windows Defender\MpCmdRun.exe");
         // a scan/update may legitimately run long; an hour is the hang line, not a budget
-        let ok = winrust_common::run::status(std::process::Command::new(exe).args(&args).creation_flags(NO_WINDOW), std::time::Duration::from_secs(3600)).is_ok_and(|s| s.success());
+        let ran = winrust_common::run::status(std::process::Command::new(exe).args(&args).creation_flags(NO_WINDOW), std::time::Duration::from_secs(3600));
+        let ok = ran.as_ref().is_ok_and(|s| s.success());
+        let code = ran.as_ref().ok().and_then(|s| s.code());
         BUSY.store(false, SeqCst);
         forget();
         note(match (ok, args[0].as_str()) {
-            (true, "-Scan") => t!("Готово: угроз не найдено", "Done: no threats found", ja: "完了: 脅威は見つかりませんでした", pt: "Concluído: nenhuma ameaça encontrada", zh: "完成：未发现威胁", es: "Listo: no se encontraron amenazas", de: "Fertig: keine Bedrohungen gefunden", fr: "Terminé : aucune menace détectée", tr: "Tamamlandı: tehdit bulunamadı", tw: "完成：未發現威脅", ko: "완료: 위협이 없습니다", uk: "Готово: загроз не виявлено"),
-            (true, _) => t!("Вирусные базы обновлены", "Virus definitions updated", ja: "ウイルス定義を更新しました", pt: "Definições de vírus atualizadas", zh: "病毒定义已更新", es: "Definiciones de virus actualizadas", de: "Virendefinitionen aktualisiert", fr: "Définitions de virus à jour", tr: "Virüs tanımları güncellendi", tw: "病毒定義已更新", ko: "바이러스 정의를 업데이트했습니다", uk: "Вірусні бази оновлено"),
-            (false, _) => t!("Не получилось или найдены угрозы: откройте окно защиты", "Failed or threats found: open the protection window", ja: "失敗したか脅威が見つかりました: 保護の画面を開いてください", pt: "Falhou ou há ameaças: abra a janela de proteção", zh: "失败或发现威胁：请打开保护窗口", es: "Error o amenazas: abre la ventana de protección", de: "Fehlgeschlagen oder Bedrohungen gefunden: Schutzfenster öffnen", fr: "Échec ou menaces détectées : ouvrez la fenêtre de protection", tr: "Başarısız ya da tehdit bulundu: koruma penceresini açın", tw: "失敗或發現威脅：請開啟保護視窗", ko: "실패했거나 위협이 있습니다: 보호 창을 여세요", uk: "Не вдалося або знайдено загрози: відкрийте вікно захисту"),
-        }
-        .into());
+            (true, "-Scan") => t!("Готово: угроз не найдено", "Done: no threats found", ja: "完了: 脅威は見つかりませんでした", pt: "Concluído: nenhuma ameaça encontrada", zh: "完成：未发现威胁", es: "Listo: no se encontraron amenazas", de: "Fertig: keine Bedrohungen gefunden", fr: "Terminé : aucune menace détectée", tr: "Tamamlandı: tehdit bulunamadı", tw: "完成：未發現威脅", ko: "완료: 위협이 없습니다", uk: "Готово: загроз не виявлено").into(),
+            (true, _) => t!("Вирусные базы обновлены", "Virus definitions updated", ja: "ウイルス定義を更新しました", pt: "Definições de vírus atualizadas", zh: "病毒定义已更新", es: "Definiciones de virus actualizadas", de: "Virendefinitionen aktualisiert", fr: "Définitions de virus à jour", tr: "Virüs tanımları güncellendi", tw: "病毒定義已更新", ko: "바이러스 정의를 업데이트했습니다", uk: "Вірусні бази оновлено").into(),
+            (false, _) => match code { Some(c) => tf!("MpCmdRun завершился с кодом {}: найдены угрозы или ошибка, откройте окно защиты", "MpCmdRun ended with code {}: threats found or an error, open the protection window", zh: "MpCmdRun 以代码 {} 结束：发现威胁或出错，请打开保护窗口", tw: "MpCmdRun 以代碼 {} 結束：發現威脅或出錯，請開啟保護視窗", uk: "MpCmdRun завершився з кодом {}: знайдено загрози або помилка, відкрийте вікно захисту", c), None => t!("MpCmdRun не запустился или не завершился за час: откройте окно защиты", "MpCmdRun never started or did not finish within an hour: open the protection window", zh: "MpCmdRun 没启动起来或一小时还没结束：请打开保护窗口", tw: "MpCmdRun 沒啟動起來或一小時還沒結束：請開啟保護視窗", uk: "MpCmdRun не запустився або не завершився за годину: відкрийте вікно захисту").into() },
+        });
     });
     ping();
 }

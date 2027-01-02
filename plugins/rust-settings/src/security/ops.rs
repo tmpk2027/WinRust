@@ -258,6 +258,8 @@ pub(super) fn dispatch_op(op: SecOp, ok_msg: String, blocked_msg: String) {
             Some(0) => note(ok_msg),
             Some(3) => note(t!("Не выключено: не удалось сохранить прежний уровень SmartScreen, ничего не изменено", "Not turned off: the previous SmartScreen level could not be saved, nothing was changed", zh: "未关闭：无法保存 SmartScreen 原来的级别，没有做任何更改", tw: "未關閉：無法儲存 SmartScreen 原來的等級，沒有做任何變更", uk: "Не вимкнено: не вдалося зберегти попередній рівень SmartScreen, нічого не змінено").into()),
             Some(4) => note(t!("Не применено: записано, но при проверке значение вернулось — сработала защита от подделки или политика", "Not applied: written, but the value read back had been put back by Tamper Protection or policy", zh: "未应用：已写入，但回读时值被篡改防护或策略改回去了", tw: "未套用：已寫入，但回讀時值被竄改防護或原則改回去了", uk: "Не застосовано: записано, але при перевірці значення повернулося — спрацював захист від підробки або політика").into()),
+            Some(5) => note(t!("Не запущено: Windows отказала в запуске помощника, ничего не изменено", "Never started: Windows refused to launch the helper, nothing was changed", zh: "没启动起来：Windows 拒绝启动辅助程序，没有做任何更改", tw: "沒啟動起來：Windows 拒絕啟動輔助程式，沒有做任何變更", uk: "Не запустилося: Windows відмовила в запуску помічника, нічого не змінено").into()),
+            Some(6) => note(t!("Помощник не завершился за 2 минуты и может ещё работать в фоне: результат неизвестен, проверьте состояние позже", "The helper did not finish within 2 minutes and may still be running in the background: the result is unknown, check the state later", zh: "辅助程序 2 分钟还没结束，可能还在后台运行：结果不确定，稍后查看状态", tw: "輔助程式 2 分鐘還沒結束，可能還在背景執行：結果不確定，稍後查看狀態", uk: "Помічник не завершився за 2 хвилини і може ще працювати у фоні: результат невідомий, перевірте стан пізніше").into()),
             Some(_) => note(blocked_msg),
             None => note(t!("Отменено", "Cancelled", ja: "キャンセルされました", pt: "Cancelado", zh: "已取消", es: "Cancelado", de: "Abgebrochen", fr: "Annulé", tr: "İptal edildi", tw: "已取消", ko: "취소됨", uk: "Скасовано").into()),
         }
@@ -265,7 +267,8 @@ pub(super) fn dispatch_op(op: SecOp, ok_msg: String, blocked_msg: String) {
 }
 
 /// Runs `rust-settings.exe --sec ...` elevated via UAC. Returns None if
-/// cancelled by user, otherwise the helper's exit code (see WriteVerdict).
+/// cancelled, else the helper's exit code (WriteVerdict), 5 when Windows
+/// refused the launch and 6 on timeout — neither is a refused write.
 pub(super) fn run_elevated(op: &SecOp) -> Option<i32> {
     use windows_sys::Win32::{
         Foundation::{CloseHandle, ERROR_CANCELLED, GetLastError, WAIT_OBJECT_0},
@@ -281,16 +284,16 @@ pub(super) fn run_elevated(op: &SecOp) -> Option<i32> {
     (info.lpVerb, info.lpFile, info.lpParameters) = (verb.as_ptr(), exe.as_ptr(), params.as_ptr());
     unsafe {
         if ShellExecuteExW(&mut info) == 0 {
-            return (GetLastError() != ERROR_CANCELLED).then_some(1);
+            return (GetLastError() != ERROR_CANCELLED).then_some(5);
         }
         if info.hProcess.is_null() {
-            return Some(1);
+            return Some(5);
         }
         let waited = WaitForSingleObject(info.hProcess, 120_000);
         let mut code = 1u32;
         let read = waited == WAIT_OBJECT_0 && GetExitCodeProcess(info.hProcess, &mut code) != 0;
         CloseHandle(info.hProcess);
-        Some(if read { code as i32 } else { 1 })
+        Some(if read { code as i32 } else if waited != WAIT_OBJECT_0 { 6 } else { 1 })
     }
 }
 

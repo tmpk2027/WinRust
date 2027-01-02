@@ -293,7 +293,7 @@ pub(crate) enum Act {
     Gallery(i32, u8), // x and the gallery row
     Swatch(i32),
     Wifi(wifi::Net),
-    Adapter(String),
+    Adapter(String), // the adapter row clicked: its GUID (the expanded state is kept by GUID, not friendly name)
     SecCard(usize),
     TopbarCard(usize),
     BarPos(i32), PowerPill(i32), BarMenuChip(u8, bool, i32),

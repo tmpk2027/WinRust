@@ -10,6 +10,7 @@ enum ElevatedErr {
     Canceled,
     Blocked,
     Failed,
+    TimedOut,
 }
 
 /// Runs `exe` with `args_str` silently elevated (`runas` + `SW_HIDE`), distinguishing user cancel vs antivirus/missing exe.
@@ -48,7 +49,7 @@ fn run_elevated_hidden(exe: &std::path::Path, args_str: &str) -> Result<u32, Ele
         let waited = WaitForSingleObject(sei.hProcess, 900_000);
         let read = if waited == WAIT_OBJECT_0 { GetExitCodeProcess(sei.hProcess, &mut code) } else { 0 };
         CloseHandle(sei.hProcess);
-        if read != 0 { Ok(code) } else { Err(ElevatedErr::Failed) }
+        if waited != WAIT_OBJECT_0 { Err(ElevatedErr::TimedOut) } else if read != 0 { Ok(code) } else { Err(ElevatedErr::Failed) }
     }
 }
 
@@ -92,6 +93,7 @@ pub(crate) fn run_winrust_apply(version: String) {
             Ok(0) if reached => t!("Обновление завершено", "Update complete", ja: "更新が完了しました", pt: "Atualização concluída", zh: "更新完成", es: "Actualización completada", de: "Update abgeschlossen", fr: "Mise à jour terminée", tr: "Güncelleme tamamlandı", tw: "更新完成", ko: "업데이트 완료", uk: "Оновлення завершено").into(),
             Err(ElevatedErr::Canceled) => t!("Обновление отменено.", "Update canceled.", ja: "更新がキャンセルされました。", pt: "Atualização cancelada.", zh: "已取消更新。", es: "Actualización cancelada.", de: "Update abgebrochen.", fr: "Mise à jour annulée.", tr: "Güncelleme iptal edildi.", tw: "已取消更新。", ko: "업데이트가 취소되었습니다.", uk: "Оновлення скасовано.").into(),
             Err(ElevatedErr::Missing) => t!("WinRust.exe не найден (возможно, удалён антивирусом).", "WinRust.exe not found (it may have been quarantined by antivirus).", ja: "WinRust.exe が見つかりません (ウイルス対策に隔離された可能性があります)。", pt: "WinRust.exe não encontrado (pode ter sido removido pelo antivírus).", zh: "未找到 WinRust.exe（可能已被杀毒软件隔离）。", es: "No se encontró WinRust.exe (puede haber sido bloqueado por el antivirus).", de: "WinRust.exe nicht gefunden (möglicherweise vom Antivirus entfernt).", fr: "WinRust.exe introuvable (peut-être mis en quarantaine par l’antivirus).", tr: "WinRust.exe bulunamadı (antivirüs tarafından karantinaya alınmış olabilir).", tw: "找不到 WinRust.exe（可能已被防毒軟體隔離）。", ko: "WinRust.exe를 찾을 수 없습니다 (백신에 의해 격리되었을 수 있습니다).", uk: "WinRust.exe не знайдено (можливо, видалений антивірусом).").into(),
+            Err(ElevatedErr::TimedOut) => t!("Обновление не завершилось за 15 минут и может ещё идти в фоне: результат пока неизвестен.", "The update did not finish within 15 minutes and may still be running in the background: the result is not known yet.", zh: "更新 15 分钟还没结束，可能还在后台运行：结果还不确定。", tw: "更新 15 分鐘還沒結束，可能還在背景執行：結果還不確定。", uk: "Оновлення не завершилося за 15 хвилин і може ще йти у фоні: результат поки невідомий.").into(),
             Err(ElevatedErr::Blocked) => t!("Обновление заблокировано антивирусом.", "Update blocked by antivirus.", ja: "更新がウイルス対策ソフトによってブロックされました。", pt: "Atualização bloqueada pelo antivírus.", zh: "更新被杀毒软件阻止。", es: "Actualización bloqueada por el antivirus.", de: "Update vom Antivirus blockiert.", fr: "Mise à jour bloquée par l’antivirus.", tr: "Güncelleme antivirüs tarafından engellendi.", tw: "更新遭防毒軟體封鎖。", ko: "백신 프로그램에 의해 업데이트가 차단되었습니다.", uk: "Оновлення заблоковано антивірусом.").into(),
             _ => {
                 let (disk_ts, _, disk_note) = winrust_common::install::read_update_state();

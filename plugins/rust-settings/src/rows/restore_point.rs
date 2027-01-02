@@ -24,13 +24,17 @@ enum Outcome {
     /// Windows answered success but made no new point (the 24-hour rule).
     Skipped,
     Failed,
+    /// The elevated helper never started (Win32 error); nothing was tried.
+    LaunchFailed(u32),
+    /// The helper outlived the wait and may still be creating the point.
+    TimedOut,
 }
 
 impl Outcome {
     fn code(self) -> i32 {
         match self {
             Outcome::Created => 0,
-            Outcome::Failed => 1,
+            Outcome::Failed | Outcome::LaunchFailed(_) | Outcome::TimedOut => 1,
             Outcome::Skipped => 3,
         }
     }
@@ -196,13 +200,18 @@ pub(crate) fn run(note: fn(String)) {
             std::env::current_exe().ok().and_then(|exe| match super::elevate::execute(&exe, &["--restore-point"], false) {
                 super::elevate::Outcome::Done(code) => Some(Outcome::from_code(code)),
                 super::elevate::Outcome::Cancelled => None,
-                super::elevate::Outcome::Failed => Some(Outcome::Failed),
+                // never started / still running is not "creation failed":
+                // say which, instead of blaming protection or disk space
+                super::elevate::Outcome::LaunchFailed(code) => Some(Outcome::LaunchFailed(code)),
+                super::elevate::Outcome::TimedOut => Some(Outcome::TimedOut),
             })
         };
         BUSY.store(false, Ordering::SeqCst);
         note(match outcome {
             Some(Outcome::Created) => t!("Точка восстановления создана, новая запись проверена.", "Restore point created; the new entry was read back and verified.", zh: "还原点已创建，并核对到新记录。", tw: "還原點已建立，並核對到新記錄。", uk: "Точку відновлення створено, новий запис перевірено.").into(),
             Some(Outcome::Skipped) => t!("Windows не создала новую точку: обычно это значит, что одна уже создавалась за последние 24 часа (родное ограничение). Принудительно создать можно кнопкой в параметрах защиты системы ниже.", "Windows made no new point: usually one was already created in the last 24 hours (the native limit). The Create button in System Protection settings below can still force one.", zh: "Windows 没有新建还原点：通常是 24 小时内已经创建过一个（原生限制）。想强制新建可用下面「系统保护设置」里的创建按钮。", tw: "Windows 沒有新建還原點：通常是 24 小時內已經建立過一個（原生限制）。想強制新建可用下面「系統保護設定」裡的建立按鈕。", uk: "Windows не створила нову точку: зазвичай одну вже створювали за останні 24 години (рідне обмеження). Примусово створити можна кнопкою в параметрах захисту системи нижче.").into(),
+            Some(Outcome::LaunchFailed(code)) => tf!("Не удалось запустить создание точки восстановления: Windows отказала в запуске помощника (ошибка {}), точка не создана.", "Could not start creating a restore point: Windows refused to launch the helper (error {}), no point was created.", zh: "还原点创建没启动起来：Windows 拒绝启动辅助程序（错误 {}），没有创建还原点。", tw: "還原點建立沒啟動起來：Windows 拒絕啟動輔助程式（錯誤 {}），沒有建立還原點。", uk: "Не вдалося запустити створення точки відновлення: Windows відмовила в запуску помічника (помилка {}), точку не створено.", code),
+            Some(Outcome::TimedOut) => t!("Создание точки восстановления не завершилось за 10 минут и может ещё идти в фоне: результат пока неизвестен, проверьте список точек позже, не нажимайте повторно сразу.", "Creating the restore point did not finish within 10 minutes and may still be running in the background: the result is not known yet, check the point list later instead of clicking again at once.", zh: "还原点创建 10 分钟还没结束，可能还在后台运行：结果还不确定，稍后查看还原点列表，不要马上重复点。", tw: "還原點建立 10 分鐘還沒結束，可能還在背景執行：結果還不確定，稍後查看還原點清單，不要馬上重複點。", uk: "Створення точки відновлення не завершилося за 10 хвилин і може ще йти у фоні: результат поки невідомий, перевірте список точок пізніше, не натискайте повторно одразу.").into(),
             Some(Outcome::Failed) => t!("Точку восстановления создать не удалось: проверьте, что защита системы включена (пункт ниже) и хватает места на диске, затем попробуйте ещё раз.", "Could not create a restore point: check that System Protection is on (the entry below) and the disk has room, then try again.", zh: "还原点没创建成功：请确认系统保护已开启（见下面入口）、磁盘空间足够，再重试。", tw: "還原點沒建立成功：請確認系統保護已開啟（見下面入口）、磁碟空間足夠，再重試。", uk: "Не вдалося створити точку відновлення: перевірте, що захист системи увімкнено (пункт нижче) і на диску вистачає місця, потім спробуйте ще раз.").into(),
             None => t!("Запрос прав администратора отменён, точка восстановления не создана; нажмите ещё раз, чтобы запросить снова.", "Administrator prompt cancelled, no restore point was created; click again to request rights again.", zh: "已取消管理员确认，还原点没有创建；再点一次会重新请求权限。", tw: "已取消系統管理員確認，還原點沒有建立；再點一次會重新請求權限。", uk: "Запит прав адміністратора скасовано, точку відновлення не створено; клацніть ще раз, щоб запитати знову.").into(),
         });

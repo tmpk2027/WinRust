@@ -85,7 +85,17 @@ pub(crate) const DEVICES_PAGE: usize = 14;
 pub(crate) const SYSTEM_PAGE: usize = 15;
 pub(crate) const ABOUT_PAGE: usize = 16;
 
-thread_local! { pub(crate) static EXPANDED: RefCell<Option<String>> = const { RefCell::new(None) } } // the adapter whose details show
+thread_local! { pub(crate) static EXPANDED: RefCell<Option<String>> = const { RefCell::new(None) } } // the GUID of the adapter whose details show (never its friendly name: two cards can share one)
+
+/// Is the adapter with this GUID the expanded one? Case-insensitive, as GUIDs are written both ways.
+pub(crate) fn expanded_is(expanded: Option<&str>, guid: &str) -> bool {
+    expanded.is_some_and(|e| e.eq_ignore_ascii_case(guid))
+}
+
+/// A click on adapter `guid`'s row: expand it, or fold it when it is the expanded one already.
+pub(crate) fn toggle_expanded(expanded: Option<String>, guid: String) -> Option<String> {
+    if expanded_is(expanded.as_deref(), &guid) { None } else { Some(guid) }
+}
 thread_local! { pub(crate) static PENDING_NET_PROPS: RefCell<Option<winrust_common::settings::NetProps>> = const { RefCell::new(None) } } // a Properties request waiting for the network read
 thread_local! { pub(crate) static RADIO: std::cell::Cell<Option<(bool, bool)>> = const { std::cell::Cell::new(None) } }
 
@@ -152,3 +162,23 @@ pub(crate) const APP_SEARCH: i32 = 101;
 pub(crate) const EM_LIMITTEXT: u32 = 0xC5;
 pub(crate) const EM_SETSEL: u32 = 0xB1;
 pub(crate) const EM_SETMARGINS: u32 = 0xD3;
+
+#[cfg(test)]
+mod tests {
+    use super::{expanded_is, toggle_expanded};
+
+    #[test]
+    fn the_expanded_adapter_is_kept_by_guid_not_by_friendly_name() {
+        // two cards can share the friendly name "Ethernet": expanding one must not expand the other
+        let (a, b) = ("{12345678-9ABC-DEF0-1234-56789ABCDEF0}", "{87654321-9ABC-DEF0-1234-56789ABCDEF0}");
+        let expanded = toggle_expanded(None, a.into());
+        assert!(expanded_is(expanded.as_deref(), a));
+        assert!(!expanded_is(expanded.as_deref(), b), "the same-named other card stays folded");
+        // a GUID written in the other case is the same card, for expanding and for folding
+        assert!(expanded_is(expanded.as_deref(), &a.to_lowercase()));
+        assert_eq!(toggle_expanded(expanded, a.to_lowercase()), None, "clicking the expanded card folds it");
+        // clicking the other card moves the expansion to it
+        assert_eq!(toggle_expanded(Some(a.into()), b.into()).as_deref(), Some(b));
+        assert!(!expanded_is(None, a));
+    }
+}

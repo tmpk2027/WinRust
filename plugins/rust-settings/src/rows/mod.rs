@@ -15,6 +15,7 @@ pub(crate) mod elevate;
 pub(crate) mod fonts;
 pub(crate) mod graphics;
 pub(crate) mod mouse_wheel;
+pub(crate) mod opt_report;
 pub(crate) mod optimize;
 pub(crate) mod slim_state;
 mod pages;

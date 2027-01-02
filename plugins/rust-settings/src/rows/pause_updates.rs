@@ -243,6 +243,8 @@ pub(crate) fn apply(i: usize) -> Option<String> {
         super::elevate::Outcome::Cancelled => Some(
             t!("Запрос прав администратора отменён, пауза обновлений не изменена; выберите ещё раз, чтобы запросить снова.", "Administrator prompt cancelled, the update pause was not changed; pick again to request rights again.", zh: "已取消管理员确认，暂停更新没有修改；再选一次会重新请求权限。", tw: "已取消系統管理員確認，暫停更新沒有修改；再選一次會重新請求權限。", uk: "Запит прав адміністратора скасовано, паузу оновлень не змінено; виберіть ще раз, щоб запитати знову.").into(),
         ),
+        super::elevate::Outcome::LaunchFailed(code) => Some(tf!("没启动起来：Windows 拒绝启动辅助程序（错误 {}），暂停更新没有修改", "Never started: Windows refused to launch the helper (error {}), the update pause was not changed", zh: "没启动起来：Windows 拒绝启动辅助程序（错误 {}），暂停更新没有修改", tw: "沒啟動起來：Windows 拒絕啟動輔助程式（錯誤 {}），暫停更新沒有修改", uk: "Не запустилося: Windows відмовила в запуску помічника (помилка {}), паузу оновлень не змінено", code)),
+        super::elevate::Outcome::TimedOut => Some(t!("等了 10 分钟辅助程序还没结束，可能还在后台运行，结果不确定；稍后看暂停状态，不要重复选", "The helper did not finish within 10 minutes and may still be running in the background; the result is uncertain, check the pause state later instead of picking again", zh: "等了 10 分钟辅助程序还没结束，可能还在后台运行，结果不确定；稍后看暂停状态，不要重复选", tw: "等了 10 分鐘輔助程式還沒結束，可能還在背景執行，結果不確定；稍後看暫停狀態，不要重複選", uk: "Помічник не завершився за 10 хвилин і може ще працювати у фоні; результат непевний, перевірте стан паузи пізніше, а не вибирайте знову").into()),
         _ => Some(failed()),
     }
 }

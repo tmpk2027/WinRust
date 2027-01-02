@@ -226,3 +226,26 @@ pub(super) fn wmi_mp_exclusion(add: bool, path: &str) -> bool {
     }
 }
 
+
+/// One `MSFT_MpPreference` boolean as it stands now, for reading a write
+/// back; None when Defender did not answer.
+pub(super) fn wmi_mp_bool(prop: &str) -> Option<bool> {
+    let svc = wmi_connect_ns(DEFENDER_NS)?;
+    let pr = wmi_first(&svc, &format!("SELECT {prop} FROM MSFT_MpPreference"))?;
+    wmi_bool(&pr, prop)
+}
+
+/// One `MSFT_MpPreference` byte as it stands now, for reading a write back.
+pub(super) fn wmi_mp_u8(prop: &str) -> Option<u8> {
+    let svc = wmi_connect_ns(DEFENDER_NS)?;
+    let pr = wmi_first(&svc, &format!("SELECT {prop} FROM MSFT_MpPreference"))?;
+    wmi_u8(&pr, prop)
+}
+
+/// The exclusion paths as they stand now, for reading a write back; None
+/// when Defender did not answer or masks them for this caller.
+pub(super) fn wmi_mp_exclusions() -> Option<Vec<String>> {
+    let svc = wmi_connect_ns(DEFENDER_NS)?;
+    let pr = wmi_first(&svc, "SELECT ExclusionPath FROM MSFT_MpPreference")?;
+    wmi_str_list(&pr, "ExclusionPath")
+}

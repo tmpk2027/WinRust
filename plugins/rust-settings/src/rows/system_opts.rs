@@ -131,7 +131,7 @@ pub(crate) fn toggle(id: u8) -> Option<String> {
         36 | 37 => super::pen::toggle(id),
         39..=41 => super::graphics::toggle(id),
         42 | 43 => return super::developer::toggle(id),
-        45 => super::autoplay::toggle(),
+        45 => return super::autoplay::toggle(),
         8 => sys::set_hkcu_dword(ADV, "Hidden", if hidden_on().unwrap_or(false) { 2 } else { 1 }),
         // HKLM: a click asks for administrator rights by default (one UAC prompt, see admin_opts.rs)
         10 => return super::admin_opts::remote(!remote_on().unwrap_or(false)),

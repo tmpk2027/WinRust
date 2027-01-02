@@ -245,6 +245,17 @@ pub(super) unsafe fn draw_card_art(dc: HDC, r: RECT, idx: usize, badge: Badge, i
                 }
                 fill_disc(g, cx, cy + 2.95 * s, 1.0 * s, rgb(20, 20, 20));
             }
+            Badge::Unknown => {
+                // Grey, with a question mark: unread state, neither tick nor warning.
+                fill_disc(g, cx, cy, ring_r, bg);
+                fill_disc(g, cx, cy, badge_r, rgb(128, 128, 128));
+                let wpen = make_round_pen(rgb(255, 255, 255), 1.85 * s);
+                if !wpen.is_null() {
+                    stroke_poly(g, wpen, &[(cx - 2.2 * s, cy - 2.6 * s), (cx - 0.6 * s, cy - 3.8 * s), (cx + 1.8 * s, cy - 3.4 * s), (cx + 2.4 * s, cy - 1.4 * s), (cx + 0.2 * s, cy + 0.6 * s), (cx + 0.2 * s, cy + 1.6 * s)], false);
+                    GdipDeletePen(wpen);
+                }
+                fill_disc(g, cx + 0.2 * s, cy + 3.4 * s, 1.0 * s, rgb(255, 255, 255));
+            }
             Badge::None => {}
         }
 

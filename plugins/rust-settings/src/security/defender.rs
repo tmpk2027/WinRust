@@ -8,6 +8,7 @@ use super::status::{
     cfa_on, edge_pua_on, edge_smartscreen_on, fw_domain, fw_private, fw_public, hvci_on,
     hvci_running, pua_on, smartscreen_on,
 };
+use super::verdict::{RestoreVerdict, restore_verdict};
 use super::wmi::{wmi_bool, wmi_connect_ns, wmi_first, wmi_i32_list, wmi_str, wmi_str_list, wmi_u8};
 use super::*;
 use std::sync::atomic::Ordering::SeqCst;
@@ -87,9 +88,17 @@ pub(super) fn read_threats() {
         use std::os::windows::process::CommandExt;
         let exe = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_default()).join(r"System32\wevtutil.exe");
         let args = ["qe", "Microsoft-Windows-Windows Defender/Operational", "/q:*[System[(EventID=1116 or EventID=1117)]]", "/c:100", "/rd:true", "/f:xml", "/uni:true"];
-        let xml = std::process::Command::new(exe).args(args).creation_flags(NO_WINDOW).output().map_or_else(|_| vec![], |o| o.stdout);
-        let wide: Vec<u16> = xml.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
-        *THREATS.lock().unwrap() = Some(parse(&String::from_utf16_lossy(&wide)));
+        // A failed read (no such channel, refused, wevtutil missing) is
+        // Err, never an empty list that would read as "no threats".
+        let read = std::process::Command::new(exe).args(args).creation_flags(NO_WINDOW).output()
+            .ok().filter(|o| o.status.success()).map(|o| o.stdout);
+        *THREATS.lock().unwrap() = Some(match read {
+            Some(xml) => {
+                let wide: Vec<u16> = xml.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
+                Ok(parse(&String::from_utf16_lossy(&wide)))
+            }
+            None => Err(()),
+        });
         READING.store(false, SeqCst);
         ping();
     });
@@ -108,21 +117,29 @@ pub(super) fn blocked_text() -> String {
     t!("Заблокировано политикой или защитой от подделки", "Blocked by policy or Tamper Protection", ja: "ポリシーまたは改ざん防止でブロックされました", pt: "Bloqueado por política ou proteção contra violação", zh: "被策略或篡改防护阻止", es: "Bloqueado por directiva o protección contra alteraciones", de: "Durch Richtlinie oder Manipulationsschutz blockiert", fr: "Bloqué par une stratégie ou la protection contre les falsifications", tr: "İlke veya kurcalama koruması tarafından engellendi", tw: "已遭原則或竄改防護封鎖", ko: "정책 또는 변조 방지로 차단됨", uk: "Заблоковано політикою або захистом від підробки").into()
 }
 
+/// A switch whose current state could not be read says so on click,
+/// instead of silently doing nothing (or guessing a direction).
+fn unknown_note() {
+    note(t!("Состояние неизвестно: не удалось прочитать текущее значение, ничего не изменено", "Status unknown: the current value could not be read, nothing was changed", zh: "状态未知：无法读取当前值，没有做任何更改", tw: "狀態未知：無法讀取目前值，沒有做任何變更", uk: "Стан невідомий: не вдалося прочитати поточне значення, нічого не змінено").into());
+}
+
 pub(crate) fn toggle(op: Op) {
     let applied = t!("Применено", "Applied", ja: "適用しました", pt: "Aplicado", zh: "已应用", es: "Aplicado", de: "Übernommen", fr: "Appliqué", tr: "Uygulandı", tw: "已套用", ko: "적용됨", uk: "Застосовано").to_string();
     match op {
-        Op::FwDomain => if let Some(on) = fw_domain() { dispatch_op(SecOp::Firewall { profile: 1, on: !on }, applied, blocked_text()); },
-        Op::FwPrivate => if let Some(on) = fw_private() { dispatch_op(SecOp::Firewall { profile: 2, on: !on }, applied, blocked_text()); },
-        Op::FwPublic => if let Some(on) = fw_public() { dispatch_op(SecOp::Firewall { profile: 4, on: !on }, applied, blocked_text()); },
+        Op::FwDomain => match fw_domain() { Some(on) => dispatch_op(SecOp::Firewall { profile: 1, on: !on }, applied, blocked_text()), None => unknown_note() },
+        Op::FwPrivate => match fw_private() { Some(on) => dispatch_op(SecOp::Firewall { profile: 2, on: !on }, applied, blocked_text()), None => unknown_note() },
+        Op::FwPublic => match fw_public() { Some(on) => dispatch_op(SecOp::Firewall { profile: 4, on: !on }, applied, blocked_text()), None => unknown_note() },
         Op::SmartScreen => {
             if sys::dword(HKEY_LOCAL_MACHINE, SYSTEM_POL, "EnableSmartScreen") == Some(0) {
                 note(blocked_text());
             } else if let Some(on) = smartscreen_on() {
                 dispatch_op(SecOp::SmartScreen(!on), applied, blocked_text());
+            } else {
+                unknown_note();
             }
         }
-        Op::Pua => if let Some(on) = pua_on() { dispatch_op(SecOp::MpU8 { prop: "PUAProtection", value: u8::from(!on) }, applied, blocked_text()); },
-        Op::Cfa => if let Some(on) = cfa_on() { dispatch_op(SecOp::MpU8 { prop: "EnableControlledFolderAccess", value: u8::from(!on) }, applied, blocked_text()); },
+        Op::Pua => match pua_on() { Some(on) => dispatch_op(SecOp::MpU8 { prop: "PUAProtection", value: u8::from(!on) }, applied, blocked_text()), None => unknown_note() },
+        Op::Cfa => match cfa_on() { Some(on) => dispatch_op(SecOp::MpU8 { prop: "EnableControlledFolderAccess", value: u8::from(!on) }, applied, blocked_text()), None => unknown_note() },
         Op::MemoryIntegrity => {
             if let Some(on) = hvci_on() {
                 let target = !on;
@@ -132,22 +149,32 @@ pub(crate) fn toggle(op: Op) {
                     t!("Применено — перезагрузка не требуется", "Applied — no restart needed", ja: "適用しました — 再起動は不要です", pt: "Aplicado — não precisa reiniciar", zh: "已应用 — 无需重启", es: "Aplicado — no es necesario reiniciar", de: "Übernommen — kein Neustart nötig", fr: "Appliqué — aucun redémarrage requis", tr: "Uygulandı — yeniden başlatma gerekmiyor", tw: "已套用 — 無需重新啟動", ko: "적용됨 — 다시 시작 불필요", uk: "Застосовано — перезавантаження не потрібне").into()
                 };
                 dispatch_op(SecOp::MemoryIntegrity(target), msg, blocked_text());
+            } else {
+                unknown_note();
             }
         }
         Op::EdgeSmartScreen => {
             if sys::dword(HKEY_LOCAL_MACHINE, EDGE_POL, "SmartScreenEnabled").is_some() {
                 note(blocked_text());
             } else if let Some(on) = edge_smartscreen_on() {
-                let ok = sys::set_hkcu_dword(EDGE_SMARTSCREEN_KEY, "", u32::from(!on));
+                let want = u32::from(!on);
+                let ok = sys::set_hkcu_dword(EDGE_SMARTSCREEN_KEY, "", want)
+                    && sys::dword(HKEY_CURRENT_USER, EDGE_SMARTSCREEN_KEY, "") == Some(want);
                 note(if ok { applied } else { blocked_text() });
+            } else {
+                unknown_note();
             }
         }
         Op::EdgePua => {
             if sys::dword(HKEY_LOCAL_MACHINE, EDGE_POL, "SmartScreenPuaEnabled").is_some() {
                 note(blocked_text());
             } else if let Some(on) = edge_pua_on() {
-                let ok = sys::set_hkcu_dword(EDGE_PUA_KEY, "", u32::from(!on));
+                let want = u32::from(!on);
+                let ok = sys::set_hkcu_dword(EDGE_PUA_KEY, "", want)
+                    && sys::dword(HKEY_CURRENT_USER, EDGE_PUA_KEY, "") == Some(want);
                 note(if ok { applied } else { blocked_text() });
+            } else {
+                unknown_note();
             }
         }
         _ => {}
@@ -156,6 +183,7 @@ pub(crate) fn toggle(op: Op) {
 
 pub(crate) fn toggle_defender(hwnd: HWND, kind: &str) {
     let Some(def) = def_snapshot().filter(|d| d.available) else {
+        unknown_note();
         return open_uri(hwnd, "windowsdefender://threatsettings/");
     };
     if def.tamper {
@@ -175,12 +203,14 @@ pub(crate) fn toggle_defender(hwnd: HWND, kind: &str) {
     if let Some(op) = op {
         dispatch_op(op, applied, blocked_text());
     } else {
+        unknown_note();
         open_uri(hwnd, "windowsdefender://threatsettings/");
     }
 }
 
 pub(crate) fn add_exclusion(path: String) {
     if !valid_exclusion(&path) {
+        note(t!("Исключение не добавлено: недопустимый путь", "Exclusion not added: invalid path", zh: "未添加排除项：路径无效", tw: "未新增排除項目：路徑無效", uk: "Виключення не додано: неприпустимий шлях").into());
         return;
     }
     dispatch_op(
@@ -192,6 +222,7 @@ pub(crate) fn add_exclusion(path: String) {
 
 pub(crate) fn remove_exclusion(path: String) {
     if !valid_exclusion(&path) {
+        note(t!("Исключение не удалено: недопустимый путь", "Exclusion not removed: invalid path", zh: "未移除排除项：路径无效", tw: "未移除排除項目：路徑無效", uk: "Виключення не видалено: неприпустимий шлях").into());
         return;
     }
     dispatch_op(
@@ -203,33 +234,49 @@ pub(crate) fn remove_exclusion(path: String) {
 
 
 /// Puts a quarantined file back. Defender allows that to an administrator only, so this asks through UAC.
+/// "Restored" is claimed only when MpCmdRun's exit code says success and
+/// the file appeared where none was before; a file that was already
+/// there, or one that appeared despite a failed exit code, is said as such.
 pub(crate) fn restore(path: String) {
     std::thread::spawn(move || {
         use windows_sys::Win32::{
             Foundation::CloseHandle,
-            System::Threading::{INFINITE, WaitForSingleObject},
+            System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject},
             UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW},
         };
+        let before = std::path::Path::new(&path).is_file();
         let exe = std::path::PathBuf::from(std::env::var_os("ProgramFiles").unwrap_or_default()).join(r"Windows Defender\MpCmdRun.exe");
         let (verb, exe, args) = (wide("runas"), wide(&exe.to_string_lossy()), wide(&format!("-Restore -FilePath {}", quote_win_arg(&path))));
         let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
         info.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
         info.fMask = SEE_MASK_NOCLOSEPROCESS;
         (info.lpVerb, info.lpFile, info.lpParameters) = (verb.as_ptr(), exe.as_ptr(), args.as_ptr());
+        let mut exit_ok = None;
         unsafe {
             if ShellExecuteExW(&mut info) != 0 && !info.hProcess.is_null() {
                 WaitForSingleObject(info.hProcess, INFINITE);
+                let mut code = 1u32;
+                if GetExitCodeProcess(info.hProcess, &mut code) != 0 {
+                    exit_ok = Some(code == 0);
+                }
                 CloseHandle(info.hProcess);
             }
         }
         forget();
-        note(if std::path::Path::new(&path).is_file() { t!("Файл восстановлен", "File restored", ja: "ファイルを復元しました", pt: "Arquivo restaurado", zh: "文件已还原", es: "Archivo restaurado", de: "Datei wiederhergestellt", fr: "Fichier restauré", tr: "Dosya geri yüklendi", tw: "檔案已還原", ko: "파일을 복원했습니다", uk: "Файл відновлено") } else { t!("Не восстановлено: отменено или файла уже нет в карантине", "Not restored: cancelled, or the file is no longer in quarantine", ja: "復元できませんでした: キャンセルされたか、検疫にありません", pt: "Não restaurado: cancelado ou o arquivo não está mais na quarentena", zh: "未还原：已取消，或文件已不在隔离区", es: "No restaurado: cancelado o el archivo ya no está en cuarentena", de: "Nicht wiederhergestellt: abgebrochen oder nicht mehr in Quarantäne", fr: "Non restauré : annulé ou fichier absent de la quarantaine", tr: "Geri yüklenmedi: iptal edildi veya dosya artık karantinada değil", tw: "未還原：已取消，或檔案已不在隔離區", ko: "복원하지 못했습니다: 취소했거나 격리 저장소에 없습니다", uk: "Не відновлено: скасовано або файлу вже немає в карантині") }.into());
+        let after = std::path::Path::new(&path).is_file();
+        note(match restore_verdict(exit_ok, before, after) {
+            RestoreVerdict::Restored => t!("Файл восстановлен", "File restored", ja: "ファイルを復元しました", pt: "Arquivo restaurado", zh: "文件已还原", es: "Archivo restaurado", de: "Datei wiederhergestellt", fr: "Fichier restauré", tr: "Dosya geri yüklendi", tw: "檔案已還原", ko: "파일을 복원했습니다", uk: "Файл відновлено"),
+            RestoreVerdict::AlreadyThere => t!("Файл уже был на месте: восстановление не подтверждено", "The file was already there: the restore is not verified", zh: "文件原本就在那里：还原未得到确认", tw: "檔案原本就在那裡：還原未得到確認", uk: "Файл уже був на місці: відновлення не підтверджено"),
+            RestoreVerdict::Unverified => t!("Файл на месте, но MpCmdRun не сообщил об успехе: восстановление не подтверждено", "The file is there, but MpCmdRun did not report success: the restore is not verified", zh: "文件已在那里，但 MpCmdRun 未报告成功：还原未得到确认", tw: "檔案已在那裡，但 MpCmdRun 未報告成功：還原未得到確認", uk: "Файл на місці, але MpCmdRun не повідомив про успіх: відновлення не підтверджено"),
+            RestoreVerdict::NotRestored => t!("Не восстановлено: отменено или файла уже нет в карантине", "Not restored: cancelled, or the file is no longer in quarantine", ja: "復元できませんでした: キャンセルされたか、検疫にありません", pt: "Não restaurado: cancelado ou o arquivo não está mais na quarentena", zh: "未还原：已取消，或文件已不在隔离区", es: "No restaurado: cancelado o el archivo ya no está en cuarentena", de: "Nicht wiederhergestellt: abgebrochen oder nicht mehr in Quarantäne", fr: "Non restauré : annulé ou fichier absent de la quarantaine", tr: "Geri yüklenmedi: iptal edildi veya dosya artık karantinada değil", tw: "未還原：已取消，或檔案已不在隔離區", ko: "복원하지 못했습니다: 취소했거나 격리 저장소에 없습니다", uk: "Не відновлено: скасовано або файлу вже немає в карантині"),
+        }.into());
     });
 }
 
 /// Runs MpCmdRun in the background, one at a time, and says in the bottom bar how it ended.
 pub(crate) fn defender(args: Vec<String>) {
     if BUSY.swap(true, SeqCst) {
+        note(t!("Уже выполняется…", "Already working…", zh: "正在进行…", tw: "正在進行…", uk: "Уже виконується…").into());
         return;
     }
     std::thread::spawn(move || {

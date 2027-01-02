@@ -5,6 +5,7 @@ use super::ops::hvci_needs_restart;
 use super::status::{
     fw_domain, fw_private, fw_public, health_code, hvci_on, hvci_running, smartscreen_on,
 };
+use super::verdict::{Tri, tri_all, tri_device, tri_firewall, tri_health};
 use super::*;
 
 // ---------- "Security at a glance" card grid ----------
@@ -31,11 +32,28 @@ pub(super) fn shown_cards() -> Rc<Vec<CardInfo>> {
     c
 }
 
-/// No card asks for attention (old entries of the history aside); None until Defender has answered.
+/// The overview's verdict: Some(true) only when every card is known
+/// good, Some(false) when one asks for attention, and None while any
+/// state is still unknown — unknown never shows as protected. Old
+/// entries of the history aside, as before.
 pub(crate) fn all_good() -> Option<bool> {
     let list = cards();
     def_snapshot()?;
-    Some(!list.iter().any(|c| c.badge == Badge::Warn && c.target != CardTarget::View(SecView::History)))
+    let mut unknown = false;
+    for c in list.iter().filter(|c| c.target != CardTarget::View(SecView::History)) {
+        match c.badge {
+            Badge::Warn => return Some(false),
+            Badge::Unknown => unknown = true,
+            _ => {}
+        }
+    }
+    (!unknown).then_some(true)
+}
+
+/// The grey-card subtitle: the state could not be read, so no
+/// "no action needed" is claimed.
+fn unknown_sub() -> String {
+    t!("Состояние неизвестно.", "Status unknown.", zh: "状态未知。", tw: "狀態未知。", uk: "Стан невідомий.").into()
 }
 
 pub(super) fn cards() -> Vec<CardInfo> {
@@ -46,78 +64,95 @@ pub(super) fn cards() -> Vec<CardInfo> {
         read_threats();
     }
     let def = def_snapshot().unwrap_or_default();
+    // Three states throughout: unknown is grey "status unknown", never
+    // the green "no action needed" an unanswered probe used to get.
     // Windows' own verdict counts another antivirus too: Defender's real-time protection is off next to it
-    let av_ok = health_code(4).map_or(def.realtime.unwrap_or(true), |c| c == 0);
-    let fw_all = [fw_domain(), fw_private(), fw_public()];
-    let fw_ok = health_code(1).is_none_or(|c| c == 0) && fw_all.iter().all(|x| *x != Some(false));
-    let ss_on = smartscreen_on() != Some(false);
+    let av = tri_health(health_code(4), def.realtime);
+    let fw = tri_firewall(health_code(1), [fw_domain(), fw_private(), fw_public()]);
+    let ss_on = smartscreen_on();
     let pua_enabled = pua_on();
-    let edge_on = edge_smartscreen_on() != Some(false);
-    let app_ok = ss_on && edge_on && pua_enabled != Some(false);
-    let app_sub = if !ss_on {
-        t!("SmartScreen для приложений выключен.", "SmartScreen for apps is off.", ja: "アプリの SmartScreen がオフです。", pt: "O SmartScreen para aplicativos está desativado.", zh: "应用 SmartScreen 已关闭。", es: "SmartScreen para aplicaciones está desactivado.", de: "SmartScreen für Apps ist aus.", fr: "SmartScreen pour les applications est désactivé.", tr: "Uygulamalar için SmartScreen kapalı.", tw: "應用程式的 SmartScreen 已關閉。", ko: "앱 SmartScreen이 꺼져 있습니다.", uk: "SmartScreen для програм вимкнено.")
-    } else if !edge_on {
-        t!("SmartScreen для Microsoft Edge выключен.", "SmartScreen for Microsoft Edge is off.", ja: "Microsoft Edge の SmartScreen がオフです。", pt: "O SmartScreen para Microsoft Edge está desativado.", zh: "Microsoft Edge 的 SmartScreen 已关闭。", es: "SmartScreen para Microsoft Edge está desactivado.", de: "SmartScreen für Microsoft Edge ist aus.", fr: "SmartScreen pour Microsoft Edge est désactivé.", tr: "Microsoft Edge için SmartScreen kapalı.", tw: "Microsoft Edge 的 SmartScreen 已關閉。", ko: "Microsoft Edge SmartScreen이 꺼져 있습니다.", uk: "SmartScreen для Microsoft Edge вимкнено.")
+    let edge_on = edge_smartscreen_on();
+    let app = tri_all(&[ss_on, edge_on, pua_enabled]);
+    let app_sub = if ss_on == Some(false) {
+        t!("SmartScreen для приложений выключен.", "SmartScreen for apps is off.", ja: "アプリの SmartScreen がオフです。", pt: "O SmartScreen para aplicativos está desativado.", zh: "应用 SmartScreen 已关闭。", es: "SmartScreen para aplicaciones está desactivado.", de: "SmartScreen für Apps ist aus.", fr: "SmartScreen pour les applications est désactivé.", tr: "Uygulamalar için SmartScreen kapalı.", tw: "應用程式的 SmartScreen 已關閉。", ko: "앱 SmartScreen이 꺼져 있습니다.", uk: "SmartScreen для програм вимкнено.").to_string()
+    } else if edge_on == Some(false) {
+        t!("SmartScreen для Microsoft Edge выключен.", "SmartScreen for Microsoft Edge is off.", ja: "Microsoft Edge の SmartScreen がオフです。", pt: "O SmartScreen para Microsoft Edge está desativado.", zh: "Microsoft Edge 的 SmartScreen 已关闭。", es: "SmartScreen para Microsoft Edge está desactivado.", de: "SmartScreen für Microsoft Edge ist aus.", fr: "SmartScreen pour Microsoft Edge est désactivé.", tr: "Microsoft Edge için SmartScreen kapalı.", tw: "Microsoft Edge 的 SmartScreen 已關閉。", ko: "Microsoft Edge SmartScreen이 꺼져 있습니다.", uk: "SmartScreen для Microsoft Edge вимкнено.").to_string()
     } else if pua_enabled == Some(false) {
-        t!("Блокировка нежелательных приложений выключена.", "Potentially unwanted app blocking is off.", ja: "PUA ブロックがオフです。", pt: "Bloqueio de apps indesejados desativado.", zh: "潜在不需要的应用阻止已关闭。", es: "Bloqueo de apps no deseadas desactivado.", de: "PUA-Blockierung ist aus.", fr: "Blocage des apps indésirables désactivé.", tr: "PUA engelleme kapalı.", tw: "PUA 封鎖已關閉。", ko: "PUA 차단이 꺼져 있습니다.", uk: "Блокування потенційно небажаних програм вимкнено.")
+        t!("Блокировка нежелательных приложений выключена.", "Potentially unwanted app blocking is off.", ja: "PUA ブロックがオフです。", pt: "Bloqueio de apps indesejados desativado.", zh: "潜在不需要的应用阻止已关闭。", es: "Bloqueo de apps no deseadas desactivado.", de: "PUA-Blockierung ist aus.", fr: "Blocage des apps indésirables désactivé.", tr: "PUA engelleme kapalı.", tw: "PUA 封鎖已關閉。", ko: "PUA 차단이 꺼져 있습니다.", uk: "Блокування потенційно небажаних програм вимкнено.").to_string()
+    } else if app == Tri::Unknown {
+        unknown_sub()
     } else {
-        t!("Действия не требуются.", "No action needed.", ja: "対応は不要です。", pt: "Nenhuma ação necessária.", zh: "无需操作。", es: "No se requiere ninguna acción.", de: "Keine Aktion erforderlich.", fr: "Aucune action requise.", tr: "İşlem gerekmiyor.", tw: "不需要執行任何動作。", ko: "필요한 작업이 없습니다.", uk: "Дії не потрібні.")
+        t!("Действия не требуются.", "No action needed.", ja: "対応は不要です。", pt: "Nenhuma ação necessária.", zh: "无需操作。", es: "No se requiere ninguna acción.", de: "Keine Aktion erforderlich.", fr: "Aucune action requise.", tr: "İşlem gerekmiyor.", tw: "不需要執行任何動作。", ko: "필요한 작업이 없습니다.", uk: "Дії не потрібні.").to_string()
     };
     let hvci_restart = hvci_needs_restart(hvci_on(), hvci_running());
-    let sec_boot = sys::dword(HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\SecureBoot\State", "UEFISecureBootEnabled") == Some(1);
-    let dev_badge = if hvci_restart || hvci_on() == Some(false) { Badge::Warn } else if sec_boot { Badge::Ok } else { Badge::None };
+    let sec_boot = match sys::dword(HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\SecureBoot\State", "UEFISecureBootEnabled") {
+        Some(1) => Some(true),
+        Some(0) => Some(false),
+        _ => None,
+    };
+    let dev = tri_device(hvci_on(), hvci_restart, sec_boot);
     let dev_sub = if hvci_restart {
-        t!("Требуется перезагрузка для целостности памяти.", "Restart required for Memory integrity.", ja: "メモリ整合性の変更には再起動が必要です。", pt: "Reinicialização necessária para Integridade da memória.", zh: "内存完整性更改需要重启。", es: "Se requiere reiniciar para Integridad de memoria.", de: "Neustart für Speicherintegrität erforderlich.", fr: "Redémarrage requis pour l’intégrité de la mémoire.", tr: "Bellek bütünlüğü için yeniden başlatma gerekiyor.", tw: "記憶體完整性需要重新啟動。", ko: "메모리 무결성을 위해 다시 시작이 필요합니다.", uk: "Для цілісності пам'яті потрібне перезавантаження.")
+        t!("Требуется перезагрузка для целостности памяти.", "Restart required for Memory integrity.", ja: "メモリ整合性の変更には再起動が必要です。", pt: "Reinicialização necessária para Integridade da memória.", zh: "内存完整性更改需要重启。", es: "Se requiere reiniciar para Integridad de memoria.", de: "Neustart für Speicherintegrität erforderlich.", fr: "Redémarrage requis pour l’intégrité de la mémoire.", tr: "Bellek bütünlüğü için yeniden başlatma gerekiyor.", tw: "記憶體完整性需要重新啟動。", ko: "메모리 무결성을 위해 다시 시작이 필요합니다.", uk: "Для цілісності пам'яті потрібне перезавантаження.").to_string()
+    } else if hvci_on() == Some(false) {
+        t!("Целостность памяти выключена.", "Memory integrity is off.", zh: "内存完整性已关闭。", tw: "記憶體完整性已關閉。", uk: "Цілісність пам'яті вимкнено.").to_string()
+    } else if sec_boot == Some(false) {
+        t!("Безопасная загрузка выключена.", "Secure Boot is off.", zh: "安全启动已关闭。", tw: "安全開機已關閉。", uk: "Безпечне завантаження вимкнено.").to_string()
+    } else if dev == Tri::Unknown {
+        unknown_sub()
     } else {
-        t!("Состояние и параметры аппаратной защиты.", "View status and hardware security.", ja: "ハードウェア セキュリティの状態を表示・管理します。", pt: "Ver status e segurança de hardware.", zh: "查看和管理硬件安全功能。", es: "Ver estado y seguridad de hardware.", de: "Hardware-Sicherheitsfunktionen verwalten.", fr: "Afficher et gérer la sécurité matérielle.", tr: "Donanım güvenliği özelliklerini yönetin.", tw: "檢視與管理硬體安全性功能。", ko: "하드웨어 보안 상태를 확인하고 관리합니다.", uk: "Стан і параметри апаратного захисту.")
+        t!("Состояние и параметры аппаратной защиты.", "View status and hardware security.", ja: "ハードウェア セキュリティの状態を表示・管理します。", pt: "Ver status e segurança de hardware.", zh: "查看和管理硬件安全功能。", es: "Ver estado y seguridad de hardware.", de: "Hardware-Sicherheitsfunktionen verwalten.", fr: "Afficher et gérer la sécurité matérielle.", tr: "Donanım güvenliği özelliklerini yönetin.", tw: "檢視與管理硬體安全性功能。", ko: "하드웨어 보안 상태를 확인하고 관리합니다.", uk: "Стан і параметри апаратного захисту.").to_string()
     };
     let threats = THREATS.lock().unwrap();
     let (hist_badge, hist_sub) = match threats.as_ref() {
-        Some(list) if list.is_empty() => (Badge::Ok, recent_detections_text(0)),
-        Some(list) => (Badge::Warn, recent_detections_text(list.len())),
-        None => (Badge::None, t!("Просмотр последних действий и рекомендаций.", "View latest protection actions.", ja: "最新の保護操作と推奨事項を表示します。", pt: "Ver as ações de proteção mais recentes.", zh: "查看最新的保护操作。", es: "Ver las últimas acciones de protección.", de: "Letzte Schutzaktionen anzeigen.", fr: "Voir les dernières actions de protection.", tr: "Son koruma işlemlerini görüntüle.", tw: "檢視最新的防護動作。", ko: "최신 보호 작업을 확인합니다.", uk: "Перегляд останніх дій і рекомендацій.").to_string()),
+        Some(Ok(list)) if list.is_empty() => (Badge::Ok, recent_detections_text(0)),
+        Some(Ok(list)) => (Badge::Warn, recent_detections_text(list.len())),
+        // A failed read is not an empty history: grey, and said out loud.
+        Some(Err(())) => (Badge::Unknown, t!("Не удалось прочитать журнал защиты.", "Could not read the protection history.", zh: "无法读取保护历史记录。", tw: "無法讀取保護歷程記錄。", uk: "Не вдалося прочитати журнал захисту.").to_string()),
+        None => (Badge::Unknown, t!("Просмотр последних действий и рекомендаций.", "View latest protection actions.", ja: "最新の保護操作と推奨事項を表示します。", pt: "Ver as ações de proteção mais recentes.", zh: "查看最新的保护操作。", es: "Ver las últimas acciones de protección.", de: "Letzte Schutzaktionen anzeigen.", fr: "Voir les dernières actions de protection.", tr: "Son koruma işlemlerini görüntüle.", tw: "檢視最新的防護動作。", ko: "최신 보호 작업을 확인합니다.", uk: "Перегляд останніх дій і рекомендацій.").to_string()),
     };
+    // Cards that leave this app say so in their subtitle.
+    let opens_in = t!("открывается в Безопасности Windows", "opens in Windows Security", zh: "在 Windows 安全中心打开", tw: "在 Windows 安全性中開啟", uk: "відкривається в Безпеці Windows");
     let ok_sub = t!("Действия не требуются.", "No action needed.", ja: "対応は不要です。", pt: "Nenhuma ação necessária.", zh: "无需操作。", es: "No se requiere ninguna acción.", de: "Keine Aktion erforderlich.", fr: "Aucune action requise.", tr: "İşlem gerekmiyor.", tw: "不需要執行任何動作。", ko: "필요한 작업이 없습니다.", uk: "Дії не потрібні.");
     vec![
         CardInfo {
             title: t!("Защита от вирусов и угроз", "Virus & threat protection", ja: "ウイルスと脅威の防止", pt: "Proteção contra vírus e ameaças", zh: "病毒和威胁防护", es: "Protección contra virus y amenazas", de: "Viren- & Bedrohungsschutz", fr: "Protection contre les virus et menaces", tr: "Virüs ve tehdit koruması", tw: "病毒與威脅防護", ko: "바이러스 및 위협 방지", uk: "Захист від вірусів і загроз").into(),
-            sub: if av_ok { ok_sub } else { t!("Защита требует внимания.", "Action needed.", ja: "対応が必要です。", pt: "Ação necessária.", zh: "需要操作。", es: "Se requiere una acción.", de: "Aktion erforderlich.", fr: "Action requise.", tr: "İşlem gerekiyor.", tw: "需要執行動作。", ko: "조치가 필요합니다.", uk: "Захист потребує уваги.") }.into(),
-            badge: if av_ok { Badge::Ok } else { Badge::Warn },
+            sub: match av { Tri::Good => ok_sub.into(), Tri::Bad => t!("Защита требует внимания.", "Action needed.", ja: "対応が必要です。", pt: "Ação necessária.", zh: "需要操作。", es: "Se requiere una acción.", de: "Aktion erforderlich.", fr: "Action requise.", tr: "İşlem gerekiyor.", tw: "需要執行動作。", ko: "조치가 필요합니다.", uk: "Захист потребує уваги.").into(), Tri::Unknown => unknown_sub() },
+            badge: av.badge(),
             target: CardTarget::View(SecView::Threats),
         },
         CardInfo {
             title: t!("Защита учётных записей", "Account protection", ja: "アカウントの保護", pt: "Proteção de conta", zh: "帐户保护", es: "Protección de cuentas", de: "Kontoschutz", fr: "Protection du compte", tr: "Hesap koruması", tw: "帳戶保護", ko: "계정 보호", uk: "Захист облікових записів").into(),
-            sub: t!("Управление входом и защитой учётной записи.", "Manage sign-in and account security.", ja: "サインインとアカウントのセキュリティを管理します。", pt: "Gerencie o login e a segurança da conta.", zh: "管理登录和帐户安全。", es: "Administra el inicio de sesión y la cuenta.", de: "Anmeldung und Kontosicherheit verwalten.", fr: "Gérez la connexion et la sécurité du compte.", tr: "Oturum açma ve hesap güvenliğini yönetin.", tw: "管理登入與帳戶安全性。", ko: "로그인 및 계정 보안을 관리합니다.", uk: "Керування входом і безпекою облікового запису.").into(),
+            sub: t!("Управление входом и защитой учётной записи.", "Manage sign-in and account security.", ja: "サインインとアカウントのセキュリティを管理します。", pt: "Gerencie o login e a segurança da conta.", zh: "管理登录和帐户安全。", es: "Administra el inicio de sesión y la cuenta.", de: "Anmeldung und Kontosicherheit verwalten.", fr: "Gérez la connexion et la sécurité du compte.", tr: "Oturum açma ve hesap güvenliğini yönetin.", tw: "管理登入與帳戶安全性。", ko: "로그인 및 계정 보안을 관리합니다.", uk: "Керування входом і безпекою облікового запису.").to_string() + " · " + opens_in,
             badge: Badge::None,
             target: CardTarget::Uri("windowsdefender://account/"),
         },
         CardInfo {
             title: t!("Брандмауэр и защита сети", "Firewall & network protection", ja: "ファイアウォールとネットワーク保護", pt: "Firewall e proteção de rede", zh: "防火墙和网络保护", es: "Firewall y protección de red", de: "Firewall & Netzwerkschutz", fr: "Pare-feu et protection réseau", tr: "Güvenlik duvarı ve ağ koruması", tw: "防火牆與網路防護", ko: "방화벽 및 네트워크 보호", uk: "Брандмауер і захист мережі").into(),
-            sub: if fw_ok { ok_sub } else { t!("Один или несколько профилей выключены.", "One or more profiles are off.", ja: "1 つ以上のプロファイルがオフです。", pt: "Um ou mais perfis estão desativados.", zh: "一个或多个配置文件已关闭。", es: "Uno o más perfiles están desactivados.", de: "Ein oder mehrere Profile sind aus.", fr: "Un ou plusieurs profils sont désactivés.", tr: "Bir veya daha fazla profil kapalı.", tw: "有一或多個設定檔已關閉。", ko: "하나 이상의 프로필이 꺼져 있습니다.", uk: "Один або кілька профілів вимкнено.") }.into(),
-            badge: if fw_ok { Badge::Ok } else { Badge::Warn },
+            sub: match fw { Tri::Good => ok_sub.into(), Tri::Bad => t!("Один или несколько профилей выключены.", "One or more profiles are off.", ja: "1 つ以上のプロファイルがオフです。", pt: "Um ou mais perfis estão desativados.", zh: "一个或多个配置文件已关闭。", es: "Uno o más perfiles están desactivados.", de: "Ein oder mehrere Profile sind aus.", fr: "Un ou plusieurs profils sont désactivés.", tr: "Bir veya daha fazla profil kapalı.", tw: "有一或多個設定檔已關閉。", ko: "하나 이상의 프로필이 꺼져 있습니다.", uk: "Один або кілька профілів вимкнено.").into(), Tri::Unknown => unknown_sub() },
+            badge: fw.badge(),
             target: CardTarget::View(SecView::Firewall),
         },
         CardInfo {
             title: t!("Управление приложениями и браузером", "App & browser control", ja: "アプリとブラウザー コントロール", pt: "Controle de aplicativos e navegador", zh: "应用和浏览器控制", es: "Control de aplicaciones y navegador", de: "App- & Browsersteuerung", fr: "Contrôle des applications et du navigateur", tr: "Uygulama ve tarayıcı denetimi", tw: "應用程式與瀏覽器控制", ko: "앱 및 브라우저 컨트롤", uk: "Керування програмами та браузером").into(),
-            sub: app_sub.into(),
-            badge: if app_ok { Badge::Ok } else { Badge::Warn },
+            sub: app_sub,
+            badge: app.badge(),
             target: CardTarget::View(SecView::AppBrowser),
         },
         CardInfo {
             title: t!("Безопасность устройства", "Device security", ja: "デバイス セキュリティ", pt: "Segurança do dispositivo", zh: "设备安全性", es: "Seguridad del dispositivo", de: "Gerätesicherheit", fr: "Sécurité de l’appareil", tr: "Cihaz güvenliği", tw: "裝置安全性", ko: "장치 보안", uk: "Безпека пристрою").into(),
-            sub: dev_sub.into(),
-            badge: dev_badge,
+            sub: dev_sub,
+            badge: dev.badge(),
             target: CardTarget::View(SecView::Device),
         },
         CardInfo {
             title: t!("Производительность и работоспособность", "Device performance & health", ja: "デバイスのパフォーマンスと正常性", pt: "Desempenho e integridade", zh: "设备性能和运行状况", es: "Rendimiento y estado del dispositivo", de: "Geräteleistung & -integrität", fr: "Performances et intégrité", tr: "Cihaz performansı ve sağlığı", tw: "裝置效能與健康情況", ko: "장치 성능 및 상태", uk: "Продуктивність і працездатність").into(),
-            sub: t!("Проверка состояния устройства и обновлений.", "Check device health and updates.", ja: "デバイスの状態と更新プログラムを確認します。", pt: "Verifique a integridade e atualizações.", zh: "检查设备运行状况和更新。", es: "Comprueba el estado y las actualizaciones.", de: "Gerätezustand und Updates prüfen.", fr: "Vérifiez l’état et les mises à jour.", tr: "Cihaz sağlığını ve güncellemeleri kontrol edin.", tw: "檢查裝置健康情況與更新。", ko: "장치 상태 및 업데이트를 확인합니다.", uk: "Перевірка стану пристрою й оновлень.").into(),
+            sub: t!("Проверка состояния устройства и обновлений.", "Check device health and updates.", ja: "デバイスの状態と更新プログラムを確認します。", pt: "Verifique a integridade e atualizações.", zh: "检查设备运行状况和更新。", es: "Comprueba el estado y las actualizaciones.", de: "Gerätezustand und Updates prüfen.", fr: "Vérifiez l’état et les mises à jour.", tr: "Cihaz sağlığını ve güncellemeleri kontrol edin.", tw: "檢查裝置健康情況與更新。", ko: "장치 상태 및 업데이트를 확인합니다.", uk: "Перевірка стану пристрою й оновлень.").to_string() + " · " + opens_in,
             badge: Badge::None,
             target: CardTarget::Uri("windowsdefender://perfhealth/"),
         },
         CardInfo {
             title: t!("Параметры семьи", "Family options", ja: "ファミリーのオプション", pt: "Opções da família", zh: "家庭选项", es: "Opciones de familia", de: "Familienoptionen", fr: "Options de famille", tr: "Aile seçenekleri", tw: "家庭選項", ko: "가족 옵션", uk: "Параметри сім'ї").into(),
-            sub: t!("Настройка использования устройств семьёй.", "Manage how your family uses devices.", ja: "家族のデバイス利用を管理します。", pt: "Gerencie o uso dos dispositivos da família.", zh: "管理家庭使用设备的方式。", es: "Administra el uso de dispositivos en familia.", de: "Gerätenutzung der Familie verwalten.", fr: "Gérez l’utilisation familiale des appareils.", tr: "Ailenizin cihaz kullanımını yönetin.", tw: "管理家人使用裝置的方式。", ko: "가족의 장치 사용을 관리합니다.", uk: "Налаштування використання пристроїв родиною.").into(),
+            sub: t!("Настройка использования устройств семьёй.", "Manage how your family uses devices.", ja: "家族のデバイス利用を管理します。", pt: "Gerencie o uso dos dispositivos da família.", zh: "管理家庭使用设备的方式。", es: "Administra el uso de dispositivos en familia.", de: "Gerätenutzung der Familie verwalten.", fr: "Gérez l’utilisation familiale des appareils.", tr: "Ailenizin cihaz kullanımını yönetin.", tw: "管理家人使用裝置的方式。", ko: "가족의 장치 사용을 관리합니다.", uk: "Налаштування використання пристроїв родиною.").to_string() + " · " + opens_in,
             badge: Badge::None,
             target: CardTarget::Uri("windowsdefender://family/"),
         },

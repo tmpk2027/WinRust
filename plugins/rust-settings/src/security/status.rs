@@ -1,6 +1,7 @@
 //! Security status probes: TPM, Security Center health, firewall profiles, SmartScreen, and HVCI.
 
 use super::defender::def_snapshot;
+use super::verdict::smartscreen_level_on;
 use super::*;
 
 #[repr(C)]
@@ -50,7 +51,12 @@ pub(super) fn health(provider: u32) -> String {
 }
 
 pub(super) fn fw_state(subkey: &str) -> Option<bool> {
-    sys::dword(HKEY_LOCAL_MACHINE, &format!(r"{FW_BASE}\{subkey}"), "EnableFirewall").map(|v| v != 0)
+    // Only the documented 0/1 are a known state; anything else is unknown.
+    match sys::dword(HKEY_LOCAL_MACHINE, &format!(r"{FW_BASE}\{subkey}"), "EnableFirewall") {
+        Some(0) => Some(false),
+        Some(1) => Some(true),
+        _ => None,
+    }
 }
 
 pub(crate) fn fw_domain() -> Option<bool> { fw_state("DomainProfile") }
@@ -58,10 +64,13 @@ pub(crate) fn fw_private() -> Option<bool> { fw_state("StandardProfile") }
 pub(crate) fn fw_public() -> Option<bool> { fw_state("PublicProfile") }
 
 pub(crate) fn smartscreen_on() -> Option<bool> {
-    if sys::dword(HKEY_LOCAL_MACHINE, SYSTEM_POL, "EnableSmartScreen") == Some(0) {
-        return Some(false);
+    match sys::dword(HKEY_LOCAL_MACHINE, SYSTEM_POL, "EnableSmartScreen") {
+        Some(0) => return Some(false), // policy turns it off
+        Some(1) => return Some(true),  // policy turns it on
+        Some(_) => return None,        // a policy value nobody documented
+        None => {}
     }
-    Some(sys::string(HKEY_LOCAL_MACHINE, EXPLORER_KEY, "SmartScreenEnabled").is_none_or(|v| v != "Off"))
+    smartscreen_level_on(sys::string(HKEY_LOCAL_MACHINE, EXPLORER_KEY, "SmartScreenEnabled").as_deref())
 }
 
 pub(super) fn edge_flag_on(policy: Option<u32>, user: Option<u32>) -> bool {
@@ -90,9 +99,14 @@ pub(crate) fn cfa_on() -> Option<bool> {
     def_snapshot().filter(|d| d.available).and_then(|d| d.cfa).map(|v| v == 1)
 }
 
-/// Configured Memory integrity state (missing `Enabled` means Off so users can still turn it On).
+/// Configured Memory integrity state (missing `Enabled` means Off so users can still turn it On;
+/// a value other than 0/1 is unknown, not guessed).
 pub(crate) fn hvci_on() -> Option<bool> {
-    let val = Some(sys::dword(HKEY_LOCAL_MACHINE, HVCI_KEY, "Enabled") == Some(1));
+    let val = match sys::dword(HKEY_LOCAL_MACHINE, HVCI_KEY, "Enabled") {
+        Some(1) => Some(true),
+        Some(0) | None => Some(false),
+        Some(_) => None,
+    };
     let _ = HVCI_BOOT_FALLBACK.get_or_init(|| val);
     val
 }

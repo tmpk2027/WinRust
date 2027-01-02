@@ -128,17 +128,53 @@ fn write(weeks: u8) -> bool {
     written && STARTS.iter().all(|name| value(name).as_deref() == Some(&start)) && ENDS.iter().all(|name| value(name).as_deref() == Some(&end))
 }
 
+/// The read-back shape of a pause, pure for tests: all three starts one
+/// parseable time, all three ends one parseable time exactly `weeks`
+/// later and still ahead, the start not in the future. Anything less —
+/// a value policy put back, a half-written set — is not verified.
+/// Weeks 0 verifies only when all six values are really gone.
+pub(crate) fn verified_shape(starts: &[Option<String>], ends: &[Option<String>], weeks: u8, now: i64) -> bool {
+    if weeks == 0 {
+        return starts.iter().chain(ends).all(|v| v.is_none());
+    }
+    if starts.len() != 3 || ends.len() != 3 {
+        return false;
+    }
+    let one = |vs: &[Option<String>]| -> Option<i64> {
+        let first = vs[0].as_deref()?;
+        vs.iter().all(|v| v.as_deref() == Some(first)).then(|| parse_iso(first)).flatten()
+    };
+    match (one(starts), one(ends)) {
+        (Some(start), Some(end)) => {
+            end - start == i64::from(weeks) * 7 * DAY && end > now && start <= now + 60
+        }
+        _ => false,
+    }
+}
+
+/// Whether the six stored values form one consistent pause window at
+/// all (an expired one included); a partial or garbled set is not the
+/// same as "not paused" and is shown as incomplete.
+pub(crate) fn consistent_shape(starts: &[Option<String>], ends: &[Option<String>]) -> bool {
+    if starts.iter().chain(ends).all(|v| v.is_none()) {
+        return true; // cleanly resumed
+    }
+    let one = |vs: &[Option<String>]| -> Option<i64> {
+        let first = vs.first()?.as_deref()?;
+        vs.iter().all(|v| v.as_deref() == Some(first)).then(|| parse_iso(first)).flatten()
+    };
+    matches!((one(starts), one(ends)), (Some(start), Some(end)) if end > start)
+}
+
+fn stored_shape() -> (Vec<Option<String>>, Vec<Option<String>>) {
+    (STARTS.iter().map(|name| value(name)).collect(), ENDS.iter().map(|name| value(name)).collect())
+}
+
 /// Read-back check after the elevated helper ran (it picked its own start
 /// time, so this checks the shape, not the exact texts).
 fn verified(weeks: u8) -> bool {
-    if weeks == 0 {
-        return STARTS.iter().chain(&ENDS).all(|name| value(name).is_none());
-    }
-    let starts: Vec<_> = STARTS.iter().map(|name| value(name)).collect();
-    let ends: Vec<_> = ENDS.iter().map(|name| value(name)).collect();
-    starts.iter().all(|v| v.is_some() && *v == starts[0])
-        && ends.iter().all(|v| v.is_some() && *v == ends[0])
-        && paused_until(ends[0].as_deref(), now_secs()).is_some()
+    let (starts, ends) = stored_shape();
+    verified_shape(&starts, &ends, weeks, now_secs())
 }
 
 /// Entry point for the elevated helper: `rust-settings.exe --pause-updates
@@ -169,6 +205,10 @@ pub(crate) fn choices() -> (Vec<String>, Option<usize>) {
 
 /// The value shown on the row: the real stored state, expiry date included.
 fn text() -> String {
+    let (starts, ends) = stored_shape();
+    if !consistent_shape(&starts, &ends) {
+        return t!("значения паузы неполные — выберите срок заново", "pause values incomplete — pick a duration again", zh: "暂停更新的值不完整 — 请重新选择时长", tw: "暫停更新的值不完整 — 請重新選擇時長", uk: "значення паузи неповні — виберіть строк ще раз").into();
+    }
     match live_pause() {
         None => labels()[0].clone(),
         Some((end, days)) => {
@@ -263,6 +303,29 @@ mod tests {
         assert_eq!(picker_index(8), 2);
         assert_eq!(picker_index(35), 5);
         assert_eq!(picker_index(365), 5, "a longer stored pause clamps to the offered maximum");
+    }
+
+    #[test]
+    fn read_back_shape_must_be_exactly_the_pause_written() {
+        let now = parse_iso("2026-12-31T12:00:00Z").unwrap();
+        let (start, end) = pause_window(now, 2).unwrap();
+        let starts = vec![Some(start.clone()); 3];
+        let ends = vec![Some(end.clone()); 3];
+        assert!(verified_shape(&starts, &ends, 2, now));
+        assert!(!verified_shape(&starts, &ends, 1, now), "wrong duration is not the pick");
+        assert!(!verified_shape(&starts, &ends, 2, now + 15 * DAY), "already over");
+        let mut rolled = ends.clone();
+        rolled[1] = Some(start.clone()); // policy put one end back
+        assert!(!verified_shape(&starts, &rolled, 2, now));
+        let mut missing = starts.clone();
+        missing[2] = None;
+        assert!(!verified_shape(&missing, &ends, 2, now), "half-written is unverified");
+        assert!(verified_shape(&[None, None, None], &[None, None, None], 0, now));
+        assert!(!verified_shape(&starts, &[None, None, None], 0, now), "resume must clear all six");
+        assert!(consistent_shape(&starts, &ends));
+        assert!(consistent_shape(&[None, None, None], &[None, None, None]));
+        assert!(!consistent_shape(&missing, &ends), "partial set is incomplete, not unpaused");
+        assert!(!consistent_shape(&[Some("garbage".into()), None, None], &[None, None, None]));
     }
 
     #[test]

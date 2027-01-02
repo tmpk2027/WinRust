@@ -13,8 +13,9 @@ use std::{
 };
 
 static BUSY: AtomicBool = AtomicBool::new(false);
-/// The threat history; None until it is read (again).
-static THREATS: Mutex<Option<Vec<Threat>>> = Mutex::new(None);
+/// The threat history; None until it is read (again), Err when reading
+/// it failed — a failed read is not an empty, threat-free history.
+static THREATS: Mutex<Option<Result<Vec<Threat>, ()>>> = Mutex::new(None);
 static READING: AtomicBool = AtomicBool::new(false);
 /// Cached Defender status & preferences; None until read on a background thread.
 static DEF: Mutex<Option<DefState>> = Mutex::new(None);
@@ -62,6 +63,8 @@ enum Badge {
     None,
     Ok,
     Warn,
+    /// The state could not be read: grey, never the green of `Ok`.
+    Unknown,
 }
 
 struct CardInfo {
@@ -160,6 +163,7 @@ mod paint;
 mod rows;
 mod status;
 mod title_fit;
+mod verdict;
 mod wmi;
 
 pub(super) use cards::{all_good, card_at, card_count, card_rect, click_card, home_max_scroll, stale};

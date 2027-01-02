@@ -1,6 +1,10 @@
 //! Security operations: CLI encoding, elevation, firewall/SmartScreen writes, and op dispatch.
 
-use super::wmi::{wmi_mp_exclusion, wmi_set_mp_bool, wmi_set_mp_u8};
+use super::status::fw_state;
+use super::verdict::{WriteVerdict, exclusion_present, restore_level, valid_smartscreen_level, write_verdict};
+use super::wmi::{
+    wmi_mp_bool, wmi_mp_exclusion, wmi_mp_exclusions, wmi_mp_u8, wmi_set_mp_bool, wmi_set_mp_u8,
+};
 use super::*;
 
 pub(super) fn mp_bool_prop(key: &str) -> Option<&'static str> {
@@ -128,7 +132,7 @@ pub(super) fn hvci_needs_restart(reg_on: Option<bool>, running_on: Option<bool>)
 /// Returns process exit code: 0 ok, 1 refused/failed, 2 invalid arguments.
 pub(crate) fn run_cli(args: &[String]) -> i32 {
     let Some(op) = parse_op(args) else { return 2 };
-    if apply_op(&op) { 0 } else { 1 }
+    apply_op(&op).exit_code()
 }
 
 /// True when this process runs with an elevated administrator token.
@@ -186,49 +190,83 @@ pub(super) fn set_firewall_profile(profile: u8, on: bool) -> bool {
 
 
 /// Turning it back on restores the level it had: "RequireAdmin" or "Block" are stricter than "Warn".
-pub(super) fn set_smartscreen(on: bool) -> bool {
+/// Turning it off first saves that level and reads the save back; when the
+/// save cannot be verified nothing is changed and `SaveFailed` says so,
+/// instead of silently restoring the weaker default later. The write
+/// itself counts only when `SmartScreenEnabled` reads back as written.
+pub(super) fn set_smartscreen(on: bool) -> WriteVerdict {
     const SAVED: &str = r"SOFTWARE\WinRust\rust-settings";
-    let level = if on {
-        sys::string(HKEY_LOCAL_MACHINE, SAVED, "SmartScreenBefore").filter(|v| !v.is_empty() && v != "Off").unwrap_or_else(|| "Warn".into())
-    } else {
-        if let Some(now) = sys::string(HKEY_LOCAL_MACHINE, EXPLORER_KEY, "SmartScreenEnabled").filter(|v| v != "Off") {
-            sys::set_hklm_string(SAVED, "SmartScreenBefore", &now);
+    if on {
+        let level = restore_level(sys::string(HKEY_LOCAL_MACHINE, SAVED, "SmartScreenBefore").as_deref());
+        let wrote = sys::set_hklm_string(EXPLORER_KEY, "SmartScreenEnabled", level);
+        return write_verdict(wrote, &level, sys::string(HKEY_LOCAL_MACHINE, EXPLORER_KEY, "SmartScreenEnabled").as_deref());
+    }
+    let now = sys::string(HKEY_LOCAL_MACHINE, EXPLORER_KEY, "SmartScreenEnabled");
+    let old = match now.as_deref() {
+        None => "Warn", // the Windows default, worth restoring as itself
+        Some("Off") => {
+            // Already off: keep the level saved earlier, change nothing.
+            return write_verdict(true, &"Off", now.as_deref());
         }
-        "Off".into()
+        Some(level) if valid_smartscreen_level(level) => level,
+        Some(_) => return WriteVerdict::SaveFailed, // an unknown level cannot be saved for restore
     };
-    sys::set_hklm_string(EXPLORER_KEY, "SmartScreenEnabled", &level)
+    let saved = sys::set_hklm_string(SAVED, "SmartScreenBefore", old);
+    if write_verdict(saved, &old, sys::string(HKEY_LOCAL_MACHINE, SAVED, "SmartScreenBefore").as_deref()) != WriteVerdict::Applied {
+        return WriteVerdict::SaveFailed;
+    }
+    let wrote = sys::set_hklm_string(EXPLORER_KEY, "SmartScreenEnabled", "Off");
+    write_verdict(wrote, &"Off", sys::string(HKEY_LOCAL_MACHINE, EXPLORER_KEY, "SmartScreenEnabled").as_deref())
 }
 
-pub(super) fn apply_op(op: &SecOp) -> bool {
+/// Applies one security write and reads it back before believing it:
+/// Tamper Protection and policy happily report success and then put the
+/// old value back, so only an exact read-back is `Applied`.
+pub(super) fn apply_op(op: &SecOp) -> WriteVerdict {
     match op {
-        SecOp::Firewall { profile, on } => set_firewall_profile(*profile, *on),
+        SecOp::Firewall { profile, on } => {
+            let subkey = match profile { 1 => "DomainProfile", 2 => "StandardProfile", _ => "PublicProfile" };
+            write_verdict(set_firewall_profile(*profile, *on), on, fw_state(subkey))
+        }
         SecOp::SmartScreen(on) => set_smartscreen(*on),
-        SecOp::MemoryIntegrity(on) => sys::set_hklm_dword(HVCI_KEY, "Enabled", u32::from(*on)),
-        SecOp::MpBool { prop, value } => wmi_set_mp_bool(prop, *value),
-        SecOp::MpU8 { prop, value } => wmi_set_mp_u8(prop, *value),
-        SecOp::AddExclusion(path) => wmi_mp_exclusion(true, path),
-        SecOp::RemoveExclusion(path) => wmi_mp_exclusion(false, path),
+        SecOp::MemoryIntegrity(on) => {
+            let want = u32::from(*on);
+            write_verdict(sys::set_hklm_dword(HVCI_KEY, "Enabled", want), &want, sys::dword(HKEY_LOCAL_MACHINE, HVCI_KEY, "Enabled"))
+        }
+        SecOp::MpBool { prop, value } => write_verdict(wmi_set_mp_bool(prop, *value), value, wmi_mp_bool(prop)),
+        SecOp::MpU8 { prop, value } => write_verdict(wmi_set_mp_u8(prop, *value), value, wmi_mp_u8(prop)),
+        SecOp::AddExclusion(path) => {
+            let wrote = wmi_mp_exclusion(true, path);
+            write_verdict(wrote, &true, wmi_mp_exclusions().map(|list| exclusion_present(&list, path)))
+        }
+        SecOp::RemoveExclusion(path) => {
+            let wrote = wmi_mp_exclusion(false, path);
+            write_verdict(wrote, &false, wmi_mp_exclusions().map(|list| exclusion_present(&list, path)))
+        }
     }
 }
 
 pub(super) fn dispatch_op(op: SecOp, ok_msg: String, blocked_msg: String) {
     std::thread::spawn(move || {
-        let ok = if is_admin() {
-            Some(apply_op(&op))
+        let code = if is_admin() {
+            Some(apply_op(&op).exit_code())
         } else {
             run_elevated(&op)
         };
         forget();
-        match ok {
-            Some(true) => note(ok_msg),
-            Some(false) => note(blocked_msg),
+        match code {
+            Some(0) => note(ok_msg),
+            Some(3) => note(t!("Не выключено: не удалось сохранить прежний уровень SmartScreen, ничего не изменено", "Not turned off: the previous SmartScreen level could not be saved, nothing was changed", zh: "未关闭：无法保存 SmartScreen 原来的级别，没有做任何更改", tw: "未關閉：無法儲存 SmartScreen 原來的等級，沒有做任何變更", uk: "Не вимкнено: не вдалося зберегти попередній рівень SmartScreen, нічого не змінено").into()),
+            Some(4) => note(t!("Не применено: записано, но при проверке значение вернулось — сработала защита от подделки или политика", "Not applied: written, but the value read back had been put back by Tamper Protection or policy", zh: "未应用：已写入，但回读时值被篡改防护或策略改回去了", tw: "未套用：已寫入，但回讀時值被竄改防護或原則改回去了", uk: "Не застосовано: записано, але при перевірці значення повернулося — спрацював захист від підробки або політика").into()),
+            Some(_) => note(blocked_msg),
             None => note(t!("Отменено", "Cancelled", ja: "キャンセルされました", pt: "Cancelado", zh: "已取消", es: "Cancelado", de: "Abgebrochen", fr: "Annulé", tr: "İptal edildi", tw: "已取消", ko: "취소됨", uk: "Скасовано").into()),
         }
     });
 }
 
-/// Runs `rust-settings.exe --sec ...` elevated via UAC. Returns None if cancelled by user, Some(success) otherwise.
-pub(super) fn run_elevated(op: &SecOp) -> Option<bool> {
+/// Runs `rust-settings.exe --sec ...` elevated via UAC. Returns None if
+/// cancelled by user, otherwise the helper's exit code (see WriteVerdict).
+pub(super) fn run_elevated(op: &SecOp) -> Option<i32> {
     use windows_sys::Win32::{
         Foundation::{CloseHandle, ERROR_CANCELLED, GetLastError},
         System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject},
@@ -243,16 +281,16 @@ pub(super) fn run_elevated(op: &SecOp) -> Option<bool> {
     (info.lpVerb, info.lpFile, info.lpParameters) = (verb.as_ptr(), exe.as_ptr(), params.as_ptr());
     unsafe {
         if ShellExecuteExW(&mut info) == 0 {
-            return (GetLastError() != ERROR_CANCELLED).then_some(false);
+            return (GetLastError() != ERROR_CANCELLED).then_some(1);
         }
         if info.hProcess.is_null() {
-            return Some(false);
+            return Some(1);
         }
         WaitForSingleObject(info.hProcess, INFINITE);
         let mut code = 1u32;
         GetExitCodeProcess(info.hProcess, &mut code);
         CloseHandle(info.hProcess);
-        Some(code == 0)
+        Some(code as i32)
     }
 }
 

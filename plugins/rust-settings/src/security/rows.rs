@@ -31,7 +31,7 @@ pub(crate) fn rows() -> Vec<Row> {
     match VIEW.get() {
         SecView::Home => vec![],
         SecView::Threats => {
-            let realtime_off = sys::dword(HKEY_LOCAL_MACHINE, &format!(r"{DEFENDER}\Real-Time Protection"), "DisableRealtimeMonitoring") == Some(1);
+            let realtime_reg = sys::dword(HKEY_LOCAL_MACHINE, &format!(r"{DEFENDER}\Real-Time Protection"), "DisableRealtimeMonitoring");
             let version = def.version.clone()
                 .or_else(|| sys::string(HKEY_LOCAL_MACHINE, &format!(r"{DEFENDER}\Signature Updates"), "AVSignatureVersion"))
                 .unwrap_or_else(|| unknown.into());
@@ -58,7 +58,11 @@ pub(crate) fn rows() -> Vec<Row> {
                 (Some(_), false) => on_label(true),
                 (None, _) => unknown.into(),
             };
-            let rt_val = if def.available { mp_val(def.realtime) } else { on_label(!realtime_off) };
+            // Without Defender's answer, only an explicit registry 0/1 is
+            // a known state; a missing value is unknown, not "on".
+            let rt_val = if def.available { mp_val(def.realtime) } else {
+                match realtime_reg { Some(1) => on_label(false), Some(0) => on_label(true), _ => unknown.into() }
+            };
             let mut rows = vec![
                 Row::Header(t!("Защита", "Protection", ja: "保護", pt: "Proteção", zh: "保护", es: "Protección", de: "Schutz", fr: "Protection", tr: "Koruma", tw: "保護", ko: "보호", uk: "Захист").into()),
                 Row::Info(t!("Антивирус", "Antivirus", ja: "ウイルス対策", pt: "Antivírus", zh: "防病毒", es: "Antivirus", de: "Virenschutz", fr: "Antivirus", tr: "Virüsten koruma", tw: "防毒", ko: "바이러스 백신", uk: "Антивірус").into(), health(4)),
@@ -91,7 +95,9 @@ pub(crate) fn rows() -> Vec<Row> {
                 None if def.available && !is_admin() => {
                     rows.push(Row::Info(t!("Список исключений", "Saved exclusions", ja: "保存済みの除外", pt: "Exclusões salvas", zh: "已保存的排除项", es: "Exclusiones guardadas", de: "Gespeicherte Ausschlüsse", fr: "Exclusions enregistrées", tr: "Kayıtlı dışlamalar", tw: "已儲存的排除項目", ko: "저장된 제외 항목", uk: "Список винятків").into(), t!("Нужны права администратора", "Administrator required", ja: "管理者権限が必要です", pt: "Requer administrador", zh: "需要管理员权限", es: "Requiere administrador", de: "Administrator erforderlich", fr: "Administrateur requis", tr: "Yönetici gerekiyor", tw: "需要系統管理員權限", ko: "관리자 권한 필요", uk: "Потрібні права адміністратора").into()));
                 }
-                None => {}
+                None => {
+                    rows.push(Row::Info(t!("Список исключений", "Saved exclusions", ja: "保存済みの除外", pt: "Exclusões salvas", zh: "已保存的排除项", es: "Exclusiones guardadas", de: "Gespeicherte Ausschlüsse", fr: "Exclusions enregistrées", tr: "Kayıtlı dışlamalar", tw: "已儲存的排除項目", ko: "저장된 제외 항목", uk: "Список винятків").into(), unknown.into()));
+                }
             }
             rows.push(Row::Item(t!("Управление исключениями…", "Manage exclusions…", ja: "除外の管理…", pt: "Gerenciar exclusões…", zh: "管理排除项…", es: "Administrar exclusiones…", de: "Ausschlüsse verwalten …", fr: "Gérer les exclusions…", tr: "Dışlamaları yönet…", tw: "管理排除項目…", ko: "제외 관리…", uk: "Керування винятками…").into(), open_win.into(), Cmd::DefenderUri("windowsdefender://exclusions/")));
             rows.push(Row::Item(t!("Защита от вымогателей…", "Ransomware protection…", ja: "ランサムウェアの防止…", pt: "Proteção contra ransomware…", zh: "勒索软件防护…", es: "Protección contra ransomware…", de: "Ransomware-Schutz …", fr: "Protection contre les rançongiciels…", tr: "Fidye yazılımı koruması…", tw: "勒索軟體防護…", ko: "랜섬웨어 방지…", uk: "Захист від програм-вимагачів…").into(), open_win.into(), Cmd::DefenderUri("windowsdefender://ransomwareprotection/")));
@@ -124,15 +130,24 @@ pub(crate) fn rows() -> Vec<Row> {
             } else {
                 t!("Целостность памяти", "Memory integrity", ja: "メモリ整合性", pt: "Integridade da memória", zh: "内存完整性", es: "Integridad de memoria", de: "Speicherintegrität", fr: "Intégrité de la mémoire", tr: "Bellek bütünlüğü", tw: "記憶體完整性", ko: "메모리 무결성", uk: "Цілісність пам'яті")
             };
-            let lsa = sys::dword(HKEY_LOCAL_MACHINE, LSA_KEY, "RunAsPPL").is_some_and(|v| v != 0);
-            let sec_boot = sys::dword(HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\SecureBoot\State", "UEFISecureBootEnabled") == Some(1);
+            let lsa = match sys::dword(HKEY_LOCAL_MACHINE, LSA_KEY, "RunAsPPL") {
+                Some(0) => on_label(false),
+                Some(_) => on_label(true),
+                None => unknown.into(),
+            };
+            let sec_boot = match sys::dword(HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\SecureBoot\State", "UEFISecureBootEnabled") {
+                Some(1) => on_label(true),
+                Some(0) => on_label(false),
+                _ => unknown.into(),
+            };
             vec![
                 Row::Header(t!("Изоляция ядра", "Core isolation", ja: "コア分離", pt: "Isolamento de núcleo", zh: "内核隔离", es: "Aislamiento del núcleo", de: "Kernisolierung", fr: "Isolation du noyau", tr: "Çekirdek yalıtımı", tw: "核心隔離", ko: "코어 격리", uk: "Ізоляція ядра").into()),
                 Row::Switch(hvci_label.into(), hvci_on, Op::MemoryIntegrity),
-                Row::Info(t!("Защита LSA", "LSA protection", ja: "LSA 保護", pt: "Proteção LSA", zh: "LSA 保护", es: "Protección LSA", de: "LSA-Schutz", fr: "Protection LSA", tr: "LSA koruması", tw: "LSA 保護", ko: "LSA 보호", uk: "Захист LSA").into(), on_label(lsa)),
+                Row::Info(t!("Защита LSA", "LSA protection", ja: "LSA 保護", pt: "Proteção LSA", zh: "LSA 保护", es: "Protección LSA", de: "LSA-Schutz", fr: "Protection LSA", tr: "LSA koruması", tw: "LSA 保護", ko: "LSA 보호", uk: "Захист LSA").into(), lsa),
                 Row::Header(t!("Аппаратная защита", "Hardware security", ja: "ハードウェア セキュリティ", pt: "Segurança de hardware", zh: "硬件安全", es: "Seguridad de hardware", de: "Hardware-Sicherheit", fr: "Sécurité matérielle", tr: "Donanım güvenliği", tw: "硬體安全性", ko: "하드웨어 보안", uk: "Апаратний захист").into()),
-                Row::Info(t!("Безопасная загрузка", "Secure Boot", ja: "セキュア ブート", pt: "Inicialização segura", zh: "安全启动", es: "Arranque seguro", de: "Sicherer Start", fr: "Démarrage sécurisé", tr: "Güvenli Önyükleme", tw: "安全開機", ko: "보안 부팅", uk: "Безпечне завантаження").into(), on_label(sec_boot)),
-                Row::Info("TPM".into(), tpm().map_or_else(|| t!("Нет", "None", ja: "なし", pt: "Ausente", zh: "无", es: "No hay", de: "Keins", fr: "Absent", tr: "Yok", tw: "無", ko: "없음", uk: "Немає").into(), String::from)),
+                Row::Info(t!("Безопасная загрузка", "Secure Boot", ja: "セキュア ブート", pt: "Inicialização segura", zh: "安全启动", es: "Arranque seguro", de: "Sicherer Start", fr: "Démarrage sécurisé", tr: "Güvenli Önyükleme", tw: "安全開機", ko: "보안 부팅", uk: "Безпечне завантаження").into(), sec_boot),
+                // No answer from the TPM service is unknown, not "no TPM".
+                Row::Info("TPM".into(), tpm().map_or_else(|| unknown.into(), String::from)),
                 Row::Header(t!("Дополнительно", "More options", ja: "詳細オプション", pt: "Mais opções", zh: "更多选项", es: "Más opciones", de: "Weitere Optionen", fr: "Plus d’options", tr: "Diğer seçenekler", tw: "更多選項", ko: "추가 옵션", uk: "Додатково").into()),
                 Row::Item(t!("Изоляция ядра и безопасность устройства…", "Core isolation & device security…", ja: "コア分離とデバイス セキュリティ…", pt: "Isolamento de núcleo e segurança…", zh: "内核隔离与设备安全…", es: "Aislamiento del núcleo y seguridad…", de: "Kernisolierung & Gerätesicherheit …", fr: "Isolation du noyau et sécurité…", tr: "Çekirdek yalıtımı ve cihaz güvenliği…", tw: "核心隔離與裝置安全性…", ko: "코어 격리 및 장치 보안…", uk: "Ізоляція ядра та безпека пристрою…").into(), open_win.into(), Cmd::DefenderUri("windowsdefender://coreisolation/")),
             ]
@@ -143,8 +158,10 @@ pub(crate) fn rows() -> Vec<Row> {
                 Row::Header(t!("Недавние обнаружения", "Recent detections", ja: "最近の検出", pt: "Detecções recentes", zh: "最近的检测", es: "Detecciones recientes", de: "Aktuelle Erkennungen", fr: "Détections récentes", tr: "Son algılamalar", tw: "近期的偵測", ko: "최근 탐지", uk: "Нещодавні виявлення").into()),
             ];
             match &*THREATS.lock().unwrap() {
-                Some(list) if list.is_empty() => rows.push(Row::Info(t!("Угроз не было", "No threats found", ja: "脅威はありません", pt: "Nenhuma ameaça", zh: "没有发现威胁", es: "Sin amenazas", de: "Keine Bedrohungen", fr: "Aucune menace", tr: "Tehdit yok", tw: "沒有發現威脅", ko: "위협 없음", uk: "Загроз не виявлено").into(), String::new())),
-                Some(list) => {
+                Some(Ok(list)) if list.is_empty() => rows.push(Row::Info(t!("Угроз не было", "No threats found", ja: "脅威はありません", pt: "Nenhuma ameaça", zh: "没有发现威胁", es: "Sin amenazas", de: "Keine Bedrohungen", fr: "Aucune menace", tr: "Tehdit yok", tw: "沒有發現威脅", ko: "위협 없음", uk: "Загроз не виявлено").into(), String::new())),
+                // A failed read is said as failed, never as "no threats".
+                Some(Err(())) => rows.push(Row::Info(t!("Не удалось прочитать журнал защиты", "Could not read the protection history", zh: "无法读取保护历史记录", tw: "無法讀取保護歷程記錄", uk: "Не вдалося прочитати журнал захисту").into(), unknown.into())),
+                Some(Ok(list)) => {
                     for th in list {
                         let value = format!("{}  ·  {}", th.date, th.action);
                         rows.push(if th.quarantined {

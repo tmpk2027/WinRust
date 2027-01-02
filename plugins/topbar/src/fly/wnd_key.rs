@@ -70,6 +70,13 @@ fn an_emoji_is_typed_in_two_halves() {
 }
 
 pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind) -> LRESULT {
+    // While an IME composition is open the keys are the IME's: Esc cancels the preedit (not the
+    // search or the flyout), arrows pick a candidate (not a Start row), Enter commits it (not a
+    // launch). Covers Start search, the calendar field, group rename and the Wi-Fi password alike;
+    // `ime::composing` is our own preedit, the common check the fields DefWindowProc composes for.
+    if msg == WM_KEYDOWN && winrust_common::ime::key_belongs_to_ime(ime::composing() || winrust_common::ime::composing(hw), wp as u32) {
+        return DefWindowProcW(hw, msg, wp, lp);
+    }
     match msg {
         WM_KEYDOWN if wp as u16 == VK_ESCAPE => {
             if k == Kind::Cal && quick_time::dismiss() {
@@ -151,8 +158,8 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
         }
         WM_CHAR => {
             let Some(c) = typed_char(wp as u16) else { return 0 };
-            if c == 27 {
-                return 0; // handled in WM_KEYDOWN(VK_ESCAPE)
+            if c == 27 || (c == 13 && (ime::composing() || winrust_common::ime::composing(hw))) {
+                return 0; // Esc handled in WM_KEYDOWN; Enter mid-composition commits the IME, not the field
             } else if k == Kind::Cal && !CAL_MINI.get() {
                 // typing in the calendar goes to the reminder field (the month alone has none)
                 quick_time::dismiss();

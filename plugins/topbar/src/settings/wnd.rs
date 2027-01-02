@@ -211,6 +211,9 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             }
             return DefWindowProcW(h, msg, wp, lp);
         }
+        WM_KEYDOWN if winrust_common::ime::key_belongs_to_ime(winrust_common::ime::composing(h), wp as u32) => {
+            return DefWindowProcW(h, msg, wp, lp); // composing in search/field: the IME owns Enter/Esc/arrows
+        }
         WM_KEYDOWN => {
             autoscroll(h, false, 0, 0); // any key lets go of the autoscroll, Esc included
             SPACE_USED.set(false);

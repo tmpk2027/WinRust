@@ -554,3 +554,31 @@ fn a_compacted_row_centres_on_its_painted_ends() {
     assert_eq!(aligned_avail(300, 278, 18, 22, 16), 16);
     assert_eq!(aligned_avail(1000, 0, 18, 22, 16), 1000 - 44);
 }
+
+#[test]
+fn the_network_icon_sits_between_tray_and_clock() {
+    // tray (chevron + 2 icons), network cell, clock, with the Smooth group gap between each
+    let s = Side::new(true, true, 2, 96, 28).with_net(40).with_gap(18);
+    assert_eq!(s.width(), 3 * 28 + 18 + 40 + 18 + 96);
+    assert_eq!(s.net_x(W), W - 96 - 18 - 40);
+    assert_eq!(s.tray_end(W), s.net_x(W) - 18);
+    assert_eq!(s.hit(W, s.net_x(W)), Some(crate::WIFI_I));
+    assert_eq!(s.hit(W, s.net_x(W) + 39), Some(crate::WIFI_I));
+    assert_eq!(s.hit(W, s.net_x(W) - 1), Some(NONE), "the gap before it is nobody's icon");
+    assert_eq!(s.hit(W, s.net_x(W) + 40), Some(NONE), "the gap before the clock likewise");
+    assert_eq!(s.hit(W, s.tray_x(W, 3) - 1), Some(TAPP + 1), "the tray keeps its cells");
+    assert_eq!(s.hit(W, W - 1), Some(CLOCK));
+    // no clock: the network cell meets the edge; no tray: it still stands before the clock
+    let s = Side::new(true, false, 2, 96, 28).with_net(40).with_gap(18);
+    assert_eq!((s.width(), s.net_x(W), s.hit(W, W - 1)), (3 * 28 + 18 + 40, W - 40, Some(crate::WIFI_I)));
+    let s = Side::new(false, true, 2, 96, 28).with_net(40).with_gap(18);
+    assert_eq!((s.width(), s.hit(W, s.net_x(W) + 20)), (40 + 18 + 96, Some(crate::WIFI_I)));
+    // hidden (Opt::NoNet): no cell, no hit, the old layout exactly
+    let s = Side::new(true, true, 2, 96, 28).with_net(0).with_gap(18);
+    assert_eq!(s.width(), 3 * 28 + 18 + 96);
+    assert!((-10..W + 10).all(|x| s.hit(W, x) != Some(crate::WIFI_I)));
+    // island alignment shifts the cell with the whole right group
+    let s = Side::new(true, true, 2, 96, 28).with_net(40).with_gap(18).with_shift(-200);
+    assert_eq!(s.hit(W, s.net_x(W) + 20), Some(crate::WIFI_I));
+    assert_eq!(s.net_x(W), W - 200 - 96 - 18 - 40);
+}

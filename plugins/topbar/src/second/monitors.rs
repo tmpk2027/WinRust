@@ -165,7 +165,8 @@ pub(crate) unsafe fn sync() {
             apply_opacity(w); // first: toggling WS_EX_LAYERED can reset the DWM attributes below
             crate::mac_glass(w); // frameless islands: drops DWM's outer frame; other styles: defaults back
             let b = real_bar(m);
-            SetWindowPos(w, HWND_TOPMOST, b[0], b[1], b[2] - b[0], b[3] - b[1], SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_NOCOPYBITS); // no copied old frame: it showed as a black band on resize
+            let keep = if IsWindowVisible(w) != 0 { SWP_NOZORDER } else { 0 }; // shown: keep its band place, never climb over an IME candidate list
+            SetWindowPos(w, HWND_TOPMOST, b[0], b[1], b[2] - b[0], b[3] - b[1], SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_NOCOPYBITS | keep); // no copied old frame: it showed as a black band on resize
             super::adaptive::region(w, b);
             set_work_area(rect(work_edge(m, strip(m, b, edge), edge)));
             InvalidateRect(w, null(), 0);

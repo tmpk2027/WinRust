@@ -232,7 +232,7 @@ pub(in crate::fly::draw) unsafe fn mac_menu_rows(dc: HDC, rs: &[(RECT, Act)], ho
             if it.sep {
                 fill(dc, RECT { left: rc.left + sc(8), top: rc.top - sc(5), right: rc.right - sc(8), bottom: rc.top - sc(5) + sc(1).max(1) }, crate::mac::hair(), 0);
             }
-            let lit = hot(*a) || hot(Act::MenuClose(i));
+            let lit = !it.disabled && (hot(*a) || hot(Act::MenuClose(i))); // a greyed row does not light up
             if lit {
                 fill(dc, rc, if it.danger { BAD } else { pal().accent }, sc(10));
             } else if it.on && !it.sub.is_empty() {
@@ -240,8 +240,8 @@ pub(in crate::fly::draw) unsafe fn mac_menu_rows(dc: HDC, rs: &[(RECT, Act)], ho
             }
             let ink = |c: u32| if lit { rgb(255, 255, 255) } else { c };
             if !it.sub.is_empty() {
-                let dim = if lit { mix(rgb(255, 255, 255), pal().accent, 0.25) } else if it.on { lit_dim(pal().dim, pal().text) } else { pal().dim };
-                menu_two_lines(dc, rc, it, (ink(pal().text), dim), [f_semi, f_small]);
+                let dim = if lit { mix(rgb(255, 255, 255), pal().accent, 0.25) } else if it.on && !it.disabled { lit_dim(pal().dim, pal().text) } else { pal().dim };
+                menu_two_lines(dc, rc, it, (ink(if it.disabled { pal().dim } else { pal().text }), dim), [f_semi, f_small]);
                 continue;
             }
             let mut lx = rc.left + if checks { sc(26) } else { sc(12) };
@@ -266,7 +266,7 @@ pub(in crate::fly::draw) unsafe fn mac_menu_rows(dc: HDC, rs: &[(RECT, Act)], ho
                 text(dc, &it.hint, RECT { left: lx, right: rx, ..rc }, if lit { mix(rgb(255, 255, 255), pal().accent, 0.25) } else { pal().dim }, DT_RIGHT);
             }
             SelectObject(dc, f_txt);
-            let col = if it.danger { BAD } else { pal().text };
+            let col = if it.disabled { pal().dim } else if it.danger { BAD } else { pal().text };
             text(dc, &it.label, RECT { left: lx, right: rx - match it.hint.chars().count() { 0 => 0, 1..=2 => sc(20), _ => sc(96) }, ..rc }, ink(col), DT_LEFT);
         }
     });

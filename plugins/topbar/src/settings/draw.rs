@@ -85,6 +85,10 @@ pub(super) unsafe fn paint(h: HWND) {
     } else {
         text(dc, &q, tx, p.text, DT_LEFT);
     }
+    if SEARCH_F.get() {
+        // candidate list under the search pill, not at the screen corner
+        winrust_common::ime::place_candidate(h, tx.left, sb.top + sc(6), sb.bottom);
+    }
     hits.push((sb, Hit::Search));
 
     // the chosen section (or, while the search has text, what it found)

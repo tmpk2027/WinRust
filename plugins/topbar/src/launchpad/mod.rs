@@ -7,6 +7,7 @@ use super::*;
 use std::sync::Once;
 
 mod grid;
+mod ime;
 mod paint;
 
 pub(crate) const MSG: u32 = WM_APP + 93; // posted by the keyboard hook: open/close the grid (Ctrl+Alt+L)
@@ -83,6 +84,7 @@ unsafe fn show() {
     }
     APPS.set(fly::pad_apps());
     QUERY.with_borrow_mut(|q| q.clear());
+    ime::reset();
     SEL.set(0);
     HOVER.set(None);
     SCROLL.set(0);
@@ -132,6 +134,13 @@ fn layout() -> (usize, usize, i32, i32) {
 }
 
 unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if let Some(r) = ime::message(hw, msg, wp, lp) {
+        return r;
+    }
+    // composing: Enter/Esc/arrows are the IME's, not launch/close/move
+    if msg == WM_KEYDOWN && winrust_common::ime::key_belongs_to_ime(ime::composing() || winrust_common::ime::composing(hw), wp as u32) {
+        return DefWindowProcW(hw, msg, wp, lp);
+    }
     match msg {
         WM_PAINT => paint::paint(hw),
         WM_ERASEBKGND => return 1,

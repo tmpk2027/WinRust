@@ -10,8 +10,9 @@ pub(super) fn row_edge(w: i32, n: i32, gap: i32, min: i32, max: i32, side: i32, 
     let bw = ((room + gap) / n - gap).clamp(min, max); let used = n * (bw + gap) - gap;
     (if left { edge } else { ((w - used) / 2).min(w - side - edge - used).max(edge) }, bw)
 }
-/// The right group: widgets, tray (chevron only while folding, then `icons` cells) and clock, each hidden by its setting.
-/// Plain numbers in this bar's pixels, so slots, hit test, paint and icon rects agree.
+/// The right group: widgets, tray (chevron only while folding, then `icons` cells), the network icon
+/// (the primary bar's, same click/menu) and clock, each hidden by its setting. Plain numbers in this
+/// bar's pixels, so slots, hit test, paint and icon rects agree.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Side {
     pub(super) tray: bool,
@@ -21,36 +22,43 @@ pub(super) struct Side {
     pub(super) cell: i32,
     pub(super) chev: bool, // the fold/choose cell before the icons: gone while every icon shows (the default)
     pub(super) widgets_w: i32, // 0 without widgets
+    pub(super) net_w: i32, // the network icon's cell between tray and clock: 0 when the icon is hidden (Opt::NoNet)
     pub(super) gap: i32, // air between the groups (Smooth capsules: as on the primary bar, so end icons clear the rim)
     pub(super) tail: i32, // empty inset after the clock's painted capsule, inside clock_w (the bar-edge air)
     pub(super) shift: i32, // island alignment: the whole right group moved by this much (0 = spread, at the end)
 }
 impl Side {
     pub(super) fn new(tray: bool, clock: bool, icons: usize, clock_w: i32, cell: i32) -> Side {
-        Side { tray, clock, icons: if tray { icons } else { 0 }, clock_w: if clock { clock_w.max(0) } else { 0 }, cell: cell.max(1), chev: true, widgets_w: 0, gap: 0, tail: 0, shift: 0 }
+        Side { tray, clock, icons: if tray { icons } else { 0 }, clock_w: if clock { clock_w.max(0) } else { 0 }, cell: cell.max(1), chev: true, widgets_w: 0, net_w: 0, gap: 0, tail: 0, shift: 0 }
     }
     pub(super) fn with_chev(self, chev: bool) -> Side { Side { chev, ..self } } pub(super) fn with_widgets(self, widgets_w: i32) -> Side { Side { widgets_w: widgets_w.max(0), ..self } }
     pub(super) fn with_gap(self, gap: i32) -> Side { Side { gap: gap.max(0), ..self } } pub(super) fn with_tail(self, tail: i32) -> Side { Side { tail: if self.clock { tail.clamp(0, self.clock_w) } else { 0 }, ..self } }
-    pub(super) fn with_shift(self, shift: i32) -> Side { Side { shift, ..self } }
+    pub(super) fn with_shift(self, shift: i32) -> Side { Side { shift, ..self } } pub(super) fn with_net(self, net_w: i32) -> Side { Side { net_w: net_w.max(0), ..self } }
     fn tray_cells(&self) -> i32 { if self.tray { self.icons as i32 + i32::from(self.chev) } else { 0 } }
-    /// Groups actually standing there: widgets, a tray with a cell to show, the clock.
-    fn groups(&self) -> i32 { i32::from(self.widgets_w > 0) + i32::from(self.tray_cells() > 0) + i32::from(self.clock && self.clock_w > 0) }
+    /// Groups actually standing there: widgets, a tray with a cell to show, the network icon, the clock.
+    fn groups(&self) -> i32 { i32::from(self.widgets_w > 0) + i32::from(self.tray_cells() > 0) + i32::from(self.net_w > 0) + i32::from(self.clock && self.clock_w > 0) }
     /// The room the row of buttons leaves free on the right, gaps included, 0 with all hidden.
-    pub(super) fn width(&self) -> i32 { self.widgets_w + self.clock_w + self.tray_cells() * self.cell + self.gap * (self.groups() - 1).max(0) }
-    /// Where the tray's last cell ends: a gap short of the clock, the bar's edge without one.
-    pub(super) fn tray_end(&self, width: i32) -> i32 { width + self.shift - self.clock_w - if self.clock && self.clock_w > 0 && self.tray_cells() > 0 { self.gap } else { 0 } }
+    pub(super) fn width(&self) -> i32 { self.widgets_w + self.clock_w + self.net_w + self.tray_cells() * self.cell + self.gap * (self.groups() - 1).max(0) }
+    /// Left edge of the network icon's cell: a gap short of the clock, the bar's edge without one.
+    pub(super) fn net_x(&self, width: i32) -> i32 { width + self.shift - self.clock_w - self.net_w - if self.clock && self.clock_w > 0 && self.net_w > 0 { self.gap } else { 0 } }
+    /// Where the tray's last cell ends: a gap short of the network icon/clock, the edge with neither.
+    pub(super) fn tray_end(&self, width: i32) -> i32 {
+        if self.net_w > 0 { return self.net_x(width) - if self.tray_cells() > 0 { self.gap } else { 0 }; }
+        width + self.shift - self.clock_w - if self.clock && self.clock_w > 0 && self.tray_cells() > 0 { self.gap } else { 0 }
+    }
     /// Left edge of tray cell `k` (the chevron is the leftmost, k = 0) on a bar `width` wide.
     pub(super) fn tray_x(&self, width: i32, k: usize) -> i32 { self.tray_end(width) - (self.tray_cells() - k as i32) * self.cell }
     pub(super) fn widgets_x(&self, width: i32) -> i32 { width + self.shift - self.width() } // left edge of the widgets
-    /// CLOCK, CHEV or TAPP + the icon's place at `x`, a widget pill's own id on the widgets, NONE right of the last cell; None left of the group.
+    /// CLOCK, WIFI_I, CHEV or TAPP + the icon's place at `x`, a widget pill's own id on the widgets, NONE right of the last cell; None left of the group.
     pub(super) fn hit(&self, width: i32, x: i32) -> Option<i32> {
         if self.clock && x >= width + self.shift - self.clock_w && x < width + self.shift { return Some(CLOCK); }
+        if self.net_w > 0 && x >= self.net_x(width) && x < self.net_x(width) + self.net_w { return Some(crate::WIFI_I); }
         if !self.tray || x < self.tray_x(width, 0) {
             // each pill does here what it does on the primary bar; the gap after them is nobody's pill
             let wx = self.widgets_x(width);
             return (self.widgets_w > 0 && x >= wx && x < wx + self.widgets_w).then(|| crate::widgets::pill_at(x - wx).unwrap_or(crate::WIDGET));
         }
-        if x >= self.tray_end(width) { return Some(NONE); } // the gap before the clock is not an icon
+        if x >= self.tray_end(width) { return Some(NONE); } // the gap before the network icon/clock is not an icon
         Some(match ((x - self.tray_x(width, 0)) / self.cell) as usize {
             0 if self.chev => CHEV,
             k if k - usize::from(self.chev) < self.icons => TAPP + (k - usize::from(self.chev)) as i32,
@@ -72,23 +80,17 @@ pub(super) fn kept(file: &str, monitor: [i32; 4]) -> Vec<String> {
 pub(super) fn flipped(file: &str, monitor: [i32; 4], key: &str) -> String {
     let line = format!("{},{}\t{key}", monitor[0], monitor[1]);
     let mut v: Vec<&str> = file.lines().filter(|l| *l != line).collect();
-    if v.len() == file.lines().count() {
-        v.push(&line);
-    }
+    if v.len() == file.lines().count() { v.push(&line); }
     v.join("\n")
 }
-fn tray_file() -> PathBuf {
-    appdata_file("topbar-tray-monitors.txt")
-}
+fn tray_file() -> PathBuf { appdata_file("topbar-tray-monitors.txt") }
 thread_local! {
     pub(super) static KEPT: RefCell<Option<String>> = const { RefCell::new(None) }; // the file, read once: paint asks all the time
 }
 fn kept_file() -> String {
     KEPT.with_borrow_mut(|k| k.get_or_insert_with(|| std::fs::read_to_string(tray_file()).unwrap_or_default()).clone())
 }
-pub(super) fn monitor_of(hwnd: HWND) -> [i32; 4] {
-    bars().into_iter().find(|b| b.0 == hwnd).map_or([0; 4], |b| b.1)
-}
+pub(super) fn monitor_of(hwnd: HWND) -> [i32; 4] { bars().into_iter().find(|b| b.0 == hwnd).map_or([0; 4], |b| b.1) }
 /// Indices into TAPPS of the running icons this bar shows.
 pub(super) fn icons(hwnd: HWND) -> Vec<usize> {
     // the default, as on the primary bar: every icon shows, none folds behind a chevron
@@ -107,12 +109,11 @@ pub(super) fn right(hwnd: HWND) -> (Side, Vec<usize>) {
     // Smooth: the primary bar's group air between capsules, so the tray's end icon and the clock clear their rims
     let gap = if crate::smooth_style() { sc(18) } else { 0 };
     let tail = if vert() { sc(6) } else { sc(crate::BAR_EDGE) }; // the clock capsule's empty outer inset (draw.rs / vertical.rs)
-    (Side::new(tray, clock, shown.len(), clock_len, sc(TRAY_W)).with_chev(!i18n::style::tray_all()).with_widgets(widgets).with_gap(gap).with_tail(tail), shown)
+    (Side::new(tray, clock, shown.len(), clock_len, sc(TRAY_W)).with_chev(!i18n::style::tray_all()).with_widgets(widgets).with_net(sc(net_slot())).with_gap(gap).with_tail(tail), shown)
 }
 /// Tray icon `slot` of `side`, `size` px square, on a bar whose client area is `client`.
 pub(super) fn tray_icon_bounds(client: RECT, side: &Side, slot: usize, size: i32) -> RECT {
-    let left = side.tray_x(client.right, slot + usize::from(side.chev)) + (side.cell - size) / 2;
-    let top = client.bottom / 2 - size / 2;
+    let (left, top) = (side.tray_x(client.right, slot + usize::from(side.chev)) + (side.cell - size) / 2, client.bottom / 2 - size / 2);
     RECT { left, top, right: left + size, bottom: top + size }
 }
 pub(crate) unsafe fn tray_icon_rects(index: usize) -> Vec<(HWND, RECT)> {
@@ -151,11 +152,7 @@ pub(super) unsafe fn choose(hwnd: HWND) {
 }
 /// What choosing a bar's buttons needs of a BTNS entry: its monitor (`mon_id`, 0 = the primary bar's), its pin, its windows.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Entry {
-    pub(super) mon: isize,
-    pub(super) pin: Option<usize>,
-    pub(super) running: bool,
-}
+pub(super) struct Entry { pub(super) mon: isize, pub(super) pin: Option<usize>, pub(super) running: bool }
 /// The BTNS indices a bar shows, Start (index 0) first. `own` is this bar's monitor with OwnMonitor on, None with it off.
 /// `no_start` leaves Start out, `no_pins` the pins with no window here; running buttons, pinned or not, always stay.
 pub(super) fn pick(btns: &[Entry], own: Option<isize>, no_start: bool, no_pins: bool) -> Vec<usize> {

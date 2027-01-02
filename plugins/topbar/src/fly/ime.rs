@@ -184,6 +184,11 @@ pub(super) unsafe fn message(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Opti
             // Consumed the result here. DefWindowProc would send it again as WM_CHAR.
         }
         WM_IME_ENDCOMPOSITION => PREEDIT.set(String::new()),
+        // TSF input methods ask where the list goes instead of taking the hIMC position
+        WM_IME_REQUEST => {
+            let anchor = ANCHOR.get()?;
+            return Some(winrust_common::ime::answer_request(wp, lp, anchor));
+        }
         _ => return None,
     }
     InvalidateRect(hw, null(), 0);

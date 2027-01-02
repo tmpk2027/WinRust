@@ -102,6 +102,8 @@ pub fn mark_menu(on: usize) {
 }
 
 pub(super) fn pick_menu(i: usize) {
+    // a greyed row picks nothing and the menu stays open, by mouse and by letter key alike
+    if MITEMS.with_borrow(|m| m.get(i).is_some_and(|it| it.disabled)) { return; }
     let pick = MPICK.take();
     close();
     MCLOSE.take();
@@ -182,8 +184,7 @@ pub(crate) fn bar_menu_label(i: crate::barmenu::Item, op: u8) -> String {
     winrust_common::barmenu::label(i, op)
 }
 
-/// Whether an item of the bar's menu has something to stand for on this bar (the settings' editor asks the
-/// same, so its picture and the menu cannot disagree).
+/// Whether an item of the bar's menu has something to stand for on this bar (the editor asks the same).
 pub(crate) fn available(i: crate::barmenu::Item) -> bool {
     use crate::barmenu::Item as B;
     match i {
@@ -200,11 +201,8 @@ pub(crate) fn available(i: crate::barmenu::Item) -> bool {
 fn bar_menu_hint(i: crate::barmenu::Item) -> &'static str {
     use crate::barmenu::Item as B;
     match i {
-        B::QuickSettings => "Win+A",
-        B::WinSettings => "Win+I",
-        B::ShowDesktop => "Win+D",
-        B::TaskMgr => "Ctrl+Shift+Esc",
-        _ => "",
+        B::QuickSettings => "Win+A", B::WinSettings => "Win+I",
+        B::ShowDesktop => "Win+D", B::TaskMgr => "Ctrl+Shift+Esc", _ => "",
     }
 }
 

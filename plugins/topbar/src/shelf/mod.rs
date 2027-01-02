@@ -281,9 +281,10 @@ unsafe fn fade_step() {
 }
 
 /// Another app may have put itself over the notch: on top again (no move, no size, no activation).
+/// Called once a second, so never over the IME candidate list (`should_retop`, as the island).
 pub(crate) unsafe fn retop() {
     ST.with_borrow(|s| {
-        if s.shown {
+        if s.shown && winrust_common::ime::should_retop(s.hwnd) {
             SetWindowPos(s.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
         }
     });

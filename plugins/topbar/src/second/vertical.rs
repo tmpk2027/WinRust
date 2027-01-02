@@ -145,7 +145,7 @@ pub(crate) fn preview_pos(
 
 /// Paints a Left/Right secondary bar: stacked buttons, tray chevron/icons, and 2-line (or 3-line with week) clock.
 pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
-    let [f_txt, f_small, _, f_bold] = fonts;
+    let [f_txt, f_small, f_glyph, f_bold] = fonts;
     let (lft, rgt) = (sc(6), cr.right - sc(6));
     let cx = (lft + rgt) / 2;
     let left = i18n::style::side() == i18n::style::Side::Left;
@@ -155,11 +155,14 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
     let list = shown(hwnd);
     let (side, kept) = right(hwnd);
     let (side, slots) = aligned(cr.bottom, &list, side);
-    // Smooth capsules along the height, as on the horizontal bars: Start, apps, tray, clock
+    // Smooth capsules along the height, as on the horizontal bars: Start, apps, tray, network, clock
     {
         let mut groups = crate::row_groups(&list, &slots);
         if side.tray && (side.chev || side.icons > 0) {
             groups.push((side.tray_x(cr.bottom, 0), side.tray_end(cr.bottom)));
+        }
+        if side.net_w > 0 {
+            groups.push((side.net_x(cr.bottom), side.net_x(cr.bottom) + side.net_w));
         }
         if side.clock {
             groups.push((cr.bottom + side.shift - side.clock_w, cr.bottom + side.shift - side.tail));
@@ -241,6 +244,12 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
                 tray_attention(dc, i, ix0, iy0, size);
             }
         });
+    }
+
+    if side.net_w > 0 {
+        // the primary bar's network icon, stacked above the clock as on the primary side bar
+        let scale = press_scale(crate::WIFI_I, hv(crate::WIFI_I, hot == crate::WIFI_I));
+        net_icon(dc, cx, side.net_x(cr.bottom) + side.net_w / 2, (icon_sc(17) as f32 * scale).round() as i32, f_glyph);
     }
 
     if side.clock {

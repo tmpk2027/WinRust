@@ -111,10 +111,17 @@ unsafe fn draw(dc: HDC, pw: i32, ph: i32) {
     SelectObject(dc, f_txt);
     QUERY.with_borrow(|q| {
         let at = RECT { left: pill.left + sc(48), top: pill.top, right: pill.right - sc(18), bottom: pill.bottom };
-        if q.is_empty() {
+        let pre = ime::preedit();
+        if q.is_empty() && pre.is_empty() {
             text(dc, t!("Поиск приложений", "Search apps", zh: "搜索应用", tw: "搜尋應用程式", es: "Buscar aplicaciones", uk: "Пошук програм", ja: "アプリを検索", pt: "Pesquisar aplicativos", de: "Apps suchen", fr: "Rechercher des applications", tr: "Uygulama ara", ko: "앱 검색"), at, p.dim, DT_LEFT);
         } else {
-            text(dc, q, at, p.text, DT_LEFT);
+            // the IME preedit rides after the query, underlined until it is committed
+            text(dc, &format!("{q}{pre}"), at, p.text, DT_LEFT);
+            if !pre.is_empty() {
+                let wq = winrust_common::dwrite::measure_text(dc, q, 0, DT_SINGLELINE | DT_NOPREFIX).0;
+                let wp = winrust_common::dwrite::measure_text(dc, &pre, 0, DT_SINGLELINE | DT_NOPREFIX).0;
+                fill(dc, RECT { left: at.left + wq, top: pill.bottom - sc(10), right: (at.left + wq + wp).min(at.right), bottom: pill.bottom - sc(9) }, p.accent, 0);
+            }
         }
     });
 

@@ -1,5 +1,6 @@
-//! topbar: a bar on every other monitor (#124), like Windows 11's: Start, the same pins and windows, the clock, and the
-//! tray icons chosen for that monitor (#305). The system group stays on the main bar. With the Oxid style it is the main
+//! topbar: a bar on every other monitor (#124), like Windows 11's: Start, the same pins and windows, the clock, the
+//! tray icons chosen for that monitor (#305), and the network icon with the main bar's click and
+//! right-click menu. The rest of the system group (language, sound, battery) stays on the main bar. With the Oxid style it is the main
 //! dock itself, drawn a second time (dock.rs); on the Left and Right edges it stands vertically along the monitor's height.
 //! A button with windows shows their previews on hover, and a click on one with several steps through them. A right click
 //! opens the same menus as on the primary bar (app menu, the bar menu, Start, the clock), next to this bar at the click.

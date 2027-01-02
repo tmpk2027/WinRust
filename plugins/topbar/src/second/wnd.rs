@@ -38,6 +38,7 @@ pub(super) unsafe fn wins_here(hwnd: HWND, i: i32) -> Vec<HWND> {
 pub(super) unsafe fn press_button(hwnd: HWND, i: i32, msg: u32, wp: WPARAM) {
     match i {
         CLOCK if msg == WM_LBUTTONDOWN => panel(hwnd, fly::Kind::Cal),
+        crate::WIFI_I if msg == WM_LBUTTONDOWN => panel(hwnd, fly::Kind::Quick), // as on the primary bar, opened next to this one
         crate::WIDGET | crate::CPU_METER if msg == WM_LBUTTONDOWN => unsafe { crate::click(i, true, false) },
         i if crate::widgets::is_life_pill(i) && msg == WM_LBUTTONDOWN => unsafe { crate::click(i, true, false) },
         CHEV if msg == WM_LBUTTONDOWN => choose(hwnd),
@@ -103,6 +104,7 @@ unsafe fn right_click(hwnd: HWND, x: i32, y: i32) {
         let fallback = if v { b.top + y } else { b.left + x };
         let cx = match h {
             CLOCK => { let (axis, side) = (if v { b.bottom - b.top } else { b.right - b.left }, aligned(if v { b.bottom - b.top } else { b.right - b.left }, &shown(hwnd), right(hwnd).0).0); (if v { b.top } else { b.left }) + axis + side.shift - side.tail - (side.clock_w - side.tail) / 2 }
+            crate::WIFI_I => { let axis = if v { b.bottom - b.top } else { b.right - b.left }; let side = aligned(axis, &shown(hwnd), right(hwnd).0).0; (if v { b.top } else { b.left }) + side.net_x(axis) + side.net_w / 2 }
             0.. => button_cx(hwnd, h).unwrap_or(fallback),
             _ => fallback,
         };
@@ -229,19 +231,21 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                     if let Some((index, cell)) = dock::tray_cell(hwnd, now.1) {
                         tray::hover::start(hwnd, index, if index.is_none() { TAPP } else { NONE }, cell);
                     }
-                } else if (TAPP..TAPP + 64).contains(&now.1) || matches!(now.1, CLOCK | CHEV) { at_monitor(hwnd, || {
+                } else if (TAPP..TAPP + 64).contains(&now.1) || matches!(now.1, CLOCK | CHEV | crate::WIFI_I) { at_monitor(hwnd, || {
                     let mut cr = RECT::default();
                     GetClientRect(hwnd, &mut cr);
                     let (side, shown) = right(hwnd);
                     let side = aligned(if vert() { cr.bottom } else { cr.right }, &shown, side).0;
-                    if matches!(now.1, CLOCK | CHEV) {
+                    if matches!(now.1, CLOCK | CHEV | crate::WIFI_I) {
                         let cell = match (now.1, vert()) {
                             (CLOCK, true) => RECT { top: cr.bottom + side.shift - side.clock_w, bottom: cr.bottom + side.shift - side.tail, ..cr },
                             (CLOCK, false) => RECT { left: cr.right + side.shift - side.clock_w, right: cr.right + side.shift - side.tail, ..cr },
+                            (crate::WIFI_I, true) => { let top = side.net_x(cr.bottom); RECT { top, bottom: top + side.net_w, ..cr } }
+                            (crate::WIFI_I, false) => { let left = side.net_x(cr.right); RECT { left, right: left + side.net_w, ..cr } }
                             (_, true) => { let top = side.tray_x(cr.bottom, 0); RECT { top, bottom: top + side.cell, ..cr } }
                             (_, false) => { let left = side.tray_x(cr.right, 0); RECT { left, right: left + side.cell, ..cr } }
                         };
-                        tray::hover::start(hwnd, None, if now.1 == CHEV { TAPP } else { CLOCK }, cell);
+                        tray::hover::start(hwnd, None, if now.1 == CHEV { TAPP } else { now.1 }, cell);
                     } else {
                         let slot = (now.1 - TAPP) as usize;
                         let size = sc(tray::tray_px());

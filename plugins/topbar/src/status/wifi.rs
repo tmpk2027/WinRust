@@ -152,9 +152,14 @@ pub(crate) fn read_wifi() {
 /// Gives the last answer to the icon and the panels.
 pub(crate) fn show_wifi() {
     if let Some((wifi, inet, wired)) = *READ.lock().unwrap() {
+        let changed = (WIFI.get(), INET.get(), WIRED.get()) != (wifi, inet, wired);
         WIFI.set(wifi);
         INET.set(inet);
         WIRED.set(wired);
+        if changed {
+            // the other monitors' bars draw the same network icon: repaint them with the new state
+            unsafe { crate::second::invalidate() };
+        }
     }
 }
 

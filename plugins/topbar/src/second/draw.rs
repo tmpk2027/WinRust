@@ -74,7 +74,7 @@ unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     let list = shown(hwnd);
     let (side, kept) = right(hwnd);
     let (side, slots) = aligned(cr.right, &list, side);
-    // Smooth capsules: Start, apps, widgets, tray, clock — each its own, gaps between.
+    // Smooth capsules: Start, apps, widgets, tray, network, clock — each its own, gaps between.
     // Content spans are the hit spans themselves, so clicks land exactly where they did.
     {
         let mut groups = crate::row_groups(&list, &slots);
@@ -83,6 +83,9 @@ unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
         }
         if side.tray && (side.chev || side.icons > 0) {
             groups.push((side.tray_x(cr.right, 0), side.tray_end(cr.right)));
+        }
+        if side.net_w > 0 {
+            groups.push((side.net_x(cr.right), side.net_x(cr.right) + side.net_w));
         }
         if side.clock {
             groups.push((cr.right + side.shift - side.clock_w, cr.right + side.shift - side.tail));
@@ -160,6 +163,13 @@ unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
                 tray_attention(dc, i, ix0, iy0, size);
             }
         });
+    }
+
+    if side.net_w > 0 {
+        // the primary bar's network icon, in its own cell: left click the quick panel, right
+        // click the same connection/Properties/settings/troubleshoot menu (wnd.rs)
+        let scale = press_scale(crate::WIFI_I, hv(crate::WIFI_I, hot == crate::WIFI_I));
+        net_icon(dc, side.net_x(cr.right) + side.net_w / 2, mid, (icon_sc(17) as f32 * scale).round() as i32, f_glyph);
     }
 
     if side.clock {

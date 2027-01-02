@@ -57,7 +57,7 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
         // adapter expanded in rust-settings, by GUID), Network settings, and the troubleshooters
         WIFI_I => {
             let route = default_route_adapter();
-            let (_, panel) = net_menu(route.as_ref().map(|a| a.wifi), quick::has_wifi());
+            let (_, panel, properties) = net_menu(route.as_ref().map(|a| a.wifi), quick::has_wifi());
             let current = match &route {
                 Some(a) => {
                     let name = if a.name.is_empty() { if a.wifi { "Wi-Fi".to_string() } else { t!("Ethernet", "Ethernet", zh: "以太网", tw: "乙太網路", ja: "イーサネット", pt: "Ethernet", cs: "Ethernet", es: "Ethernet", de: "Ethernet", fr: "Ethernet", tr: "Ethernet", ko: "이더넷", uk: "Ethernet").into() } } else { a.name.clone() };
@@ -67,7 +67,9 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
             };
             let items = vec![
                 fly::MItem::new(current),
-                fly::MItem::new(t!("Свойства", "Properties", ja: "プロパティ", pt: "Propriedades", zh: "属性", es: "Propiedades", de: "Eigenschaften", fr: "Propriétés", tr: "Özellikler", tw: "內容", uk: "Властивості")),
+                // no connection: there is no current adapter to expand, so Properties is greyed and
+                // says so instead of opening the page and expanding nothing
+                fly::MItem::new(if properties { t!("Свойства", "Properties", ja: "プロパティ", pt: "Propriedades", zh: "属性", es: "Propiedades", de: "Eigenschaften", fr: "Propriétés", tr: "Özellikler", tw: "內容", uk: "Властивості") } else { t!("Свойства: нет текущего адаптера", "Properties: no current adapter", ja: "プロパティ: 現在のアダプターがありません", pt: "Propriedades: sem adaptador atual", zh: "属性（无当前连接的网卡）", es: "Propiedades: sin adaptador actual", de: "Eigenschaften: kein aktueller Adapter", fr: "Propriétés : aucune carte actuelle", tr: "Özellikler: geçerli bağdaştırıcı yok", tw: "內容（無目前連線的網路介面卡）", uk: "Властивості: немає поточного адаптера") }).disabled(!properties),
                 fly::MItem::new(t!("Параметры сети", "Network settings", ja: "ネットワーク設定", pt: "Configurações de rede", zh: "网络设置", es: "Configuración de red", de: "Netzwerkeinstellungen", fr: "Paramètres réseau", tr: "Ağ ayarları", tw: "網路設定", uk: "Параметри мережі")),
                 fly::MItem::new(t!("Устранение неполадок", "Troubleshoot", ja: "トラブルシューティング", pt: "Solução de problemas", zh: "疑难解答", es: "Solucionar problemas", de: "Problembehandlung", fr: "Dépannage", tr: "Sorun giderme", tw: "疑難排解", uk: "Усунення неполадок")),
             ];

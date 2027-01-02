@@ -61,15 +61,16 @@ pub(crate) enum NetPanel {
 /// The right-click menu for a connection state: always the same four rows (a menu, not a panel
 /// guessed from whether Wi-Fi hardware exists), with the current row aimed by the route in use.
 /// `route_wifi`: the default route's adapter is Wi-Fi; None: no default route at all.
-/// `has_wifi`: Wi-Fi hardware is present.
-pub(crate) fn net_menu(route_wifi: Option<bool>, has_wifi: bool) -> ([NetMenu; 4], NetPanel) {
+/// `has_wifi`: Wi-Fi hardware is present. The third value is whether Properties can be picked:
+/// with no route there is no current adapter to expand, so the row is greyed, not a dead click.
+pub(crate) fn net_menu(route_wifi: Option<bool>, has_wifi: bool) -> ([NetMenu; 4], NetPanel, bool) {
     let panel = match route_wifi {
         Some(true) => NetPanel::Wifi,
         Some(false) => NetPanel::NetworkPage, // a cable in use: its panel is the Network page, Wi-Fi hardware or not
         None if has_wifi => NetPanel::Wifi,   // nothing connected: the list is how a connection gets made
         None => NetPanel::NetworkPage,
     };
-    ([NetMenu::Current, NetMenu::Properties, NetMenu::Settings, NetMenu::Troubleshoot], panel)
+    ([NetMenu::Current, NetMenu::Properties, NetMenu::Settings, NetMenu::Troubleshoot], panel, route_wifi.is_some())
 }
 
 #[cfg(test)]
@@ -110,11 +111,12 @@ mod tests {
     #[test]
     fn right_click_is_always_a_menu_aimed_by_the_route_in_use() {
         let rows = [NetMenu::Current, NetMenu::Properties, NetMenu::Settings, NetMenu::Troubleshoot];
-        assert_eq!(net_menu(Some(true), true), (rows, NetPanel::Wifi));
+        assert_eq!(net_menu(Some(true), true), (rows, NetPanel::Wifi, true));
         // a cable in use on a machine with Wi-Fi hardware: the current row is the cable's, not the Wi-Fi list
-        assert_eq!(net_menu(Some(false), true), (rows, NetPanel::NetworkPage));
-        assert_eq!(net_menu(Some(false), false), (rows, NetPanel::NetworkPage));
-        assert_eq!(net_menu(None, true), (rows, NetPanel::Wifi));
-        assert_eq!(net_menu(None, false), (rows, NetPanel::NetworkPage));
+        assert_eq!(net_menu(Some(false), true), (rows, NetPanel::NetworkPage, true));
+        assert_eq!(net_menu(Some(false), false), (rows, NetPanel::NetworkPage, true));
+        // nothing connected: Properties has no current adapter to expand and is greyed
+        assert_eq!(net_menu(None, true), (rows, NetPanel::Wifi, false));
+        assert_eq!(net_menu(None, false), (rows, NetPanel::NetworkPage, false));
     }
 }

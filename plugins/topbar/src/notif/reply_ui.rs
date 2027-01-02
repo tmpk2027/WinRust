@@ -9,7 +9,6 @@ use winrust_common::{t, utf16::wide};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{BLACK_BRUSH, CreateFontW, GetMonitorInfoW, GetStockObject, MONITORINFO, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint, MonitorFromWindow, SetBkMode, SetTextColor, TRANSPARENT};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::UI::Input::Ime::{GCS_COMPSTR, ImmGetCompositionStringW, ImmGetContext, ImmReleaseContext};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{SetFocus, VK_ESCAPE, VK_RETURN};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
@@ -134,10 +133,13 @@ unsafe fn card(title: &str, hint: &str, anchor: Option<isize>, send: impl Fn(&st
         SetFocus(edit);
         let mut msg: MSG = std::mem::zeroed();
         while !state.done && GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
-            if msg.message == WM_KEYDOWN && msg.wParam == VK_ESCAPE as usize {
+            // composing: Esc cancels the preedit and Enter commits it; neither closes nor sends,
+            // and IsDialogMessage must not turn that Enter into the default button either
+            let composing = winrust_common::ime::composing(edit);
+            if msg.message == WM_KEYDOWN && msg.wParam == VK_ESCAPE as usize && !composing {
                 break;
             }
-            let enter = msg.message == WM_KEYDOWN && msg.wParam == VK_RETURN as usize && !composing(edit);
+            let enter = msg.message == WM_KEYDOWN && msg.wParam == VK_RETURN as usize && !composing;
             if enter || msg.message == WM_APP + 1 {
                 let mut buf = vec![0u16; 4096];
                 let n = GetWindowTextW(edit, buf.as_mut_ptr(), buf.len() as i32).max(0) as usize;
@@ -154,7 +156,10 @@ unsafe fn card(title: &str, hint: &str, anchor: Option<isize>, send: impl Fn(&st
                 SetFocus(edit);
                 continue;
             }
-            if !IsDialogMessageW(h, &msg) != 0 {
+            if composing && msg.message == WM_KEYDOWN {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            } else if !IsDialogMessageW(h, &msg) != 0 {
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
@@ -165,17 +170,6 @@ unsafe fn card(title: &str, hint: &str, anchor: Option<isize>, send: impl Fn(&st
     }
 }
 
-unsafe fn composing(edit: HWND) -> bool {
-    unsafe {
-        let ctx = ImmGetContext(edit);
-        if ctx.is_null() {
-            return false;
-        }
-        let n = ImmGetCompositionStringW(ctx, GCS_COMPSTR, std::ptr::null_mut(), 0);
-        ImmReleaseContext(edit, ctx);
-        n > 0
-    }
-}
 
 #[cfg(test)]
 mod tests {

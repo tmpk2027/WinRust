@@ -280,10 +280,14 @@ pub(crate) unsafe fn wake() {
 }
 
 /// Another app may have put itself in the top band: take the top again (no move, no size, no activation).
+/// Once a second at rest, so it must not climb over the IME candidate list of somebody typing in
+/// another app (`should_retop`): an unconditional raise buried the list under the island each second.
 pub(super) unsafe fn retop(h: HWND) {
     if ST.with_borrow(|s| s.shown) {
         screens::each(h, |h, _| {
-            SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+            if winrust_common::ime::should_retop(h) {
+                SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+            }
         });
     }
 }

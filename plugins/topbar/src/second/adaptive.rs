@@ -17,8 +17,9 @@ pub(super) unsafe fn rect(m: [i32; 4], size: i32, id: isize) -> Option<[i32; 4]>
         TAPPS.with_borrow(|t| t.iter().filter(|x| !x.hidden).count()) as i32 * sc(TRAY_SLOT) + gap };
     let clock = if crate::opt(crate::Opt::SecondNoClock) != 0 { 0 } else { super::layout::clock_w() + gap };
     let widgets = if crate::opt(crate::Opt::SecondNoWidgets) != 0 { 0 } else { crate::widgets::width() + gap };
+    let net = if net_slot() > 0 { sc(net_slot()) + gap } else { 0 }; // the network icon's cell, as right() lays it out
     let btn = if crate::show_labels() { crate::bar_button_limits().1 } else { sc(super::layout::BTN_W + crate::spacing_delta()) };
-    let content = 2 * sc(crate::BAR_EDGE) + n * btn + (n - 1).max(0) * sc(6) + tray + clock + widgets;
+    let content = 2 * sc(crate::BAR_EDGE) + n * btn + (n - 1).max(0) * sc(6) + tray + net + clock + widgets;
     let w = crate::fit::fitted_width(m[2] - m[0], content, sc(240));
     let x = m[0] + crate::fit::aligned_x(m[2] - m[0], w, align, sc(10));
     let g = crate::dock_gap();

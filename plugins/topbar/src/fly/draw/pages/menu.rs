@@ -56,7 +56,7 @@ pub(in crate::fly::draw) unsafe fn paint_menu(dc: HDC, k: Kind, w: i32, f_txt: H
                 if it.sep {
                     fill(dc, RECT { left: rc.left + sc(6), top: rc.top - sc(5), right: rc.right - sc(6), bottom: rc.top - sc(5) + 1 }, pal().line, 0);
                 }
-                let col = if it.danger { BAD } else { pal().text };
+                let col = if it.disabled { pal().dim } else if it.danger { BAD } else { pal().text };
                 if !it.sub.is_empty() {
                     let row = RECT { top: rc.top + sc(1), bottom: rc.bottom - sc(1), ..*rc };
                     if it.on {
@@ -66,12 +66,12 @@ pub(in crate::fly::draw) unsafe fn paint_menu(dc: HDC, k: Kind, w: i32, f_txt: H
                     } else {
                         g(*a, row, pal().bg, pal().hover, sc(12));
                     }
-                    let dim = if it.on { lit_dim(pal().dim, pal().text) } else { pal().dim };
-                    menu_two_lines(dc, row, it, (pal().text, dim), [f_semi, f_small]);
+                    let dim = if it.on && !it.disabled { lit_dim(pal().dim, pal().text) } else { pal().dim };
+                    menu_two_lines(dc, row, it, (col, dim), [f_semi, f_small]);
                     continue;
                 }
                 // the row stays lit while the pointer is on its ×
-                let lit = hot(*a) || hot(Act::MenuClose(i));
+                let lit = !it.disabled && (hot(*a) || hot(Act::MenuClose(i))); // a greyed row does not light up
                 glow(dc, rc.top * 4096 + rc.left + 1_000_000, lit, *rc, pal().bg, if it.danger { mix(pal().bg, BAD, 0.22) } else { pal().hover }, sc(8));
                 // plain text rows: a window's own icon is the only picture; the current choice gets an accent dot
                 let mut lx = rc.left + sc(14);
@@ -98,7 +98,7 @@ pub(in crate::fly::draw) unsafe fn paint_menu(dc: HDC, k: Kind, w: i32, f_txt: H
                     text(dc, &it.hint, RECT { left: lx, right: rx, ..*rc }, mix(pal().dim, pal().bg, 0.25), DT_RIGHT);
                 }
                 SelectObject(dc, f_txt);
-                text(dc, &it.label, RECT { left: lx, right: rx - match it.hint.chars().count() { 0 => 0, 1..=2 => sc(20), _ => sc(96) }, ..*rc }, if it.on { pal().accent } else { col }, DT_LEFT);
+                text(dc, &it.label, RECT { left: lx, right: rx - match it.hint.chars().count() { 0 => 0, 1..=2 => sc(20), _ => sc(96) }, ..*rc }, if it.on && !it.disabled { pal().accent } else { col }, DT_LEFT);
             }
         });
 }

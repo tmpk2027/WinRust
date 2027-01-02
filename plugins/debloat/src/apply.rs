@@ -154,7 +154,13 @@ fn apply_one(g: Group, system_only: bool) -> Result<Outcome, String> {
                 // the cache rebuilds itself, so undo has nothing to do).
                 // unelevated: the purge is a system item still waiting, so the
                 // elevated re-run happens even when every registry value is set
-                if admin { (f + u32::from(winrust_common::mem::purge_standby().is_err()), s) } else { (f, s + 1) }
+                if admin {
+                    let purged = winrust_common::mem::purge_standby().is_ok();
+                    if !purged {
+                        println!("{}", t!("失败    释放待机缓存：系统拒绝", "FAILED  standby cache purge: Windows refused", zh: "失败    释放待机缓存：系统拒绝", tw: "失敗    釋放待機快取：系統拒絕", uk: "ПОМИЛКА  звільнення резервного кешу: Windows відмовила"));
+                    }
+                    (f + u32::from(!purged), s)
+                } else { (f, s + 1) }
             }
         })
     })();

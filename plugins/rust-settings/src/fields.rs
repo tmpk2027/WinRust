@@ -35,6 +35,11 @@ fn ctrl() -> bool { unsafe { GetKeyState(VK_CONTROL as i32) < 0 && GetKeyState(V
 /// The field's own procedure, which keeps Enter and Esc (a single-line edit only beeps at them) for the window.
 pub(super) unsafe extern "system" fn edit_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
+        // composing: Enter commits the candidate, Esc cancels it, arrows pick it — the search,
+        // the prompt and the page list must not act on those keys
+        if msg == WM_KEYDOWN && winrust_common::ime::key_belongs_to_ime(winrust_common::ime::composing(h), wp as u32) {
+            return 0;
+        }
         if GetDlgCtrlID(h) == sidebar::NAV_SEARCH {
             match (msg, wp as u16) {
                 (WM_KEYDOWN, VK_RETURN | VK_ESCAPE | VK_UP | VK_DOWN) => { PostMessageW(GetParent(h), WM_NAV_KEY, wp, 0); return 0; }

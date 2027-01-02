@@ -1,53 +1,46 @@
 //! The doing half of the adapter actions (`super`): the elevated `--net` helper, netsh with fixed argument
-//! arrays (the way the Security page starts Defender's MpCmdRun: a system tool by its full System32 path,
-//! no shell, no string run as a command), the Network List Manager category, and the two calls a signed-in
-//! user may make alone (DHCP renew, DNS cache flush). Each action reads the adapter back before it
-//! reports success, so a click never claims what Windows did not do.
+//! arrays (a system tool by its full System32 path, no shell), the Network List Manager category, and the
+//! two calls a signed-in user may make alone (DHCP renew, DNS flush). Each reads the adapter back first.
 
-use super::verify::{Part, mask_of, parts_of, verify_parts};
+use super::verify::{Part, applied_parts, exit_code, from_exit_code, verify_parts};
 use super::{Action, DNS, Op, encode_cli, parse_cli};
 use crate::net;
 use std::time::Duration;
 use windows_sys::Win32::NetworkManagement::IpHelper::*;
 
-/// Entry point for the elevated helper: `rust-settings.exe --net ...`.
-/// Exit code: 0 done and verified, 2 invalid arguments, `0x400 | mask` the parts that did not take
-/// (see `verify::Part`), 1 anything else.
+/// Entry point for the elevated helper: `rust-settings.exe --net ...`. Exit code: 0 done and verified,
+/// 2 invalid arguments, `verify::exit_code` (parts that did not take / already in effect), 1 else.
 pub(crate) fn run_cli(args: &[String]) -> i32 {
     let Some(act) = parse_cli(args) else { return 2 };
-    match apply(&act) {
-        Ok(()) => 0,
-        Err(parts) => 0x400 | mask_of(&parts) as i32,
-    }
+    apply(&act).map_or_else(|(bad, applied)| exit_code(&bad, &applied), |()| 0)
 }
 
-/// Does the action and verifies it by reading the adapter back, part by part. The card must still be
-/// the one the row was built for (same GUID, same name), so a stale row or a renamed card fails
-/// instead of acting on another. Err names the parts Windows does not report as asked.
-pub(crate) fn apply(act: &Action) -> Result<(), Vec<Part>> {
-    let Some(cur) = net::adapters().into_iter().find(|a| a.guid.eq_ignore_ascii_case(&act.guid)) else { return Err(vec![Part::Adapter]) };
-    if cur.name != act.name {
-        return Err(vec![Part::Adapter]);
-    }
+/// Does the action and verifies it by reading the adapter back, part by part; the card must still be
+/// the one the row was built for (same GUID, same name). Err is (parts not as asked, parts already in
+/// effect): a half-applied setup names both halves, the working half not rolled back (and said so).
+pub(crate) fn apply(act: &Action) -> Result<(), (Vec<Part>, Vec<Part>)> {
+    let Some(cur) = net::adapters().into_iter().find(|a| a.guid.eq_ignore_ascii_case(&act.guid)) else { return Err((vec![Part::Adapter], vec![])) };
+    if cur.name != act.name { return Err((vec![Part::Adapter], vec![])); }
     let plan = netsh_plan(act, &act.name);
     if !plan.is_empty() {
+        // a refused must-succeed step stops the rest (no DNS piled onto an address that did not take),
+        // but the card is still read back: earlier steps may already be in effect, and are named
+        let mut refused = None;
         for (args, must, part) in &plan {
             let argv: Vec<&str> = args.iter().map(String::as_str).collect();
-            if !netsh(&argv) && *must {
-                return Err(vec![*part]);
-            }
+            if !netsh(&argv) && *must { refused = Some(*part); break; }
         }
         // read back until every part reports as asked (enabling a card or taking a lease is not
         // instant); what is still different after the wait is the failure, named part by part
         let mut bad = verify_parts(act, card(act).as_ref(), &dns_configured(act, false), &dns_configured(act, true));
         for _ in 0..10 {
-            if bad.is_empty() {
-                break;
-            }
+            if bad.is_empty() { break; }
             std::thread::sleep(Duration::from_millis(400));
             bad = verify_parts(act, card(act).as_ref(), &dns_configured(act, false), &dns_configured(act, true));
         }
-        return if bad.is_empty() { Ok(()) } else { Err(bad) };
+        // Windows refused the step itself, even where the read-back looks right
+        if let Some(part) = refused.filter(|p| !bad.contains(p)) { bad.push(part); }
+        return if bad.is_empty() { Ok(()) } else { Err((bad.clone(), applied_parts(act, &bad))) };
     }
     let done = match act.op {
         Op::Flush => flush_dns(),
@@ -55,7 +48,7 @@ pub(crate) fn apply(act: &Action) -> Result<(), Vec<Part>> {
         Op::Private(on) => set_category(act, on),
         _ => false, // every other op has a netsh plan above
     };
-    if done { Ok(()) } else { Err(vec![Part::Action]) }
+    if done { Ok(()) } else { Err((vec![Part::Action], vec![])) }
 }
 
 /// The netsh commands of an action as (argument array, must succeed, the part it writes) steps, in
@@ -89,9 +82,14 @@ fn netsh_plan(act: &Action, adapter: &str) -> Vec<(Vec<String>, bool, Part)> {
             let Some(m) = &act.manual else { return vec![] };
             let mut steps = vec![];
             let mut addr = vec!["interface".into(), "ipv4".into(), "set".into(), "address".into(), name.clone(), "source=static".into(), format!("address={}", m.ip), format!("mask={}", m.mask())];
-            if let Some(gw) = m.gateway {
-                addr.push(format!("gateway={gw}"));
-                addr.push("gwmetric=1".into());
+            match m.gateway {
+                Some(gw) => {
+                    addr.push(format!("gateway={gw}"));
+                    addr.push("gwmetric=1".into());
+                }
+                // an empty gateway field means no gateway: say so, or netsh keeps the old one.
+                // Reading back decides (verify::Part::Gateway): a gateway that remains is a failure
+                None => addr.push("gateway=none".into()),
             }
             steps.push((addr, true, Part::Ip));
             if m.dns.is_empty() {
@@ -226,7 +224,7 @@ pub(crate) enum Elev {
     Cancelled,         // the user declined the UAC prompt
     LaunchFailed(u32), // the elevated helper never started (the Windows error)
     TimedOut,          // the helper outlived the wait; it may still be running
-    Failed(Vec<Part>), // ran, and these parts did not take
+    Failed(Vec<Part>, Vec<Part>), // ran: these parts did not take, these are already in effect (not rolled back)
 }
 const ELEVATED_WAIT_MS: u32 = 120_000;
 
@@ -261,8 +259,10 @@ pub(crate) fn elevated(act: &Action) -> Elev {
         CloseHandle(info.hProcess);
         match code {
             0 => Elev::Done,
-            code if code & 0x400 != 0 => Elev::Failed(parts_of(code & !0x400)),
-            _ => Elev::Failed(vec![Part::Action]),
+            code => match from_exit_code(code) {
+                Some((bad, applied)) => Elev::Failed(bad, applied),
+                None => Elev::Failed(vec![Part::Action], vec![]),
+            },
         }
     }
 }
@@ -369,11 +369,15 @@ mod tests {
                 (args(&["interface", "ipv4", "add", "dnsservers", "name=Wi-Fi 2", "address=223.6.6.6", "index=2", "validate=no"]), true, Part::Dns2),
             ]
         );
-        // no gateway typed and no DNS: local-only address, DNS back to automatic
+        // no gateway typed and no DNS: local-only address, DNS back to automatic. The empty
+        // gateway is said out loud (gateway=none): omitting it would keep the old gateway
         act.manual = Some(manual::build("10.0.0.5/24", "", "").unwrap());
         let plan = netsh_plan(&act, "Wi-Fi 2");
-        assert_eq!(plan[0].0.last().map(String::as_str), Some("mask=255.255.255.0"));
+        assert_eq!(plan[0].0, args(&["interface", "ipv4", "set", "address", "name=Wi-Fi 2", "source=static", "address=10.0.0.5", "mask=255.255.255.0", "gateway=none"]));
         assert_eq!(plan[1].0.last().map(String::as_str), Some("source=dhcp"));
+        // an empty gateway with a DNS typed clears the gateway the same way
+        act.manual = Some(manual::build("10.0.0.5/24", "", "223.5.5.5").unwrap());
+        assert_eq!(netsh_plan(&act, "Wi-Fi 2")[0].0.last().map(String::as_str), Some("gateway=none"));
     }
 
     #[test]

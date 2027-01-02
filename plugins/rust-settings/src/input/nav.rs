@@ -30,12 +30,13 @@ pub(crate) unsafe fn net_arrived(hwnd: HWND) {
     let mut scroll_to: Option<String> = None;
     if let Some(req) = pending {
         let found = req.guid.as_deref().and_then(|guid| {
-            netdata::get().and_then(|d| d.adapters.into_iter().find(|a| a.guid.eq_ignore_ascii_case(guid)).map(|a| a.name))
+            netdata::get().and_then(|d| d.adapters.into_iter().find(|a| a.guid.eq_ignore_ascii_case(guid)).map(|a| a.guid))
         });
         match found {
-            Some(name) => {
-                EXPANDED.with_borrow_mut(|e| *e = Some(name.clone()));
-                scroll_to = Some(name);
+            Some(guid) => {
+                // the expanded state is the GUID itself, so a same-named card is not expanded with it
+                EXPANDED.with_borrow_mut(|e| *e = Some(guid.clone()));
+                scroll_to = Some(guid);
             }
             None => {
                 // say so and expand nothing: never another card in the missing one's place
@@ -55,8 +56,8 @@ pub(crate) unsafe fn net_arrived(hwnd: HWND) {
         let rows = network_rows();
         APP.with_borrow_mut(|a| if let Some(p) = a.pages.get_mut(NET_PAGE) { p.rows = rows });
     }
-    if let Some(name) = scroll_to {
-        unsafe { scroll_to_ip(hwnd, &name) };
+    if let Some(guid) = scroll_to {
+        unsafe { scroll_to_ip(hwnd, &guid) };
     }
 }
 
@@ -80,22 +81,22 @@ pub(crate) unsafe fn expand_adapter_by_guid(hwnd: HWND, guid: &str, ssid: Option
     }
 }
 
-/// The IP selector row of adapter `name` in the page's rows: the first IP action row after its
+/// The IP selector row of the adapter with GUID `guid` in the page's rows: the first IP action row after its
 /// adapter row. Pure over (is this adapter's row, is an IP action row) so the rule is tested.
 fn ip_row_from(flags: &[(bool, bool)]) -> Option<usize> {
     let start = flags.iter().position(|&(adapter, _)| adapter)?;
     flags[start..].iter().position(|&(_, ip)| ip).map(|i| start + i)
 }
 
-/// Scrolls the Network page so adapter `name`'s IP selector is at the top of the rows.
-unsafe fn scroll_to_ip(hwnd: HWND, name: &str) {
+/// Scrolls the Network page so the IP selector of the adapter with GUID `guid` is at the top of the rows.
+unsafe fn scroll_to_ip(hwnd: HWND, guid: &str) {
     unsafe {
         let idx = APP.with_borrow(|a| {
             let rows = &a.pages.get(NET_PAGE)?.rows;
             let flags: Vec<(bool, bool)> = rows
                 .iter()
                 .map(|r| match r {
-                    Row::Adapter(ad, _) => (ad.name == name, false),
+                    Row::Adapter(ad, _) => (ad.guid.eq_ignore_ascii_case(guid), false), // by GUID: a same-named card's rows are not this one's
                     Row::Item(_, _, Cmd::Net(act)) => (false, matches!(act.op, netops::Op::IpAuto | netops::Op::Manual)),
                     _ => (false, false),
                 })

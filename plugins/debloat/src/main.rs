@@ -77,6 +77,7 @@ fn main() {
     for g in &names {
         let Some(group) = Group::parse(g).or_else(|| (system_run && g.eq_ignore_ascii_case("base")).then_some(Group::Base)) else {
             eprintln!("{}", tf!("неизвестная группа '{g}' (updaters, defender, ntfs, dns, background, vbs, promo, telemetry, ai, bing, perf)", "unknown group '{g}' (updaters, defender, ntfs, dns, background, vbs, promo, telemetry, ai, bing, perf)", ja: "不明なグループ '{g}' (updaters、defender、ntfs、dns、background、vbs)", pt: "grupo desconhecido '{g}' (updaters, defender, ntfs, dns, background, vbs, promo, telemetry, ai, bing, perf)", zh: "未知的组 '{g}'（updaters、defender、ntfs、dns、background、vbs、promo、telemetry、ai、bing、perf）", es: "grupo desconocido '{g}' (updaters, defender, ntfs, dns, background, vbs, promo, telemetry, ai, bing, perf)", de: "unbekannte Gruppe '{g}' (updaters, defender, ntfs, dns, background, vbs, promo, telemetry, ai, bing, perf)", fr: "groupe inconnu '{g}' (updaters, defender, ntfs, dns, background, vbs, promo, telemetry, ai, bing, perf)", tr: "'{g}' grubu bilinmiyor (updaters, defender, ntfs, dns, background, vbs, promo, telemetry, ai, bing, perf)", tw: "未知的群組 '{g}'（updaters、defender、ntfs、dns、background、vbs、promo、telemetry、ai、bing、perf）", uk: "невідома група '{g}' (updaters, defender, ntfs, dns, background, vbs, promo, telemetry, ai, bing, perf)"));
+            elevate::child_verdict(result_file.as_deref(), false);
             std::process::exit(2); // before anything is changed
         };
         groups.push(group);

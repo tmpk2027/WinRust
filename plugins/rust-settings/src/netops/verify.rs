@@ -33,6 +33,51 @@ pub(crate) fn parts_of(mask: u32) -> Vec<Part> {
     PARTS.iter().copied().filter(|p| mask & (1 << PARTS.iter().position(|q| q == p).unwrap_or(9)) != 0).collect()
 }
 
+/// The helper's exit code for a failure: `0x400`, the parts that did not take in the low mask, and
+/// the parts that read back as asked (already in effect, not rolled back) in the high mask, so a
+/// half-applied setup through UAC is reported part by part like an in-process one.
+pub(crate) fn exit_code(bad: &[Part], applied: &[Part]) -> i32 {
+    (0x400 | mask_of(bad) | mask_of(applied) << 16) as i32
+}
+
+/// The (did not take, already in effect) parts an exit code from `exit_code` carries, None for a
+/// code that is not one of those.
+pub(crate) fn from_exit_code(code: u32) -> Option<(Vec<Part>, Vec<Part>)> {
+    (code & 0x400 != 0).then(|| (parts_of(code & 0x3FF), parts_of(code >> 16)))
+}
+
+/// Every part `act` asks Windows for, in the order the failure message names them: the parts a
+/// half-applied setup is split into. Renew/flush/category have no read-back parts.
+pub(crate) fn expected_parts(act: &Action) -> Vec<Part> {
+    match act.op {
+        Op::Enable(_) => vec![Part::State],
+        Op::IpAuto => vec![Part::Dhcp, Part::Dns, Part::Dns6],
+        Op::DnsAuto => vec![Part::Dns, Part::Dns6],
+        Op::Dns(_) => vec![Part::Dns, Part::Dns2],
+        Op::Manual => {
+            let mut parts = vec![Part::Ip, Part::Prefix, Part::Gateway];
+            match act.manual.as_ref().map_or(0, |m| m.dns.len()) {
+                0 | 1 => parts.push(Part::Dns),
+                _ => parts.extend([Part::Dns, Part::Dns2]),
+            }
+            parts
+        }
+        Op::Renew | Op::Flush | Op::Private(_) => vec![],
+    }
+}
+
+/// The parts of `act` that read back as asked when `bad` did not: already in effect, and said so
+/// (they are not rolled back — undoing a working address/DNS half could cut the connection the
+/// user is fixing it over; the message names them instead).
+pub(crate) fn applied_parts(act: &Action, bad: &[Part]) -> Vec<Part> {
+    if bad.contains(&Part::Adapter) {
+        return vec![]; // the card itself is gone: nothing about it can be claimed as in effect
+    }
+    // a prefix is only in effect on the address that was asked for: with the IP itself missing,
+    // verify names Ip alone, and the prefix must not be claimed as the half that worked
+    expected_parts(act).into_iter().filter(|p| !bad.contains(p) && !(*p == Part::Prefix && bad.contains(&Part::Ip))).collect()
+}
+
 /// The DNS servers set by hand, as the registry `NameServer` lists them (comma or space separated).
 fn configured(list: &str) -> Vec<&str> {
     list.split([',', ' ']).map(str::trim).filter(|d| !d.is_empty()).collect()
@@ -133,10 +178,16 @@ fn part_text(part: Part) -> &'static str {
     }
 }
 
-/// The bottom-bar failure: which card, and which parts did not take.
-pub(crate) fn failed_text(name: &str, parts: &[Part]) -> String {
-    let list = parts.iter().map(|p| part_text(*p)).collect::<Vec<_>>().join(", ");
-    tf!("Не удалось: «{name}» — не применилось: {list}", "Failed on \"{name}\": {list} did not take", ja: "失敗しました:「{name}」— 適用されませんでした: {list}", pt: "Falhou em \"{name}\": {list} não foi aplicado", zh: "“{name}”没改成：{list}没生效", es: "Falló en «{name}»: {list} no se aplicó", de: "Fehlgeschlagen bei „{name}“: {list} wurde nicht übernommen", fr: "Échec sur « {name} » : {list} n’a pas été appliqué", tr: "\"{name}\" başarısız: {list} uygulanmadı", tw: "「{name}」沒改成：{list}沒生效", uk: "Не вдалося: «{name}» — не застосувалося: {list}")
+/// The bottom-bar failure: which card, which parts did not take, and — when the setup only half
+/// took — which parts are already in effect and were not rolled back, said out loud instead of a
+/// bare failure that leaves the user guessing what state the card is in now.
+pub(crate) fn failed_text(name: &str, bad: &[Part], applied: &[Part]) -> String {
+    let list = bad.iter().map(|p| part_text(*p)).collect::<Vec<_>>().join(", ");
+    if applied.is_empty() {
+        return tf!("Не удалось: «{name}» — не применилось: {list}", "Failed on \"{name}\": {list} did not take", ja: "失敗しました:「{name}」— 適用されませんでした: {list}", pt: "Falhou em \"{name}\": {list} não foi aplicado", zh: "“{name}”没改成：{list}没生效", es: "Falló en «{name}»: {list} no se aplicó", de: "Fehlgeschlagen bei „{name}“: {list} wurde nicht übernommen", fr: "Échec sur « {name} » : {list} n’a pas été appliqué", tr: "\"{name}\" başarısız: {list} uygulanmadı", tw: "「{name}」沒改成：{list}沒生效", uk: "Не вдалося: «{name}» — не застосувалося: {list}");
+    }
+    let done = applied.iter().map(|p| part_text(*p)).collect::<Vec<_>>().join(", ");
+    tf!("«{name}» применилось частично: {done} — уже действует и не откачено; не применилось: {list}", "\"{name}\" only partly took: {done} is already in effect and was not rolled back; {list} did not take", ja: "「{name}」は一部だけ適用されました: {done} は既に有効で、元に戻されていません。適用されなかったもの: {list}", pt: "\"{name}\" foi aplicado só em parte: {done} já está em vigor e não foi revertido; {list} não foi aplicado", zh: "“{name}”只改成一部分：{done}已生效（没有回滚）；{list}没生效", es: "«{name}» se aplicó solo en parte: {done} ya está en vigor y no se revirtió; {list} no se aplicó", de: "„{name}“ wurde nur teilweise übernommen: {done} ist bereits wirksam und wurde nicht zurückgenommen; {list} wurde nicht übernommen", fr: "« {name} » n’a été appliqué qu’en partie : {done} est déjà en vigueur et n’a pas été annulé ; {list} n’a pas été appliqué", tr: "\"{name}\" yalnızca kısmen uygulandı: {done} zaten geçerli ve geri alınmadı; {list} uygulanmadı", tw: "「{name}」只改成一部分：{done}已生效（沒有回復原狀）；{list}沒生效", uk: "«{name}» застосувалося частково: {done} — уже діє і не відкочено; не застосувалося: {list}")
 }
 
 #[cfg(test)]
@@ -202,7 +253,43 @@ mod tests {
         for parts in [vec![], vec![Part::Dns2], vec![Part::Ip, Part::Gateway, Part::Dns6], PARTS.to_vec()] {
             assert_eq!(parts_of(mask_of(&parts)), parts);
         }
-        let text = failed_text("Wi-Fi 2", &[Part::Dns2]);
+        let text = failed_text("Wi-Fi 2", &[Part::Dns2], &[]);
         assert!(text.contains("Wi-Fi 2") && text.len() > "Wi-Fi 2".len());
+    }
+
+    #[test]
+    fn a_half_applied_setup_names_both_halves_and_the_exit_code_carries_them() {
+        // the address and gateway took, the alternate DNS did not: both halves are named
+        let a = manual_act();
+        let bad = vec![Part::Dns2];
+        let applied = applied_parts(&a, &bad);
+        assert_eq!(applied, vec![Part::Ip, Part::Prefix, Part::Gateway, Part::Dns]);
+        let text = failed_text("Wi-Fi 2", &bad, &applied);
+        assert!(text.contains("Wi-Fi 2") && text.len() > failed_text("Wi-Fi 2", &bad, &[]).len(), "the partial text says more than the bare failure: {text}");
+        // with the IP itself missing the prefix is not claimed as the half that worked
+        assert_eq!(applied_parts(&a, &[Part::Ip, Part::Gateway, Part::Dns, Part::Dns2]), Vec::<Part>::new());
+        // both masks round-trip through the elevated helper's exit code; other codes are not ours
+        assert_eq!(from_exit_code(exit_code(&bad, &applied) as u32), Some((bad, applied)));
+        assert_eq!(from_exit_code(0), None);
+        assert_eq!(from_exit_code(1), None);
+        assert_eq!(from_exit_code(2), None);
+        // every op's expected parts are exactly what its verify can name
+        assert_eq!(expected_parts(&act(Op::IpAuto)), vec![Part::Dhcp, Part::Dns, Part::Dns6]);
+        assert_eq!(expected_parts(&act(Op::Dns(0))), vec![Part::Dns, Part::Dns2]);
+        assert_eq!(expected_parts(&act(Op::Flush)), Vec::<Part>::new());
+    }
+
+    #[test]
+    fn an_empty_gateway_verifies_only_when_no_gateway_remains() {
+        let mut a = act(Op::Manual);
+        a.manual = Some(manual::build("192.168.1.10/24", "", "223.5.5.5").unwrap());
+        // the old gateway still on the card (gateway=none not honoured) is a failure, not a success
+        assert_eq!(verify_parts(&a, Some(&card(false)), "223.5.5.5", ""), vec![Part::Gateway]);
+        let mut cleared = card(false);
+        cleared.gateway = vec![];
+        assert_eq!(verify_parts(&a, Some(&cleared), "223.5.5.5", ""), Vec::<Part>::new());
+        // an IPv6 gateway beside it is not the IPv4 one that had to go
+        cleared.gateway = vec!["fe80::1".into()];
+        assert_eq!(verify_parts(&a, Some(&cleared), "223.5.5.5", ""), Vec::<Part>::new());
     }
 }

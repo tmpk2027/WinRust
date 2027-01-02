@@ -1,13 +1,9 @@
-//! Settings actions that write HKLM (Remote Desktop, a machine startup
-//! entry, Fast Startup, Developer Mode/sideloading, a system
-//! environment variable, a service's
-//! start/stop/start type, a scheduled task's run/stop/enable/disable)
-//! and installing Windows updates: Settings stays unelevated so
-//! per-user settings never land in another administrator's account,
-//! and a click asks for administrator rights by default — one UAC
-//! prompt into this exe again (`--admin …`, an allowlist), then the
-//! result is read back before it is shown as done. Already elevated,
-//! the write happens directly; saying no changes nothing, said aloud.
+//! Settings actions that write HKLM (Remote Desktop, machine startup,
+//! Fast Startup, Developer Mode/sideloading, a system environment
+//! variable, a service, a scheduled task) and installing Windows
+//! updates: Settings stays unelevated, a click asks for administrator
+//! rights by default — one UAC prompt into this exe again (`--admin …`,
+//! an allowlist) — and the result is read back before it is shown done.
 
 use super::*;
 
@@ -45,13 +41,7 @@ fn valid_task_path(path: &str) -> bool {
 /// A service name as the SCM spells it (no path separators or controls).
 fn valid_service_name(name: &str) -> bool { !name.is_empty() && name.len() <= 256 && !name.chars().any(|c| c.is_control() || c == '/' || c == '\\') }
 
-fn bit(s: &str) -> Option<bool> {
-    match s {
-        "0" => Some(false),
-        "1" => Some(true),
-        _ => None,
-    }
-}
+fn bit(s: &str) -> Option<bool> { match s { "0" => Some(false), "1" => Some(true), _ => None } }
 
 /// An update id as Windows reports it (a GUID, braced or not).
 fn valid_update_id(id: &str) -> bool {
@@ -69,24 +59,12 @@ fn parse(args: &[String]) -> Option<Op> {
     match args {
         [op, on] if op == "remote" => bit(on).map(Op::Remote),
         [op, on] if op == "fast-startup" => bit(on).map(Op::FastStartup),
-        [op, on, name] if op == "startup" && !name.is_empty() && name.len() <= 512 => {
-            bit(on).map(|on| Op::Startup(name.clone(), on))
-        }
-        [op, name, value] if op == "env" && super::env_vars::valid_name(name) && value.chars().count() <= 2047 => {
-            Some(Op::Env(name.clone(), value.clone()))
-        }
-        [op, picked, ids @ ..] if op == "wu" && ids.len() <= 64 && ids.iter().all(|id| valid_update_id(id)) => {
-            bit(picked).map(|picked| Op::Wu(picked, ids.to_vec()))
-        }
-        [op, action, name] if op == "service" && SERVICE_ACTIONS.contains(&action.as_str()) && valid_service_name(name) => {
-            Some(Op::Service(name.clone(), action.clone()))
-        }
-        [op, action, path] if op == "task" && TASK_ACTIONS.contains(&action.as_str()) && valid_task_path(path) => {
-            Some(Op::Task(path.clone(), action.clone()))
-        }
-        [op, name, on] if op == "developer" && [super::developer::DEV, super::developer::SIDELOAD].contains(&name.as_str()) => {
-            bit(on).map(|on| Op::Unlock(name.clone(), on))
-        }
+        [op, on, name] if op == "startup" && !name.is_empty() && name.len() <= 512 => bit(on).map(|on| Op::Startup(name.clone(), on)),
+        [op, name, value] if op == "env" && super::env_vars::valid_name(name) && value.chars().count() <= 2047 => Some(Op::Env(name.clone(), value.clone())),
+        [op, picked, ids @ ..] if op == "wu" && ids.len() <= 64 && ids.iter().all(|id| valid_update_id(id)) => bit(picked).map(|picked| Op::Wu(picked, ids.to_vec())),
+        [op, action, name] if op == "service" && SERVICE_ACTIONS.contains(&action.as_str()) && valid_service_name(name) => Some(Op::Service(name.clone(), action.clone())),
+        [op, action, path] if op == "task" && TASK_ACTIONS.contains(&action.as_str()) && valid_task_path(path) => Some(Op::Task(path.clone(), action.clone())),
+        [op, name, on] if op == "developer" && [super::developer::DEV, super::developer::SIDELOAD].contains(&name.as_str()) => bit(on).map(|on| Op::Unlock(name.clone(), on)),
         _ => None,
     }
 }
@@ -214,6 +192,16 @@ pub(crate) fn run_cli(args: &[String]) -> i32 {
 fn cancelled() -> String {
     t!("Запрос прав администратора отменён, настройка не изменена; нажмите ещё раз, чтобы запросить снова.", "Administrator prompt cancelled, the setting was not changed; click again to request rights again.", zh: "已取消管理员确认，设置没有修改；再点一次会重新请求权限。", tw: "已取消系統管理員確認，設定沒有修改；再點一次會重新請求權限。", uk: "Запит прав адміністратора скасовано, налаштування не змінено; натисніть ще раз, щоб запитати знову.").into()
 }
+/// Why the elevated helper did not change the setting, by cause: a launch
+/// Windows refused and a timeout are not a protected setting.
+fn failed_outcome(outcome: super::elevate::Outcome) -> String {
+    use super::elevate::Outcome;
+    match outcome {
+        Outcome::LaunchFailed(code) => tf!("没启动起来：Windows 拒绝启动辅助程序（错误 {}），设置没有修改", "Never started: Windows refused to launch the helper (error {}), the setting was not changed", zh: "没启动起来：Windows 拒绝启动辅助程序（错误 {}），设置没有修改", tw: "沒啟動起來：Windows 拒絕啟動輔助程式（錯誤 {}），設定沒有修改", uk: "Не запустилося: Windows відмовила в запуску помічника (помилка {}), налаштування не змінено", code),
+        Outcome::TimedOut => t!("等了 10 分钟辅助程序还没结束，可能还在后台运行，结果不确定；稍后看开关状态，不要重复点", "The helper did not finish within 10 minutes and may still be running in the background; the result is uncertain, check the switch state later instead of clicking again", zh: "等了 10 分钟辅助程序还没结束，可能还在后台运行，结果不确定；稍后看开关状态，不要重复点", tw: "等了 10 分鐘輔助程式還沒結束，可能還在背景執行，結果不確定；稍後看開關狀態，不要重複點", uk: "Помічник не завершився за 10 хвилин і може ще працювати у фоні; результат непевний, перевірте стан перемикача пізніше, а не клацайте знову").into(),
+        _ => failed(),
+    }
+}
 fn failed() -> String {
     t!("已用管理员权限重试仍没改成：可能是受保护的系统项或被策略锁定，不是再要一次管理员权限能解决的。", "Retried with administrator rights and it still did not change: a protected system item or a policy lock, not something another administrator prompt can fix.", zh: "已用管理员权限重试仍没改成：可能是受保护的系统项或被策略锁定，不是再要一次管理员权限能解决的。", tw: "已用系統管理員權限重試仍沒改成：可能是受保護的系統項目或被原則鎖定，不是再要一次系統管理員權限能解決的。", uk: "Повторено з правами адміністратора і все одно не змінено: захищений системний елемент або блокування політикою, а не те, що вирішить ще один запит прав.").into()
 }
@@ -230,7 +218,7 @@ fn run(op: Op) -> Option<String> {
     match super::elevate::execute(&exe, &args, false) {
         super::elevate::Outcome::Done(0) if verified(&op) => None,
         super::elevate::Outcome::Cancelled => Some(cancelled()),
-        _ => Some(failed()),
+        outcome => Some(failed_outcome(outcome)),
     }
 }
 
@@ -275,7 +263,7 @@ fn run_code(op: &Op, apply: &dyn Fn() -> i32) -> Result<bool, String> {
         super::elevate::Outcome::Done(0) if verified(op) => Ok(true),
         super::elevate::Outcome::Done(3) => Ok(false),
         super::elevate::Outcome::Cancelled => Err(cancelled()),
-        _ => Err(failed()),
+        outcome => Err(failed_outcome(outcome)),
     }
 }
 
@@ -292,7 +280,9 @@ pub(crate) fn install_updates(picked: bool, ids: &[String]) -> Option<u32> {
     match super::elevate::execute(&exe, &args, false) {
         super::elevate::Outcome::Done(code) => Some(code),
         super::elevate::Outcome::Cancelled => None,
-        super::elevate::Outcome::Failed => Some(1),
+        // internal codes the helper never returns: 5 launch refused, 6 timeout
+        super::elevate::Outcome::LaunchFailed(_) => Some(5),
+        super::elevate::Outcome::TimedOut => Some(6),
     }
 }
 

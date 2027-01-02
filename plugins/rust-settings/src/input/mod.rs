@@ -95,7 +95,7 @@ pub(super) fn click(x: i32, y: i32, cw: i32, ch: i32) -> Option<Act> {
             Row::Wifi(n, _) => Some(Act::Wifi(n.clone())),
             Row::Menu(e) => Some(Act::Menu(e.clsid.clone(), !e.on)),
             Row::Optional(id, ..) => Some(Act::Cmd(Cmd::PickUpdate(id.clone()))),
-            Row::Adapter(ad, _) => Some(Act::Adapter(ad.name.clone())),
+            Row::Adapter(ad, _) => Some(Act::Adapter(ad.guid.clone())), // the GUID, not the friendly name two cards can share
             Row::Switch(_, _, op) => Some(Act::Do(*op)),
             Row::Info(..) | Row::Header(_) | Row::State(..) | Row::Hint(..) => None,
         }

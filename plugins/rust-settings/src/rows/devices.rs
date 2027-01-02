@@ -44,7 +44,7 @@ pub(crate) fn network_rows() -> Vec<Row> {
         rows.push(Row::Header(t!("Подключения", "Connections", ja: "接続", pt: "Conexões", zh: "连接", es: "Conexiones", de: "Verbindungen", fr: "Connexions", tr: "Bağlantılar", tw: "連線", uk: "Підключення").into()));
     }
     for a in adapters {
-        let open = EXPANDED.with_borrow(|e| e.as_deref() == Some(a.name.as_str()));
+        let open = EXPANDED.with_borrow(|e| expanded_is(e.as_deref(), &a.guid)); // by GUID: two cards can share a friendly name
         let details = if open { a.details() } else { vec![] };
         let ip = if open { netops::ip_rows(&a) } else { vec![] }; // the IP assignment selector, right under the card
         let actions = if open { netops::rows(&a) } else { vec![] }; // enable/disable, renew, DNS, category

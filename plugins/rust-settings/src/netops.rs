@@ -252,17 +252,17 @@ fn execute(act: &Action) -> String {
     // timed out, and the parts that read back different are four different messages
     let done: apply::Elev = if !act.op.needs_admin() {
         match act.op {
-            Op::Flush => if apply::flush_dns() { apply::Elev::Done } else { apply::Elev::Failed(vec![Part::Action]) },
+            Op::Flush => if apply::flush_dns() { apply::Elev::Done } else { apply::Elev::Failed(vec![Part::Action], vec![]) },
             _ => match apply::renew(cur.index) {
                 0 => apply::Elev::Done,
                 5 => apply::elevated(act), // ERROR_ACCESS_DENIED: this Windows wants admin even for a renew
-                _ => apply::Elev::Failed(vec![Part::Action]),
+                _ => apply::Elev::Failed(vec![Part::Action], vec![]),
             },
         }
     } else if apply::is_admin() {
         match apply::apply(act) {
             Ok(()) => apply::Elev::Done,
-            Err(parts) => apply::Elev::Failed(parts),
+            Err((bad, applied)) => apply::Elev::Failed(bad, applied),
         }
     } else {
         apply::elevated(act)
@@ -272,7 +272,7 @@ fn execute(act: &Action) -> String {
         apply::Elev::Cancelled => t!("Отменено: запрос прав администратора отклонён", "Cancelled: the administrator prompt was declined", ja: "キャンセルされました: 管理者プロンプトが拒否されました", pt: "Cancelado: o prompt de administrador foi recusado", zh: "已取消：你拒绝了管理员权限请求", es: "Cancelado: se rechazó el aviso de administrador", de: "Abgebrochen: Die Administratorabfrage wurde abgelehnt", fr: "Annulé : la demande d’administrateur a été refusée", tr: "İptal edildi: yönetici istemi reddedildi", tw: "已取消：你拒絕了系統管理員權限請求", uk: "Скасовано: запит прав адміністратора відхилено").into(),
         apply::Elev::LaunchFailed(code) => tf!("Не удалось запустить помощника с правами администратора (ошибка {code})", "Could not start the administrator helper (error {code})", ja: "管理者ヘルパーを起動できませんでした (エラー {code})", pt: "Não foi possível iniciar o auxiliar de administrador (erro {code})", zh: "管理员助手没能启动（错误 {code}），不是你取消的", es: "No se pudo iniciar el auxiliar de administrador (error {code})", de: "Der Administrator-Helfer konnte nicht starten (Fehler {code})", fr: "Impossible de démarrer l’assistant administrateur (erreur {code})", tr: "Yönetici yardımcısı başlatılamadı (hata {code})", tw: "系統管理員助手沒能啟動（錯誤 {code}），不是你取消的", uk: "Не вдалося запустити помічника з правами адміністратора (помилка {code})"),
         apply::Elev::TimedOut => t!("Ожидание истекло: действие может ещё выполняться в фоне, обновите список позже", "Timed out waiting: the action may still be running in the background, refresh the list later", ja: "待機がタイムアウトしました: 操作はまだバックグラウンドで実行中の可能性があります。後で一覧を更新してください", pt: "Tempo de espera esgotado: a ação pode ainda estar em execução em segundo plano, atualize a lista depois", zh: "等待超时：操作可能还在后台进行，请稍后刷新列表查看", es: "Tiempo de espera agotado: la acción puede seguir en segundo plano, actualiza la lista después", de: "Zeitüberschreitung: Die Aktion läuft möglicherweise noch im Hintergrund, Liste später aktualisieren", fr: "Délai dépassé : l’action peut encore tourner en arrière-plan, actualisez la liste plus tard", tr: "Bekleme zaman aşımına uğradı: işlem arka planda hâlâ çalışıyor olabilir, listeyi sonra yenileyin", tw: "等待逾時：操作可能還在背景進行，請稍後重新整理清單查看", uk: "Очікування вичерпано: дія може ще виконуватися у фоні, оновіть список пізніше").into(),
-        apply::Elev::Failed(parts) => verify::failed_text(&act.name, &parts),
+        apply::Elev::Failed(bad, applied) => verify::failed_text(&act.name, &bad, &applied),
     }
 }
 

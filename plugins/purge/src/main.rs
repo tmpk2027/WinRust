@@ -276,7 +276,9 @@ Pulsa Enter para cerrar.", tw: "
         let _ = std::io::stdin().read_line(&mut line);
         r
     } else if has("--apply") {
-        apply(has("--onedrive"), has("--edge"))
+        let r = apply(has("--onedrive"), has("--edge"));
+        elevate::child_verdict(result_file.as_deref(), r.is_ok());
+        r
     } else {
         plan(has("--onedrive"), has("--edge"));
         Ok(())

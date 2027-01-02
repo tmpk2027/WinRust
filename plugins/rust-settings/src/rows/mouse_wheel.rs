@@ -7,8 +7,8 @@
 
 use super::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SPI_GETWHEELSCROLLCHARS, SPI_SETWHEELSCROLLCHARS,
-    SPI_SETWHEELSCROLLLINES, SystemParametersInfoW,
+    SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SPI_GETWHEELSCROLLCHARS, SPI_GETWHEELSCROLLLINES,
+    SPI_SETWHEELSCROLLCHARS, SPI_SETWHEELSCROLLLINES, SystemParametersInfoW,
 };
 
 const DESKTOP: &str = r"Control Panel\Desktop";
@@ -91,43 +91,61 @@ pub(crate) fn chars_choices() -> (Vec<String>, Option<usize>) {
     ((1..=100).map(|n| n.to_string()).collect(), chars_index(current_chars()))
 }
 
-/// Writes one wheel value, applies it live, and reads it back; Ok only when all
-/// three agree. On failure the old registry value goes back (Err(true));
-/// Err(false): rollback failed too. `live` checks the applied system parameter.
-fn apply_value(name: &str, value: i32, spi_action: u32, spi_value: u32, live: impl FnOnce() -> bool) -> Result<(), bool> {
+/// The live system parameter (SPI_GETWHEELSCROLL*), None when Windows
+/// will not say. One screen at a time reads back as UINT_MAX.
+fn live_value(action: u32) -> Option<u32> {
+    let mut v = 0u32;
+    (unsafe { SystemParametersInfoW(action, 0, &mut v as *mut u32 as _, 0) } != 0).then_some(v)
+}
+
+/// Writes one wheel value, applies it live, and reads both back; Ok only
+/// when all agree. On failure the old registry value goes back and the
+/// old live parameter is re-applied (Err(true)); Err(false): the
+/// rollback failed too, registry or live.
+fn apply_value(name: &str, value: i32, set_action: u32, get_action: u32, spi_value: u32) -> Result<(), bool> {
     let old = sys::string(HKEY_CURRENT_USER, DESKTOP, name);
+    let old_live = live_value(get_action);
     let ok = sys::set_hkcu_string(DESKTOP, name, &value.to_string())
-        && unsafe { SystemParametersInfoW(spi_action, spi_value, null_mut(), SPIF_UPDATEINIFILE | SPIF_SENDCHANGE) != 0 }
+        && unsafe { SystemParametersInfoW(set_action, spi_value, null_mut(), SPIF_UPDATEINIFILE | SPIF_SENDCHANGE) != 0 }
         && sys::string(HKEY_CURRENT_USER, DESKTOP, name).as_deref() == Some(value.to_string().as_str())
-        && live();
+        && live_value(get_action) == Some(spi_value);
     if ok {
         return Ok(());
     }
-    let restored = match &old {
+    let reg_back = match &old {
         Some(v) => sys::set_hkcu_string(DESKTOP, name, v) && sys::string(HKEY_CURRENT_USER, DESKTOP, name).as_deref() == Some(v.as_str()),
         None => sys::delete_hkcu_value(DESKTOP, name) && sys::string(HKEY_CURRENT_USER, DESKTOP, name).is_none(),
     };
-    Err(restored)
+    let live_back = match old_live {
+        Some(v) => live_value(get_action) == Some(v)
+            || (unsafe { SystemParametersInfoW(set_action, v, null_mut(), SPIF_UPDATEINIFILE | SPIF_SENDCHANGE) != 0 }
+                && live_value(get_action) == Some(v)),
+        None => false, // the old live value was never readable: cannot claim it is back
+    };
+    Err(reg_back && live_back)
 }
 
-/// Applies picker entry `i` (0 = one screen, n = n lines).
+/// Applies picker entry `i` (0 = one screen, n = n lines). An index
+/// past the offered entries writes nothing.
 pub(crate) fn apply(i: usize) -> Result<(), bool> {
+    if i > 100 {
+        return Err(true);
+    }
     let lines: i32 = if i == 0 { -1 } else { i as i32 };
     // WHEEL_PAGESCROLL (UINT_MAX) is how SPI says one screen at a time
     let spi_lines = if lines < 0 { u32::MAX } else { lines as u32 };
-    apply_value("WheelScrollLines", lines, SPI_SETWHEELSCROLLLINES, spi_lines, || current() == lines)
+    apply_value("WheelScrollLines", lines, SPI_SETWHEELSCROLLLINES, SPI_GETWHEELSCROLLLINES, spi_lines)
 }
 
 /// Applies picker entry `i` (n characters is entry n-1); the live system
-/// parameter is read back too, so a write Windows refused live is not success.
+/// parameter is read back too, so a write Windows refused live is not
+/// success. An index past the offered entries writes nothing.
 pub(crate) fn apply_chars(i: usize) -> Result<(), bool> {
+    if i >= 100 {
+        return Err(true);
+    }
     let chars = i as i32 + 1;
-    apply_value("WheelScrollChars", chars, SPI_SETWHEELSCROLLCHARS, chars as u32, || {
-        let mut v = 0u32;
-        current_chars() == chars
-            && unsafe { SystemParametersInfoW(SPI_GETWHEELSCROLLCHARS, 0, &mut v as *mut u32 as _, 0) != 0 }
-            && v == chars as u32
-    })
+    apply_value("WheelScrollChars", chars, SPI_SETWHEELSCROLLCHARS, SPI_GETWHEELSCROLLCHARS, chars as u32)
 }
 
 #[cfg(test)]
@@ -163,6 +181,12 @@ mod tests {
         assert_eq!(wheel_chars(Some("-1")), 3); // no one-screen value horizontally
         assert_eq!(wheel_chars(Some("101")), 3);
         assert_eq!(wheel_chars(Some("many")), 3);
+    }
+
+    #[test]
+    fn indices_past_the_offered_entries_write_nothing() {
+        assert_eq!(apply(101), Err(true));
+        assert_eq!(apply_chars(100), Err(true));
     }
 
     #[test]

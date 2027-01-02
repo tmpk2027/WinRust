@@ -137,7 +137,7 @@ pub fn set_topology_to(t: Topo) -> bool {
     if cur == t {
         return false;
     }
-    let ok = set_topology(t.id());
+    let ok = set_topology(t.id()) && topology() == Some(t);
     if ok && PREV_TOPO.get().is_none() { // a second switch during the countdown keeps the first mode
         PREV_TOPO.set(Some(cur.id()));
     }
@@ -187,12 +187,12 @@ pub fn scales() -> Option<(Vec<u32>, usize)> {
 pub fn set_scale_index(i: usize) -> bool {
     let Some(p) = selected_path() else { return false };
     let Some((min, cur, max)) = dpi_steps(&p) else { return false };
-    let rel = (min + i as i32).min(max);
-    if rel == cur {
+    let rel = min + i as i32;
+    if rel > max || rel == cur { // an index past the offered scales writes nothing
         return false;
     }
     let s = DpiSet { h: header(-4, size_of::<DpiSet>(), &p, false), rel };
-    if unsafe { DisplayConfigSetDeviceInfo(&s.h) } != 0 {
+    if unsafe { DisplayConfigSetDeviceInfo(&s.h) } != 0 || dpi_steps(&p).map(|x| x.1) != Some(rel) {
         return false;
     }
     if PREV_SCALE.get().is_none() {

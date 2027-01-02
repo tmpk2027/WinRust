@@ -279,14 +279,15 @@ pub(crate) fn bt_rows() -> Vec<Row> {
         if s.paired.is_empty() {
             rows.push(Row::Info(t!("Устройства", "Devices", ja: "デバイス", pt: "Dispositivos", zh: "设备", es: "Dispositivos", de: "Geräte", fr: "Appareils", tr: "Aygıtlar", tw: "裝置", uk: "Пристрої").into(), t!("нет", "none", ja: "なし", pt: "nenhum", zh: "无", es: "ninguno", de: "keine", fr: "aucun", tr: "yok", tw: "無", uk: "немає").into()));
         }
-        for d in &s.paired {
+        for (d, label) in s.paired.iter().zip(bt::display_names(&s.paired)) {
             let st = if d.connected { t!("Подключено", "Connected", ja: "接続済み", pt: "Conectado", zh: "已连接", es: "Conectado", de: "Verbunden", fr: "Connecté", tr: "Bağlı", tw: "已連線", uk: "Підключено") } else { t!("Сопряжено", "Paired", ja: "ペアリング済み", pt: "Pareado", zh: "已配对", es: "Emparejado", de: "Gekoppelt", fr: "Associé", tr: "Eşleştirildi", tw: "已配對", uk: "Сполучено") };
-            rows.push(Row::Item(d.name.clone(), st.into(), Cmd::BtDevice(d.id.clone())));
+            rows.push(Row::Item(label, st.into(), Cmd::BtDevice(d.id.clone())));
         }
         rows.push(head(t!("Устройства поблизости", "Nearby devices", ja: "近くのデバイス", pt: "Dispositivos próximos", zh: "附近的设备", es: "Dispositivos cercanos", de: "Geräte in der Nähe", fr: "Appareils à proximité", tr: "Yakındaki aygıtlar", tw: "附近的裝置", uk: "Пристрої поблизу")));
         rows.push(Row::Item(t!("Найти устройства", "Find devices", ja: "デバイスを検索", pt: "Procurar dispositivos", zh: "查找设备", es: "Buscar dispositivos", de: "Geräte suchen", fr: "Rechercher des appareils", tr: "Aygıtları bul", tw: "尋找裝置", uk: "Знайти пристрої").into(), if s.scanning { t!("поиск…", "searching…", ja: "検索中…", pt: "procurando…", zh: "正在搜索…", es: "buscando…", de: "Suche läuft …", fr: "recherche…", tr: "aranıyor…", tw: "正在搜尋…", uk: "пошук…").into() } else { String::new() }, Cmd::BtScan));
-        for d in s.nearby.iter().filter(|d| !s.paired.iter().any(|p| p.id == d.id)) {
-            rows.push(Row::Item(d.name.clone(), t!("Сопрячь", "Pair", ja: "ペアリング", pt: "Parear", zh: "配对", es: "Emparejar", de: "Koppeln", fr: "Associer", tr: "Eşleştir", tw: "配對", uk: "Сполучити").into(), Cmd::BtPair(d.id.clone())));
+        let nearby: Vec<bt::Dev> = s.nearby.iter().filter(|d| !s.paired.iter().any(|p| p.id == d.id)).cloned().collect();
+        for (d, label) in nearby.iter().zip(bt::display_names(&nearby)) {
+            rows.push(Row::Item(label, t!("Сопрячь", "Pair", ja: "ペアリング", pt: "Parear", zh: "配对", es: "Emparejar", de: "Koppeln", fr: "Associer", tr: "Eşleştir", tw: "配對", uk: "Сполучити").into(), Cmd::BtPair(d.id.clone())));
         }
         rows.push(Row::Item(t!("Устройство просит ввести PIN…", "A device asks for a PIN to type…", zh: "设备要求输入 PIN…", tw: "裝置要求輸入 PIN…").into(), t!("сопряжение с вводом PIN — в параметрах Windows (переход)", "pairing with a typed PIN is in Windows Settings (a jump there)", zh: "输入 PIN 配对在 Windows 设置中（跳转过去）", tw: "輸入 PIN 配對在 Windows 設定中（跳轉過去）").into(), Cmd::NativeSettings("ms-settings:bluetooth")));
         // Explorer's tray icon for this is gone without Explorer (#341)

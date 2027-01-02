@@ -214,34 +214,38 @@ fn write_all(file: &Path, all: &[Collection]) -> io::Result<()> {
 
 /// Reads under the shared edit lock (the Quick access lock), lets `change` edit, writes back atomically.
 /// A file over the caps is not edited at all: writing back what fits would silently erase the rest.
-/// The whole original file copied aside before a shrinking edit rewrites an over-caps file:
-/// what the caps left out stays recoverable, never silently erased.
-fn preserve_over(file: &Path) -> io::Result<()> {
-    for n in 0..100 {
-        let aside = if n == 0 { file.with_extension("txt.over") } else { file.with_extension(format!("txt.over-{n}")) };
-        if !aside.exists() { fs::copy(file, &aside)?; return Ok(()); }
-    }
-    Err(io::Error::new(io::ErrorKind::AlreadyExists, "no free collections.txt.over name"))
-}
+/// `shrink` edits (delete a collection, remove references) stay possible over the caps, so there is
+/// always a way back under them; the whole original is preserved aside first (flushed, then renamed,
+/// see `pins::preserve_aside`) and its path is returned for the caller to show. An edit that changes
+/// nothing writes nothing: no rewrite, no truncation, no backup.
+fn update<R>(change: impl FnOnce(&mut Vec<Collection>) -> R) -> io::Result<R> { Ok(update_inner(change, false)?.0) }
 
-fn update<R>(change: impl FnOnce(&mut Vec<Collection>) -> R) -> io::Result<R> { update_inner(change, false) }
-
-/// `shrink` edits (delete a collection, remove references) stay possible over the caps, so
-/// there is always a way back under them; the original file is preserved aside first.
-fn update_inner<R>(change: impl FnOnce(&mut Vec<Collection>) -> R, shrink: bool) -> io::Result<R> {
+fn update_inner<R>(change: impl FnOnce(&mut Vec<Collection>) -> R, shrink: bool) -> io::Result<(R, Option<PathBuf>)> {
     let file = file()?;
     let _guard = crate::pins::EditLock::acquire()?;
-    let (mut all, dropped) = read(&file)?;
+    update_at(&file, change, shrink)
+}
+
+fn update_at<R>(file: &Path, change: impl FnOnce(&mut Vec<Collection>) -> R, shrink: bool) -> io::Result<(R, Option<PathBuf>)> {
+    let (mut all, dropped) = read(file)?;
     if dropped != Dropped::default() && !shrink {
         return Err(io::Error::new(io::ErrorKind::InvalidData, format!(
-            "collections.txt holds more than {MAX_COLLECTIONS} collections or {MAX_ITEMS} items in one ({} collection(s) and {} item(s) over); delete a collection or remove references to get back under the limit (the original is kept aside), or trim it by hand first; nothing was changed",
-            dropped.collections, dropped.items)));
+            "collections.txt holds more than {MAX_COLLECTIONS} collections or {MAX_ITEMS} items in one ({} collection(s) and {} item(s) over); delete a collection or remove references to get back under the limit (the whole original is first kept beside it as {}.over, or .over-1 and so on, and the exact backup path is shown), or trim it by hand first; nothing was changed",
+            dropped.collections, dropped.items, file.display())));
     }
+    let before = all.clone();
     let out = change(&mut all);
-    if dropped != Dropped::default() { preserve_over(&file)?; }
-    write_all(&file, &all)?;
-    Ok(out)
+    if all == before { return Ok((out, None)); } // no change: the file stays byte for byte
+    let backup = if dropped != Dropped::default() { Some(crate::pins::preserve_aside(file)?) } else { None };
+    write_all(file, &all).map_err(|e| kept_as(e, &backup))?;
+    Ok((out, backup))
 }
+
+/// A failed rewrite after a backup still names where the whole original is.
+fn kept_as(e: io::Error, backup: &Option<PathBuf>) -> io::Error { match backup { Some(b) => io::Error::new(e.kind(), format!("{e}; the whole original was kept as {}", b.display())), None => e } }
+
+/// Where collections.txt lives, for warnings that name the file and its `.over` backups.
+pub(crate) fn file_path() -> Option<PathBuf> { file().ok() }
 
 pub(crate) fn list() -> io::Result<Vec<Collection>> { Ok(list_checked()?.0) }
 
@@ -260,7 +264,7 @@ pub(crate) fn create(name: &str) -> io::Result<CreateOutcome> { update(|all| cre
 
 pub(crate) fn rename(old: &str, new: &str) -> io::Result<bool> { update(|all| rename_in(all, old, new)) }
 
-pub(crate) fn delete(name: &str) -> io::Result<bool> {
+pub(crate) fn delete(name: &str) -> io::Result<(bool, Option<PathBuf>)> {
     update_inner(|all| {
         let before = all.len();
         all.retain(|c| !c.name.eq_ignore_ascii_case(name));
@@ -268,7 +272,7 @@ pub(crate) fn delete(name: &str) -> io::Result<bool> {
     }, true)
 }
 
-pub(crate) fn remove_items(name: &str, paths: &[PathBuf]) -> io::Result<usize> {
+pub(crate) fn remove_items(name: &str, paths: &[PathBuf]) -> io::Result<(usize, Option<PathBuf>)> {
     update_inner(|all| remove_from(all, name, paths, crate::pins::same_path), true)
 }
 
@@ -279,12 +283,19 @@ pub(crate) fn relocate(name: &str, old: &Path, new: &Path) -> io::Result<bool> {
 pub(crate) fn sort(name: &str) -> io::Result<bool> { update(|all| sort_in(all, name)) }
 
 /// Undo/redo of a collection edit: the whole list as it was. References only, as always.
-pub(crate) fn restore_all(all: &[Collection]) -> io::Result<()> {
+/// Returns the `.over` backup path when an over-caps original was preserved first.
+pub(crate) fn restore_all(all: &[Collection]) -> io::Result<Option<PathBuf>> {
     let file = file()?;
     let _guard = crate::pins::EditLock::acquire()?;
-    let (_, dropped) = read(&file)?;
-    if dropped != Dropped::default() { preserve_over(&file)?; }
-    write_all(&file, all)
+    restore_at(&file, all)
+}
+
+fn restore_at(file: &Path, all: &[Collection]) -> io::Result<Option<PathBuf>> {
+    let (current, dropped) = read(file)?;
+    if dropped == Dropped::default() && current == all { return Ok(None); } // already there: no rewrite
+    let backup = if dropped != Dropped::default() { Some(crate::pins::preserve_aside(file)?) } else { None };
+    write_all(file, all).map_err(|e| kept_as(e, &backup))?;
+    Ok(backup)
 }
 
 #[cfg(test)]
@@ -383,6 +394,73 @@ mod tests {
         assert_eq!(err.kind(), io::ErrorKind::Unsupported);
         assert_eq!(fs::read_to_string(&file).unwrap(), "# WinRust collections v2\nC\tWork\n", "a newer file is not moved or rewritten");
         assert!(!dir.join("collections.txt.bad-1").exists(), "no quarantine copy for a newer version");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir = env::temp_dir().join(format!("winrust-collections-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn bad_utf8_through_update_is_quarantined_and_nothing_is_written() {
+        let dir = temp_dir("bad-utf8-update");
+        let file = dir.join("collections.txt");
+        fs::write(&file, [0xff, 0xfe, b'C', 0x80]).unwrap();
+        // the shrink path too: an edit must not turn damage into an empty list on disk
+        assert!(update_at(&file, |all| { all.clear(); true }, true).is_err());
+        assert!(!file.exists(), "no new collections.txt was written over the damage");
+        assert_eq!(fs::read(dir.join("collections.txt.bad")).unwrap(), [0xff, 0xfe, b'C', 0x80]);
+        assert!(restore_at(&file, &[]).is_ok(), "after quarantine a restore starts clean");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn no_change_edit_never_rewrites_or_backs_up_the_file() {
+        let dir = temp_dir("no-change");
+        let file = dir.join("collections.txt");
+        // LF endings on purpose: a rewrite would come back CRLF, so equal bytes prove no write
+        let mut text = format!("{HEADER}\n");
+        for i in 0..65 { text += &format!("C\tCol{i}\nI\tC:\\f{i}.txt\n"); }
+        fs::write(&file, &text).unwrap();
+        let (deleted, backup) = update_at(&file, |all| {
+            let before = all.len();
+            all.retain(|c| !c.name.eq_ignore_ascii_case("No such collection"));
+            all.len() != before
+        }, true).unwrap();
+        assert!(!deleted);
+        assert_eq!(backup, None, "deleting a collection that is not there makes no backup");
+        assert_eq!(fs::read_to_string(&file).unwrap(), text, "the over-caps file is byte for byte untouched");
+        assert!(!dir.join("collections.txt.over").exists());
+        // and on an ordinary file: removing a reference that is not there
+        fs::write(&file, format!("{HEADER}\nC\tWork\nI\tC:\\a.txt\n")).unwrap();
+        let (removed, backup) = update_at(&file, |all| remove_from(all, "Work", &[PathBuf::from(r"C:\gone.txt")], same), true).unwrap();
+        assert_eq!((removed, backup), (0, None));
+        assert_eq!(fs::read_to_string(&file).unwrap(), format!("{HEADER}\nC\tWork\nI\tC:\\a.txt\n"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn shrinking_an_over_caps_file_preserves_the_original_and_names_the_backup() {
+        let dir = temp_dir("over-shrink");
+        let file = dir.join("collections.txt");
+        let mut text = format!("{HEADER}\n");
+        for i in 0..65 { text += &format!("C\tCol{i}\nI\tC:\\f{i}.txt\n"); }
+        fs::write(&file, &text).unwrap();
+        fs::write(dir.join("collections.txt.over"), "an older backup").unwrap();
+        let (deleted, backup) = update_at(&file, |all| {
+            let before = all.len();
+            all.retain(|c| !c.name.eq_ignore_ascii_case("Col0"));
+            all.len() != before
+        }, true).unwrap();
+        assert!(deleted);
+        assert_eq!(backup, Some(dir.join("collections.txt.over-1")), "the exact backup path comes back for the warning");
+        assert_eq!(fs::read_to_string(dir.join("collections.txt.over-1")).unwrap(), text, "the whole original, over-caps part included");
+        assert_eq!(fs::read_to_string(dir.join("collections.txt.over")).unwrap(), "an older backup", "older backups stay");
+        assert_eq!(read(&file).unwrap().0.len(), 63);
+        assert!(fs::read_dir(&dir).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().ends_with(".tmp")));
         let _ = fs::remove_dir_all(&dir);
     }
 

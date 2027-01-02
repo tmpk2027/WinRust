@@ -116,21 +116,40 @@ fn anim_on() -> Option<bool> {
 
 /// Flips the animation-effects switch (client-area animation, window minimize/maximize
 /// animation and taskbar animations together, as the Accessibility page does).
+/// A refused part puts the live parameter and both registry values back.
 pub(crate) fn toggle_animation() -> bool {
-    let on = !anim_on().unwrap_or(true);
-    let spi = unsafe {
-        SystemParametersInfoW(SPI_SETCLIENTAREAANIMATION, u32::from(on), null_mut(), SPIF_UPDATEINIFILE | SPIF_SENDCHANGE)
+    let Some(was) = anim_on() else { return false };
+    let on = !was;
+    let old_min = sys::string(HKEY_CURRENT_USER, WINDOW_METRICS, "MinAnimate");
+    let old_taskbar = sys::dword(HKEY_CURRENT_USER, ADVANCED, "TaskbarAnimations");
+    let spi = |v: bool| unsafe {
+        SystemParametersInfoW(SPI_SETCLIENTAREAANIMATION, u32::from(v), null_mut(), SPIF_UPDATEINIFILE | SPIF_SENDCHANGE) != 0
     };
-    if spi == 0 {
-        return false;
-    }
-    sys::set_hkcu_string(WINDOW_METRICS, "MinAnimate", if on { "1" } else { "0" })
+    let ok = spi(on) && anim_on() == Some(on)
+        && sys::set_hkcu_string(WINDOW_METRICS, "MinAnimate", if on { "1" } else { "0" })
+        && sys::string(HKEY_CURRENT_USER, WINDOW_METRICS, "MinAnimate").as_deref() == Some(if on { "1" } else { "0" })
         && sys::set_hkcu_dword(ADVANCED, "TaskbarAnimations", u32::from(on))
+        && sys::dword(HKEY_CURRENT_USER, ADVANCED, "TaskbarAnimations") == Some(u32::from(on));
+    if ok {
+        return true;
+    }
+    // roll back live and registry alike; the caller reports the failure
+    let _ = spi(was);
+    match &old_min {
+        Some(v) => { let _ = sys::set_hkcu_string(WINDOW_METRICS, "MinAnimate", v); }
+        None => { let _ = sys::delete_hkcu_value(WINDOW_METRICS, "MinAnimate"); }
+    }
+    match old_taskbar {
+        Some(v) => { let _ = sys::set_hkcu_dword(ADVANCED, "TaskbarAnimations", v); }
+        None => { let _ = sys::delete_hkcu_value(ADVANCED, "TaskbarAnimations"); }
+    }
+    false
 }
 
-/// The Accessibility section: text size and animation effects.
+/// The Accessibility section: text size, animation effects, and the
+/// Sticky/Toggle/Filter Keys switches (accessibility_keys.rs).
 pub(crate) fn accessibility_rows() -> Vec<Row> {
-    vec![
+    let mut rows = vec![
         Row::Header(t!("Специальные возможности", "Accessibility", zh: "辅助功能", tw: "協助工具", uk: "Спеціальні можливості").into()),
         Row::Cycle(
             t!("Размер текста (100–225%)", "Text size (100–225%)", zh: "文本大小 (100–225%)", tw: "文字大小 (100–225%)", uk: "Розмір тексту (100–225%)").into(),
@@ -140,7 +159,9 @@ pub(crate) fn accessibility_rows() -> Vec<Row> {
             t!("Эффекты анимации", "Animation effects", zh: "动画效果", tw: "動畫效果", uk: "Ефекти анімації").into(),
             anim_on, Op::SysOpt(ANIM_ID),
         ),
-    ]
+    ];
+    rows.extend(super::accessibility_keys::rows());
+    rows
 }
 
 #[cfg(test)]
@@ -183,8 +204,11 @@ mod tests {
     #[test]
     fn accessibility_rows_have_both_controls() {
         let rows = accessibility_rows();
-        assert_eq!(rows.len(), 3);
+        assert_eq!(rows.len(), 6);
         assert!(matches!(rows[1], Row::Cycle(_, _, Op::SysOpt(TEXT_ID))));
         assert!(matches!(rows[2], Row::Switch(_, _, Op::SysOpt(ANIM_ID))));
+        for (row, id) in rows[3..].iter().zip([50, 51, 52]) {
+            assert!(matches!(row, Row::Hint(inner, _) if matches!(**inner, Row::Switch(_, _, Op::SysOpt(x)) if x == id)));
+        }
     }
 }

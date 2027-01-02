@@ -107,11 +107,14 @@ pub(super) unsafe fn finish_confirm(hwnd: HWND, keep: bool) {
     unsafe {
         KillTimer(hwnd, 1);
         APP.with_borrow_mut(|a| a.pending = 0);
-        if keep {
-            display::keep_scale();
-        }
         match (keep, display::current()) {
-            (true, Some(m)) if display::apply(m, true) && display::saved_as(m) => {}
+            (true, Some(m)) if display::apply(m, true) && display::saved_as(m) => {
+                // saved and read back: only now forget the old scale and
+                // screen mode — clearing them before the save left a
+                // refused save with nothing to revert those parts to
+                display::keep_scale();
+                display::keep_topology();
+            }
             (true, _) => {
                 // saving was refused or did not read back as saved: go back
                 // rather than leave an unsaved mode — and say only what the

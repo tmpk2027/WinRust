@@ -35,15 +35,25 @@ pub(crate) unsafe fn shelf_append_bg(m: HMENU) {
 /// Pastes the whole shelf into `dir` through the clipboard and the ordinary paste.
 pub(crate) fn shelf_paste_bg(h: HWND, dir: &PathBuf) {
     match shelf::live() {
-        Ok(paths) if paths.is_empty() => warn(h, gone_text()),
-        Ok(paths) => match sh::clip_set(h, &paths, false) {
-            Ok(()) => paste_here(h, dir),
-            Err(e) => warn(h, &e.message()),
-        },
+        Ok((paths, backup)) if paths.is_empty() => {
+            if let Some(backup) = backup { backup_warn(h, &backup); }
+            warn(h, gone_text());
+        }
+        Ok((paths, backup)) => {
+            if let Some(backup) = backup { backup_warn(h, &backup); }
+            match sh::clip_set(h, &paths, false) {
+                Ok(()) => paste_here(h, dir),
+                Err(e) => warn(h, &e.message()),
+            }
+        }
         Err(e) => warn(h, &shelf_save_error(&e)),
     }
 }
 
 pub(crate) fn shelf_clear_bg(h: HWND) {
-    if let Err(e) = shelf::clear() { warn(h, &shelf_save_error(&e)); }
+    match shelf::clear() {
+        Ok(Some(backup)) => backup_warn(h, &backup),
+        Ok(None) => {}
+        Err(e) => warn(h, &shelf_save_error(&e)),
+    }
 }

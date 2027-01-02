@@ -198,11 +198,44 @@ fn write_list(file: &Path, paths: &[PathBuf]) -> io::Result<()> {
         let mut out = fs::File::create(&temp)?;
         writeln!(out, "{HEADER}")?;
         for path in paths { writeln!(out, "{}", path.display())?; }
+        out.sync_all()?;
         drop(out);
         fs::rename(&temp, file) // readers see either the complete old list or the complete new one
     })();
     if result.is_err() { let _ = fs::remove_file(temp); }
     result
+}
+
+/// The whole original `file` kept beside it as `<name>.txt.over` (then `.over-1`, …) before a
+/// rewrite that would drop what could not be read in: written to a temp file, flushed to disk
+/// (`sync_all`) and only then renamed, so a power cut cannot leave a half-written backup.
+/// Any failure aborts before the caller rewrites the original, and says so.
+pub(crate) fn preserve_aside(file: &Path) -> io::Result<PathBuf> {
+    let bytes = fs::read(file).map_err(|e| io::Error::new(e.kind(),
+        format!("could not read {} to preserve it first: {e}; nothing was changed", file.display())))?;
+    for n in 0..100 {
+        let aside = if n == 0 { file.with_extension("txt.over") } else { file.with_extension(format!("txt.over-{n}")) };
+        if aside.exists() { continue; }
+        let temp = file.with_extension(format!("txt.over.{}.tmp", std::process::id()));
+        let result = (|| {
+            let mut out = fs::File::create(&temp)?;
+            out.write_all(&bytes)?;
+            out.sync_all()?;
+            drop(out);
+            fs::rename(&temp, &aside)
+        })();
+        match result {
+            Ok(()) => return Ok(aside),
+            Err(e) => {
+                let _ = fs::remove_file(&temp);
+                if aside.exists() { continue; } // another window took that name first
+                return Err(io::Error::new(e.kind(),
+                    format!("could not preserve the original as {}: {e}; nothing was changed", aside.display())));
+            }
+        }
+    }
+    Err(io::Error::new(io::ErrorKind::AlreadyExists,
+        format!("no free .over backup name beside {}; nothing was changed", file.display())))
 }
 
 /// Reads the list, lets `change` edit it and writes it back when it says it changed.
@@ -249,6 +282,24 @@ mod tests {
         assert_eq!(paths, [PathBuf::from(r"\\server"), PathBuf::from(r"\\server\share\Sub"), PathBuf::from(r"\\server\share\")]);
         assert!(normalize(Path::new(r"\server")).is_none());
         assert!(normalize(Path::new(r"\\")).is_none());
+    }
+
+    #[test]
+    fn preserve_aside_flushes_a_temp_file_then_renames_it() {
+        let dir = env::temp_dir().join(format!("winrust-preserve-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("collections.txt");
+        fs::write(&file, "original bytes").unwrap();
+        assert_eq!(preserve_aside(&file).unwrap(), dir.join("collections.txt.over"));
+        assert_eq!(fs::read_to_string(dir.join("collections.txt.over")).unwrap(), "original bytes");
+        fs::write(&file, "second original").unwrap();
+        assert_eq!(preserve_aside(&file).unwrap(), dir.join("collections.txt.over-1"), "an existing .over is never overwritten");
+        assert_eq!(fs::read_to_string(dir.join("collections.txt.over")).unwrap(), "original bytes");
+        assert_eq!(fs::read_to_string(dir.join("collections.txt.over-1")).unwrap(), "second original");
+        assert!(fs::read_dir(&dir).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().ends_with(".tmp")), "no temp file left behind");
+        assert!(preserve_aside(&dir.join("missing.txt")).is_err(), "an unreadable original aborts, nothing is renamed");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

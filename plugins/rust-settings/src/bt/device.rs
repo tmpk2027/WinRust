@@ -49,6 +49,12 @@ pub fn pair(id: String, done: impl FnOnce() + Send + 'static) {
         let msg = (|| -> windows::core::Result<String> {
             let info = DeviceInformation::CreateFromIdAsync(&HSTRING::from(&id))?.join()?;
             let dev_name = info.Name().map(|n| n.to_string()).unwrap_or_default();
+            // the confirmation names the address tag too: two headsets of
+            // the same model share the name, not the tag
+            let dev_name = match BluetoothDevice::FromIdAsync(&HSTRING::from(&id)).and_then(|a| a.join()).and_then(|b| b.BluetoothAddress()).ok().and_then(super::mac_tag) {
+                Some(tag) => format!("{dev_name} · {tag}"),
+                None => dev_name,
+            };
             let custom = info.Pairing()?.Custom()?;
             let declined = std::sync::Arc::new(AtomicBool::new(false));
             let no = declined.clone();

@@ -29,8 +29,14 @@ fn name_taken(h: HWND) {
 
 fn dropped_warn(h: HWND, d: collections::Dropped) {
     if d != collections::Dropped::default() {
-        warn(h, &tf!("В collections.txt больше, чем помещается: {} коллекций и {} элементов сверх предела не показаны и не будут изменены, пока файл не урежут вручную.", "collections.txt holds more than fits: {} collection(s) and {} item(s) over the limit are not shown and will not be changed until the file is trimmed by hand.", ja: "collections.txt が上限を超えています。{} 件のコレクションと {} 件の項目は表示されず、手で整理するまで変更されません。", pt: "collections.txt tem mais do que cabe: {} coleção(ões) e {} item(ns) acima do limite não são mostrados nem alterados até o arquivo ser cortado à mão.", zh: "collections.txt 超出上限：有 {} 个集合、{} 项没显示，在手动整理该文件前不会改动它们。", es: "collections.txt tiene más de lo que cabe: {} colección(es) y {} elemento(s) sobre el límite no se muestran ni se cambiarán hasta recortar el archivo a mano.", de: "collections.txt enthält mehr als passt: {} Sammlung(en) und {} Element(e) über dem Limit werden nicht gezeigt und nicht geändert, bis die Datei von Hand gekürzt wird.", fr: "collections.txt contient plus que la limite : {} collection(s) et {} élément(s) en trop ne sont ni affichés ni modifiés tant que le fichier n’est pas réduit à la main.", tr: "collections.txt sınırdan fazlasını içeriyor: {} koleksiyon ve {} öğe gösterilmiyor ve dosya elle kısaltılana kadar değiştirilmeyecek.", tw: "collections.txt 超出上限：有 {} 個集合、{} 個項目沒有顯示，在手動整理該檔案前不會更動它們。", ko: "collections.txt가 한도를 넘었습니다. {}개 컬렉션과 {}개 항목은 표시되지 않으며 파일을 직접 줄이기 전까지 변경되지 않습니다.", uk: "У collections.txt більше, ніж вміщається: {} колекцій і {} елементів понад межу не показано і не буде змінено, доки файл не вкоротять вручну.", d.collections, d.items));
+        let file = collections::file_path().map_or_else(|| "collections.txt".into(), |f| f.display().to_string());
+        warn(h, &tf!("В {} больше, чем помещается: {} коллекций и {} элементов сверх предела не показаны. Добавлять и создавать нельзя, пока файл не урежут; удаление коллекции или элементов сначала сохранит весь оригинал рядом как collections.txt.over (или .over-1 и так далее) и покажет точный путь резервной копии.", "{} holds more than fits: {} collection(s) and {} item(s) over the limit are not shown. Adding and creating are refused until the file is trimmed; deleting a collection or removing items first keeps the whole original beside it as collections.txt.over (or .over-1 and so on) and shows the exact backup path.", zh: "{} 超出上限：有 {} 个集合、{} 项没显示。整理该文件前不能加入或新建；删除集合或移除引用时，会先把整份原文件备份到同目录的 collections.txt.over（或 .over-1 等），并显示备份的准确路径，超限部分可从那里找回。", tw: "{} 超出上限：有 {} 個集合、{} 個項目沒有顯示。整理該檔案前不能加入或新增；刪除集合或移除引用時，會先把整份原檔案備份到同目錄的 collections.txt.over（或 .over-1 等），並顯示備份的準確路徑，超限部分可從那裡找回。", uk: "У {} більше, ніж вміщається: {} колекцій і {} елементів понад межу не показано. Додавати і створювати не можна, доки файл не вкоротять; видалення колекції або елементів спочатку збереже весь оригінал поруч як collections.txt.over (або .over-1 тощо) і покаже точний шлях резервної копії.", file, d.collections, d.items));
     }
+}
+
+/// The exact `.over` backup a shrinking rewrite made, so the over-limit part can be found again.
+pub(crate) fn backup_warn(h: HWND, backup: &Path) {
+    warn(h, &tf!("Оригинал содержал больше, чем помещается, или не читался целиком, поэтому перед перезаписью весь оригинал сохранён как:\n{}\nЧтобы вернуть непоказанную часть, откройте этот файл резервной копии или переименуйте его обратно в исходное имя.", "The original held more than fits, or could not be read in full, so before the rewrite the whole original was kept as:\n{}\nTo recover the part that was not shown, open that backup file, or rename it back to the original name.", zh: "原文件有超出上限或无法完整读入的内容，改写前已把整份原文件备份到：\n{}\n要找回没显示的部分，打开这个备份文件查看，或把它改名回原文件名。", tw: "原檔案有超出上限或無法完整讀入的內容，改寫前已把整份原檔案備份到：\n{}\n要找回沒有顯示的部分，開啟這個備份檔案查看，或把它改名回原檔名。", uk: "Оригінал містив більше, ніж вміщається, або не читався повністю, тому перед перезаписом весь оригінал збережено як:\n{}\nЩоб повернути непоказану частину, відкрийте цей файл резервної копії або перейменуйте його назад у вихідне ім’я.", backup.display()));
 }
 
 fn outcome_warn(h: HWND, out: collections::AddOutcome) {
@@ -98,11 +104,12 @@ pub(crate) fn collections_menu(h: HWND) {
             if unsafe { MessageBoxW(h, w(&q).as_ptr(), w(collections_label()).as_ptr(), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) } == IDYES {
                 let before = collections::list().unwrap_or_default();
                 match collections::delete(&name) {
-                    Ok(true) => {
+                    Ok((true, backup)) => {
                         crate::undo::record_collections(before, collections::list().unwrap_or_default());
+                        if let Some(backup) = backup { backup_warn(h, &backup); }
                         reload_kept(h); // back to the folder behind the collection
                     }
-                    Ok(false) => {}
+                    Ok((false, _)) => {}
                     Err(e) => warn(h, &save_error(&e)),
                 }
             }
@@ -173,8 +180,9 @@ pub(crate) fn collection_remove(h: HWND, paths: &[PathBuf]) {
     let Some(name) = ui::collection_name() else { return };
     let before = collections::list().unwrap_or_default();
     match collections::remove_items(&name, paths) {
-        Ok(n) => {
+        Ok((n, backup)) => {
             if n > 0 { crate::undo::record_collections(before, collections::list().unwrap_or_default()); }
+            if let Some(backup) = backup { backup_warn(h, &backup); }
             refresh_collection(h);
         }
         Err(e) => warn(h, &save_error(&e)),

@@ -4,16 +4,14 @@
 
 use super::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SPI_GETKEYBOARDDELAY, SPI_GETKEYBOARDSPEED, SPI_GETMOUSE,
-    SPI_GETMOUSESPEED, SPI_SETKEYBOARDDELAY, SPI_SETKEYBOARDSPEED, SPI_SETMOUSE, SPI_SETMOUSEBUTTONSWAP,
-    SPI_SETMOUSESPEED, SystemParametersInfoW,
+    SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SystemParametersInfoW,
 };
 
 const PUSH: &str = r"Software\Microsoft\Windows\CurrentVersion\PushNotifications";
 const CLIP: &str = r"Software\Microsoft\Clipboard";
 const ADV: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
-const MOUSE: &str = r"Control Panel\Mouse";
-const KBD: &str = r"Control Panel\Keyboard";
+pub(crate) const MOUSE: &str = r"Control Panel\Mouse";
+pub(crate) const KBD: &str = r"Control Panel\Keyboard";
 const CONSENT: &str = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore";
 const GAMEBAR: &str = r"Software\Microsoft\GameBar";
 const GAMEDVR: &str = r"Software\Microsoft\Windows\CurrentVersion\GameDVR";
@@ -25,10 +23,11 @@ fn in_windows() -> String {
     t!("в параметрах Windows", "in Windows Settings", zh: "在 Windows 设置中", tw: "在 Windows 設定中", uk: "у параметрах Windows", es: "en Configuración de Windows", de: "in den Windows-Einstellungen", fr: "dans les paramètres Windows", tr: "Windows Ayarları'nda").into()
 }
 /// Writes registry numbers + applies them live (SPI + read-back inside
-/// `apply`); on any failure the old registry values go back, so the next
-/// logon does not silently adopt a change Windows refused live. Err(true)
-/// = rolled back, Err(false) = rollback failed too (say so, don't hide it).
-fn with_rollback(pairs: &[(&str, &str, u32)], apply: impl FnOnce() -> bool) -> Result<(), bool> {
+/// `apply`); on any failure the old registry values go back AND `undo`
+/// re-applies the old live parameters, so neither the next logon nor
+/// this session silently keeps a change Windows refused halfway.
+/// Err(true) = rolled back, Err(false) = rollback failed too (say so).
+pub(crate) fn with_rollback(pairs: &[(&str, &str, u32)], apply: impl FnOnce() -> bool, undo: impl FnOnce() -> bool) -> Result<(), bool> {
     let old: Vec<(&str, &str, Option<String>)> = pairs.iter()
         .map(|(k, n, _)| (*k, *n, sys::string(HKEY_CURRENT_USER, k, n))).collect();
     let written = pairs.iter().all(|(k, n, v)| set_num(k, n, *v));
@@ -39,7 +38,8 @@ fn with_rollback(pairs: &[(&str, &str, u32)], apply: impl FnOnce() -> bool) -> R
         Some(v) => sys::set_hkcu_string(k, n, v) && sys::string(HKEY_CURRENT_USER, k, n).as_deref() == Some(v.as_str()),
         None => sys::delete_hkcu_value(k, n) && sys::string(HKEY_CURRENT_USER, k, n).is_none(),
     });
-    Err(restored)
+    let live_back = undo();
+    Err(restored && live_back)
 }
 
 fn failed_rolled(rolled: bool) -> String {
@@ -55,7 +55,7 @@ fn failed() -> String {
 }
 
 /// A Control Panel string number ("10"), clamped; `def` when missing or not a number.
-fn num(key: &str, name: &str, def: u32, lo: u32, hi: u32) -> u32 {
+pub(crate) fn num(key: &str, name: &str, def: u32, lo: u32, hi: u32) -> u32 {
     sys::string(HKEY_CURRENT_USER, key, name).and_then(|s| s.trim().parse().ok()).unwrap_or(def).clamp(lo, hi)
 }
 fn set_num(key: &str, name: &str, v: u32) -> bool {
@@ -63,11 +63,11 @@ fn set_num(key: &str, name: &str, v: u32) -> bool {
     sys::set_hkcu_string(key, name, &v.to_string()) && num(key, name, u32::MAX, 0, u32::MAX) == v
 }
 /// A live system parameter as an integer (SPI_GET*), None when Windows refuses to say.
-unsafe fn spi_get(action: u32) -> Option<u32> {
+pub(crate) unsafe fn spi_get(action: u32) -> Option<u32> {
     let mut v = 0u32;
     (unsafe { SystemParametersInfoW(action, 0, &mut v as *mut u32 as _, 0) } != 0).then_some(v)
 }
-unsafe fn spi(action: u32, a: u32, b: *mut core::ffi::c_void) -> bool {
+pub(crate) unsafe fn spi(action: u32, a: u32, b: *mut core::ffi::c_void) -> bool {
     unsafe { SystemParametersInfoW(action, a, b, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE) != 0 }
 }
 
@@ -85,7 +85,8 @@ unsafe fn spi(action: u32, a: u32, b: *mut core::ffi::c_void) -> bool {
 // (-1 = one screen at a time, like Windows Settings), 45 AutoPlay for all
 // media and devices (see autoplay.rs, on the Devices page), 46 set time zone
 // automatically (datetime.rs, HKLM), 47 horizontal wheel chars (mouse_wheel.rs),
-// 48/49 USB notifications (usb.rs, Devices page). Pickers: labels/picker.rs.
+// 48/49 USB notifications (usb.rs, Devices page), 50/51/52 Sticky/Toggle/
+// Filter Keys (accessibility_keys.rs). Pickers: labels/picker.rs.
 pub(crate) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
     match id {
         44 => super::mouse_wheel::choices(),
@@ -111,14 +112,26 @@ pub(crate) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
 }
 
 /// Applies picker entry `i`; Some(message) when it could not be saved.
+/// An index past the offered entries writes nothing (a stale picker must
+/// not store a value Windows never offered).
 pub(crate) fn apply_choice(id: u8, i: usize) -> Option<String> {
     if id == 34 {
         return super::pause_updates::apply(i); // HKLM: its own UAC prompt and message
     }
+    let in_range = match id {
+        0 => i < 20,
+        3 => i <= 3,
+        4 => i <= 31,
+        44 => i <= 100,
+        47 => i < 100,
+        9 => i <= 1,
+        _ => true, // the other pickers validate their own index
+    };
+    if !in_range {
+        return Some(failed());
+    }
     let rolled = match id {
-        0 => with_rollback(&[(MOUSE, "MouseSensitivity", i as u32 + 1)], || unsafe { spi(SPI_SETMOUSESPEED, 0, (i + 1) as *mut _) && spi_get(SPI_GETMOUSESPEED) == Some(i as u32 + 1) }),
-        3 => with_rollback(&[(KBD, "KeyboardDelay", i as u32)], || unsafe { spi(SPI_SETKEYBOARDDELAY, i as u32, null_mut()) && spi_get(SPI_GETKEYBOARDDELAY) == Some(i as u32) }),
-        4 => with_rollback(&[(KBD, "KeyboardSpeed", i as u32)], || unsafe { spi(SPI_SETKEYBOARDSPEED, i as u32, null_mut()) && spi_get(SPI_GETKEYBOARDSPEED) == Some(i as u32) }),
+        0 | 3 | 4 => super::mouse_kbd::apply_picker(id, i),
         44 => super::mouse_wheel::apply(i),
         47 => super::mouse_wheel::apply_chars(i),
         _ => Ok(()),
@@ -155,24 +168,7 @@ fn cap(id: u8) -> &'static str {
 /// A switch row of this page was clicked; Some(message) to show in the bottom bar.
 pub(crate) fn toggle(id: u8) -> Option<String> {
     if id == 1 || id == 2 {
-        let rolled = if id == 1 {
-            let on = num(MOUSE, "SwapMouseButtons", 0, 0, 1) == 0;
-            with_rollback(&[(MOUSE, "SwapMouseButtons", u32::from(on))], || {
-                (unsafe { spi(SPI_SETMOUSEBUTTONSWAP, u32::from(on), null_mut()) }) && swap_on() == Some(on)
-            })
-        } else {
-            let on = num(MOUSE, "MouseSpeed", 1, 0, 1) == 0;
-            let (t1, t2) = if on { (6, 10) } else { (0, 0) };
-            with_rollback(
-                &[(MOUSE, "MouseSpeed", u32::from(on)), (MOUSE, "MouseThreshold1", t1 as u32), (MOUSE, "MouseThreshold2", t2 as u32)],
-                || {
-                    let mut p = [t1, t2, i32::from(on)];
-                    (unsafe { spi(SPI_SETMOUSE, 0, p.as_mut_ptr() as _) })
-                        && { let mut q = [0i32; 3]; (unsafe { SystemParametersInfoW(SPI_GETMOUSE, 0, q.as_mut_ptr() as _, 0) } != 0) && q[2] == i32::from(on) }
-                },
-            )
-        };
-        return rolled.err().map(failed_rolled);
+        return super::mouse_kbd::toggle_switch(id).err().map(failed_rolled);
     }
     let ok = match id {
         5..=7 => set_consent(cap(id), !consent(cap(id)).unwrap_or(true)),
@@ -183,6 +179,7 @@ pub(crate) fn toggle(id: u8) -> Option<String> {
         42 | 43 => return super::developer::toggle(id),
         45 => return super::autoplay::toggle(),
         46 => return super::datetime::toggle(), 48 | 49 => return super::usb::toggle(id),
+        50..=52 => return super::accessibility_keys::toggle(id),
         8 => { let v = if hidden_on().unwrap_or(false) { 2 } else { 1 }; sys::set_hkcu_dword(ADV, "Hidden", v) && sys::dword(HKEY_CURRENT_USER, ADV, "Hidden") == Some(v) }
         // HKLM: a click asks for administrator rights by default (one UAC prompt, see admin_opts.rs)
         10 => return super::remote::toggle(remote_on().unwrap_or(false)), // on: preflight + risk confirmation first
@@ -191,16 +188,11 @@ pub(crate) fn toggle(id: u8) -> Option<String> {
     (!ok).then(failed)
 }
 
-fn swap_on() -> Option<bool> { Some(num(MOUSE, "SwapMouseButtons", 0, 0, 1) == 1) }
-fn precision_on() -> Option<bool> { Some(num(MOUSE, "MouseSpeed", 1, 0, 1) == 1) }
 fn cam_on() -> Option<bool> { consent("webcam") }
 fn mic_on() -> Option<bool> { consent("microphone") }
 fn loc_on() -> Option<bool> { consent("location") }
 fn hidden_on() -> Option<bool> { Some(sys::dword(HKEY_CURRENT_USER, ADV, "Hidden").unwrap_or(2) == 1) }
 fn remote_on() -> Option<bool> { Some(sys::dword(HKEY_LOCAL_MACHINE, TERMINAL, "fDenyTSConnections").unwrap_or(1) == 0) }
-fn mouse_text() -> String { num(MOUSE, "MouseSensitivity", 10, 1, 20).to_string() }
-fn delay_text() -> String { num(KBD, "KeyboardDelay", 1, 0, 3).to_string() }
-fn rate_text() -> String { num(KBD, "KeyboardSpeed", 31, 0, 31).to_string() }
 fn launch_text() -> String { choices(9).0[choices(9).1.unwrap_or(1)].clone() }
 
 /// StartupApproved: first byte 2 = enabled, 3 = disabled; no value = enabled.
@@ -245,13 +237,13 @@ pub(crate) fn rows() -> Vec<Row> {
         jump(t!("Не беспокоить и фокусировка…", "Do not disturb & focus…", zh: "勿扰和专注…", tw: "勿擾與專注…", uk: "Не турбувати та фокус…"), "ms-settings:quietmomentshome"),
         jump(t!("Уведомления по приложениям…", "Notifications per app…", zh: "按应用设置通知…", tw: "依應用程式設定通知…", uk: "Сповіщення за програмами…"), "ms-settings:notifications"),
         head(t!("Мышь и клавиатура", "Mouse & keyboard", zh: "鼠标和键盘", tw: "滑鼠與鍵盤", uk: "Миша та клавіатура")),
-        Row::Cycle(t!("Скорость указателя мыши", "Mouse pointer speed", zh: "鼠标指针速度", tw: "滑鼠指標速度", uk: "Швидкість вказівника миші").into(), mouse_text, Op::SysOpt(0)),
-        Row::Switch(t!("Основная кнопка — правая", "Right button is primary", zh: "将右键设为主按钮", tw: "將右鍵設為主要按鈕", uk: "Основна кнопка — права").into(), swap_on, Op::SysOpt(1)),
+        Row::Cycle(t!("Скорость указателя мыши", "Mouse pointer speed", zh: "鼠标指针速度", tw: "滑鼠指標速度", uk: "Швидкість вказівника миші").into(), super::mouse_kbd::mouse_text, Op::SysOpt(0)),
+        Row::Switch(t!("Основная кнопка — правая", "Right button is primary", zh: "将右键设为主按钮", tw: "將右鍵設為主要按鈕", uk: "Основна кнопка — права").into(), super::mouse_kbd::swap_on, Op::SysOpt(1)),
         super::mouse_wheel::row(),
         super::mouse_wheel::chars_row(),
-        Row::Switch(t!("Повышенная точность указателя", "Enhance pointer precision", zh: "提高指针精确度", tw: "增強指標精確度", uk: "Підвищена точність вказівника").into(), precision_on, Op::SysOpt(2)),
-        Row::Cycle(t!("Задержка перед повтором клавиши (0–3)", "Keyboard repeat delay (0–3)", zh: "键盘重复延迟 (0–3)", tw: "鍵盤重複延遲 (0–3)", uk: "Затримка перед повтором клавіші (0–3)").into(), delay_text, Op::SysOpt(3)),
-        Row::Cycle(t!("Скорость повтора клавиши (0–31)", "Keyboard repeat rate (0–31)", zh: "键盘重复速度 (0–31)", tw: "鍵盤重複速度 (0–31)", uk: "Швидкість повтору клавіші (0–31)").into(), rate_text, Op::SysOpt(4)),
+        Row::Switch(t!("Повышенная точность указателя", "Enhance pointer precision", zh: "提高指针精确度", tw: "增強指標精確度", uk: "Підвищена точність вказівника").into(), super::mouse_kbd::precision_on, Op::SysOpt(2)),
+        Row::Cycle(t!("Задержка перед повтором клавиши (0–3)", "Keyboard repeat delay (0–3)", zh: "键盘重复延迟 (0–3)", tw: "鍵盤重複延遲 (0–3)", uk: "Затримка перед повтором клавіші (0–3)").into(), super::mouse_kbd::delay_text, Op::SysOpt(3)),
+        Row::Cycle(t!("Скорость повтора клавиши (0–31)", "Keyboard repeat rate (0–31)", zh: "键盘重复速度 (0–31)", tw: "鍵盤重複速度 (0–31)", uk: "Швидкість повтору клавіші (0–31)").into(), super::mouse_kbd::rate_text, Op::SysOpt(4)),
     ]);
     rows.push(head(t!("Сенсорная панель", "Touchpad", zh: "触控板", tw: "觸控板", uk: "Сенсорна панель")));
     rows.extend(touchpad::rows());
@@ -289,6 +281,7 @@ pub(crate) fn rows() -> Vec<Row> {
     rows.extend([
         head(t!("Удалённый рабочий стол", "Remote Desktop", zh: "远程桌面", tw: "遠端桌面", uk: "Віддалений робочий стіл")),
         Row::Switch(t!("Разрешить удалённый рабочий стол", "Allow Remote Desktop", zh: "允许远程桌面", tw: "允許遠端桌面", uk: "Дозволити віддалений робочий стіл").into(), remote_on, Op::SysOpt(10)),
+        Row::Info(t!("Состояние подключения", "Connection state", zh: "连接状态", tw: "連線狀態", uk: "Стан підключення").into(), super::remote::status_now()),
         jump(t!("Параметры удалённого рабочего стола…", "Remote Desktop settings…", zh: "远程桌面设置…", tw: "遠端桌面設定…", uk: "Параметри віддаленого робочого столу…"), "ms-settings:remotedesktop"),
     ]);
     rows.extend(super::restore_point::rows());
@@ -331,6 +324,13 @@ mod tests {
     }
 
     #[test]
+    fn picker_indices_past_the_offered_entries_write_nothing() {
+        for (id, i) in [(0, 20), (3, 4), (4, 32), (44, 101), (47, 100), (9, 2)] {
+            assert!(apply_choice(id, i).is_some(), "id {id} index {i}");
+        }
+    }
+
+    #[test]
     fn picker_choices_cover_the_documented_ranges() {
         assert_eq!(choices(0).0.len(), 20);
         assert_eq!(choices(3).0, ["0", "1", "2", "3"]);
@@ -340,7 +340,7 @@ mod tests {
 
     #[test]
     fn every_switch_id_has_a_state_reader() {
-        for f in [swap_on, precision_on, cam_on, mic_on, loc_on, hidden_on, remote_on] {
+        for f in [super::mouse_kbd::swap_on, super::mouse_kbd::precision_on, cam_on, mic_on, loc_on, hidden_on, remote_on] {
             assert!(f().is_some());
         }
     }

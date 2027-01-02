@@ -4,6 +4,7 @@
 use super::*;
 
 
+pub(crate) mod accessibility_keys;
 pub(crate) mod activation;
 pub(crate) mod admin_opts;
 mod admin_parse;
@@ -16,6 +17,7 @@ pub(crate) mod env_vars;
 pub(crate) mod elevate;
 pub(crate) mod fonts;
 pub(crate) mod graphics;
+pub(crate) mod mouse_kbd;
 pub(crate) mod mouse_wheel;
 pub(crate) mod opt_report;
 pub(crate) mod optimize;

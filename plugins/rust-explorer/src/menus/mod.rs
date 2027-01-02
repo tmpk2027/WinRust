@@ -12,7 +12,7 @@ mod zip_menu;
 mod fix_name;
 pub(super) use zip_menu::zip_menu;
 pub(super) use shelf_menu::{shelf_add_label, shelf_append_bg, shelf_clear_bg, shelf_paste_bg, shelf_save_error};
-pub(super) use collections_menu::{collection_add, collection_add_named, collection_new, collection_readonly, collection_relocate, collection_relocate_label, collection_remove, collections_label, collections_menu, rename_collection};
+pub(super) use collections_menu::{backup_warn, collection_add, collection_add_named, collection_new, collection_readonly, collection_relocate, collection_relocate_label, collection_remove, collections_label, collections_menu, rename_collection};
 pub(super) use launch::*;
 pub(super) use nav::*;
 pub(super) use runas::{run_verb, script_verbs};
@@ -243,7 +243,11 @@ pub(super) fn item_menu_with(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<
         Ok(sh::MenuChoice::Custom(MENU_CHECKSUM)) => checksum::start(paths[0].clone()),
         Ok(sh::MenuChoice::Custom(MENU_OCR)) => ocr_menu::start(h, Some(&paths[0])),
         Ok(sh::MenuChoice::Custom(MENU_COLLAGE)) if !ui::in_collection() => collage::start(paths.to_vec(), own.to_path_buf()),
-        Ok(sh::MenuChoice::Custom(MENU_SHELF_ADD)) => if let Err(e) = shelf::add(paths) { warn(h, &shelf_save_error(&e)); },
+        Ok(sh::MenuChoice::Custom(MENU_SHELF_ADD)) => match shelf::add(paths) {
+            Ok((_, Some(backup))) => backup_warn(h, &backup),
+            Ok(_) => {}
+            Err(e) => warn(h, &shelf_save_error(&e)),
+        },
         Ok(sh::MenuChoice::Custom(MENU_COLLECTION_ADD)) => collection_add(h, paths),
         Ok(sh::MenuChoice::Custom(MENU_COLLECTION_RELOCATE)) => if let [p] = paths { collection_relocate(h, p); },
         // belt and braces: even if a stale menu offers them, these never write beside the originals

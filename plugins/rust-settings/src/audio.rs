@@ -150,18 +150,51 @@ pub(crate) fn level_landed(want: f32, got: Option<f32>) -> bool {
 
 /// Sets the level and reads it back; false when there is no such device/app, the write was
 /// refused, or the level did not move as asked (a silent slider is a fake success).
+/// For an app every session is written and read back on its own: one
+/// session landing is not the app landing. When some sessions refuse,
+/// the ones that moved go back to their old level and the failure note
+/// names how many of how many refused (and whether the rollback held).
 pub fn set_volume(src: Src, v: f32) -> bool {
     let v = v.clamp(0.0, 1.0);
-    let wrote = unsafe {
-        match src {
-            Src::Out | Src::Mic => endpoint(src == Src::Mic).is_some_and(|e| e.SetMasterVolumeLevelScalar(v, null()).is_ok()),
-            Src::App(pid) => {
-                let all = app_volumes(pid);
-                !all.is_empty() && all.iter().all(|a| a.SetMasterVolume(v, null()).is_ok())
-            }
+    match src {
+        Src::Out | Src::Mic => {
+            endpoint(src == Src::Mic).is_some_and(|e| unsafe { e.SetMasterVolumeLevelScalar(v, null()) }.is_ok())
+                && level_landed(v, volume(src))
         }
-    };
-    wrote && level_landed(v, volume(src))
+        Src::App(pid) => set_app_volume(pid, v),
+    }
+}
+
+fn set_app_volume(pid: u32, v: f32) -> bool {
+    let all = app_volumes(pid);
+    if all.is_empty() {
+        return false;
+    }
+    // old level per session first: a partial failure rolls back to these
+    let old: Vec<Option<f32>> = all.iter().map(|a| unsafe { a.GetMasterVolume() }.ok()).collect();
+    let landed: Vec<bool> = all.iter().map(|a| {
+        unsafe { a.SetMasterVolume(v, null()) }.is_ok()
+            && level_landed(v, unsafe { a.GetMasterVolume() }.ok())
+    }).collect();
+    if landed.iter().all(|&x| x) {
+        return true;
+    }
+    let refused = landed.iter().filter(|&&x| !x).count();
+    let mut rolled = true;
+    for (a, (was, &moved)) in all.iter().zip(old.iter().zip(&landed)) {
+        if moved {
+            rolled &= was.is_some_and(|was| {
+                unsafe { a.SetMasterVolume(was, null()) }.is_ok()
+                    && level_landed(was, unsafe { a.GetMasterVolume() }.ok())
+            });
+        }
+    }
+    crate::note(if rolled {
+        tf!("Громкость изменилась не полностью: {} из {} сеансов отказали, изменившиеся возвращены к прежнему уровню", "The volume did not fully change: {} of {} sessions refused it, the ones that moved are back at their old level", zh: "音量没全改成：{} 个会话里 {} 个拒绝了，已改的已恢复原音量", tw: "音量沒全改成：{} 個工作階段裡 {} 個拒絕了，已改的已恢復原音量", uk: "Гучність змінилася не повністю: {} із {} сеансів відмовили, ті, що змінилися, повернуто до попереднього рівня", refused, all.len())
+    } else {
+        tf!("Громкость изменилась не полностью: {} из {} сеансов отказали, и вернуть прежний уровень тоже удалось не полностью, проверьте вручную", "The volume did not fully change: {} of {} sessions refused it, and restoring the old level did not fully work either, check it by hand", zh: "音量没全改成：{} 个会话里 {} 个拒绝了，恢复原音量也没全成功，请手动检查", tw: "音量沒全改成：{} 個工作階段裡 {} 個拒絕了，恢復原音量也沒全成功，請手動檢查", uk: "Гучність змінилася не повністю: {} із {} сеансів відмовили, і повернути попередній рівень теж вдалося не повністю, перевірте вручну", refused, all.len())
+    });
+    false
 }
 
 pub fn muted(mic: bool) -> Option<bool> {

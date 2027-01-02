@@ -83,7 +83,10 @@ fn perform_undo(h: HWND, action: &UndoAction) -> UndoOutcome {
             Err(e) => failed(action.clone(), e),
         },
         UndoAction::Collections { before, .. } => match collections::restore_all(before) {
-            Ok(()) => done(action.clone()),
+            Ok(backup) => {
+                if let Some(backup) = backup { backup_warn(h, &backup); }
+                done(action.clone())
+            }
             Err(e) => failed(action.clone(), e.to_string()),
         },
     }
@@ -129,7 +132,10 @@ fn perform_redo(h: HWND, action: &UndoAction) -> UndoOutcome {
             Err(e) => failed(action.clone(), e),
         },
         UndoAction::Collections { after, .. } => match collections::restore_all(after) {
-            Ok(()) => done(action.clone()),
+            Ok(backup) => {
+                if let Some(backup) = backup { backup_warn(h, &backup); }
+                done(action.clone())
+            }
             Err(e) => failed(action.clone(), e.to_string()),
         },
     }

@@ -23,6 +23,27 @@ pub struct Dev {
     pub id: String,
     pub name: String,
     pub connected: bool,
+    pub mac: u64, // Bluetooth address, 0 when Windows would not say
+}
+
+/// The short identity tag of an address: its last four hex digits,
+/// enough to tell two headsets of the same model apart.
+pub fn mac_tag(mac: u64) -> Option<String> {
+    (mac != 0).then(|| format!("{:04X}", mac & 0xFFFF))
+}
+
+/// Display names for a device list: a name shared by several devices
+/// gets each device's MAC tag appended ("Buds FE · A1B2"), so the
+/// second headset of the same model is not picked by mistake. A
+/// unique name, or one whose address is unknown, stays as it is.
+pub fn display_names(devs: &[Dev]) -> Vec<String> {
+    devs.iter().map(|d| {
+        let shared = devs.iter().filter(|o| o.name.eq_ignore_ascii_case(&d.name)).count() > 1;
+        match (shared, mac_tag(d.mac)) {
+            (true, Some(tag)) => format!("{} · {}", d.name, tag),
+            _ => d.name.clone(),
+        }
+    }).collect()
 }
 
 #[derive(Default, Clone)]
@@ -81,8 +102,10 @@ fn list(paired: bool) -> Vec<Dev> {
         .into_iter()
         .filter_map(|d| {
             let (id, name) = (d.Id().ok()?.to_string(), d.Name().ok()?.to_string());
-            let connected = paired && BluetoothDevice::FromIdAsync(&HSTRING::from(&id)).and_then(|a| a.join()).and_then(|b| b.ConnectionStatus()).is_ok_and(|c| c.0 == 1);
-            (!name.trim().is_empty()).then_some(Dev { id, name, connected })
+            let dev = BluetoothDevice::FromIdAsync(&HSTRING::from(&id)).and_then(|a| a.join()).ok();
+            let connected = paired && dev.as_ref().and_then(|b| b.ConnectionStatus().ok()).is_some_and(|c| c.0 == 1);
+            let mac = dev.as_ref().and_then(|b| b.BluetoothAddress().ok()).unwrap_or(0);
+            (!name.trim().is_empty()).then_some(Dev { id, name, connected, mac })
         })
         .collect();
     out.sort_by(|a, b| b.connected.cmp(&a.connected).then(a.name.to_lowercase().cmp(&b.name.to_lowercase())));
@@ -100,8 +123,11 @@ pub fn set(kind: Option<RadioKind>, on: bool, done: impl FnOnce() + Send + 'stat
     std::thread::spawn(move || {
         let state = if on { RadioState::On } else { RadioState::Off };
         let rs = radios();
-        if switch(rs.iter().filter(|r| kind.is_none_or(|k| r.Kind().is_ok_and(|rk| rk == k))), state) == Some(false) {
-            with(|s| s.note = denied_note());
+        match switch(rs.iter().filter(|r| kind.is_none_or(|k| r.Kind().is_ok_and(|rk| rk == k))), state) {
+            Some(true) => {}
+            Some(false) => { with(|s| s.note = denied_note()); }
+            // no radio of that kind to ask: say so instead of a dead click
+            None => { with(|s| s.note = t!("Радиомодуль не найден: переключать нечего, ничего не изменено", "No such radio was found: there is nothing to switch, nothing was changed", zh: "没找到这个无线电：无从切换，什么都没改", tw: "沒找到這個無線電：無從切換，什麼都沒改", uk: "Радіомодуль не знайдено: перемикати нічого, нічого не змінено").into()); }
         }
         BUSY.store(false, Relaxed);
         refresh(done);
@@ -120,7 +146,7 @@ pub fn set_airplane(on: bool, done: impl FnOnce() + Send + 'static) {
         let is_on = |kind: RadioKind| rs.iter().any(|r| r.Kind().is_ok_and(|k| k == kind) && r.State().is_ok_and(|s| s == RadioState::On));
         let denied = if on {
             winrust_common::radios::remember_pre_airplane(winrust_common::radios::PreAirplane { wifi: is_on(RadioKind::WiFi), bluetooth: is_on(RadioKind::Bluetooth) });
-            switch(rs.iter(), RadioState::Off) == Some(false)
+            switch(rs.iter(), RadioState::Off) != Some(true)
         } else {
             let (wifi, bt) = winrust_common::radios::restore_plan(winrust_common::radios::take_pre_airplane());
             let mut denied = false;
@@ -154,4 +180,21 @@ pub fn scan(done: impl FnOnce() + Send + 'static) {
 
 pub fn take_note() -> Option<String> {
     with(|s| std::mem::take(&mut s.note)).filter(|n| !n.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dev(name: &str, mac: u64) -> Dev {
+        Dev { id: name.into(), name: name.into(), connected: false, mac }
+    }
+
+    #[test]
+    fn shared_names_get_the_mac_tag_unique_names_do_not() {
+        let devs = [dev("Buds FE", 0x0011_2233_A1B2), dev("buds fe", 0x0011_2233_C3D4), dev("Mouse", 0x0011_2233_E5F6), dev("Buds FE", 0)];
+        assert_eq!(display_names(&devs), ["Buds FE · A1B2", "buds fe · C3D4", "Mouse", "Buds FE"]);
+        assert_eq!(mac_tag(0), None);
+        assert_eq!(mac_tag(0xA1B2), Some("A1B2".into()));
+    }
 }

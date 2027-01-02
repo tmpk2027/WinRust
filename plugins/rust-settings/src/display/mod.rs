@@ -192,12 +192,12 @@ fn change(d: &DEVMODEW, save: bool) -> bool {
     }
 }
 
-/// `save` = false: temporary; true: written to the registry (keeps after a restart; also confirms a screen-mode change).
-/// The orientation and the position stay as they are now.
+/// `save` = false: temporary; true: written to the registry (keeps after a restart).
+/// The orientation and the position stay as they are now. Saving does not
+/// forget the pending screen mode / scale: the caller clears those with
+/// `keep_topology` / `keep_scale` only after the save reads back, so a
+/// refused save can still revert all three parts, not just the resolution.
 pub fn apply(m: Mode, save: bool) -> bool {
-    if save {
-        PREV_TOPO.set(None);
-    }
     let Some(mut d) = current_dm() else { return false };
     (d.dmPelsWidth, d.dmPelsHeight, d.dmDisplayFrequency, d.dmFields) = (m.w, m.h, m.hz, DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY | DM_DISPLAYORIENTATION | DM_POSITION);
     change(&d, save)
@@ -249,8 +249,15 @@ pub fn saved_as(m: Mode) -> bool {
 }
 
 /// Keeps the scale of a change the user confirmed: it is no longer put back by `revert`.
+/// Call only after the confirmed mode is saved and read back.
 pub fn keep_scale() {
     PREV_SCALE.set(None);
+}
+
+/// Keeps the screen mode of a confirmed change: no longer put back by
+/// `revert`. Call only after the confirmed mode is saved and read back.
+pub fn keep_topology() {
+    PREV_TOPO.set(None);
 }
 
 

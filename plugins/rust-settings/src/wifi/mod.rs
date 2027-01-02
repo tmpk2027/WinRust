@@ -218,15 +218,23 @@ pub fn radio() -> Option<(bool, bool)> {
 }
 
 /// Turns the Wi-Fi radio on or off, in a thread (the WinRT call waits). The window sees the change on its next refresh.
+/// Every failure is said out loud: a refused switch (the radios privacy
+/// setting), no Wi-Fi radio to ask, and a radio list Windows would not
+/// give — none of them may look like a click that did nothing.
 pub fn set_radio(on: bool) {
     std::thread::spawn(move || {
         use windows::Devices::Radios::{Radio, RadioKind, RadioState};
         let state = if on { RadioState::On } else { RadioState::Off };
         let _ = Radio::RequestAccessAsync().and_then(|a| a.join());
-        let Ok(radios) = Radio::GetRadiosAsync().and_then(|a| a.join()) else { return };
+        let Ok(radios) = Radio::GetRadiosAsync().and_then(|a| a.join()) else {
+            crate::note(t!("Не удалось прочитать список радиомодулей: Wi-Fi не изменён", "Could not read the radio list: Wi-Fi was not changed", zh: "读不到无线电列表：Wi-Fi 没有被修改", tw: "讀不到無線電清單：Wi-Fi 沒有被修改", uk: "Не вдалося прочитати список радіомодулів: Wi-Fi не змінено").into());
+            return;
+        };
         let wifi: Vec<Radio> = radios.into_iter().filter(|r| r.Kind().is_ok_and(|k| k == RadioKind::WiFi)).collect();
-        if winrust_common::radios::switch(&wifi, state) == Some(false) {
-            crate::note(crate::bt::denied_note());
+        match winrust_common::radios::switch(&wifi, state) {
+            Some(true) => {}
+            Some(false) => crate::note(crate::bt::denied_note()),
+            None => crate::note(t!("Радиомодуль Wi-Fi не найден: переключать нечего, Wi-Fi не изменён", "No Wi-Fi radio was found: there is nothing to switch, Wi-Fi was not changed", zh: "没找到 Wi-Fi 无线电：无从切换，Wi-Fi 没有被修改", tw: "沒找到 Wi-Fi 無線電：無從切換，Wi-Fi 沒有被修改", uk: "Радіомодуль Wi-Fi не знайдено: перемикати нічого, Wi-Fi не змінено").into()),
         }
     });
 }

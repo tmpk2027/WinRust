@@ -83,7 +83,8 @@ unsafe fn spi(action: u32, a: u32, b: *mut core::ffi::c_void) -> bool {
 // (see graphics.rs, on the Display page), 42 Developer Mode, 43 sideloading
 // (see developer.rs, HKLM through admin_opts), 44 mouse wheel lines per notch
 // (-1 = one screen at a time, like Windows Settings), 45 AutoPlay for all
-// media and devices (see autoplay.rs, on the Devices page).
+// media and devices (see autoplay.rs, on the Devices page), 46 set time zone
+// automatically (see datetime.rs, HKLM through admin_opts).
 // The pickers are 0, 3, 4, 9, 27, 29, 30, 31, 32, 33, 34, 35, 38, 44 (see labels/picker.rs).
 pub(crate) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
     match id {
@@ -179,6 +180,7 @@ pub(crate) fn toggle(id: u8) -> Option<String> {
         39..=41 => super::graphics::toggle(id),
         42 | 43 => return super::developer::toggle(id),
         45 => return super::autoplay::toggle(),
+        46 => return super::datetime::toggle(),
         8 => { let v = if hidden_on().unwrap_or(false) { 2 } else { 1 }; sys::set_hkcu_dword(ADV, "Hidden", v) && sys::dword(HKEY_CURRENT_USER, ADV, "Hidden") == Some(v) }
         // HKLM: a click asks for administrator rights by default (one UAC prompt, see admin_opts.rs)
         10 => return super::remote::toggle(remote_on().unwrap_or(false)), // on: preflight + risk confirmation first
@@ -288,6 +290,7 @@ pub(crate) fn rows() -> Vec<Row> {
     ]);
     rows.extend(super::restore_point::rows());
     rows.extend(super::env_vars::rows());
+    rows.extend(super::datetime::rows());
     rows.extend(super::developer::rows());
     rows
 }

@@ -10,6 +10,7 @@ mod admin_parse;
 pub(crate) mod autoplay;
 mod app_meta;
 mod devices;
+pub(crate) mod datetime;
 pub(crate) mod developer;
 pub(crate) mod env_vars;
 pub(crate) mod elevate;

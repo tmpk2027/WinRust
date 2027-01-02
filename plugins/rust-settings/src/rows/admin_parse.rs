@@ -71,6 +71,7 @@ pub(crate) fn parse(args: &[String]) -> Option<Op> {
         [op, picked, ids @ ..] if op == "wu" && ids.len() <= 64 && ids.iter().all(|id| valid_update_id(id)) => bit(picked).map(|picked| Op::Wu(picked, ids.to_vec(), detail)),
         [op, action, name] if op == "service" && SERVICE_ACTIONS.contains(&action.as_str()) && valid_service_name(name) => Some(Op::Service(name.clone(), action.clone())),
         [op, action, path] if op == "task" && TASK_ACTIONS.contains(&action.as_str()) && valid_task_path(path) => Some(Op::Task(path.clone(), action.clone())),
+        [op, on] if op == "auto-timezone" => bit(on).map(Op::AutoTimezone),
         [op, name, on] if op == "developer" && [super::developer::DEV, super::developer::SIDELOAD].contains(&name.as_str()) => bit(on).map(|on| Op::Unlock(name.clone(), on)),
         _ => None,
     }
@@ -91,6 +92,7 @@ pub(crate) fn args_of(op: &Op) -> Vec<String> {
         Op::Service(name, action) => vec!["--admin".into(), "service".into(), action.clone(), name.clone()],
         Op::Task(path, action) => vec!["--admin".into(), "task".into(), action.clone(), path.clone()],
         Op::Unlock(name, on) => vec!["--admin".into(), "developer".into(), name.clone(), b(*on)],
+        Op::AutoTimezone(on) => vec!["--admin".into(), "auto-timezone".into(), b(*on)],
     }
 }
 

@@ -369,6 +369,7 @@ mod tests {
         assert_eq!(page_for("ms-settings:autoplay"), DEVICES_PAGE); // the AutoPlay switch is on the Devices page
         assert_eq!((page_for("ms-settings:pen"), page_for("pen")), (SYSTEM_PAGE, SYSTEM_PAGE)); // pen rows too
         assert_eq!(page_for("ms-settings:developers"), SYSTEM_PAGE); // developer rows at the System page's end
+        assert_eq!(page_for("ms-settings:dateandtime"), SYSTEM_PAGE); // date & time rows are on the System page
         assert_eq!(page_for("ms-settings:startupapps"), SYSTEM_PAGE); // longest word wins over "apps"
         assert_eq!(page_for("ms-settings:keyboard"), SHORTCUTS_PAGE); // tie keeps the earlier page
         assert_eq!(page_for_with("ms-settings:personalization-background", true), WALL_PAGE);

@@ -1,6 +1,6 @@
 //! Settings actions that write HKLM (Remote Desktop, machine startup,
-//! Fast Startup, Developer Mode/sideloading, a system environment
-//! variable, a service, a scheduled task) and installing Windows
+//! Fast Startup, Developer Mode/sideloading, automatic time zone, a
+//! system environment variable, a service, a scheduled task) and installing Windows
 //! updates: Settings stays unelevated, a click asks for administrator
 //! rights by default — one UAC prompt into this exe again (`--admin …`,
 //! an allowlist) — and the result is read back before it is shown done.
@@ -23,6 +23,7 @@ pub(crate) enum Op {
     Service(String, String), // service name and action: start, stop, or a start mode (auto/delayed-auto/demand/disabled)
     Task(String, String),    // scheduled-task path and action: run, stop, enable, disable
     Unlock(String, bool),    // AppModelUnlock value name (developer.rs) and on/off
+    AutoTimezone(bool),      // tzautoupdate Start 3/4 (datetime.rs)
 }
 
 /// The stored name of a machine startup entry (any case), so the helper
@@ -57,6 +58,7 @@ fn write(op: &Op) -> bool {
         },
         Op::Task(path, action) => super::tasks::apply(path, action) == 0,
         Op::Unlock(name, on) => sys::set_hklm_dword(super::developer::KEY, name, u32::from(*on)),
+        Op::AutoTimezone(on) => sys::set_hklm_dword(super::datetime::KEY, "Start", super::datetime::stored(*on)),
     }
 }
 
@@ -80,6 +82,7 @@ fn verified(op: &Op) -> bool {
         },
         Op::Task(path, action) => super::tasks::verified(path, action),
         Op::Unlock(name, on) => super::developer::unlock_on(sys::dword(HKEY_LOCAL_MACHINE, super::developer::KEY, name)) == *on,
+        Op::AutoTimezone(on) => super::datetime::auto_tz_state(sys::dword(HKEY_LOCAL_MACHINE, super::datetime::KEY, "Start")) == Some(*on),
     }
 }
 
@@ -197,6 +200,9 @@ pub(crate) fn fast_startup(on: bool) -> Option<String> { run(Op::FastStartup(on)
 /// A Developer Mode / sideloading switch was clicked; Some(message) when it did not happen.
 pub(crate) fn unlock(name: &str, on: bool) -> Option<String> { run(Op::Unlock(name.into(), on)) }
 
+/// The automatic time zone switch was clicked; Some(message) when it did not happen.
+pub(crate) fn auto_timezone(on: bool) -> Option<String> { run(Op::AutoTimezone(on)) }
+
 /// A system environment variable was saved (empty value deletes it);
 /// the message for the bottom bar either way.
 pub(crate) fn save_system_env(name: &str, value: &str) -> Result<String, String> {
@@ -267,6 +273,8 @@ mod tests {
     fn only_the_allowlisted_actions_parse() {
         assert_eq!(parse(&args(&["remote", "1"])), Some(Op::Remote(true)));
         assert_eq!(parse(&args(&["developer", "AllowDevelopmentWithoutDevLicense", "1"])), Some(Op::Unlock("AllowDevelopmentWithoutDevLicense".into(), true)));
+        assert_eq!(parse(&args(&["auto-timezone", "1"])), Some(Op::AutoTimezone(true)));
+        assert_eq!(parse(&args(&["auto-timezone", "0"])), Some(Op::AutoTimezone(false)));
         assert_eq!(parse(&args(&["fast-startup", "0", "--sid", "S-1-5-21-1"])), Some(Op::FastStartup(false)));
         assert_eq!(parse(&args(&["startup", "0", "SecurityHealth"])), Some(Op::Startup("SecurityHealth".into(), false)));
         assert_eq!(parse(&args(&["env", "Path", r"C:\bin;%SystemRoot%"])), Some(Op::Env("Path".into(), r"C:\bin;%SystemRoot%".into())));
@@ -293,6 +301,11 @@ mod tests {
             args(&["task", "run", r"\a\\b"]),
             args(&["developer", "AllowAllTrustedApps", "2"]),
             args(&["developer", "SomethingElse", "1"]),
+            args(&["auto-timezone", "2"]),
+            args(&["auto-timezone", "3"]),
+            args(&["auto-timezone", "4"]),
+            args(&["auto-timezone", "1", "extra"]),
+            args(&["auto-timezone"]),
             args(&["shell", "calc"]),
         ] {
             assert_eq!(parse(&bad), None, "{bad:?}");
@@ -302,7 +315,7 @@ mod tests {
 
     #[test]
     fn helper_arguments_round_trip_through_parse() {
-        for op in [Op::Remote(true), Op::Startup("My App".into(), false), Op::Env("Path".into(), String::new()), Op::Service("Spooler".into(), "delayed-auto".into()), Op::Task(r"\Microsoft\Windows\Defrag\ScheduledDefrag".into(), "disable".into()), Op::Unlock("AllowAllTrustedApps".into(), false)] {
+        for op in [Op::Remote(true), Op::Startup("My App".into(), false), Op::Env("Path".into(), String::new()), Op::Service("Spooler".into(), "delayed-auto".into()), Op::Task(r"\Microsoft\Windows\Defrag\ScheduledDefrag".into(), "disable".into()), Op::Unlock("AllowAllTrustedApps".into(), false), Op::AutoTimezone(true), Op::AutoTimezone(false)] {
             let owned = args_of(&op);
             assert_eq!(parse(&owned[1..]), Some(op));
         }

@@ -218,8 +218,9 @@ pub(crate) fn rows() -> Vec<Row> {
 /// The system pages this app does not implement itself, as true entries into Windows Settings (About page).
 pub(crate) fn system_rows() -> Vec<Row> {
     let mut rows = vec![Row::Header(t!("Другие параметры системы", "More system settings", zh: "更多系统设置", tw: "更多系統設定", uk: "Інші параметри системи", es: "Más ajustes del sistema", de: "Weitere Systemeinstellungen", fr: "Autres paramètres système", tr: "Diğer sistem ayarları").into())];
+    // date & time has its own section on the System page now
+    rows.push(Row::Item(t!("Дата и время", "Date & time", zh: "日期和时间", tw: "日期與時間", uk: "Дата та час", es: "Fecha y hora", de: "Datum und Uhrzeit", fr: "Date et heure", tr: "Tarih ve saat").into(), String::new(), Cmd::OpenPage(SYSTEM_PAGE)));
     for (label, uri) in [
-        (t!("Дата и время", "Date & time", zh: "日期和时间", tw: "日期與時間", uk: "Дата та час", es: "Fecha y hora", de: "Datum und Uhrzeit", fr: "Date et heure", tr: "Tarih ve saat"), "ms-settings:dateandtime"),
         (t!("Учётные записи", "Accounts", zh: "账户", tw: "帳戶", uk: "Облікові записи", es: "Cuentas", de: "Konten", fr: "Comptes", tr: "Hesaplar"), "ms-settings:yourinfo"),
         (t!("Другие пользователи", "Other users", zh: "其他用户", tw: "其他使用者", uk: "Інші користувачі", es: "Otros usuarios", de: "Andere Benutzer", fr: "Autres utilisateurs", tr: "Diğer kullanıcılar"), "ms-settings:otherusers"),
         (t!("Специальные возможности", "Accessibility", zh: "辅助功能", tw: "協助工具", uk: "Спеціальні можливості", es: "Accesibilidad", de: "Barrierefreiheit", fr: "Accessibilité", tr: "Erişilebilirlik"), "ms-settings:easeofaccess"),

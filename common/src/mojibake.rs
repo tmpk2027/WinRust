@@ -14,16 +14,19 @@ use std::{borrow::Cow, collections::HashMap, sync::{Mutex, OnceLock}};
 const CP_GBK: u32 = 936;
 
 /// `s` in GBK, strictly: a character GBK cannot say (or can only say by best fit) is `None`, never a `?`.
+/// WC_ERR_INVALID_CHARS cannot be used here: it is only valid for CP_UTF8 and GB18030, and with code page
+/// 936 the whole conversion fails with ERROR_INVALID_FLAGS — strictness comes from WC_NO_BEST_FIT_CHARS
+/// plus the used-default flag instead.
 fn gbk_bytes(s: &str) -> Option<Vec<u8>> {
-    use windows_sys::Win32::Globalization::{WC_ERR_INVALID_CHARS, WC_NO_BEST_FIT_CHARS, WideCharToMultiByte};
+    use windows_sys::Win32::Globalization::{WC_NO_BEST_FIT_CHARS, WideCharToMultiByte};
     let wide: Vec<u16> = s.encode_utf16().collect();
     let len = i32::try_from(wide.len()).ok()?;
-    let flags = WC_ERR_INVALID_CHARS | WC_NO_BEST_FIT_CHARS;
-    let need = unsafe { WideCharToMultiByte(CP_GBK, flags, wide.as_ptr(), len, std::ptr::null_mut(), 0, std::ptr::null(), std::ptr::null_mut()) };
-    if need <= 0 { return None; }
+    let mut used_default = 0;
+    let need = unsafe { WideCharToMultiByte(CP_GBK, WC_NO_BEST_FIT_CHARS, wide.as_ptr(), len, std::ptr::null_mut(), 0, std::ptr::null(), &mut used_default) };
+    if need <= 0 || used_default != 0 { return None; }
     let mut out = vec![0u8; need as usize];
-    let written = unsafe { WideCharToMultiByte(CP_GBK, flags, wide.as_ptr(), len, out.as_mut_ptr(), need, std::ptr::null(), std::ptr::null_mut()) };
-    (written == need).then_some(out)
+    let written = unsafe { WideCharToMultiByte(CP_GBK, WC_NO_BEST_FIT_CHARS, wide.as_ptr(), len, out.as_mut_ptr(), need, std::ptr::null(), &mut used_default) };
+    (written == need && used_default == 0).then_some(out)
 }
 
 /// GBK `bytes` as text, strictly: an invalid pair is `None`, never a replacement character.

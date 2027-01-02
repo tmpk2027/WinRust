@@ -139,11 +139,13 @@ pub(crate) unsafe fn show(h: HWND, run: bool) {
 }
 pub(crate) unsafe fn hide(h: HWND) {
     KillTimer(h, T_DEACTIVATE); // the card closes on its own now: a pending re-check must not hide it again
-    QUERY_SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst); // stops a content search nobody waits for
+    KillTimer(h, T_DEBOUNCE); // a pending debounce must not start a search for a closed card
+    QUERY_SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst); // stops a content search nobody waits for; a name search still in its pipe is dropped by seq
     content::release(); // the cache is hundreds of MB: not kept while the card is hidden
     st(|s| {
         if s.ta > 0.0 { s.remember(); }
         s.shown_at = None;
+        s.composing = false;
         s.ta = 0.0;
         s.edit.drag = false;
     });

@@ -32,6 +32,7 @@ fn resolve_explorer_shortcut(table: &winrust_common::shortcuts::Table, vk: u32, 
             Action::ExplorerBack,
             Action::ExplorerForward,
             Action::ExplorerCollections,
+            Action::ExplorerCollectionAdd,
         ] {
             if is(a) { return Some(a); }
         }
@@ -125,6 +126,7 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
             Action::ExplorerBack => unsafe { PostMessageW(h, WM_NAV, 1, 0); },
             Action::ExplorerForward => unsafe { PostMessageW(h, WM_NAV, 2, 0); },
             Action::ExplorerCollections => collections_menu(h),
+            Action::ExplorerCollectionAdd => if !paths.is_empty() { collection_add(h, &paths); }
             Action::ExplorerProperties => unsafe { PostMessageW(h, WM_NAV, 3, 0); },
             Action::ExplorerRename => if !this_pc(&dir) && !in_zip() { batch_rename::start(h); }
             Action::ExplorerDelete => if !paths.is_empty() && !in_zip() {

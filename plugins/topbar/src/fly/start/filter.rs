@@ -170,7 +170,10 @@ fn filtered_all() -> (Vec<usize>, Seg) {
             .filter_map(|(i, a)| {
                 // a Chinese name's pinyin (full and initials) matches after its own letters
                 let s = score_query(&a.lower, &a.initials, &q)
-                    .or_else(|| a.pinyin.iter().filter_map(|(full, ini)| score_query(full, ini, &q)).min().map(|s| s + 4))
+                    .into_iter()
+                    .chain(a.aliases.iter().filter_map(|al| score_query(al, &winrust_common::apps::initials(al), &q)))
+                    .chain(a.pinyin.iter().filter_map(|(full, ini)| score_query(full, ini, &q)).map(|s| s + 4))
+                    .min()
                     .or_else(|| if same_layout { None } else { score_query(&a.lower, &a.initials, &fq).map(|s| s + 4) })?;
                 let u = usage_map.get(&a.lower).copied().unwrap_or(0);
                 Some((winrust_common::apps::rank_level(s), u32::MAX - u, s, i))
@@ -198,6 +201,7 @@ fn filtered_all() -> (Vec<usize>, Seg) {
             a.lower = "\u{1}cmd".into();
             a.initials.clear();
             a.pinyin.clear();
+            a.aliases.clear();
             a.is_store = false;
             a.is_group = false;
             a.loose = true;

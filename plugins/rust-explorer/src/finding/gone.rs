@@ -132,7 +132,7 @@ mod tests {
         assert_eq!((selected().2, mark()), (vec![path("c")], 1));
 
         put(list, LVM_SETSELECTIONMARK, 0, 2); // on the hit that goes now
-        on_search_step(host.0, SearchStep { era: search, q: "q".into(), where_: String::new(), rows: vec![], notes: vec![], note: String::new(), done: true, cut: false, flipped: false });
+        on_search_step(host.0, SearchStep { era: search, q: "q".into(), where_: String::new(), rows: vec![], notes: vec![], note: String::new(), done: true, cut: false, flipped: false, replace: false });
         fs::remove_file(path("d")).unwrap();
         end_job(host.0);
         assert_eq!((hits(), put(list, LVM_GETITEMCOUNT, 0, 0)), (vec![path("b"), path("c")], 2));

@@ -9,6 +9,7 @@ pub(super) struct AppEntry {
     pub(super) lower: String,
     pub(super) initials: String,
     pub(super) pinyin: Vec<(String, String)>, // (full pinyin, initials) per reading of a name with Han characters: 音乐 -> yinle/yl, yinyue/yy
+    pub(super) aliases: Vec<String>, // the other names a known system app answers to (Calculator / 计算器), lower case
     pub(super) path: Vec<u16>,
     pub(super) path_str: String,
     path_folded: Option<String>, // path_str.to_lowercase() when it is not all ASCII, made once: Start's Recent compares it on every layout
@@ -19,56 +20,31 @@ pub(super) struct AppEntry {
 }
 
 /// Pinyin search keys of a name with Han characters: (full pinyin, initials) per reading of every polyphonic character.
-/// Empty when the name has no Han characters at all, so other names keep matching by their own letters only.
+/// Shared with the launcher through common, so Start and search answer to the same keys.
 fn pinyin_keys(name: &str) -> Vec<(String, String)> {
-    use pinyin::ToPinyinMulti;
-    const MAX: usize = 32; // readings multiply: a sane ceiling for names with many polyphonic characters
-    let mut han = false;
-    let mut keys: Vec<(String, String)> = vec![(String::new(), String::new())];
-    for c in name.chars() {
-        let parts: Vec<(String, String)> = if let Some(multi) = c.to_pinyin_multi() {
-            han = true;
-            let mut v: Vec<(String, String)> = Vec::new();
-            for p in multi {
-                let plain = p.plain();
-                let full = plain.to_string();
-                let first = plain.chars().next().map(String::from).unwrap_or_default();
-                if !v.iter().any(|x| x.0 == full) {
-                    v.push((full, first));
-                }
-            }
-            v
-        } else if c.is_ascii_alphanumeric() {
-            let lower = c.to_ascii_lowercase().to_string();
-            vec![(lower.clone(), lower)]
-        } else {
-            continue;
-        };
-        let mut next = Vec::with_capacity((keys.len() * parts.len()).min(MAX));
-        'outer: for (full, ini) in &keys {
-            for (f, i) in &parts {
-                if next.len() >= MAX {
-                    break 'outer;
-                }
-                next.push((format!("{full}{f}"), format!("{ini}{i}")));
-            }
-        }
-        keys = next;
-    }
-    if han { keys } else { Vec::new() }
+    winrust_common::apps::pinyin_keys(name)
 }
 
 impl AppEntry {
     pub(super) fn new(name: String, path: Vec<u16>, loose: bool) -> Self {
         let lower = name.to_lowercase();
         let initials: String = lower.split(|c: char| !c.is_alphanumeric()).filter_map(|w| w.chars().next()).collect();
-        let pinyin = pinyin_keys(&name);
+        let aliases = winrust_common::apps::alias_lowers(&name);
+        let mut pinyin = pinyin_keys(&name);
+        for alias in &aliases {
+            for key in pinyin_keys(alias) {
+                if !pinyin.contains(&key) {
+                    pinyin.push(key);
+                }
+            }
+        }
         let path_str = wstr(&path);
         let path_folded = if path_str.is_ascii() { None } else { Some(path_str.to_lowercase()) };
         let is_store = path_str.starts_with("shell:");
         let is_group = path_str.starts_with(GROUP);
-        let group = catalog::group_of(&path_str).map(str::to_string);
-        Self { name, lower, initials, pinyin, path, path_str, path_folded, is_store, is_group, loose, group }
+        // Windows' own folders shown in the current language; grouping uses this same string
+        let group = catalog::group_of(&path_str).map(winrust_common::apps::group_localized);
+        Self { name, lower, initials, pinyin, aliases, path, path_str, path_folded, is_store, is_group, loose, group }
     }
 
     /// Whether this entry's path is `folded`, a path lower-cased with `to_lowercase`, without allocating.
@@ -129,6 +105,7 @@ pub(crate) struct PadApp {
     pub(crate) lower: String,
     pub(crate) initials: String,
     pub(crate) pinyin: Vec<(String, String)>,
+    pub(crate) aliases: Vec<String>,
     pub(crate) path: Vec<u16>,
     pub(crate) is_store: bool,
 }
@@ -136,7 +113,7 @@ pub(crate) struct PadApp {
 pub(crate) fn pad_apps() -> Vec<PadApp> {
     APPS.lock().unwrap_or_else(|e| e.into_inner()).iter()
         .filter(|a| !a.is_group && !a.loose && !a.path_str.starts_with("cmd:"))
-        .map(|a| PadApp { name: a.name.clone(), lower: a.lower.clone(), initials: a.initials.clone(), pinyin: a.pinyin.clone(), path: a.path.clone(), is_store: a.is_store })
+        .map(|a| PadApp { name: a.name.clone(), lower: a.lower.clone(), initials: a.initials.clone(), pinyin: a.pinyin.clone(), aliases: a.aliases.clone(), path: a.path.clone(), is_store: a.is_store })
         .collect()
 }
 

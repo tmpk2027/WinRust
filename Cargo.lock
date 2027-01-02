@@ -3115,7 +3115,6 @@ version = "0.1.0"
 dependencies = [
  "embed-resource",
  "image-webp",
- "pinyin",
  "rust-glass",
  "serde_json",
  "windows 0.62.2",
@@ -4061,6 +4060,7 @@ name = "winrust-common"
 version = "0.1.0"
 dependencies = [
  "miniz_oxide 0.9.1",
+ "pinyin",
  "quick-xml",
  "sha2 0.10.9",
  "windows 0.62.2",

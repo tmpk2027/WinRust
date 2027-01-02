@@ -24,7 +24,7 @@ pub(crate) fn hit_note(path: &str) -> Option<String> {
 /// `all:<words>` / `both:<words>`: the unified mode. None for any other query.
 pub(super) fn strip_all(q: &str) -> Option<String> {
     let t = q.trim_start();
-    ["all:", "both:"].iter().find_map(|p| {
+    ["all:", "all\u{ff1a}", "both:", "both\u{ff1a}"].iter().find_map(|p| {
         t.get(..p.len()).filter(|h| h.eq_ignore_ascii_case(p)).map(|_| t[p.len()..].trim().to_string())
     }).filter(|rest| !rest.is_empty())
 }
@@ -66,7 +66,7 @@ pub(super) fn start(h: HWND, q: &str, body: String, all: bool, scope: SearchScop
         let alive = || wm::LISTING.is_live(era) && wm::NETWORK_NAV.is_live(request);
         let send = std::sync::Arc::new(move |rows: Vec<Row>, notes: Vec<(String, String)>, done: bool, note: String| {
             if wm::LISTING.is_live(era) && wm::NETWORK_NAV.is_live(request) {
-                let _ = wm::SEARCH.post(hw, SearchStep { era, q: q.clone(), where_: where_.clone(), rows, notes, done, cut: false, flipped: false, note });
+                let _ = wm::SEARCH.post(hw, SearchStep { era, q: q.clone(), where_: where_.clone(), rows, notes, done, cut: false, flipped: false, replace: false, note });
             }
         });
         const MOST: usize = 2000;
@@ -170,6 +170,8 @@ mod tests {
         assert_eq!(strip_all("all: report").as_deref(), Some("report"));
         assert_eq!(strip_all("BOTH:report").as_deref(), Some("report"));
         assert_eq!(strip_all("all:"), None);
+        assert_eq!(strip_all("all\u{ff1a}report").as_deref(), Some("report"), "full-width colon");
+        assert_eq!(strip_all("BOTH\u{ff1a} report").as_deref(), Some("report"));
         assert_eq!(strip_all("report"), None);
         assert_eq!(strip_all("text:report"), None);
     }

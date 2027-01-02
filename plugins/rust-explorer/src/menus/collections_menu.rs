@@ -27,6 +27,23 @@ fn name_taken(h: HWND) {
     warn(h, t!("Такая коллекция уже есть, или имя не подходит.", "That collection already exists, or the name does not fit.", ja: "そのコレクションは既にあるか、名前が使えません。", pt: "Essa coleção já existe, ou o nome não serve.", zh: "已有同名集合，或这个名字不能用。", es: "Esa colección ya existe, o el nombre no sirve.", de: "Diese Sammlung gibt es schon, oder der Name passt nicht.", fr: "Cette collection existe déjà, ou le nom ne convient pas.", tr: "Bu koleksiyon zaten var ya da ad uygun değil.", tw: "已有同名集合，或這個名稱不能用。", ko: "그 컬렉션이 이미 있거나 이름을 쓸 수 없습니다.", uk: "Така колекція вже є, або ім’я не підходить."));
 }
 
+fn dropped_warn(h: HWND, d: collections::Dropped) {
+    if d != collections::Dropped::default() {
+        warn(h, &tf!("В collections.txt больше, чем помещается: {} коллекций и {} элементов сверх предела не показаны и не будут изменены, пока файл не урежут вручную.", "collections.txt holds more than fits: {} collection(s) and {} item(s) over the limit are not shown and will not be changed until the file is trimmed by hand.", ja: "collections.txt が上限を超えています。{} 件のコレクションと {} 件の項目は表示されず、手で整理するまで変更されません。", pt: "collections.txt tem mais do que cabe: {} coleção(ões) e {} item(ns) acima do limite não são mostrados nem alterados até o arquivo ser cortado à mão.", zh: "collections.txt 超出上限：有 {} 个集合、{} 项没显示，在手动整理该文件前不会改动它们。", es: "collections.txt tiene más de lo que cabe: {} colección(es) y {} elemento(s) sobre el límite no se muestran ni se cambiarán hasta recortar el archivo a mano.", de: "collections.txt enthält mehr als passt: {} Sammlung(en) und {} Element(e) über dem Limit werden nicht gezeigt und nicht geändert, bis die Datei von Hand gekürzt wird.", fr: "collections.txt contient plus que la limite : {} collection(s) et {} élément(s) en trop ne sont ni affichés ni modifiés tant que le fichier n’est pas réduit à la main.", tr: "collections.txt sınırdan fazlasını içeriyor: {} koleksiyon ve {} öğe gösterilmiyor ve dosya elle kısaltılana kadar değiştirilmeyecek.", tw: "collections.txt 超出上限：有 {} 個集合、{} 個項目沒有顯示，在手動整理該檔案前不會更動它們。", ko: "collections.txt가 한도를 넘었습니다. {}개 컬렉션과 {}개 항목은 표시되지 않으며 파일을 직접 줄이기 전까지 변경되지 않습니다.", uk: "У collections.txt більше, ніж вміщається: {} колекцій і {} елементів понад межу не показано і не буде змінено, доки файл не вкоротять вручну.", d.collections, d.items));
+    }
+}
+
+fn outcome_warn(h: HWND, out: collections::AddOutcome) {
+    use collections::AddOutcome::*;
+    match out {
+        Added(_) => {}
+        AlreadyThere => warn(h, t!("Это уже есть в коллекции.", "That is already in the collection.", ja: "すでにコレクションにあります。", pt: "Isso já está na coleção.", zh: "集合里已经有这些了。", es: "Eso ya está en la colección.", de: "Das ist schon in der Sammlung.", fr: "C’est déjà dans la collection.", tr: "Bu zaten koleksiyonda.", tw: "集合裡已經有這些了。", ko: "이미 컬렉션에 있습니다.", uk: "Це вже є в колекції.")),
+        BadName => name_taken(h),
+        CollectionLimit => warn(h, t!("Коллекций уже 64 — предел. Удалите одну, чтобы создать новую.", "There are already 64 collections, the limit. Delete one to make a new one.", ja: "コレクションはすでに上限の 64 件です。新しく作るには 1 件削除してください。", pt: "Já há 64 coleções, o limite. Exclua uma para criar outra.", zh: "集合已经有 64 个，到上限了。删掉一个才能新建。", es: "Ya hay 64 colecciones, el límite. Borra una para crear otra.", de: "Es gibt schon 64 Sammlungen, das Limit. Löschen Sie eine, um eine neue anzulegen.", fr: "Il y a déjà 64 collections, la limite. Supprimez-en une pour en créer une nouvelle.", tr: "Zaten 64 koleksiyon var, sınır bu. Yeni biri için birini silin.", tw: "集合已經有 64 個，到上限了。刪掉一個才能新增。", ko: "컬렉션이 이미 한도인 64개입니다. 새로 만들려면 하나를 삭제하세요.", uk: "Колекцій уже 64 — межа. Видаліть одну, щоб створити нову.")),
+        ItemLimit(n) => warn(h, &tf!("В коллекции уже 2048 элементов — предел; добавлено только {}.", "The collection already holds 2048 items, the limit; only {} were added.", ja: "コレクションにはすでに上限の 2048 件があります。追加できたのは {} 件だけです。", pt: "A coleção já tem 2048 itens, o limite; só {} foram adicionados.", zh: "集合里已经有 2048 项，到上限了；这次只加入了 {} 项。", es: "La colección ya tiene 2048 elementos, el límite; solo se añadieron {}.", de: "Die Sammlung enthält schon 2048 Elemente, das Limit; nur {} wurden hinzugefügt.", fr: "La collection contient déjà 2048 éléments, la limite ; seuls {} ont été ajoutés.", tr: "Koleksiyonda zaten sınır olan 2048 öğe var; yalnızca {} eklendi.", tw: "集合裡已經有 2048 個項目，到上限了；這次只加入了 {} 個。", ko: "컬렉션에 이미 한도인 2048개 항목이 있습니다. {}개만 추가됐습니다.", uk: "У колекції вже 2048 елементів — межа; додано лише {}.", n)),
+    }
+}
+
 /// Asks for a collection name; None when cancelled.
 fn ask_name(h: HWND, title: &str, initial: &str) -> Option<String> {
     crate::dnr::ask(h, title, initial).and_then(|s| collections::valid_name(&s))
@@ -59,14 +76,16 @@ fn pick_menu(h: HWND, all: &[collections::Collection], current: Option<&str>) ->
 
 /// Ctrl+Shift+L and the View menu: open a collection, or manage the one on screen.
 pub(crate) fn collections_menu(h: HWND) {
-    let all = match collections::list() { Ok(all) => all, Err(e) => return warn(h, &save_error(&e)) };
+    let (all, dropped) = match collections::list_checked() { Ok(x) => x, Err(e) => return warn(h, &save_error(&e)) };
+    dropped_warn(h, dropped);
     let current = ui::collection_name();
     match pick_menu(h, &all, current.as_deref()) {
         id @ 1..=64 => if let Some(c) = all.get(id - 1) { show_collection(h, &c.name); },
         NEW => if let Some(name) = ask_name(h, new_label(), "") {
             match collections::create(&name) {
-                Ok(true) => show_collection(h, &name),
-                Ok(false) => name_taken(h),
+                Ok(collections::CreateOutcome::Created) => show_collection(h, &name),
+                Ok(collections::CreateOutcome::CollectionLimit) => outcome_warn(h, collections::AddOutcome::CollectionLimit),
+                Ok(_) => name_taken(h),
                 Err(e) => warn(h, &save_error(&e)),
             }
         },
@@ -75,12 +94,43 @@ pub(crate) fn collections_menu(h: HWND) {
             match collections::sort(&name) { Ok(_) => refresh_collection(h), Err(e) => warn(h, &save_error(&e)) }
         },
         DELETE => if let Some(name) = current {
-            match collections::delete(&name) {
-                Ok(_) => reload_kept(h), // back to the folder behind the collection
-                Err(e) => warn(h, &save_error(&e)),
+            let q = tf!("Удалить коллекцию «{}»? Файлы останутся; Ctrl+Z вернёт коллекцию.", "Delete the collection \"{}\"? The files stay; Ctrl+Z brings the collection back.", ja: "コレクション「{}」を削除しますか。ファイルは残り、Ctrl+Z で戻せます。", pt: "Excluir a coleção \"{}\"? Os arquivos ficam; Ctrl+Z traz a coleção de volta.", zh: "删除集合「{}」？原文件保留；按 Ctrl+Z 可以恢复这个集合。", es: "¿Borrar la colección «{}»? Los archivos quedan; Ctrl+Z la devuelve.", de: "Sammlung „{}“ löschen? Die Dateien bleiben; Strg+Z holt die Sammlung zurück.", fr: "Supprimer la collection « {} » ? Les fichiers restent ; Ctrl+Z la ramène.", tr: "\"{}\" koleksiyonu silinsin mi? Dosyalar kalır; Ctrl+Z koleksiyonu geri getirir.", tw: "刪除集合「{}」？原檔案保留；按 Ctrl+Z 可以復原這個集合。", ko: "\"{}\" 컬렉션을 삭제할까요? 파일은 남고 Ctrl+Z로 컬렉션을 되돌릴 수 있습니다.", uk: "Видалити колекцію «{}»? Файли залишаться; Ctrl+Z поверне колекцію.", name);
+            if unsafe { MessageBoxW(h, w(&q).as_ptr(), w(collections_label()).as_ptr(), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) } == IDYES {
+                let before = collections::list().unwrap_or_default();
+                match collections::delete(&name) {
+                    Ok(true) => {
+                        crate::undo::record_collections(before, collections::list().unwrap_or_default());
+                        reload_kept(h); // back to the folder behind the collection
+                    }
+                    Ok(false) => {}
+                    Err(e) => warn(h, &save_error(&e)),
+                }
             }
         },
         _ => {}
+    }
+}
+
+/// F7 in a collection (DNR): a new collection, never a folder behind the references.
+pub(crate) fn collection_new(h: HWND) {
+    if let Some(name) = ask_name(h, new_label(), "") {
+        match collections::create(&name) {
+            Ok(collections::CreateOutcome::Created) => show_collection(h, &name),
+            Ok(collections::CreateOutcome::CollectionLimit) => outcome_warn(h, collections::AddOutcome::CollectionLimit),
+            Ok(_) => name_taken(h),
+            Err(e) => warn(h, &save_error(&e)),
+        }
+    }
+}
+
+/// F5 in a collection to another collection: references join it, originals stay.
+pub(crate) fn collection_add_named(h: HWND, name: &str, paths: &[PathBuf]) {
+    match collections::add(name, paths) {
+        Ok(out) => {
+            outcome_warn(h, out);
+            if ui::collection_name().is_some_and(|n| n.eq_ignore_ascii_case(name)) { refresh_collection(h); }
+        }
+        Err(e) => warn(h, &save_error(&e)),
     }
 }
 
@@ -96,15 +146,19 @@ pub(crate) fn rename_collection(h: HWND, old: &str) {
 
 /// The selection into a collection of the user's choice (or a new one). Originals stay put.
 pub(crate) fn collection_add(h: HWND, paths: &[PathBuf]) {
-    let all = match collections::list() { Ok(all) => all, Err(e) => return warn(h, &save_error(&e)) };
+    if paths.is_empty() { return; }
+    let (all, dropped) = match collections::list_checked() { Ok(x) => x, Err(e) => return warn(h, &save_error(&e)) };
+    dropped_warn(h, dropped);
     let name = match pick_menu(h, &all, None) {
         id @ 1..=64 => match all.get(id - 1) { Some(c) => c.name.clone(), None => return },
         NEW => match ask_name(h, new_label(), "") { Some(name) => name, None => return },
         _ => return,
     };
     match collections::add(&name, paths) {
-        Ok(Some(_)) => if ui::collection_name().is_some_and(|n| n.eq_ignore_ascii_case(&name)) { refresh_collection(h); },
-        Ok(None) => name_taken(h),
+        Ok(out) => {
+            outcome_warn(h, out);
+            if ui::collection_name().is_some_and(|n| n.eq_ignore_ascii_case(&name)) { refresh_collection(h); }
+        }
         Err(e) => warn(h, &save_error(&e)),
     }
 }
@@ -117,8 +171,31 @@ pub(crate) fn collection_readonly(h: HWND) {
 /// Delete in a collection: only the references go, then the list is shown again.
 pub(crate) fn collection_remove(h: HWND, paths: &[PathBuf]) {
     let Some(name) = ui::collection_name() else { return };
+    let before = collections::list().unwrap_or_default();
     match collections::remove_items(&name, paths) {
-        Ok(_) => refresh_collection(h),
+        Ok(n) => {
+            if n > 0 { crate::undo::record_collections(before, collections::list().unwrap_or_default()); }
+            refresh_collection(h);
+        }
+        Err(e) => warn(h, &save_error(&e)),
+    }
+}
+
+pub(crate) fn collection_relocate_label() -> &'static str {
+    t!("Указать новое место файла…", "Point at the file's new place…", ja: "ファイルの新しい場所を指定…", pt: "Indicar o novo local do arquivo…", zh: "重新定位引用…", es: "Indicar el nuevo sitio del archivo…", de: "Neuen Ort der Datei angeben…", fr: "Indiquer le nouvel emplacement du fichier…", tr: "Dosyanın yeni yerini göster…", tw: "重新定位引用…", ko: "파일의 새 위치 지정…", uk: "Вказати нове місце файла…")
+}
+
+/// A reference whose file moved: type or paste where it is now; only the reference changes.
+pub(crate) fn collection_relocate(h: HWND, old: &Path) {
+    let Some(name) = ui::collection_name() else { return };
+    let Some(new) = crate::dnr::ask(h, collection_relocate_label(), &old.display().to_string()) else { return };
+    let new = PathBuf::from(new.trim().trim_matches('"'));
+    if !new.exists() {
+        return warn(h, &tf!("Такого файла нет: {}", "There is no such file: {}", ja: "そのファイルはありません: {}", pt: "Não há esse arquivo: {}", zh: "没有这个文件：{}", es: "No existe ese archivo: {}", de: "Diese Datei gibt es nicht: {}", fr: "Ce fichier n’existe pas : {}", tr: "Böyle bir dosya yok: {}", tw: "沒有這個檔案：{}", ko: "그런 파일이 없습니다: {}", uk: "Такого файла немає: {}", new.display()));
+    }
+    match collections::relocate(&name, old, &new) {
+        Ok(true) => refresh_collection(h),
+        Ok(false) => warn(h, t!("Ссылка не изменена: новое место уже есть в коллекции.", "The reference was not changed: the new place is already in the collection.", ja: "参照は変更されませんでした。新しい場所はすでにコレクションにあります。", pt: "A referência não mudou: o novo local já está na coleção.", zh: "引用没有改：新位置已经在集合里了。", es: "La referencia no cambió: el nuevo sitio ya está en la colección.", de: "Der Verweis wurde nicht geändert: der neue Ort ist schon in der Sammlung.", fr: "La référence n’a pas changé : le nouvel emplacement est déjà dans la collection.", tr: "Başvuru değişmedi: yeni yer zaten koleksiyonda.", tw: "引用沒有改：新位置已經在集合裡了。", ko: "참조가 바뀌지 않았습니다. 새 위치가 이미 컬렉션에 있습니다.", uk: "Посилання не змінено: нове місце вже є в колекції.")),
         Err(e) => warn(h, &save_error(&e)),
     }
 }

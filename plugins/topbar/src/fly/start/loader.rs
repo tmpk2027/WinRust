@@ -116,7 +116,8 @@ pub fn load_apps() {
         *APP_NAMES.lock().unwrap() = Some((exes.into_iter().map(|(k, v)| (k, v.1)).collect(), ids));
     }
     // Store apps (Settings, Calculator, Terminal, Photos...) have no .lnk: the shell's Apps folder lists them
-    let have: HashSet<String> = v.iter().map(|a| a.lower.clone()).collect();
+    // one row per app however named: Calculator.lnk and the Apps folder's 计算器 are one
+    let have: HashSet<String> = v.iter().map(|a| winrust_common::apps::canonical_key(&a.name)).collect();
     for (name, id, target, time) in folder {
         let ok = id.contains('!') || has_exe_suffix(&id) || id.starts_with("Microsoft.Windows."); // apps, not docs / web links
         if let Some(i) = target.and_then(|t| by_target.get(&t).copied().flatten()) {
@@ -131,7 +132,7 @@ pub fn load_apps() {
         }
         if ok && !uninstall::gone(&id) {
             let entry = AppEntry::new(name, wide(&format!(r"shell:AppsFolder\{id}")), false);
-            if !have.contains(&entry.lower) && !winrust_common::apps::is_uninstall_entry(&entry.lower) {
+            if !have.contains(&winrust_common::apps::canonical_key(&entry.name)) && !winrust_common::apps::is_uninstall_entry(&entry.lower) {
                 if time > 0 { born.insert(entry.path_str.clone(), time); }
                 v.push(entry);
             }
@@ -173,7 +174,8 @@ pub fn load_apps() {
     }
     *LNK_SEEN.lock().unwrap() = Some(links);
     v.sort_unstable_by(|a, b| a.lower.cmp(&b.lower));
-    v.dedup_by(|a, b| a.lower == b.lower);
+    let mut seen = HashSet::new();
+    v.retain(|a| seen.insert(winrust_common::apps::canonical_key(&a.name)));
     // a row for every Start menu folder with several apps in it (#273): "group:<folder>" opens and closes it
     let mut count = std::collections::BTreeMap::<String, u32>::new();
     v.iter().filter_map(|a| a.group.clone()).for_each(|g| *count.entry(g).or_default() += 1);

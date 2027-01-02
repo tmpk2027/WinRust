@@ -78,7 +78,10 @@ pub(super) fn rank(apps: &[PadApp], query: &str) -> Vec<usize> {
     let query = Query::new(&q);
     let mut v: Vec<(u8, u32, u8, usize)> = winrust_common::usage::with(|usage| apps.iter().enumerate().filter_map(|(i, a)| {
         let s = score_query(&a.lower, &a.initials, &query)
-            .or_else(|| a.pinyin.iter().filter_map(|(full, ini)| score_query(full, ini, &query)).min().map(|s| s + 4))?;
+            .into_iter()
+            .chain(a.aliases.iter().filter_map(|al| score_query(al, &winrust_common::apps::initials(al), &query)))
+            .chain(a.pinyin.iter().filter_map(|(full, ini)| score_query(full, ini, &query)).map(|s| s + 4))
+            .min()?;
         let u = usage.get(&a.lower).copied().unwrap_or(0);
         Some((rank_level(s), u32::MAX - u, s, i))
     }).collect());
@@ -91,7 +94,7 @@ mod tests {
     use super::*;
 
     fn app(name: &str) -> PadApp {
-        PadApp { name: name.into(), lower: name.to_lowercase(), initials: String::new(), pinyin: Vec::new(), path: Vec::new(), is_store: false }
+        PadApp { name: name.into(), lower: name.to_lowercase(), initials: String::new(), pinyin: Vec::new(), aliases: Vec::new(), path: Vec::new(), is_store: false }
     }
 
     #[test]

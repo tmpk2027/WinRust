@@ -236,7 +236,9 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
                 fill(dc, rc(frame.left + 1, frame.top + 1, frame.right - 1, frame.bottom - 1), self::pill(), sc(4));
                 fill(dc, rc(frame.left + 1, frame.bottom - sc(2), frame.right - 1, frame.bottom), pal().accent, sc(2));
             } else {
-                text(dc, &shown, rc(x[0] + icon_x() + iw + sc(12), pill.top, x[1] - sc(8), pill.bottom), pal().text, DT_LEFT);
+                // a collection reference not checked yet, or gone: greyed, never dressed as a live file
+                let gone_ref = super::in_collection() && time == 0;
+                text(dc, &shown, rc(x[0] + icon_x() + iw + sc(12), pill.top, x[1] - sc(8), pill.bottom), if gone_ref { pal().dim } else { pal().text }, DT_LEFT);
             }
             SelectObject(dc, f_det as HFONT);
             let dim = if sel { mix(pal().dim, pal().text, 0.45) } else { pal().dim };
@@ -249,7 +251,9 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
                     usage_bar(dc, rc(right - sc(USAGE_W), mid - sc(3), right, mid - sc(3) + sc(7)), card, cap);
                 }
             }
-            let kind = if drives { drive_text(&name, 2) } else if searching() { crate::finding::hit_note(&name).unwrap_or_else(|| type_text(&name, is_dir)) } else { type_text(&name, is_dir) };
+            let kind = if drives { drive_text(&name, 2) } else if super::in_collection() && time == 0 {
+                t!("нет файла / не проверено — правый щелчок: указать новое место", "missing / not checked yet — right-click to point at its new place", ja: "見つからない / 未確認 — 右クリックで新しい場所を指定", pt: "em falta / ainda não verificado — clique direito para indicar o novo local", zh: "已失效 / 尚未查到 — 右键可重新定位", es: "no está / aún sin comprobar — clic derecho para indicar su nuevo sitio", de: "fehlt / noch nicht geprüft — Rechtsklick für den neuen Ort", fr: "introuvable / pas encore vérifié — clic droit pour le nouvel emplacement", tr: "yok / henüz denetlenmedi — yeni yeri için sağ tıklayın", tw: "已失效 / 尚未查到 — 按右鍵可重新定位", ko: "없음 / 아직 확인 안 됨 — 새 위치는 오른쪽 클릭", uk: "немає / ще не перевірено — правий клац: вказати нове місце").to_string()
+            } else if searching() { crate::finding::hit_note(&name).unwrap_or_else(|| type_text(&name, is_dir)) } else { type_text(&name, is_dir) };
             text(dc, &kind, rc(x[2] + sc(10), pill.top, x[3] - sc(8), pill.bottom), dim, DT_LEFT | DT_PATH_ELLIPSIS);
             if drives || size != SIZE_UNKNOWN { // folders show their size once the background walk has found it
                 let capacity = if drives { drive_text(&name, 3) } else { size_text(size) };

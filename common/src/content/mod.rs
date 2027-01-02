@@ -46,7 +46,9 @@ pub struct Hit {
 /// AnyTXT / Everything habits. `all:`/`both:` are the launcher's unified mode, parsed there.
 pub fn strip_prefix(q: &str) -> Option<&str> {
     let t = q.trim_start();
-    ["text:", "content:", "full:", "\u{5168}\u{6587}:", "anytxt:"].iter().find_map(|p| t.get(..p.len()).filter(|h| h.eq_ignore_ascii_case(p)).map(|_| &t[p.len()..]))
+    // a Chinese IME's full-width colon counts the same: text：words
+    ["text:", "text\u{ff1a}", "content:", "content\u{ff1a}", "full:", "full\u{ff1a}", "\u{5168}\u{6587}:", "\u{5168}\u{6587}\u{ff1a}", "anytxt:", "anytxt\u{ff1a}"]
+        .iter().find_map(|p| t.get(..p.len()).filter(|h| h.eq_ignore_ascii_case(p)).map(|_| &t[p.len()..]))
 }
 
 pub fn is_content_query(q: &str) -> bool { strip_prefix(q).is_some() }
@@ -59,6 +61,7 @@ pub fn parse_plain(q: &str) -> Option<Query> { parse_body(q) }
 
 fn parse_body(body: &str) -> Option<Query> {
     // ext:/path:/site: first, so a path:'s `:\` is never taken for the trailing folder below
+    let body = &body.replace("\u{ff1a}\\", ":\\"); // C：\Docs from a Chinese IME is C:\Docs
     let (mut rest, mut exts, explicit) = strip_tokens(body);
     let mut folder = None;
     if let Some(i) = rest.match_indices(":\\").map(|(i, _)| i).find_map(|i| {
@@ -96,7 +99,7 @@ fn strip_tokens(body: &str) -> (String, Vec<String>, Option<String>) {
     while i < body.len() {
         let c = body[i..].chars().next().unwrap();
         let boundary = i == 0 || body[..i].ends_with(char::is_whitespace);
-        let token = (!quoted && boundary).then(|| [("ext:", false), ("path:", true), ("site:", true)].into_iter()
+        let token = (!quoted && boundary).then(|| [("ext:", false), ("ext\u{ff1a}", false), ("path:", true), ("path\u{ff1a}", true), ("site:", true), ("site\u{ff1a}", true)].into_iter()
             .find(|(p, _)| body[i..].get(..p.len()).is_some_and(|h| h.eq_ignore_ascii_case(p)))).flatten();
         let Some((prefix, is_path)) = token else {
             quoted ^= c == '"';
@@ -601,6 +604,11 @@ mod tests {
         assert!(!matches("alpha two words", &q), "an OR group with no hit fails");
         assert!(!matches("alpha beta two words delta", &q), "an excluded word fails");
         assert!(parse("full:needle").is_some() && parse_plain("needle").is_some());
+        // a Chinese IME's full-width colon, in the prefix, the tokens and the drive
+        assert_eq!(parse("text\u{ff1a}needle").unwrap().groups, [["needle"]]);
+        assert_eq!(parse("\u{5168}\u{6587}\u{ff1a}needle").unwrap().groups, [["needle"]]);
+        let q = parse("text\u{ff1a}needle ext\u{ff1a}pdf C\u{ff1a}\\Docs").unwrap();
+        assert_eq!((q.exts.as_str(), q.folder.as_deref()), ("pdf", Some(r"C:\Docs")));
         assert!(parse("text:!only-not").is_none(), "exclusions alone search nothing");
     }
 

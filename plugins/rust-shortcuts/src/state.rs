@@ -189,10 +189,15 @@ pub(crate) fn contrast_on(bg: u32) -> u32 {
     if 0.299 * r + 0.587 * g + 0.114 * b > 140.0 { 0x00101010 } else { 0x00FFFFFF }
 }
 
-/// Rejects an assignment if it collides with another active shortcut.
-pub(crate) fn check_assignment(act: Action, s: Shortcut, table: &Table, only_installed: bool) -> Result<(), Action> {
+/// Rejects an assignment if it collides with another active shortcut, or with a key
+/// Windows itself owns (Ctrl+Shift+Esc and friends, which would silently never fire).
+/// Err is the message to show.
+pub(crate) fn check_assignment(act: Action, s: Shortcut, table: &Table, only_installed: bool) -> Result<(), String> {
+    if let Some(owner) = sc::reserved_conflict(s) {
+        return Err(tf!("Конфликт: {} уже занято ({})", "Conflict: {} is already taken ({})", ja: "競合: {} は使用中です ({})", pt: "Conflito: {} já está em uso ({})", zh: "冲突：{} 已被占用（{}）", es: "Conflicto: {} ya está en uso ({})", tw: "衝突：{} 已被使用（{}）", uk: "Конфлікт: {} уже зайнято ({})", fr: "Conflit : {} est déjà pris ({})", de: "Konflikt: {} ist bereits belegt ({})", tr: "Çakışma: {} zaten kullanımda ({})", s.format(), owner));
+    }
     match sc::conflict_for(act, s, table, only_installed) {
-        Some(other) => Err(other),
+        Some(other) => Err(tf!("Конфликт: уже занято действием «{}» ({})", "Conflict: already used by \"{}\" ({})", ja: "競合: 「{}」({}) で使用中", pt: "Conflito: já usado por \"{}\" ({})", zh: "冲突：已被「{}」({}) 占用", es: "Conflicto: ya lo usa «{}» ({})", tw: "衝突：已被「{}」({}) 使用", uk: "Конфлікт: уже зайнято дією «{}» ({})", fr: "Conflit : déjà utilisé par « {} » ({})", de: "Konflikt: bereits von „{}“ ({}) verwendet", tr: "Çakışma: \"{}\" ({}) zaten kullanıyor", other.label(), other.tool().name())),
         None => Ok(()),
     }
 }
@@ -351,8 +356,13 @@ mod tests {
     #[test]
     fn check_assignment_rejects_conflicts() {
         let t = sc::defaults();
-        assert_eq!(check_assignment(Action::TaskmgrToggle, Action::BarTile.default(), &t, false), Err(Action::BarTile));
-        assert_eq!(check_assignment(Action::TaskmgrToggle, Shortcut::parse("Ctrl+Shift+Esc", true).unwrap(), &t, false), Ok(()));
+        assert!(check_assignment(Action::TaskmgrToggle, Action::BarTile.default(), &t, false).unwrap_err().contains(Action::BarTile.label()));
+        // a key Windows owns is rejected with the owner named, not silently accepted
+        for key in ["Ctrl+Shift+Esc", "Win+1", "Win+9", "Win+Space", "Win+Shift+Space", "Alt+Tab", "Win+L"] {
+            let s = Shortcut::parse(key, true).unwrap();
+            assert!(check_assignment(Action::TaskmgrToggle, s, &t, false).is_err(), "{key}");
+        }
+        assert_eq!(check_assignment(Action::TaskmgrToggle, Shortcut::parse("Ctrl+Alt+T", true).unwrap(), &t, false), Ok(()));
     }
 
     #[test]

@@ -19,6 +19,7 @@
 use crate::t;
 
 mod catalog;
+mod reserved;
 mod store;
 
 #[cfg(test)]
@@ -27,6 +28,7 @@ pub use catalog::{
     ALL, Action, TOOLS, Table, Tool, conflict_for, conflicts, defaults, format_table, parse_table,
     template_text,
 };
+pub use reserved::reserved_conflict;
 pub use store::{
     allow_broadcast, cached, cached_table, current_mods, file, get, msg, open_file_in_notepad,
     open_tool, reload, reset_all, reset_tool, set, snapshot, tool_exe,
@@ -234,6 +236,7 @@ mod tests {
         // No two actions conflict by default
         for a in ALL {
             assert_eq!(conflict_for(a, a.default(), &t, false), None, "{}", a.id());
+            assert_eq!(reserved_conflict(a.default()), None, "default {} must not be reserved", a.id());
         }
         // F5 is refresh in three programs, which never run in one window
         assert_eq!(conflict_for(Action::DiskRefresh, sc(0, 0x74), &t, false), None);

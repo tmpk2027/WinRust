@@ -13,6 +13,7 @@ fn name(action: &UndoAction) -> &'static str {
         UndoAction::Created { .. } => t!("создание", "new item", ja: "新規作成", pt: "criação", zh: "新建", cs: "vytvoření", es: "creación", de: "Erstellen", fr: "création", tr: "oluşturma", tw: "新增", ko: "새로 만들기", uk: "створення"),
         UndoAction::Move(_) => t!("перемещение", "move", ja: "移動", pt: "movimentação", zh: "移动", cs: "přesunutí", es: "movimiento", de: "Verschieben", fr: "déplacement", tr: "taşıma", tw: "移動", ko: "이동", uk: "переміщення"),
         UndoAction::Copy(_) => t!("копирование", "copy", ja: "コピー", pt: "cópia", zh: "复制", cs: "kopírování", es: "copia", de: "Kopieren", fr: "copie", tr: "kopyalama", tw: "複製", ko: "복사", uk: "копіювання"),
+        UndoAction::Collections { .. } => t!("коллекцию", "collection change", ja: "コレクションの変更", pt: "alteração da coleção", zh: "集合改动", cs: "změnu kolekce", es: "cambio de colección", de: "Sammlungsänderung", fr: "modification de collection", tr: "koleksiyon değişikliği", tw: "集合改動", ko: "컬렉션 변경", uk: "зміну колекції"),
         UndoAction::Layout { .. } => t!("расстановку значков", "icon arrangement", ja: "アイコンの配置", pt: "organização dos ícones", zh: "图标排列", cs: "uspořádání ikon", es: "organización de iconos", de: "Symbolanordnung", fr: "disposition des icônes", tr: "simge düzeni", tw: "圖示排列", ko: "아이콘 정렬", uk: "розташування значків"),
     }
 }

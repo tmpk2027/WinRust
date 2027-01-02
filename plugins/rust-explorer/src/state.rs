@@ -211,7 +211,8 @@ pub(crate) const MENU_SHELF_ADD: u32 = 0x9051; // add the selection to the shelf
 pub(crate) const MENU_COLLAGE: u32 = 0x9052; // join 2-12 selected pictures into one PNG (collage/)
 pub(crate) const MENU_DISPLAY: u32 = 0x9053; // desktop "Display settings" -> our settings, never native
 pub(crate) const MENU_PERSONALIZE: u32 = 0x9054; // desktop "Personalize" -> our settings, never native
-pub(crate) const MENU_COLLECTION_ADD: u32 = 0x9055; // add the selection to a virtual collection (collections.rs) // desktop "Personalize" -> our settings, never native
+pub(crate) const MENU_COLLECTION_ADD: u32 = 0x9055; // add the selection to a virtual collection (collections.rs)
+pub(crate) const MENU_COLLECTION_RELOCATE: u32 = 0x9056; // repoint a collection reference at the file's new place
 
 
 

@@ -13,6 +13,24 @@ const MAX_ITEMS: usize = 2048;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Collection { pub(crate) name: String, pub(crate) items: Vec<PathBuf> }
 
+/// What reading the file had to leave out (the caps): said out loud, never silently merged away.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Dropped { pub(crate) collections: usize, pub(crate) items: usize }
+
+/// How an add ended: the four ways it can fall short are told apart, not one vague "no".
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AddOutcome {
+    Added(usize),
+    AlreadyThere,      // every path was already a reference
+    BadName,
+    CollectionLimit,   // 64 collections already
+    ItemLimit(usize),  // the collection is at 2048; this many did get in first
+}
+
+/// How creating a collection ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CreateOutcome { Created, Exists, BadName, CollectionLimit }
+
 // ---------- pure logic: no Windows, no filesystem ----------
 
 /// A name the file can hold and the list can show: trimmed, one line, no tab, not too long.
@@ -26,38 +44,45 @@ fn find<'a>(all: &'a mut [Collection], name: &str) -> Option<&'a mut Collection>
     all.iter_mut().find(|c| c.name.eq_ignore_ascii_case(name))
 }
 
-/// The file's text as collections. A foreign file reads empty; a newer version is refused
-/// rather than silently mangled. Duplicate names merge into the first, items dedupe.
+/// The file's text as collections, and what the caps left out. A foreign or damaged file is an
+/// error (the store quarantines it), never an empty list a later save would write over the data.
+/// Duplicate names merge into the first, items dedupe. Past 64 collections the extra ones and
+/// their items are dropped and counted: their items must not leak into the 64th collection.
 fn decode(
     text: &str,
     normalize: impl Fn(&Path) -> Option<PathBuf>,
     same: impl Fn(&Path, &Path) -> bool,
-) -> io::Result<Vec<Collection>> {
+) -> io::Result<(Vec<Collection>, Dropped)> {
     let mut lines = text.trim_start_matches('\u{feff}').lines();
     match lines.next() {
         Some(HEADER) => {}
         Some(line) if line.starts_with("# WinRust collections") => {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "Unsupported collections file version"));
         }
-        _ => return Ok(Vec::new()),
+        _ => return Err(io::Error::new(io::ErrorKind::InvalidData, "Not a WinRust collections file")),
     }
     let mut all: Vec<Collection> = Vec::new();
+    let mut dropped = Dropped::default();
     let mut current: Option<usize> = None;
     for line in lines {
         if let Some(name) = line.strip_prefix("C\t").and_then(valid_name) {
-            current = Some(match all.iter().position(|c| c.name.eq_ignore_ascii_case(&name)) {
-                Some(i) => i,
-                None if all.len() < MAX_COLLECTIONS => { all.push(Collection { name, items: Vec::new() }); all.len() - 1 }
-                None => continue,
-            });
-        } else if let (Some(i), Some(path)) = (current, line.strip_prefix("I\t")) {
-            if let Some(path) = normalize(Path::new(path)) {
-                let items = &mut all[i].items;
-                if items.len() < MAX_ITEMS && !items.iter().any(|p| same(p, &path)) { items.push(path); }
+            current = match all.iter().position(|c| c.name.eq_ignore_ascii_case(&name)) {
+                Some(i) => Some(i),
+                None if all.len() < MAX_COLLECTIONS => { all.push(Collection { name, items: Vec::new() }); Some(all.len() - 1) }
+                None => { dropped.collections += 1; None }
+            };
+        } else if let Some(path) = line.strip_prefix("I\t") {
+            match current {
+                Some(i) => if let Some(path) = normalize(Path::new(path)) {
+                    let items = &mut all[i].items;
+                    if items.iter().any(|p| same(p, &path)) {
+                    } else if items.len() < MAX_ITEMS { items.push(path); } else { dropped.items += 1; }
+                },
+                None => dropped.items += 1,
             }
         }
     }
-    Ok(all)
+    Ok((all, dropped))
 }
 
 fn encode(all: &[Collection]) -> String {
@@ -70,24 +95,45 @@ fn encode(all: &[Collection]) -> String {
 }
 
 /// `paths` joined onto collection `name` (created when missing), duplicates dropped.
-/// Returns how many were newly added; None when the name is unusable or the caps are hit.
 fn add_to(
     all: &mut Vec<Collection>, name: &str, paths: &[PathBuf],
     normalize: impl Fn(&Path) -> Option<PathBuf>, same: impl Fn(&Path, &Path) -> bool,
-) -> Option<usize> {
-    let name = valid_name(name)?;
+) -> AddOutcome {
+    let Some(name) = valid_name(name) else { return AddOutcome::BadName };
     if find(all, &name).is_none() {
-        if all.len() >= MAX_COLLECTIONS { return None; }
+        if all.len() >= MAX_COLLECTIONS { return AddOutcome::CollectionLimit; }
         all.push(Collection { name: name.clone(), items: Vec::new() });
     }
-    let items = &mut find(all, &name)?.items;
-    let mut added = 0;
+    let items = &mut find(all, &name).expect("just ensured").items;
+    let (mut added, mut refused) = (0, false);
     for path in paths {
         let Some(path) = normalize(path) else { continue };
-        if items.len() >= MAX_ITEMS { break; }
-        if !items.iter().any(|p| same(p, &path)) { items.push(path); added += 1; }
+        if items.iter().any(|p| same(p, &path)) { continue; }
+        if items.len() >= MAX_ITEMS { refused = true; break; }
+        items.push(path);
+        added += 1;
     }
-    Some(added)
+    if refused { AddOutcome::ItemLimit(added) }
+    else if added == 0 && !paths.is_empty() { AddOutcome::AlreadyThere }
+    else { AddOutcome::Added(added) }
+}
+
+fn create_in(all: &mut Vec<Collection>, name: &str) -> CreateOutcome {
+    let Some(name) = valid_name(name) else { return CreateOutcome::BadName };
+    if find(all, &name).is_some() { return CreateOutcome::Exists; }
+    if all.len() >= MAX_COLLECTIONS { return CreateOutcome::CollectionLimit; }
+    all.push(Collection { name, items: Vec::new() });
+    CreateOutcome::Created
+}
+
+/// One reference repointed at a new place (the file moved): false when either side is not there.
+fn relocate_in(all: &mut [Collection], name: &str, old: &Path, new: &Path, normalize: impl Fn(&Path) -> Option<PathBuf>, same: impl Fn(&Path, &Path) -> bool) -> bool {
+    let (Some(c), Some(new)) = (find(all, name), normalize(new)) else { return false };
+    if c.items.iter().any(|p| same(p, &new) && !same(p, old)) { return false; }
+    match c.items.iter_mut().find(|p| same(p, old)) {
+        Some(p) => { *p = new; true }
+        None => false,
+    }
 }
 
 /// Only the references go; the files themselves are never touched.
@@ -118,12 +164,30 @@ fn file() -> io::Result<PathBuf> {
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "APPDATA is not available"))
 }
 
-fn read(file: &Path) -> io::Result<Vec<Collection>> {
-    match fs::read_to_string(file) {
-        Ok(text) => decode(&text, crate::pins::normalize, crate::pins::same_path),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
-        Err(e) => Err(e),
+fn quarantine(file: &Path, why: &str) -> io::Error {
+    // A damaged file is moved aside untouched and the error names where it went: reading it as
+    // empty and writing back on the next edit would erase every collection for good.
+    for n in 0..100 {
+        let aside = if n == 0 { file.with_extension("txt.bad") } else { file.with_extension(format!("txt.bad-{n}")) };
+        if !aside.exists() && fs::rename(file, &aside).is_ok() {
+            return io::Error::new(io::ErrorKind::InvalidData, format!("{why}; the damaged file was kept as {}", aside.display()));
+        }
     }
+    io::Error::new(io::ErrorKind::InvalidData, format!("{why}; the file was left untouched"))
+}
+
+fn read(file: &Path) -> io::Result<(Vec<Collection>, Dropped)> {
+    let bytes = match fs::read(file) {
+        Ok(b) => b,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok((Vec::new(), Dropped::default())),
+        Err(e) => return Err(e),
+    };
+    let text = match String::from_utf8(bytes) {
+        Ok(t) => t,
+        Err(_) => return Err(quarantine(file, "collections.txt is not valid UTF-8")),
+    };
+    decode(&text, crate::pins::normalize, crate::pins::same_path)
+        .map_err(|e| quarantine(file, &e.to_string()))
 }
 
 fn write_all(file: &Path, all: &[Collection]) -> io::Result<()> {
@@ -132,6 +196,7 @@ fn write_all(file: &Path, all: &[Collection]) -> io::Result<()> {
     let result = (|| {
         let mut out = fs::File::create(&temp)?;
         out.write_all(encode(all).as_bytes())?;
+        out.sync_all()?;
         drop(out);
         fs::rename(&temp, file) // readers see either the complete old file or the complete new one
     })();
@@ -140,33 +205,35 @@ fn write_all(file: &Path, all: &[Collection]) -> io::Result<()> {
 }
 
 /// Reads under the shared edit lock (the Quick access lock), lets `change` edit, writes back atomically.
+/// A file over the caps is not edited at all: writing back what fits would silently erase the rest.
 fn update<R>(change: impl FnOnce(&mut Vec<Collection>) -> R) -> io::Result<R> {
     let file = file()?;
     let _guard = crate::pins::EditLock::acquire()?;
-    let mut all = read(&file)?;
+    let (mut all, dropped) = read(&file)?;
+    if dropped != Dropped::default() {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, format!(
+            "collections.txt holds more than {MAX_COLLECTIONS} collections or {MAX_ITEMS} items in one ({} collection(s) and {} item(s) over); trim it by hand first, nothing was changed",
+            dropped.collections, dropped.items)));
+    }
     let out = change(&mut all);
     write_all(&file, &all)?;
     Ok(out)
 }
 
-pub(crate) fn list() -> io::Result<Vec<Collection>> { file().and_then(|f| read(&f)) }
+pub(crate) fn list() -> io::Result<Vec<Collection>> { Ok(list_checked()?.0) }
+
+/// The collections and what the caps left out, for the menu to say out loud.
+pub(crate) fn list_checked() -> io::Result<(Vec<Collection>, Dropped)> { file().and_then(|f| read(&f)) }
 
 pub(crate) fn items(name: &str) -> io::Result<Option<Vec<PathBuf>>> {
     Ok(list()?.into_iter().find(|c| c.name.eq_ignore_ascii_case(name)).map(|c| c.items))
 }
 
-pub(crate) fn add(name: &str, paths: &[PathBuf]) -> io::Result<Option<usize>> {
+pub(crate) fn add(name: &str, paths: &[PathBuf]) -> io::Result<AddOutcome> {
     update(|all| add_to(all, name, paths, crate::pins::normalize, crate::pins::same_path))
 }
 
-pub(crate) fn create(name: &str) -> io::Result<bool> {
-    update(|all| match valid_name(name) {
-        Some(name) if find(all, &name).is_none() && all.len() < MAX_COLLECTIONS => {
-            all.push(Collection { name, items: Vec::new() }); true
-        }
-        _ => false,
-    })
-}
+pub(crate) fn create(name: &str) -> io::Result<CreateOutcome> { update(|all| create_in(all, name)) }
 
 pub(crate) fn rename(old: &str, new: &str) -> io::Result<bool> { update(|all| rename_in(all, old, new)) }
 
@@ -182,7 +249,22 @@ pub(crate) fn remove_items(name: &str, paths: &[PathBuf]) -> io::Result<usize> {
     update(|all| remove_from(all, name, paths, crate::pins::same_path))
 }
 
+pub(crate) fn relocate(name: &str, old: &Path, new: &Path) -> io::Result<bool> {
+    update(|all| relocate_in(all, name, old, new, crate::pins::normalize, crate::pins::same_path))
+}
+
 pub(crate) fn sort(name: &str) -> io::Result<bool> { update(|all| sort_in(all, name)) }
+
+/// Undo/redo of a collection edit: the whole list as it was. References only, as always.
+pub(crate) fn restore_all(all: &[Collection]) -> io::Result<()> {
+    let file = file()?;
+    let _guard = crate::pins::EditLock::acquire()?;
+    let (_, dropped) = read(&file)?;
+    if dropped != Dropped::default() {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "collections.txt is over the caps; nothing was changed"));
+    }
+    write_all(&file, all)
+}
 
 #[cfg(test)]
 mod tests {
@@ -197,24 +279,27 @@ mod tests {
     #[test]
     fn collections_round_trip_and_dedupe() {
         let text = format!("{HEADER}\nC\tWork\nI\tC:\\a\\One.txt\nI\tc:/A/one.txt\nI\tD:\\b\\Two.txt\nC\twork\nI\tE:\\c.txt\nC\tBad\tName\n");
-        let all = decode(&text, normalize, same).unwrap();
+        let (all, dropped) = decode(&text, normalize, same).unwrap();
         assert_eq!(all.len(), 1); // the second "work" merged into the first
         assert_eq!(all[0].items.len(), 3);
-        assert_eq!(decode(&encode(&all), normalize, same).unwrap(), all);
-        assert!(decode("hello\n", normalize, same).unwrap().is_empty());
+        assert_eq!(dropped, Dropped::default());
+        assert_eq!(decode(&encode(&all), normalize, same).unwrap().0, all);
+        assert!(decode("hello\n", normalize, same).is_err(), "a foreign file is an error, not empty");
+        assert!(decode("", normalize, same).is_err(), "a truncated file is an error, not empty");
         assert!(decode("# WinRust collections v2\n", normalize, same).is_err());
     }
 
     #[test]
     fn add_remove_rename_never_need_the_files() {
         let mut all = Vec::new();
-        assert_eq!(add_to(&mut all, " Docs ", &[r"C:\a\One.txt".into(), r"c:\A\ONE.txt".into()], normalize, same), Some(1));
-        assert_eq!(add_to(&mut all, "docs", &[r"D:\Two.txt".into()], normalize, same), Some(1));
+        assert_eq!(add_to(&mut all, " Docs ", &[r"C:\a\One.txt".into(), r"c:\A\ONE.txt".into()], normalize, same), AddOutcome::Added(1));
+        assert_eq!(add_to(&mut all, "docs", &[r"D:\Two.txt".into()], normalize, same), AddOutcome::Added(1));
+        assert_eq!(add_to(&mut all, "docs", &[r"D:\Two.txt".into()], normalize, same), AddOutcome::AlreadyThere);
         assert_eq!(remove_from(&mut all, "DOCS", &[PathBuf::from(r"c:\a\one.txt")], same), 1);
         assert_eq!(all[0].items, [PathBuf::from(r"D:\Two.txt")]);
         assert!(rename_in(&mut all, "Docs", "Papers"));
         assert!(!rename_in(&mut all, "Papers", "  "));
-        assert_eq!(add_to(&mut all, "x\ty", &[], normalize, same), None);
+        assert_eq!(add_to(&mut all, "x\ty", &[], normalize, same), AddOutcome::BadName);
     }
 
     #[test]
@@ -222,5 +307,43 @@ mod tests {
         let mut all = vec![Collection { name: "c".into(), items: vec![r"D:\z\banana.txt".into(), r"C:\a\Apple.txt".into()] }];
         assert!(sort_in(&mut all, "C"));
         assert_eq!(all[0].items[0], PathBuf::from(r"C:\a\Apple.txt"));
+    }
+    #[test]
+    fn over_64_collections_do_not_leak_items_into_the_64th() {
+        let mut text = format!("{HEADER}\n");
+        for i in 0..65 { text += &format!("C\tCol{i}\nI\tC:\\f{i}.txt\n"); }
+        let (all, dropped) = decode(&text, normalize, same).unwrap();
+        assert_eq!(all.len(), 64);
+        assert_eq!(all[63].items, [PathBuf::from(r"C:\f63.txt")], "the 65th collection's item stays out");
+        assert_eq!(dropped, Dropped { collections: 1, items: 1 });
+        // exactly 64 is fine, and creating/adding a 65th is its own outcome
+        let mut full = all;
+        assert_eq!(create_in(&mut full, "One more"), CreateOutcome::CollectionLimit);
+        assert_eq!(create_in(&mut full, "Col0"), CreateOutcome::Exists);
+        assert_eq!(create_in(&mut full, "  "), CreateOutcome::BadName);
+        assert_eq!(add_to(&mut full, "Brand new", &[r"C:\x.txt".into()], normalize, same), AddOutcome::CollectionLimit);
+        assert_eq!(add_to(&mut full, "Col0", &[r"C:\y.txt".into()], normalize, same), AddOutcome::Added(1));
+    }
+
+    #[test]
+    fn item_cap_2048_is_its_own_outcome() {
+        let mut text = format!("{HEADER}\nC\tBig\n");
+        for i in 0..2049 { text += &format!("I\tC:\\d\\f{i}.txt\n"); }
+        let (mut all, dropped) = decode(&text, normalize, same).unwrap();
+        assert_eq!(all[0].items.len(), 2048);
+        assert_eq!(dropped.items, 1);
+        assert_eq!(add_to(&mut all, "Big", &[r"C:\new.txt".into()], normalize, same), AddOutcome::ItemLimit(0));
+        all[0].items.pop();
+        assert_eq!(add_to(&mut all, "Big", &[r"C:\new.txt".into(), r"C:\new2.txt".into()], normalize, same), AddOutcome::ItemLimit(1));
+        assert_eq!(all[0].items.len(), 2048);
+    }
+
+    #[test]
+    fn relocate_repoints_one_reference() {
+        let mut all = vec![Collection { name: "c".into(), items: vec![r"C:\old.txt".into(), r"C:\keep.txt".into()] }];
+        assert!(relocate_in(&mut all, "C", Path::new(r"C:\OLD.txt"), Path::new(r"D:\new.txt"), normalize, same));
+        assert_eq!(all[0].items[0], PathBuf::from(r"D:\new.txt"));
+        assert!(!relocate_in(&mut all, "c", Path::new(r"C:\keep.txt"), Path::new(r"D:\new.txt"), normalize, same), "no duplicate");
+        assert!(!relocate_in(&mut all, "c", Path::new(r"C:\gone.txt"), Path::new(r"D:\x.txt"), normalize, same));
     }
 }

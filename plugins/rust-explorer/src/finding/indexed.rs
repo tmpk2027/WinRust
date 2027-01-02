@@ -10,10 +10,14 @@ use winrust_common::search;
 /// Hits on whole drives. `more`: what to say about those that were left out.
 pub(super) struct Hits { pub(super) rows: Vec<Row>, pub(super) more: String }
 
-/// Asks the services of `drives`; None = there is none.
+/// Asks the services of `drives`; None = there is none. Drives no service answered for are
+/// named in `more` (their files were not searched; no walk stands in for a whole drive),
+/// and the services' cut counts add up instead of the last one winning.
 pub(super) fn query_pipes(drives: &[char], q: &str) -> Option<Hits> {
     let mut hits = Hits { rows: vec![], more: String::new() };
     let mut indexed = false;
+    let mut unsearched: Vec<char> = Vec::new();
+    let mut more = 0usize;
     // Ask the service to drop the Recycle Bin itself (one exclusion line after the query, common/src/search.rs `request`),
     // so deleted files cannot fill its 100-row cut. A service from before exclusions returns nothing for such a request:
     // ask the plain query then and filter here.
@@ -22,16 +26,26 @@ pub(super) fn query_pipes(drives: &[char], q: &str) -> Option<Hits> {
         let ask = |q: &str| search::ask(d, q).and_then(Result::ok);
         let reply = match ask(&request) {
             Some(r) if !r.trim().is_empty() => r,
-            Some(_) => match ask(q) { Some(r) => r, None => continue },
-            None => continue,
+            Some(_) => match ask(q) { Some(r) => r, None => { unsearched.push(d); continue } },
+            None => { unsearched.push(d); continue }
         };
         indexed = true;
         for line in reply.lines() {
-            if line.starts_with("... ") { hits.more = format!(", {}", line.trim_start_matches("... ")); continue; }
+            if let Some(n) = line.strip_prefix("... ").and_then(|r| r.split_whitespace().next()).and_then(|n| n.parse::<usize>().ok()) {
+                more += n;
+                continue;
+            }
             if in_recycle_bin(line) { continue; }
             let m = fs::metadata(line).ok();
             hits.rows.push(row(line.to_string(), m.as_ref()));
         }
+    }
+    if more > 0 {
+        hits.more += &tf!(", и ещё {} не показано: уточните запрос", ", and {} more not shown: narrow the search", ja: "、ほか {} 件は未表示です。検索を絞ってください", pt: ", e mais {} não mostrados: refine a pesquisa", zh: "，另有 {} 个没显示：请缩小搜索范围", es: ", y {} más sin mostrar: acota la búsqueda", de: ", und {} weitere nicht gezeigt: Suche eingrenzen", fr: ", et {} de plus non affichés : précisez la recherche", tr: ", ve {} tane daha gösterilmedi: aramayı daraltın", tw: "，另有 {} 個沒顯示：請縮小搜尋範圍", ko: ", {}개 더 표시되지 않음: 검색을 좁히세요", uk: ", і ще {} не показано: уточніть запит", more);
+    }
+    if indexed && !unsearched.is_empty() {
+        let list = unsearched.iter().map(|d| format!("{d}:")).collect::<Vec<_>>().join(" ");
+        hits.more += &tf!(", диски без службы поиска не искались: {}", ", drives with no search service were not searched: {}", ja: "、検索サービスの無いドライブは検索されていません: {}", pt: ", unidades sem serviço de busca não foram pesquisadas: {}", zh: "，没有搜索服务的盘没搜：{}", es: ", las unidades sin servicio de búsqueda no se buscaron: {}", de: ", Laufwerke ohne Suchdienst wurden nicht durchsucht: {}", fr: ", les lecteurs sans service de recherche n’ont pas été cherchés : {}", tr: ", arama hizmeti olmayan sürücüler aranmadı: {}", tw: "，沒有搜尋服務的磁碟機沒搜：{}", ko: ", 검색 서비스가 없는 드라이브는 검색되지 않았습니다: {}", uk: ", диски без служби пошуку не шукалися: {}", list);
     }
     indexed.then_some(hits)
 }

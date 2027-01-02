@@ -8,8 +8,10 @@ mod nav;
 mod runas;
 mod shelf_menu;
 mod collections_menu;
+mod zip_menu;
+pub(super) use zip_menu::zip_menu;
 pub(super) use shelf_menu::{shelf_add_label, shelf_append_bg, shelf_clear_bg, shelf_paste_bg, shelf_save_error};
-pub(super) use collections_menu::{collection_add, collection_readonly, collection_remove, collections_label, collections_menu, rename_collection};
+pub(super) use collections_menu::{collection_add, collection_add_named, collection_new, collection_readonly, collection_relocate, collection_relocate_label, collection_remove, collections_label, collections_menu, rename_collection};
 pub(super) use launch::*;
 pub(super) use nav::*;
 pub(super) use runas::{run_verb, script_verbs};
@@ -23,43 +25,6 @@ pub(super) fn new_menu(h: HWND, at: Option<POINT>) {
         choices.run(h, id);
     }
 }
-
-/// The menu for rows inside a zip. They are no shell items, so this is a small menu of our own.
-pub(super) fn zip_menu(h: HWND, paths: &[PathBuf], at: Option<POINT>) {
-    let id = unsafe {
-        let m = CreatePopupMenu();
-        let items = [
-            (1usize, "\u{E8E5}", t!("Открыть", "Open", ja: "開く", pt: "Abrir", zh: "打开", es: "Abrir", de: "Öffnen", fr: "Ouvrir", tr: "Aç", tw: "開啟", ko: "열기", uk: "Відкрити")),
-            (4, "\u{E749}", t!("Печать", "Print", ja: "印刷", pt: "Imprimir", zh: "打印", es: "Imprimir", de: "Drucken", fr: "Imprimer", tr: "Yazdır", tw: "列印", ko: "인쇄", uk: "Друк")),
-            (2, "\u{E8C8}", t!("Копировать", "Copy", ja: "コピー", pt: "Copiar", zh: "复制", es: "Copiar", de: "Kopieren", fr: "Copier", tr: "Kopyala", tw: "複製", uk: "Копіювати")),
-            (3, "\u{E896}", t!("Извлечь сюда", "Extract here", ja: "ここに展開", pt: "Extrair aqui", zh: "解压到此处", es: "Extraer aquí", de: "Hier entpacken", fr: "Extraire ici", tr: "Buraya çıkar", tw: "解壓縮至此處", uk: "Розпакувати сюди")),
-        ];
-        for (i, glyph, label) in items { menu::item(m, i, glyph, label, false); }
-        menu::track_at(h, m, at)
-    };
-    let Some((arc, names)) = zip_names(paths) else { return };
-    match id {
-        1 => if let [p] = paths {
-            let is_dir = ST.with_borrow(|st| st.rows.iter().any(|r| r.dir && crate::exact::row_path(&st.dir, &r.name) == *p));
-            unsafe { activate(h, p.clone(), is_dir) };
-        },
-        2 => copy_paths(h, paths, false),
-        4 => match materialize(&arc, &names) { // a real copy in the temp folder first, printed from there
-            Ok(files) => if let Err(name) = sh::print_files(windows::Win32::Foundation::HWND(h), &files) {
-                warn(h, &tf!("Не удалось напечатать «{name}». Проверьте, что принтер включён, и попробуйте ещё раз.", "Couldn't print \"{name}\". Check that the printer is on and try again.", ja: "「{name}」を印刷できませんでした。プリンターの電源が入っているか確認して、もう一度お試しください。", pt: "Não foi possível imprimir \"{name}\". Verifique se a impressora está ligada e tente de novo.", zh: "没能打印「{name}」。请检查打印机是否开机，再试一次。", es: "No se pudo imprimir «{name}». Comprueba que la impresora esté encendida e inténtalo de nuevo.", de: "„{name}“ konnte nicht gedruckt werden. Prüfen Sie, ob der Drucker eingeschaltet ist, und versuchen Sie es erneut.", fr: "Impossible d’imprimer « {name} ». Vérifiez que l’imprimante est allumée et réessayez.", tr: "\"{name}\" yazdırılamadı. Yazıcının açık olduğunu kontrol edip tekrar deneyin.", tw: "沒能列印「{name}」。請檢查印表機是否開機，再試一次。", ko: "\"{name}\"을(를) 인쇄하지 못했습니다. 프린터가 켜져 있는지 확인하고 다시 시도하세요.", uk: "Не вдалося надрукувати «{name}». Перевірте, чи принтер увімкнено, і спробуйте ще раз."));
-            },
-            Err(e) => warn(h, &e),
-        },
-        3 => {
-            // next to the archive, in a new folder named after it
-            let (Some(parent), Some(stem)) = (arc.parent(), arc.file_stem()) else { return };
-            let out = jobs::free_name(parent, &stem.to_string_lossy(), true);
-            jobs::extract_names(h as isize, arc, names, out);
-        }
-        _ => {}
-    }
-}
-
 
 /// The short menu for the selection: WinRust's own, so it shows at once. `extra` = the items the long menu has on top,
 /// their labels are reused here. Returns `(picked_id, share_entries)` (id 0: none).
@@ -106,23 +71,30 @@ pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], shor
         reuse(MENU_SHELF_ADD, "\u{E710}");
         reuse(MENU_COLLECTION_ADD, "\u{E8B7}");
         let share_entries = share::append_submenu(m, paths);
-        if shortcut {
+        if shortcut && !ui::in_collection() {
+            // in a collection a shortcut would land in the original's folder: not offered, refused below too
             add(MENU_SHORTCUT, "\u{E71B}", create_shortcut_label()); // Windows' own is in the long menu only (#1888)
             add(MENU_SHORTCUT_DESKTOP, "\u{E71B}", send_to_desktop_label());
+        }
+        if single && ui::in_collection() {
+            add(MENU_COLLECTION_RELOCATE, "\u{E8B7}", collection_relocate_label());
         }
         if !ui::in_collection() { reuse(MENU_RENAME, "\u{E8AC}"); }
         let delete_label = if ui::in_collection() { collections_menu::collection_remove_label() } else { t!("Удалить", "Delete", ja: "削除", pt: "Excluir", zh: "删除", es: "Eliminar", de: "Löschen", fr: "Supprimer", tr: "Sil", tw: "刪除", uk: "Видалити") };
         add(MENU_DELETE, "\u{E74D}", delete_label);
         menu::sep(m);
-        reuse(MENU_EXTRACT, "\u{E896}");
-        reuse(MENU_ZIP, "\u{E8B7}");
+        if !ui::in_collection() {
+            // ZIP / extract write next to the originals: a collection holds references only
+            reuse(MENU_EXTRACT, "\u{E896}");
+            reuse(MENU_ZIP, "\u{E8B7}");
+        }
         reuse(if extra.iter().any(|e| e.0 == MENU_TERM) { MENU_TERM } else { MENU_CMD }, "\u{E756}");
         reuse(MENU_CODE, "\u{E943}");
         reuse(MENU_PIN, "\u{E718}");
         let _spots = extra.iter().any(|e| e.0 == MENU_LABEL).then(|| labels::append(m, &paths[0]));
         menu::sep(m);
         reuse(MENU_CALC_SIZE, "\u{E9D9}");
-        reuse(MENU_COLLAGE, "\u{E91B}");
+        if !ui::in_collection() { reuse(MENU_COLLAGE, "\u{E91B}"); } // the collage PNG would land in the originals' folder
         reuse(MENU_CHECKSUM, "\u{E928}");
         reuse(MENU_LOCKSMITH, "\u{E72E}");
         add(MENU_PROPERTIES, "\u{E946}", properties_label());
@@ -161,11 +133,11 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
 pub(super) fn item_menu_with(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT>, rename: Option<fn(HWND)>) {
     if zipx::split_zip(dir).is_some() { return zip_menu(h, paths, at); }
     let screens = match paths { [p] if is_wallpaper_image(p) => screen_wallpaper_items(), _ => Vec::new() };
-    let mut extra = vec![
-        (MENU_CMD, cmd_label()),
-        (MENU_ZIP, t!("Сжать в ZIP", "Compress to ZIP", ja: "ZIP に圧縮", pt: "Compactar em ZIP", zh: "压缩为 ZIP", es: "Comprimir en ZIP", de: "In ZIP-Datei komprimieren", fr: "Compresser en ZIP", tr: "ZIP olarak sıkıştır", tw: "壓縮為 ZIP", uk: "Стиснути в ZIP")),
-    ];
-    if can_make_shortcuts(paths, dir) { extra.insert(0, (MENU_SHORTCUT_DESKTOP, send_to_desktop_label())); }
+    let mut extra = vec![(MENU_CMD, cmd_label())];
+    if !ui::in_collection() {
+        extra.push((MENU_ZIP, t!("Сжать в ZIP", "Compress to ZIP", ja: "ZIP に圧縮", pt: "Compactar em ZIP", zh: "压缩为 ZIP", es: "Comprimir en ZIP", de: "In ZIP-Datei komprimieren", fr: "Compresser en ZIP", tr: "ZIP olarak sıkıştır", tw: "壓縮為 ZIP", uk: "Стиснути в ZIP")));
+    }
+    if can_make_shortcuts(paths, dir) && !ui::in_collection() { extra.insert(0, (MENU_SHORTCUT_DESKTOP, send_to_desktop_label())); }
     if !desk() && matches!(paths, [p] if p.is_dir()) { extra.insert(0, (MENU_OPEN_TAB, open_tab_label())); }
     if !paths.is_empty() && code().is_some() && (paths.len() == 1 || paths.iter().all(|p| p.is_file())) {
         extra.insert(1, (MENU_CODE, code_label()));
@@ -179,11 +151,11 @@ pub(super) fn item_menu_with(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<
     } else {
         extra.retain(|(id, _)| *id != MENU_CMD);
     }
-    if paths.iter().all(|p| p.is_file() && jobs::is_archive(p)) {
+    if !ui::in_collection() && paths.iter().all(|p| p.is_file() && jobs::is_archive(p)) {
         extra.insert(0, (MENU_EXTRACT, t!("Извлечь сюда", "Extract here", ja: "ここに展開", pt: "Extrair aqui", zh: "解压到此处", es: "Extraer aquí", de: "Hier entpacken", fr: "Extraire ici", tr: "Buraya çıkar", tw: "解壓縮至此處", uk: "Розпакувати сюди")));
     }
     // the shell menu has no Rename here (it needs the shell's own folder view to answer it): the same command as F2
-    if !paths.is_empty() { extra.push((MENU_RENAME, rename_label())); }
+    if !paths.is_empty() && (!ui::in_collection() || rename.is_some()) { extra.push((MENU_RENAME, rename_label())); }
     // the shell's "Set as desktop background" needs Explorer's own verb handler (#571)
     if let [p] = paths { if is_wallpaper_image(p) { extra.push((MENU_WALLPAPER, t!("Сделать фоновым изображением рабочего стола", "Set as desktop background", ja: "デスクトップの背景に設定", pt: "Definir como plano de fundo da área de trabalho", zh: "设置为桌面背景", es: "Establecer como fondo de escritorio", de: "Als Desktophintergrund festlegen", fr: "Choisir comme arrière-plan du Bureau", tr: "Masaüstü arka planı olarak ayarla", tw: "設定為桌面背景", uk: "Зробити фоновим зображенням робочого стола"))); } }
     extra.extend(screens.iter().map(|(id, label)| (*id, label.as_str())));
@@ -194,9 +166,10 @@ pub(super) fn item_menu_with(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<
         extra.push((MENU_CALC_SIZE, calc_size_label()));
     }
     if matches!(paths, [p] if p.is_file()) { extra.push((MENU_CHECKSUM, checksum::label())); }
-    if collage::applies(paths) { extra.push((MENU_COLLAGE, collage::label())); }
+    if !ui::in_collection() && collage::applies(paths) { extra.push((MENU_COLLAGE, collage::label())); }
     if !paths.is_empty() { extra.push((MENU_SHELF_ADD, shelf_add_label())); }
     if !paths.is_empty() && !desk() { extra.push((MENU_COLLECTION_ADD, collections_menu::collection_add_label())); }
+    if ui::in_collection() && paths.len() == 1 { extra.push((MENU_COLLECTION_RELOCATE, collections_menu::collection_relocate_label())); }
     if matches!(paths, [p] if p.is_file() || p.is_dir()) { extra.push((MENU_LOCKSMITH, file_lock::label())); }
     // A running transfer must not take the right-click menu away: dropping our items here
     // forced the slow shell menu (it waits for every extension) for the whole copy, which
@@ -237,11 +210,14 @@ pub(super) fn item_menu_with(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<
         Ok(sh::MenuChoice::Custom(MENU_RUNAS)) => run_verb(h, &paths[0], "runas"),
         Ok(sh::MenuChoice::Custom(MENU_EDIT)) => run_verb(h, &paths[0], "edit"),
         Ok(sh::MenuChoice::Custom(MENU_PS_RUN)) => run_verb(h, &paths[0], "Windows.PowerShell.Run"),
+        Ok(sh::MenuChoice::Custom(MENU_CUT)) if ui::in_collection() => collection_readonly(h), // cutting would move the originals
         Ok(sh::MenuChoice::Custom(id @ (MENU_CUT | MENU_COPY))) => if let Err(e) = sh::clip_set(h, paths, id == MENU_CUT) { warn(h, &e.message()) },
         Ok(sh::MenuChoice::Custom(MENU_COPY_PATH)) => if let Err(e) = sh::clip_text(h, &path_text(paths)) { warn(h, &e.message()) },
         Ok(sh::MenuChoice::Custom(MENU_DELETE)) | Ok(sh::MenuChoice::Delete) => {
-            delete_in_background(h, paths);
+            // in a collection Delete drops the references only, never the originals
+            if ui::in_collection() { collection_remove(h, paths) } else { delete_in_background(h, paths) }
         }
+        Ok(sh::MenuChoice::Paste) if ui::in_collection() => collection_readonly(h),
         Ok(sh::MenuChoice::Paste) => {
             let target = match sh::paste_target(dir, paths) { Ok(p) => p, Err(e) => return warn(h, &e.message()) };
             paste_here(h, &target.to_owned());
@@ -256,9 +232,12 @@ pub(super) fn item_menu_with(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<
             if !items.is_empty() { folder_sizes(h, dir.to_path_buf(), items, None); }
         }
         Ok(sh::MenuChoice::Custom(MENU_CHECKSUM)) => checksum::start(paths[0].clone()),
-        Ok(sh::MenuChoice::Custom(MENU_COLLAGE)) => collage::start(paths.to_vec(), own.to_path_buf()),
+        Ok(sh::MenuChoice::Custom(MENU_COLLAGE)) if !ui::in_collection() => collage::start(paths.to_vec(), own.to_path_buf()),
         Ok(sh::MenuChoice::Custom(MENU_SHELF_ADD)) => if let Err(e) = shelf::add(paths) { warn(h, &shelf_save_error(&e)); },
         Ok(sh::MenuChoice::Custom(MENU_COLLECTION_ADD)) => collection_add(h, paths),
+        Ok(sh::MenuChoice::Custom(MENU_COLLECTION_RELOCATE)) => if let [p] = paths { collection_relocate(h, p); },
+        // belt and braces: even if a stale menu offers them, these never write beside the originals
+        Ok(sh::MenuChoice::Custom(MENU_ZIP | MENU_EXTRACT | MENU_COLLAGE | MENU_SHORTCUT | MENU_SHORTCUT_DESKTOP)) if ui::in_collection() => collection_readonly(h),
         Ok(sh::MenuChoice::Custom(MENU_LOCKSMITH)) => file_lock::start(paths[0].clone()),
         Ok(sh::MenuChoice::Custom(MENU_SHORTCUT)) => {
             let made = make_shortcuts(h, paths, dir);
@@ -284,7 +263,11 @@ pub(super) fn item_menu_with(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<
         Ok(sh::MenuChoice::Custom(MENU_PIN)) => { if let Some(action) = pin { edit_pin(h, &paths[0], action); } }
         Ok(sh::MenuChoice::Custom(MENU_LABEL)) => labels::ask(h, &paths[0], at),
         Ok(sh::MenuChoice::Custom(id)) if labels::is_color(id) => labels::pick(h, &paths[0], id),
-        Ok(sh::MenuChoice::Custom(MENU_RENAME)) | Ok(sh::MenuChoice::Rename) => match rename { Some(f) => f(h), None => batch_rename::start(h) },
+        Ok(sh::MenuChoice::Custom(MENU_RENAME)) | Ok(sh::MenuChoice::Rename) => match rename {
+            Some(f) => f(h),
+            None if ui::in_collection() => collection_readonly(h),
+            None => batch_rename::start(h),
+        },
         Ok(sh::MenuChoice::Custom(MENU_ZIP)) => {
             let base = if paths.len() == 1 { (if paths[0].is_dir() { paths[0].file_name() } else { paths[0].file_stem() }).unwrap_or_default().to_string_lossy().into_owned() } else { own.file_name().map_or("Archive".into(), |n| n.to_string_lossy().into_owned()) };
             let dest = jobs::free_name(own, &format!("{base}.zip"), false);

@@ -23,23 +23,36 @@ pub(crate) fn show_collection(h: HWND, name: &str) {
         Err(e) => return warn(h, &tf!("Не удалось прочитать коллекции: {}", "Couldn't read the collections: {}", ja: "コレクションを読み込めませんでした: {}", pt: "Não foi possível ler as coleções: {}", zh: "无法读取集合：{}", es: "No se pudieron leer las colecciones: {}", de: "Sammlungen konnten nicht gelesen werden: {}", fr: "Impossible de lire les collections : {}", tr: "Koleksiyonlar okunamadı: {}", tw: "無法讀取集合：{}", ko: "컬렉션을 읽을 수 없습니다: {}", uk: "Не вдалося прочитати колекції: {}", e)),
     };
     if in_zip() || sh::is_portable(&cur_dir()) { load(h, THIS_PC.into()); } // there every row is taken for a part of the archive or phone
-    let mut missing = 0usize;
-    let rows: Vec<Row> = items.into_iter().map(|p| {
-        match fs::metadata(&p) {
-            Ok(m) => Row { display_date: None, name: p.to_string_lossy().into_owned(), dir: m.is_dir(),
-                size: if m.is_dir() { SIZE_UNKNOWN } else { m.len() }, time: m.last_write_time(), icon: -1, thumb: -2, hdr: false, grp: -1 },
-            Err(_) => { missing += 1; Row { display_date: None, name: p.to_string_lossy().into_owned(), dir: false,
-                size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 } }
-        }
-    }).collect();
-    let where_ = if missing == 0 { String::new() } else { missing.to_string() };
-    prepare_search_list(h, &format!("{}{name}", ui::COLLECTION), rows, &where_, "", false);
+    // Rows first, state after: checking each reference here froze the window on an offline
+    // drive or a dead share. Unknown rows (no time yet) draw greyed as "not checked yet";
+    // a worker fills in size/time or leaves a missing reference greyed, counted in the title.
+    let unknown = |p: &PathBuf| Row { display_date: None, name: p.to_string_lossy().into_owned(), dir: false,
+        size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 };
+    let q = format!("{}{name}", ui::COLLECTION);
+    prepare_search_list(h, &q, items.iter().map(unknown).collect(), "", "", true);
     ui::place_edit(ST.with_borrow(|st| st.tab));
     ui::nav_dirty();
+    let era = wm::LISTING.current();
+    let hw = h as isize;
+    std::thread::spawn(move || {
+        let mut missing = 0usize;
+        let rows: Vec<Row> = items.into_iter().map(|p| {
+            if !wm::LISTING.is_live(era) { return unknown(&p); }
+            match fs::metadata(&p) {
+                Ok(m) => Row { display_date: None, name: p.to_string_lossy().into_owned(), dir: m.is_dir(),
+                    size: if m.is_dir() { SIZE_UNKNOWN } else { m.len() }, time: m.last_write_time(), icon: -1, thumb: -2, hdr: false, grp: -1 },
+                Err(_) => { missing += 1; unknown(&p) }
+            }
+        }).collect();
+        if wm::LISTING.is_live(era) {
+            let where_ = if missing == 0 { String::new() } else { missing.to_string() };
+            let _ = wm::SEARCH.post(hw, SearchStep { era, q, where_, rows, notes: Vec::new(),
+                note: String::new(), done: true, cut: false, flipped: false, replace: true });
+        }
+    });
 }
 
 /// The collection on screen again (after references were removed or it was renamed/sorted).
 pub(crate) fn refresh_collection(h: HWND) {
     if let Some(name) = ui::collection_name() { show_collection(h, &name); }
 }
-

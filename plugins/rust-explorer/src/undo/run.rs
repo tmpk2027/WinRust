@@ -82,6 +82,10 @@ fn perform_undo(h: HWND, action: &UndoAction) -> UndoOutcome {
             Ok(()) => done(action.clone()),
             Err(e) => failed(action.clone(), e),
         },
+        UndoAction::Collections { before, .. } => match collections::restore_all(before) {
+            Ok(()) => done(action.clone()),
+            Err(e) => failed(action.clone(), e.to_string()),
+        },
     }
 }
 
@@ -124,6 +128,10 @@ fn perform_redo(h: HWND, action: &UndoAction) -> UndoOutcome {
             Ok(()) => done(action.clone()),
             Err(e) => failed(action.clone(), e),
         },
+        UndoAction::Collections { after, .. } => match collections::restore_all(after) {
+            Ok(()) => done(action.clone()),
+            Err(e) => failed(action.clone(), e.to_string()),
+        },
     }
 }
 
@@ -163,7 +171,7 @@ pub(crate) fn undo_last(h: HWND) {
             if let Some(text) = outcome.error {
                 warn(h, &text);
             }
-            reload(h);
+            if ui::in_collection() { refresh_collection(h); } else { reload(h); }
         }
     }
     OPERATING.set(false);
@@ -190,7 +198,7 @@ pub(crate) fn redo_last(h: HWND) {
             if let Some(text) = outcome.error {
                 warn(h, &text);
             }
-            reload(h);
+            if ui::in_collection() { refresh_collection(h); } else { reload(h); }
         }
     }
     OPERATING.set(false);

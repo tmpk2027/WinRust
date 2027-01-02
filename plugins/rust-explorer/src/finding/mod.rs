@@ -56,6 +56,7 @@ pub(super) struct SearchStep {
     pub done: bool,
     pub cut: bool,
     pub flipped: bool,
+    pub replace: bool, // rows replace the list (a collection's checked state), not append
 }
 
 /// Builds a null-terminated UTF-16 `\*` search pattern for `FindFirstFileExW`, adding `\\?\` or `\\?\UNC\`
@@ -133,7 +134,7 @@ fn start_local_search(h: HWND, root: PathBuf, q: String, where_: String) {
         let send = |step: SearchStep| { let _ = wm::SEARCH.post(hw, step); };
         const MOST: usize = 2000;
         let gone = || !wm::LISTING.is_live(era);
-        let found = |rows| send(SearchStep { era, q: q.clone(), where_: where_.clone(), rows, notes: Vec::new(), note: String::new(), done: false, cut: false, flipped: false });
+        let found = |rows| send(SearchStep { era, q: q.clone(), where_: where_.clone(), rows, notes: Vec::new(), note: String::new(), done: false, cut: false, flipped: false, replace: false });
         let (mut given, mut end) = indexed::search_folder(&root, &q, MOST, gone, &found);
         if end.is_none() {
             // the Everything SDK, when present, answers the folder at once; a complete answer
@@ -150,19 +151,22 @@ fn start_local_search(h: HWND, root: PathBuf, q: String, where_: String) {
         };
         let (fallback, cut, flipped) = end.unwrap_or_else(|| walk_local_search(&root, &q, MOST, None, gone, new));
         if wm::LISTING.is_live(era) {
-            send(SearchStep { era, q, where_, rows: fallback, notes: Vec::new(), note: String::new(), done: true, cut, flipped });
+            send(SearchStep { era, q, where_, rows: fallback, notes: Vec::new(), note: String::new(), done: true, cut, flipped, replace: false });
         }
     });
 }
 
 pub(super) fn on_search_step(h: HWND, step: SearchStep) {
-    if !wm::LISTING.is_live(step.era) {
+    // generation + query both: an old search's rows never land in a newer query's list
+    if !wm::LISTING.is_live(step.era) || ui::search_query().as_deref() != Some(step.q.as_str()) {
         return;
     }
     unified::add_notes(step.notes);
     let (list, n, first) = ST.with_borrow_mut(|st| {
         let first = st.rows.is_empty() && !step.rows.is_empty();
-        if !step.rows.is_empty() {
+        if step.replace {
+            st.rows = step.rows;
+        } else if !step.rows.is_empty() {
             st.rows.extend(step.rows);
         }
         (st.list, st.rows.len(), first)
@@ -202,7 +206,7 @@ pub(super) fn search(h: HWND, q: &str) {
     let (drives, root, where_, walked) = match (scope, drive_of(&dir)) {
         (SearchScope::All, _) => {
             let walked = if this_pc(&dir) { String::new() } else { folder_where() }; // This PC: every drive, as with an index
-            (('A'..='Z').collect(), dir, String::new(), walked)
+            (winrust_common::search::drive_letters(), dir, String::new(), walked) // mounted drives only: a missing letter is not an unsearched drive
         }
         (SearchScope::Drive, Some(d)) => {
             let where_ = tf!(" на диске {}:", " on {}:", ja: "（{}: 内）", pt: " em {}:", zh: "（{}: 中）", es: " en {}:", de: " auf {}:", fr: " sur {} :", tr: " ({}:)", tw: "（{}: 中）", ko: " ({}:)", uk: " на диску {}:", d);

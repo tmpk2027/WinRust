@@ -11,10 +11,10 @@ pub fn extra(en: &str, or: &'static str) -> &'static str {
 pub fn start_name(stem: &str) -> &str {
     // Every language, not just Traditional Chinese: simplified-Chinese names exist in the
     // table too, and gating them off left Start/search showing English system apps.
-    if stem.starts_with("WinRust ") {
-        return text(crate::lang!(), stem).unwrap_or(stem);
+    if let Some(name) = crate::apps::localized(stem) {
+        return name; // Calculator.lnk is 计算器 on a Chinese Windows, as its own Start shows it
     }
-    stem
+    text(crate::lang!(), stem).unwrap_or(stem)
 }
 
 pub fn text(l: Lang, en: &str) -> Option<&'static str> {

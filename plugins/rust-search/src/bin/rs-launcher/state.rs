@@ -102,6 +102,7 @@ pub(crate) struct St {
     pub(crate) mod_keys: Vec<String>,  // command of each registered mod hotkey (hotkey id = MOD_KEY0 + index)
     pub(crate) scripts: Vec<(std::path::PathBuf, std::time::SystemTime, Option<std::sync::Arc<script::Script>>)>, // loaded script mods (None: failed)
     pub(crate) ime: Option<(i32, i32, i32)>, // (caret x, composition y, candidate y) for the TSF fallback, see `place_ime`
+    pub(crate) composing: bool, // an IME composition is open: Enter/Esc/arrows belong to it, not the card
 }
 /// A slower answer than this does not act on the Enter: the user may have given up on it.
 const ENTER_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
@@ -135,11 +136,6 @@ pub(crate) fn rgb(c: Rgb) -> u32 {
 }
 pub(crate) fn argb(c: Rgb) -> u32 {
     0xff00_0000 | (c.0 as u32) << 16 | (c.1 as u32) << 8 | c.2 as u32
-}
-
-/// Asks every drive's service, in drive order; a drive whose service is down or busy is skipped.
-pub(crate) fn ask(q: &str) -> Vec<String> {
-    winrust_common::search::ask_all(q)
 }
 
 pub(crate) fn is_app(path: &str) -> bool {
@@ -245,7 +241,7 @@ pub(crate) fn chip_query(cat: u16, current: &str) -> String {
 /// `apps: code` searches programs, `files: report` searches files. Anything else is untouched.
 pub(crate) fn normalize_prefix(q: &str) -> String {
     let t = q.trim_start();
-    for (prefix, syntax) in [("apps:", "ext:exe;lnk "), ("files:", "file: ")] {
+    for (prefix, syntax) in [("apps:", "ext:exe;lnk "), ("apps\u{ff1a}", "ext:exe;lnk "), ("files:", "file: "), ("files\u{ff1a}", "file: ")] {
         if t.len() >= prefix.len() && t[..prefix.len()].eq_ignore_ascii_case(prefix) {
             return format!("{syntax}{}", t[prefix.len()..].trim_start());
         }
@@ -320,6 +316,8 @@ mod tests {
         assert_eq!(normalize_prefix("FILES:report"), "file: report");
         assert_eq!(normalize_prefix("code"), "code");
         assert_eq!(normalize_prefix("apps"), "apps");
+        assert_eq!(normalize_prefix("apps\u{ff1a}code"), "ext:exe;lnk code", "full-width colon");
+        assert_eq!(normalize_prefix("files\u{ff1a} report"), "file: report");
     }
     #[test]
     fn chips_rewrite_without_stacking() {

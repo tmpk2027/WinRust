@@ -11,14 +11,15 @@ use std::sync::atomic::Ordering::SeqCst;
 /// `all:<words>` / `both:<words>`: the unified mode. None for any other query.
 pub(crate) fn strip_all(q: &str) -> Option<String> {
     let t = q.trim_start();
-    ["all:", "both:"].iter().find_map(|p| {
+    ["all:", "all\u{ff1a}", "both:", "both\u{ff1a}"].iter().find_map(|p| {
         t.get(..p.len()).filter(|h| h.eq_ignore_ascii_case(p)).map(|_| t[p.len()..].trim().to_string())
     }).filter(|rest| !rest.is_empty())
 }
 
 /// Filename results for `q` (pins, apps, instant rows, mod rows, then files): the Everything half.
 pub(crate) fn name_results(q: &str, mods: &[winrust_common::mods::Mod], scripts: &Vec<Option<std::sync::Arc<script::Script>>>) -> Vec<String> {
-    let mut found = ask(q);
+    let report = winrust_common::search::ask_all_report(q);
+    let mut found = report.paths;
     let pins = winrust_common::search::pins();
     let n = found.iter().take_while(|p| winrust_common::search::is_pinned(&pins, p)).count();
     let mut res: Vec<String> = found.drain(..n).collect();
@@ -31,6 +32,17 @@ pub(crate) fn name_results(q: &str, mods: &[winrust_common::mods::Mod], scripts:
     res.extend(quick::answers(q, mods, winrust_common::proc::list));
     res.extend(mods_rt::search_rows(q, scripts));
     res.extend(found);
+    // scope, said out loud: drives no service answered for were not searched (no walk stands
+    // in), and a cut reply left hits out. Without this the list fakes completeness.
+    if !report.unsearched.is_empty() || report.more > 0 {
+        let drives = report.unsearched.iter().map(|d| format!("{d}:")).collect::<Vec<_>>().join(" ");
+        let title = match (report.unsearched.is_empty(), report.more) {
+            (false, 0) => winrust_common::tf!("Не все диски искались: {}", "Not every drive was searched: {}", ja: "検索されていないドライブ: {}", pt: "Nem todas as unidades foram pesquisadas: {}", zh: "不是所有盘都搜了：{}", es: "No se buscaron todas las unidades: {}", de: "Nicht jedes Laufwerk wurde durchsucht: {}", fr: "Tous les lecteurs n’ont pas été cherchés : {}", tr: "Her sürücü aranmadı: {}", tw: "不是所有磁碟機都搜了：{}", ko: "모든 드라이브가 검색되지는 않았습니다: {}", uk: "Не всі диски шукалися: {}", drives),
+            (true, n) => winrust_common::tf!("И ещё {} не показано", "And {} more not shown", ja: "ほか {} 件は未表示", pt: "E mais {} não mostrados", zh: "另有 {} 个没显示", es: "Y {} más sin mostrar", de: "Und {} weitere nicht gezeigt", fr: "Et {} de plus non affichés", tr: "Ve {} tane daha gösterilmedi", tw: "另有 {} 個沒顯示", ko: "{}개 더 표시되지 않음", uk: "І ще {} не показано", n),
+            (false, n) => winrust_common::tf!("Не все диски искались: {}; и ещё {} не показано", "Not every drive was searched: {}; and {} more not shown", ja: "検索されていないドライブ: {}、ほか {} 件は未表示", pt: "Nem todas as unidades foram pesquisadas: {}; e mais {} não mostrados", zh: "不是所有盘都搜了：{}；另有 {} 个没显示", es: "No se buscaron todas las unidades: {}; y {} más sin mostrar", de: "Nicht jedes Laufwerk wurde durchsucht: {}; und {} weitere nicht gezeigt", fr: "Tous les lecteurs n’ont pas été cherchés : {} ; et {} de plus non affichés", tr: "Her sürücü aranmadı: {}; ve {} tane daha gösterilmedi", tw: "不是所有磁碟機都搜了：{}；另有 {} 個沒顯示", ko: "모든 드라이브가 검색되지는 않았습니다: {}; {}개 더 표시되지 않음", uk: "Не всі диски шукалися: {}; і ще {} не показано", drives, n),
+        };
+        res.push(hint(&title));
+    }
     res
 }
 
@@ -134,7 +146,12 @@ fn run_content(query: &content::Query, hw: isize, seq: u64, base: &[String]) -> 
         Some(_) if base.is_empty() => (vec![hint(winrust_common::t!("Ничего не найдено", "Nothing found", ja: "見つかりません", pt: "Nada encontrado", zh: "未找到任何内容", es: "No se encontró nada", de: "Nichts gefunden", fr: "Aucun résultat", tr: "Hiçbir şey bulunamadı", tw: "找不到任何內容", ko: "결과 없음", uk: "Нічого не знайдено"))], vec![]),
         Some(_) => (base.to_vec(), vec![]),
         None if base.is_empty() => (vec![hint(no_service())], vec![]),
-        None => (base.to_vec(), vec![]),
+        // name results alone would fake a complete all: search: say the content half never ran
+        None => {
+            let mut out = base.to_vec();
+            out.push(hint(no_service()));
+            (out, vec![])
+        }
     }
 }
 
@@ -147,6 +164,8 @@ mod tests {
         assert_eq!(strip_all("all: report").as_deref(), Some("report"));
         assert_eq!(strip_all("BOTH:report").as_deref(), Some("report"));
         assert_eq!(strip_all("all:"), None);
+        assert_eq!(strip_all("all\u{ff1a}report").as_deref(), Some("report"), "full-width colon");
+        assert_eq!(strip_all("BOTH\u{ff1a} report").as_deref(), Some("report"));
         assert_eq!(strip_all("report"), None);
         assert_eq!(strip_all("text:report"), None);
     }

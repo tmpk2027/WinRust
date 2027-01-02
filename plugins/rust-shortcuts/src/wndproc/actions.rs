@@ -59,22 +59,8 @@ pub(super) fn start_recording(hwnd: HWND, act: Action) {
 pub(super) fn apply_shortcut(hwnd: HWND, act: Action, s: Shortcut) {
     APP.with_borrow_mut(|a| a.armed_reset = false); // the next click on "Reset defaults" asks again
     let current = sc::snapshot();
-    if let Err(other) = check_assignment(act, s, &current, act.tool().is_installed()) {
-        APP.with_borrow_mut(|a| {
-            a.status = Some((
-                tf!(
-                    "Конфликт: уже занято действием «{}» ({})",
-                    "Conflict: already used by \"{}\" ({})",
-                    ja: "競合: 「{}」({}) で使用中",
-                    pt: "Conflito: já usado por \"{}\" ({})",
-                    zh: "冲突：已被「{}」({}) 占用", es: "Conflicto: ya lo usa «{}» ({})",
-                    tw: "衝突：已被「{}」({}) 使用", uk: "Конфлікт: уже зайнято дією «{}» ({})", fr: "Conflit : déjà utilisé par « {} » ({})", de: "Konflikt: bereits von „{}“ ({}) verwendet", tr: "Çakışma: \"{}\" ({}) zaten kullanıyor",
-                    other.label(),
-                    other.tool().name()
-                ),
-                true,
-            ));
-        });
+    if let Err(msg) = check_assignment(act, s, &current, act.tool().is_installed()) {
+        APP.with_borrow_mut(|a| a.status = Some((msg, true)));
         unsafe { InvalidateRect(hwnd, null(), 0) };
         return;
     }

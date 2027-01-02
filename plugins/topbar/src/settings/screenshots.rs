@@ -24,10 +24,14 @@ thread_local! {
     static SHOT_CONFLICT: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
-/// Rejects a screenshot shortcut assignment if it collides with another active shortcut.
-pub(super) fn check_screenshot_shortcut(action: i18n::shortcuts::Action, s: i18n::shortcuts::Shortcut, table: &i18n::shortcuts::Table, only_installed: bool) -> Result<(), i18n::shortcuts::Action> {
+/// Rejects a screenshot shortcut assignment if it collides with another active shortcut,
+/// or with a key Windows itself owns. Err is the message to show.
+pub(super) fn check_screenshot_shortcut(action: i18n::shortcuts::Action, s: i18n::shortcuts::Shortcut, table: &i18n::shortcuts::Table, only_installed: bool) -> Result<(), String> {
+    if let Some(owner) = i18n::shortcuts::reserved_conflict(s) {
+        return Err(tf!("Конфликт: {} уже занято ({})", "Conflict: {} is already taken ({})", ja: "競合: {} は使用中です ({})", pt: "Conflito: {} já está em uso ({})", zh: "冲突：{} 已被占用（{}）", es: "Conflicto: {} ya está en uso ({})", tw: "衝突：{} 已被使用（{}）", uk: "Конфлікт: {} уже зайнято ({})", fr: "Conflit : {} est déjà pris ({})", de: "Konflikt: {} ist bereits belegt ({})", tr: "Çakışma: {} zaten kullanımda ({})", s.format(), owner));
+    }
     match i18n::shortcuts::conflict_for(action, s, table, only_installed) {
-        Some(other) => Err(other),
+        Some(other) => Err(shot_conflict_msg(other)),
         None => Ok(()),
     }
 }
@@ -40,7 +44,7 @@ pub(super) fn shot_conflict_msg(other: i18n::shortcuts::Action) -> String {
         ja: "競合: 「{}」({}) で使用中",
         pt: "Conflito: já usado por \"{}\" ({})",
         zh: "冲突：已被「{}」({}) 占用", es: "Conflicto: ya en uso por «{}» ({})",
-        tw: "衝突：已被「{}」({}) 使用", uk: "Конфлікт: уже зайнято дією «{}» ({})", fr: "Conflit : déjà utilisé par « {} » ({})", de: "Konflikt: bereits von „{}“ verwendet ({})", tr: "Çakışma: \"{}\" tarafından zaten kullanılıyor ({})",
+        tw: "衝突：已被「{}」({}) 使用", uk: "Конфлікт: уже зайнято дією «{}» ({})", fr: "Conflit : déjà utilisé par « {} » ({})", de: "Konflikt: bereits von „{}“ verwendet ({})", tr: "Çakışma: \"{}\" tarafından zaten kullanılıyor ({})",
         other.label(),
         other.tool().name()
     )
@@ -80,7 +84,7 @@ pub(super) unsafe fn commit_key(h: HWND, set: u32) {
         _ => shotcfg::to_shortcut(set),
     };
     let result = check_screenshot_shortcut(action, key, &sc::snapshot(), true)
-        .map_err(shot_conflict_msg).and_then(|_| sc::set(action, key));
+        .and_then(|_| sc::set(action, key));
     if result.is_ok() && action == sc::Action::BarScreenshot { crate::set_opt(Opt::ShotKey, 0); }
     SHOT_CONFLICT.with(|c| *c.borrow_mut() = result.err());
     InvalidateRect(h, null(), 0);

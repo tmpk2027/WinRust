@@ -16,6 +16,7 @@ pub(super) enum UndoAction {
     Move(Vec<(PathBuf, PathBuf)>), // (original, now): undo moves back; redo moves forward
     Copy(Vec<(PathBuf, PathBuf)>), // (source, destination): undo deletes destinations; redo copies again
     Layout { before: String, after: String }, // desktop icon positions: undo applies before; redo applies after
+    Collections { before: Vec<collections::Collection>, after: Vec<collections::Collection> }, // references only
 }
 
 /// Size and time of a file as it was created: more than nothing when its type has a template ("New > ...").
@@ -144,6 +145,11 @@ pub(super) fn record_unsupported() {
 pub(super) fn record_created(path: &Path, dir: bool) {
     let made = if dir { (0, None) } else { fs::symlink_metadata(path).map_or((0, None), |m| (m.len(), m.modified().ok())) };
     record(UndoAction::Created { path: path.to_path_buf(), dir, made });
+}
+
+/// A collection edit (references removed / a collection deleted): Ctrl+Z brings the references back.
+pub(crate) fn record_collections(before: Vec<collections::Collection>, after: Vec<collections::Collection>) {
+    if before != after { record(UndoAction::Collections { before, after }); }
 }
 
 pub(super) fn record_layout(before: String, after: String) {

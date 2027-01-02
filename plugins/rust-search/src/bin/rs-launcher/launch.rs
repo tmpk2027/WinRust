@@ -15,8 +15,13 @@ pub(crate) unsafe fn open(h: HWND, reveal: bool) {
         // an app started from here counts like one started from Start: both rank by it
         std::thread::spawn(move || winrust_common::usage::bump(&name));
     }
-    if winrust_common::apps::id_of(&p).is_some() {
-        return open_path(p); // no file: nothing to show in a folder, nothing for the recent files
+    if let Some(id) = winrust_common::apps::id_of(&p) {
+        // show in folder reveals the program when the app has one; a Store app has
+        // no file to show, so it just opens
+        if reveal && let Some(program) = winrust_common::apps::program_path(id) {
+            return winrust_common::reveal(&program);
+        }
+        return open_path(p);
     }
     recent::remember(&p); // history of opened files, shown while the search box is empty
     if reveal {

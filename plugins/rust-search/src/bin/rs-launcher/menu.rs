@@ -113,10 +113,8 @@ pub(crate) unsafe fn open_menu(h: HWND, row: usize, x: i32, y: i32) {
             s.enter = None; // the user went on with the mouse
             let items: Vec<usize> = if s.run {
                 (0..run::menu_len(&path)).collect()
-            } else if winrust_common::apps::id_of(&path).is_some() {
-                vec![0, 4, 5] // open, add to Start, pin in search
             } else {
-                (0..menu_labels().len()).collect()
+                menu_items(&path)
             };
             s.menu = Some(MenuSt { x, y, hot: 0, path, len: items.len(), items });
             s.th = target_height(s); // room for the menu even under a single result
@@ -145,13 +143,19 @@ pub(crate) unsafe fn run_menu(h: HWND, i: usize) {
         0 => open(h, false),
         1 => {
             hide(h);
+            // an Apps folder app runs its program elevated; a content hit its file
+            let target = menu_target(&p).unwrap_or_else(|| p.clone());
             if quick::split(&p).is_none() {
                 recent::remember(&p);
             }
-            ShellExecuteW(null_mut(), wide("runas").as_ptr(), wide(&p).as_ptr(), null(), null(), SW_SHOWNORMAL);
+            ShellExecuteW(null_mut(), wide("runas").as_ptr(), wide(&target).as_ptr(), null(), null(), SW_SHOWNORMAL);
         }
         2 => open(h, true),
-        3 => set_clip(&format!("\"{p}\"")), // quoted, as Explorer writes it (#847)
+        3 => {
+            if let Some(text) = path_text(&p).or_else(|| menu_target(&p).map(|t| format!("\"{t}\""))) {
+                set_clip(&text); // quoted, as Explorer writes it (#847)
+            }
+        }
         4 => start_toggle(&p),
         5 => match winrust_common::search::toggle_pin(&p) {
             Ok(_) => {
@@ -287,4 +291,5 @@ pub(crate) unsafe fn remove(h: HWND, p: &str, purge: bool) {
         }
     });
 }
+
 

@@ -178,10 +178,13 @@ fn screenshot_shortcut_rejects_conflicts() {
     let mut t = i18n::shortcuts::defaults();
     let f3 = Shortcut::new(0, 0x72);
     t[Action::BarPinClipboard as usize] = f3;
-    assert_eq!(check_screenshot_shortcut(Action::BarPinsVisible, f3, &t, false), Err(Action::BarPinClipboard));
+    assert!(check_screenshot_shortcut(Action::BarPinsVisible, f3, &t, false).unwrap_err().contains(Action::BarPinClipboard.label()));
     assert_eq!(check_screenshot_shortcut(Action::BarPinClipboard, f3, &t, false), Ok(()));
-    assert_eq!(check_screenshot_shortcut(Action::BarScreenshot, Action::BarSnip.default(), &t, false), Err(Action::BarSnip));
-    assert_eq!(check_screenshot_shortcut(Action::BarScreenshot, Action::BarTile.default(), &t, false), Err(Action::BarTile));
+    assert!(check_screenshot_shortcut(Action::BarScreenshot, Action::BarSnip.default(), &t, false).is_err());
+    assert!(check_screenshot_shortcut(Action::BarScreenshot, Action::BarTile.default(), &t, false).is_err());
+    // a key Windows owns is rejected too
+    assert!(check_screenshot_shortcut(Action::BarScreenshot, Shortcut::parse("Ctrl+Shift+Esc", true).unwrap(), &t, false).is_err());
+    assert!(check_screenshot_shortcut(Action::BarScreenshot, Shortcut::parse("Win+Space", true).unwrap(), &t, false).is_err());
     assert_eq!(check_screenshot_shortcut(Action::BarScreenshot, Action::BarScreenshot.default(), &t, false), Ok(()));
     assert_eq!(check_screenshot_shortcut(Action::BarScreenshot, Shortcut::new(MOD_CONTROL | MOD_SHIFT, b'P' as u32), &t, false), Ok(()));
     assert!(shot_conflict_msg(Action::BarSnip).contains(Action::BarSnip.label()));

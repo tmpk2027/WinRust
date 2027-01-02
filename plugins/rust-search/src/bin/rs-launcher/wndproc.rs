@@ -97,6 +97,9 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
             }
             0
         }
+        // IME composition owns its keys: Enter confirms a candidate, Esc cancels the
+        // composition, arrows move in it — none of them may open/close/move the card.
+        WM_KEYDOWN | WM_SYSKEYDOWN if wp == VK_PROCESSKEY as usize || st(|s| s.composing) => DefWindowProcW(h, m, wp, lp),
         WM_KEYDOWN | WM_SYSKEYDOWN if copy_path_key(wp as u32) => 0,
         WM_KEYDOWN => {
             // A held Enter must not open another prompt or retry a cancelled launch.
@@ -237,7 +240,12 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
             0
         }
         WM_IME_STARTCOMPOSITION | WM_IME_COMPOSITION => {
+            st(|s| s.composing = true);
             place_ime(h);
+            DefWindowProcW(h, m, wp, lp)
+        }
+        WM_IME_ENDCOMPOSITION => {
+            st(|s| s.composing = false);
             DefWindowProcW(h, m, wp, lp)
         }
         // the input method changed (a different IME, a different keyboard layout, or the IME was switched on again): the old

@@ -222,23 +222,59 @@ pub fn ask_excluding(d: char, q: &str, rules: &[Exclude]) -> Option<io::Result<S
     Some(reply.map(|s| s.lines().filter(|l| !hidden(rules, l)).map(|l| format!("{l}\n")).collect()))
 }
 
+/// What a whole-PC name search covered: the paths, the mounted drives no service answered for
+/// (their files were not searched at all, and no walk stands in), and how many more hits the
+/// services left out past their cut. Callers say this out loud instead of faking completeness.
+pub struct AskAll {
+    pub paths: Vec<String>,
+    pub unsearched: Vec<char>,
+    pub more: usize,
+}
+
+/// The "... N more (page:K)" line a service ends a cut reply with: N.
+fn more_count(line: &str) -> Option<usize> {
+    line.strip_prefix("... ")?.split_whitespace().next()?.parse().ok()
+}
+
+pub fn ask_all_report(q: &str) -> AskAll {
+    let rules = excludes();
+    let (mut out, mut unsearched, mut more) = (Vec::new(), Vec::new(), 0usize);
+    for d in drive_letters() {
+        match ask_excluding(d, q, &rules) {
+            Some(Ok(reply)) => {
+                for line in reply.lines() {
+                    if line.is_empty() { continue; }
+                    match more_count(line) {
+                        Some(n) => more += n,
+                        None => out.push(line.to_string()),
+                    }
+                }
+            }
+            // no service, a busy/broken one, or the drive excluded whole: not searched
+            _ => unsearched.push(d),
+        }
+    }
+    sort_paths(&mut out, q);
+    pin_first(&mut out, q, &pins(), |p| Path::new(p).exists());
+    AskAll { paths: out, unsearched, more }
+}
+
 /// Result paths from every drive's service (the "... N more" line dropped), minus what the user excluded, pinned
 /// matches first. Empty when no service runs and nothing pinned matches.
 pub fn ask_all(q: &str) -> Vec<String> {
-    let rules = excludes();
-    let mut out: Vec<String> = drive_letters()
-        .into_iter()
-        .filter_map(|d| ask_excluding(d, q, &rules)?.ok())
-        .flat_map(|s| s.lines().filter(|l| !l.is_empty() && !l.starts_with("... ")).map(String::from).collect::<Vec<_>>())
-        .collect();
-    sort_paths(&mut out, q);
-    pin_first(&mut out, q, &pins(), |p| Path::new(p).exists());
-    out
+    ask_all_report(q).paths
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cut_reply_says_how_many_more() {
+        assert_eq!(more_count("... 3839 more (page:2)"), Some(3839));
+        assert_eq!(more_count(r"C:\docs\a.txt"), None);
+        assert_eq!(more_count("... "), None);
+    }
 
     #[test]
     fn start_menu_app_on_c_beats_a_drive_results() {

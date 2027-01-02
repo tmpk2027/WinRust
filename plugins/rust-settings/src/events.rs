@@ -89,14 +89,25 @@ pub(crate) fn should_periodic_wifi_scan(iconic: bool, home: bool, page: usize, t
     !iconic && !home && page == NET_PAGE && tick.is_multiple_of(8)
 }
 
+/// Whether the 4 s refresh does its reads: only for a window someone can see.
+/// Minimized or hidden, re-reading and rebuilding the page every 4 s was pure idle
+/// cost; restoring refreshes at once (wndproc WM_SIZE), so nothing shown is stale.
+pub(crate) fn refresh_due(iconic: bool, visible: bool) -> bool {
+    !iconic && visible
+}
+
 /// Every 4 s: what changes by itself is read again.
 pub(crate) unsafe fn on_refresh_timer(hwnd: HWND) -> LRESULT {
     unsafe {
+        let iconic = IsIconic(hwnd) != 0;
+        if !refresh_due(iconic, IsWindowVisible(hwnd) != 0) {
+            SetTimer(hwnd, 2, 4000, None); // a cheap heartbeat; restore refreshes now
+            return 0;
+        }
         let (page, home, n) = APP.with_borrow_mut(|a| {
             a.ticks += 1;
             (a.page, a.home, a.ticks)
         });
-        let iconic = IsIconic(hwnd) != 0;
         if !iconic {
             if should_periodic_wifi_scan(iconic, home, page, n) {
                 wifi::scan(); // about every 32 s; the result arrives as an event
@@ -160,6 +171,14 @@ pub(crate) unsafe fn on_lbuttonup(hwnd: HWND) -> LRESULT {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_minimized_or_hidden_window_is_not_re_read_every_four_seconds() {
+        assert!(refresh_due(false, true));
+        assert!(!refresh_due(true, true), "minimized");
+        assert!(!refresh_due(false, false), "hidden");
+        assert!(!refresh_due(true, false));
+    }
 
     #[test]
     fn periodic_wifi_scan_only_when_visible_on_net_page_every_eighth_tick() {

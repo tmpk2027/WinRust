@@ -166,10 +166,12 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             thread_local!(static FLOW_LAST: RefCell<Vec<(isize, u64)>> = const { RefCell::new(Vec::new()) });
             if crate::paint::flowing(hwnd) {
                 let now = crate::now_ms();
+                // untouched, half rate like the primary bar (paint::flow_step_ms)
+                let step = crate::paint::flow_step_ms(HOT.get().0 == hwnd && HOT.get().1 != NONE);
                 let due = FLOW_LAST.with_borrow_mut(|v| {
                     v.retain(|&(h, _)| h == hwnd as isize || IsWindow(h as HWND) != 0);
                     match v.iter_mut().find(|(h, _)| *h == hwnd as isize) {
-                        Some(e) if crate::paint::flow_due(e.1, now) => { e.1 = now; true }
+                        Some(e) if crate::paint::flow_due_step(e.1, now, step) => { e.1 = now; true }
                         Some(_) => false,
                         None => { v.push((hwnd as isize, now)); true }
                     }
@@ -187,7 +189,7 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                 } else {
                     // sleep until just before the step instead of waking on every vsync (kernel idle spin)
                     let last = FLOW_LAST.with_borrow(|v| v.iter().find(|(h, _)| *h == hwnd as isize).map_or(0, |e| e.1));
-                    match crate::paint::flow_wait_ms(last, now) {
+                    match crate::paint::flow_wait_step(last, now, crate::paint::flow_step_ms(HOT.get().0 == hwnd && HOT.get().1 != NONE)) {
                         0 => winrust_common::frames::next(hwnd, 51),
                         wait => _ = SetTimer(hwnd, 51, wait, None),
                     }

@@ -64,7 +64,7 @@ pub(crate) fn let_users_write() {
             let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
             let read = unsafe { GetFileInformationByHandle(held.as_raw_handle() as _, &mut info) } != 0;
             if read && info.nNumberOfLinks == 1 && info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT == 0 && held.metadata().is_ok_and(|m| m.is_file()) {
-                let _ = std::process::Command::new(&icacls).arg(&f).args(["/grant", "*S-1-5-32-545:(W)"]).creation_flags(0x0800_0000 /* CREATE_NO_WINDOW */).output();
+                let _ = winrust_common::run::output(std::process::Command::new(&icacls).arg(&f).args(["/grant", "*S-1-5-32-545:(W)"]).creation_flags(0x0800_0000 /* CREATE_NO_WINDOW */), std::time::Duration::from_secs(30));
             }
         }
     });

@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"] // started at logon: no cmd window; saver/usage attach to the parent console
 mod hang;
+mod recover;
 mod saver;
 mod watchdog;
 

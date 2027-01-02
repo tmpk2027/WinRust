@@ -16,6 +16,7 @@ thread_local! {
 }
 
 static DISPLAY_ON: AtomicBool = AtomicBool::new(true);
+static LOCKED: AtomicBool = AtomicBool::new(false);
 static SETTLE_UNTIL: AtomicU64 = AtomicU64::new(0);
 
 /// Whether the display is on (as far as Windows told us). Decorative animation stops while it
@@ -23,6 +24,14 @@ static SETTLE_UNTIL: AtomicU64 = AtomicU64::new(0);
 /// thread busy, and the pointer pays for it the moment the display comes back.
 pub(crate) fn display_on() -> bool {
     DISPLAY_ON.load(Relaxed)
+}
+
+/// Someone can see the bar: the display is on and the session is not locked. Polling
+/// that only feeds what is shown (status reads, wifi, notifications, widgets) gates on
+/// this, not on the display alone: a locked session with the display on showed the
+/// lock screen while the bar kept sampling behind it.
+pub(crate) fn awake() -> bool {
+    display_on() && !LOCKED.load(Relaxed)
 }
 
 /// The first moments after the display comes back, the session unlocks or the machine resumes:
@@ -79,7 +88,11 @@ pub(crate) unsafe fn power_broadcast(hwnd: HWND, wp: usize, lp: isize) -> bool {
 /// `drift_gate`, and maximized windows stayed under the bar until its minute was over. A few later looks put the strip
 /// back once things are quiet: one correction each, so a real fight with Explorer (#312) still ends.
 pub(crate) unsafe fn session_changed(hwnd: HWND, event: u32) {
+    if event == WTS_SESSION_LOCK {
+        LOCKED.store(true, Relaxed);
+    }
     if event == WTS_SESSION_UNLOCK {
+        LOCKED.store(false, Relaxed);
         wake_settle();
         reset_drift_gate();
         LOOK.set(0);

@@ -212,14 +212,24 @@ fn main() -> windows_core::Result<()> {
         let wc = WNDCLASSW { lpfnWndProc: Some(DefWindowProcW), hInstance: GetModuleHandleW(null()), lpszClassName: class.as_ptr(), hbrBackground: GetStockObject(BLACK_BRUSH) as _, ..std::mem::zeroed() };
         RegisterClassW(&wc);
 
+        // a message-only window to hear the display go off / the session lock:
+        // a video nobody can see is paused, and the covering check rests with it
+        let ear = CreateWindowExW(0, class.as_ptr(), null(), 0, 0, 0, 0, 0, HWND_MESSAGE, null_mut(), GetModuleHandleW(null()), null());
+        if !ear.is_null() {
+            winrust_common::screen::listen(ear);
+        }
         let mut surfaces = vec![];
         let (mut live, mut stamp) = (Live::load(), modified());
         let mut ticks = 0u32;
-        SetTimer(null_mut(), 0, 500, None);
+        let mut period = 500u32;
+        SetTimer(null_mut(), 0, period, None);
         let mut m: MSG = std::mem::zeroed();
         // one pass before the first tick
         PostThreadMessageW(GetCurrentThreadId(), WM_TIMER, 0, 0);
         while winrust_common::msg::next(&mut m) {
+            if winrust_common::screen::message(m.message, m.wParam, m.lParam) {
+                continue;
+            }
             match m.message {
                 WM_TIMER if m.hwnd.is_null() => {
                     let now = modified();
@@ -236,6 +246,21 @@ fn main() -> windows_core::Result<()> {
                     }
                     if sync(&mut surfaces, &live) || edited {
                         apply_all(&surfaces, &live);
+                    }
+                    // dark or locked: every surface rests, the covering enumeration
+                    // (every top-level window, twice a second) rests with it, and
+                    // the tick itself slows to a heartbeat that notices the wake
+                    let awake = winrust_common::screen::awake();
+                    let want_period = winrust_common::screen::poll_ms(500, awake, true);
+                    if want_period != period {
+                        period = want_period;
+                        SetTimer(null_mut(), 0, period, None);
+                    }
+                    if !awake {
+                        for s in &surfaces {
+                            s.pause(true);
+                        }
+                        continue;
                     }
                     let front = covering();
                     let game = winrust_common::eco::game_on();

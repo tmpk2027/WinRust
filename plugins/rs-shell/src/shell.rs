@@ -263,7 +263,7 @@ pub(crate) fn supervise() {
             if !bar.allow(Instant::now()) {
                 log("shell: topbar keeps dying, system shell restored");
                 // topbar will not stay up: hand the session to explorer so the user is never left with nothing
-                let _ = quiet(find_exe("topbar.exe")).arg("--restore").creation_flags(NO_WINDOW).status();
+                let _ = winrust_common::run::status(quiet(find_exe("topbar.exe")).arg("--restore").creation_flags(NO_WINDOW), Duration::from_secs(15));
                 start_shell_explorer(); // ends ShellAppRuntime first, or Explorer never takes the desktop
                 std::process::exit(0);
             }

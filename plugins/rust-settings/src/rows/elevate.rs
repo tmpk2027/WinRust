@@ -93,8 +93,8 @@ fn quote_arg(a: &str) -> String {
 /// Runs `exe` elevated through one UAC prompt and waits for its exit code.
 pub(crate) fn run_elevated(exe: &std::path::Path, args: &[&str]) -> Outcome {
     use windows_sys::Win32::{
-        Foundation::{CloseHandle, ERROR_CANCELLED, GetLastError},
-        System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject},
+        Foundation::{CloseHandle, ERROR_CANCELLED, GetLastError, WAIT_OBJECT_0},
+        System::Threading::{GetExitCodeProcess, WaitForSingleObject},
         UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW},
     };
     let verb = wide("runas");
@@ -113,8 +113,10 @@ pub(crate) fn run_elevated(exe: &std::path::Path, args: &[&str]) -> Outcome {
     }
     let mut code = 1u32;
     let read = unsafe {
-        WaitForSingleObject(sei.hProcess, INFINITE);
-        let read = GetExitCodeProcess(sei.hProcess, &mut code);
+        // an optimization action may take minutes; ten is the hang line. On timeout
+        // the elevated child is left running (we cannot kill it) and this says failed.
+        let waited = WaitForSingleObject(sei.hProcess, 600_000);
+        let read = if waited == WAIT_OBJECT_0 { GetExitCodeProcess(sei.hProcess, &mut code) } else { 0 };
         CloseHandle(sei.hProcess);
         read
     };
@@ -128,14 +130,16 @@ pub(crate) fn execute(exe: &std::path::Path, args: &[&str], admin: bool) -> Outc
         return run_elevated(exe, args);
     }
     use std::os::windows::process::CommandExt;
-    let done = std::process::Command::new(exe)
-        .args(args)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
-        .status()
-        .is_ok_and(|s| s.success());
+    let done = winrust_common::run::status(
+        std::process::Command::new(exe)
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .creation_flags(0x0800_0000), // CREATE_NO_WINDOW
+        std::time::Duration::from_secs(600),
+    )
+    .is_ok_and(|s| s.success());
     if done { Outcome::Done(0) } else { Outcome::Failed }
 }
 

@@ -268,8 +268,8 @@ pub(super) fn dispatch_op(op: SecOp, ok_msg: String, blocked_msg: String) {
 /// cancelled by user, otherwise the helper's exit code (see WriteVerdict).
 pub(super) fn run_elevated(op: &SecOp) -> Option<i32> {
     use windows_sys::Win32::{
-        Foundation::{CloseHandle, ERROR_CANCELLED, GetLastError},
-        System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject},
+        Foundation::{CloseHandle, ERROR_CANCELLED, GetLastError, WAIT_OBJECT_0},
+        System::Threading::{GetExitCodeProcess, WaitForSingleObject},
         UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW},
     };
     let me = std::env::current_exe().ok()?;
@@ -286,11 +286,11 @@ pub(super) fn run_elevated(op: &SecOp) -> Option<i32> {
         if info.hProcess.is_null() {
             return Some(1);
         }
-        WaitForSingleObject(info.hProcess, INFINITE);
+        let waited = WaitForSingleObject(info.hProcess, 120_000);
         let mut code = 1u32;
-        GetExitCodeProcess(info.hProcess, &mut code);
+        let read = waited == WAIT_OBJECT_0 && GetExitCodeProcess(info.hProcess, &mut code) != 0;
         CloseHandle(info.hProcess);
-        Some(code as i32)
+        Some(if read { code as i32 } else { 1 })
     }
 }
 

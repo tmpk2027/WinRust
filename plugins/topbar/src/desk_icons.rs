@@ -27,6 +27,15 @@ thread_local! {
     static LIST: Cell<HWND> = const { Cell::new(null_mut()) }; // Explorer's desktop icon list
     static DONE: Cell<(HWND, [i32; 4])> = const { Cell::new((null_mut(), [i32::MIN; 4])) }; // list and work area it was really given
     static LAST_FG: Cell<isize> = const { Cell::new(0) }; // foreground window at the last ensure() tick
+    // (list, its pid, verdict): OpenProcess + image-name query once per list generation,
+    // not once a second. A reused HWND has a different pid (or the same pid is the same
+    // Explorer), so the pair is the generation; a dead list's verdict is dropped with it.
+    static EXPLORER: Cell<(HWND, u32, bool)> = const { Cell::new((null_mut(), 0, false)) };
+}
+
+/// Whether the cached verdict still describes this list: same window, same owner pid.
+fn verdict_current(cached: (HWND, u32, bool), lv: HWND, pid: u32) -> bool {
+    !lv.is_null() && pid != 0 && cached.0 == lv && cached.1 == pid
 }
 
 /// The foreground app changed (opened, closed, switched): the desktop icons need one whole
@@ -80,6 +89,16 @@ unsafe fn is_explorer(hwnd: HWND) -> bool {
     if pid == 0 {
         return false;
     }
+    let cached = EXPLORER.get();
+    if verdict_current(cached, hwnd, pid) {
+        return cached.2;
+    }
+    let verdict = is_explorer_uncached(pid);
+    EXPLORER.set((hwnd, pid, verdict));
+    verdict
+}
+
+unsafe fn is_explorer_uncached(pid: u32) -> bool {
     let h = OpenProcess(0x1000, 0, pid); // PROCESS_QUERY_LIMITED_INFORMATION
     if h.is_null() {
         return false;
@@ -178,12 +197,17 @@ pub(super) unsafe fn ensure() {
     let lv = desktop_list();
     let fg = GetForegroundWindow() as isize;
     let repaint = fg_changed(LAST_FG.replace(fg), fg);
-    if lv.is_null() || !is_explorer(lv)
-        || winrust_common::reg::get_dword(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "HideIcons") == Some(1)
-    {
+    if lv.is_null() || !is_explorer(lv) {
         return;
     }
     let was_hidden = IsWindowVisible(lv) == 0;
+    // HideIcons only decides whether a hidden list is brought back: reading the
+    // registry every second for a list that is already showing was pure idle cost
+    if was_hidden
+        && winrust_common::reg::get_dword(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "HideIcons") == Some(1)
+    {
+        return;
+    }
     if was_hidden {
         ShowWindow(lv, SW_SHOWNOACTIVATE);
     }
@@ -235,6 +259,16 @@ mod tests {
         assert_eq!(t(list_area(bottom, full, false).unwrap()), t(full)); // bar on another edge: undo the top-bar area
         assert_eq!(t(list_area(left, full, false).unwrap()), t(full)); // side bar: same
         assert_eq!(t(list_area(full, full, false).unwrap()), t(full)); // auto-hide switched on: same
+    }
+
+    #[test]
+    fn an_explorer_verdict_belongs_to_one_list_generation() {
+        let lv = 0x1234usize as HWND;
+        assert!(verdict_current((lv, 42, true), lv, 42));
+        assert!(!verdict_current((lv, 42, true), lv, 43), "a reused HWND under a new pid is asked again");
+        assert!(!verdict_current((lv, 42, true), null_mut(), 42));
+        assert!(!verdict_current((null_mut(), 0, false), lv, 42), "nothing cached yet");
+        assert!(!verdict_current((lv, 42, true), lv, 0), "no owner read: no verdict");
     }
 
     #[test]

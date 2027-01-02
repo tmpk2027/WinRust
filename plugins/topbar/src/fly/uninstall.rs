@@ -44,8 +44,9 @@ fn names_of(names: &HashMap<String, String>, id: &str) -> Vec<String> {
 fn powershell(script: &str) -> Result<String, String> {
     const BELOW_NORMAL: u32 = 0x4000;
     let script = format!("$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.UTF8Encoding]::new(); try {{ {script} }} catch {{ $_.Exception.Message; exit 1 }}");
-    let out = Command::new(winrust_common::launch::system_program("powershell.exe")).args(["-NoProfile", "-NonInteractive", "-Command", &script])
-        .creation_flags(NO_WINDOW | BELOW_NORMAL).output().map_err(|e| e.to_string())?;
+    let mut cmd = Command::new(winrust_common::launch::system_program("powershell.exe"));
+    cmd.args(["-NoProfile", "-NonInteractive", "-Command", &script]).creation_flags(NO_WINDOW | BELOW_NORMAL);
+    let out = winrust_common::run::output(&mut cmd, std::time::Duration::from_secs(60)).map_err(|e| e.to_string())?;
     let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
     if out.status.success() { Ok(text) } else if text.is_empty() { Err(out.status.to_string()) } else { Err(text) }
 }

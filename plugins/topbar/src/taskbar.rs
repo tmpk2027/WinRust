@@ -7,6 +7,34 @@ thread_local! {
     // the state last asked of each Explorer taskbar window (ABM_SETSTATE): a taskbar that did not take it is not asked
     // again on every tick (#1778)
     static ASKED: RefCell<HashMap<isize, usize>> = RefCell::new(HashMap::new());
+    // Explorer's taskbar windows as last enumerated, and when: the 250 ms sliver watch
+    // re-enumerated them (FindWindowEx over every top-level window) four times a second.
+    // The cache is the generation: it is dropped when a window in it dies or the shell
+    // window changes (Explorer restarted), and re-enumerated at a slow cadence besides.
+    static TRAYS: RefCell<(Vec<isize>, u64, isize)> = const { RefCell::new((Vec::new(), 0, 0)) };
+}
+
+/// Whether the cached taskbar list may stand: enumerated recently, every window in it
+/// still alive, and the shell window is the one it was enumerated under. Pure.
+fn trays_current(age_ms: u64, all_alive: bool, same_shell: bool) -> bool {
+    age_ms < 4_000 && all_alive && same_shell
+}
+
+/// Explorer's taskbar windows, from the cache while it stands (see `TRAYS`).
+unsafe fn trays() -> Vec<HWND> {
+    let now = unsafe { now_ms() };
+    let shell = GetShellWindow() as isize;
+    let cached = TRAYS.with_borrow(|t| t.clone());
+    let alive = cached.0.iter().all(|&t| t == 0 || IsWindow(t as HWND) != 0);
+    if trays_current(now.saturating_sub(cached.1), alive, cached.2 == shell) && cached.1 != 0 {
+        return cached.0.into_iter().map(|t| t as HWND).collect();
+    }
+    let fresh = tray();
+    // a dead taskbar's asked-state is dropped with its generation: a reused HWND must
+    // not inherit "already asked, did not take" from the window that had it before
+    ASKED.with_borrow_mut(|m| m.retain(|t, _| fresh.iter().any(|f| *f as isize == *t)));
+    TRAYS.with_borrow_mut(|t| *t = (fresh.iter().map(|f| *f as isize).collect(), now, shell));
+    fresh
 }
 
 pub(super) unsafe fn set_state(hwnd: HWND, state: usize) {
@@ -74,7 +102,7 @@ pub(super) unsafe fn give_back(hwnd: HWND, state: usize) {
 /// counts as one), and on a display without a taskbar always.
 pub(super) unsafe fn ours_to_hide() -> Vec<HWND> {
     let all = second::enabled();
-    tray().into_iter().enumerate().filter(|&(i, t)| !t.is_null() && (i == 0 || all || second::hidden_at(t) || second::on_bar_monitor(t))).map(|(_, t)| t).collect()
+    trays().into_iter().enumerate().filter(|&(i, t)| !t.is_null() && (i == 0 || all || second::hidden_at(t) || second::on_bar_monitor(t))).map(|(_, t)| t).collect()
 }
 
 pub(super) fn taskbar_state_file() -> PathBuf {
@@ -152,6 +180,15 @@ mod tests {
 
     const AUTOHIDE: usize = ABS_AUTOHIDE as usize;
     const ALWAYS: usize = ABS_ALWAYSONTOP as usize;
+
+    #[test]
+    fn a_cached_taskbar_list_stands_only_for_its_generation() {
+        assert!(trays_current(0, true, true));
+        assert!(trays_current(3_999, true, true));
+        assert!(!trays_current(4_000, true, true), "re-enumerated at a slow cadence");
+        assert!(!trays_current(0, false, true), "a taskbar died: the list is stale");
+        assert!(!trays_current(0, true, false), "Explorer restarted: a new generation");
+    }
 
     #[test]
     fn only_the_mode_bits_of_a_taskbar_state_count() {

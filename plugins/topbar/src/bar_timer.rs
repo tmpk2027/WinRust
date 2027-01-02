@@ -3,6 +3,22 @@
 
 use super::*;
 
+/// Which shell-state polls run on the 1 s tick, resolved in one place: the three
+/// (Explorer taskbar sliver, desktop icon list, Argus strip) share the awake gate
+/// instead of each deciding, and each apply is idempotent/change-triggered inside
+/// (tray generation cache, icon-list verdict cache, Argus cadence/backoff), so a
+/// resolved "run" with nothing changed costs a few window queries, not a repaint.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct ShellPolls {
+    pub(crate) hide_taskbar: bool,
+    pub(crate) desk_icons: bool,
+    pub(crate) argus: bool,
+}
+
+pub(crate) fn resolve_shell_polls(awake: bool) -> ShellPolls {
+    ShellPolls { hide_taskbar: awake, desk_icons: awake, argus: awake }
+}
+
 pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
     match wp {
         _ if wp == DIM_TIMER => dim::tick(hwnd),
@@ -67,7 +83,7 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             // display off: nobody sees the bar hide or show; one look a second is
             // enough to be right when it comes back, four a second is idle wakeups
             thread_local!(static DARK_TICKS: Cell<u32> = const { Cell::new(0) });
-            if crate::display_on() || DARK_TICKS.replace(DARK_TICKS.get().wrapping_add(1)).is_multiple_of(4) {
+            if crate::awake() || DARK_TICKS.replace(DARK_TICKS.get().wrapping_add(1)).is_multiple_of(4) {
                 tiler::watch();
                 fs_update(hwnd);
                 hide_taskbar_if_shown(); // Explorer's sliver re-shows on hover: 250 ms, not the 1 s tick's window
@@ -130,7 +146,7 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             // display off: the indicator is unseen; skip the IME query (a message to
             // another process 12x a second for a Chinese layout) and the OSD poll.
             // The timer keeps its period, so wake needs no re-arming.
-            if crate::display_on() {
+            if crate::awake() {
                 refresh_lang();
                 drop_target::poll(); // a drag held over a button of an elevated bar (no drop target there) brings its window forward
                 popups::poll_brightness_osd();
@@ -142,9 +158,13 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             // Invalidate only the island cards' rim strips (top and bottom edges, where the
             // light spends most of its trip); paint redraws the rim from the clock.
             thread_local!(static FLOW_LAST: Cell<u64> = const { Cell::new(0) });
-            if paint::flowing(hwnd) && !paint::flow_due(FLOW_LAST.get(), now_ms()) {
+            // untouched, the rim flows at half rate (paint::flow_step_ms): the repaint
+            // is the whole bar, and 30 of those a second for a resting decoration is
+            // the idle cost this timer used to charge
+            let step = paint::flow_step_ms(HOT.get() != NONE || fly::any_open() || BUTTON_DRAG.with_borrow(|d| d.is_some()));
+            if paint::flowing(hwnd) && !paint::flow_due_step(FLOW_LAST.get(), now_ms(), step) {
                 // sleep until just before the step instead of waking on every vsync (kernel idle spin)
-                match paint::flow_wait_ms(FLOW_LAST.get(), now_ms()) {
+                match paint::flow_wait_step(FLOW_LAST.get(), now_ms(), step) {
                     0 => winrust_common::frames::next(hwnd, 51),
                     wait => _ = SetTimer(hwnd, 51, wait, None),
                 }
@@ -172,7 +192,7 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             // window events since the last look (win_event): one refresh for the whole burst; defer until a slide lands so
             // EnumWindows / WM_GETICON / multi-bar repaints do not hitch the bar animation
             KillTimer(hwnd, 8);
-            if bar_sliding() || !crate::display_on() {
+            if bar_sliding() || !crate::awake() {
                 WIN_DIRTY.set(true); // the 1 s tick refreshes it once the display is back
                 return;
             }
@@ -199,21 +219,34 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             if bar_sliding() {
                 return;
             }
-            hide_taskbar_if_shown();
-            desk_icons::ensure();
-            if work_area_drifted() { if may_fix_drift() { fix_work_area_drift(hwnd); } } else { note_work_area_healthy(); }
-            if wp == 1 { keep_maximized_clear_of_bar(GetForegroundWindow()); }
+            // dark or locked: the shell-state polls and the style/work-area nets wait
+            // for wake (timer 3 keeps a 1 s heartbeat on the taskbar sliver, and
+            // refresh_status its own 1-in-10); nothing shown can go stale unseen
+            let awake = crate::awake();
+            let polls = resolve_shell_polls(awake);
+            if polls.hide_taskbar {
+                hide_taskbar_if_shown();
+            }
+            if polls.desk_icons {
+                desk_icons::ensure();
+            }
+            if awake {
+                if work_area_drifted() { if may_fix_drift() { fix_work_area_drift(hwnd); } } else { note_work_area_healthy(); }
+                if wp == 1 { keep_maximized_clear_of_bar(GetForegroundWindow()); }
+            }
             refresh_status();
             note_front();
-            argus::poll(hwnd); // an Argus readings strip is taken over, followed, or given back here
-            if crate::display_on() && widgets::poll() { // display off: pill texts nobody sees, sampled again on wake
+            if polls.argus {
+                argus::poll(hwnd); // an Argus readings strip is taken over, followed, or given back here
+            }
+            if crate::awake() && widgets::poll() { // display off: pill texts nobody sees, sampled again on wake
                 if HOT.get() == CPU_METER && IsWindowVisible(TIPWND.get()) != 0 {
                     show_tip(widgets::cpu_tip(), tip_cx(&bar_layout(hwnd), CPU_METER), false);
                 }
                 invalidate_widgets(BAR.load(Relaxed) as HWND); // this tick may run on another window
                 second::invalidate_widgets();
             }
-            if crate::display_on() && (WIN_DIRTY.get() || (!idle_gap && TICK.get() % 5 == 2)) {
+            if crate::awake() && (WIN_DIRTY.get() || (!idle_gap && TICK.get() % 5 == 2)) {
                 WIN_DIRTY.set(false);
                 refresh_windows(); // safety net for a window event the hook did not report (staggered off the other nets)
             }
@@ -221,9 +254,23 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
                 i18n::shortcuts::reload(); crate::assist::sync(); // a safety net for a missed broadcast, kept off the hook thread
                 quiet::reload(); // the same
             }
-            fs_update(hwnd); // style switches (auto-hide, dock) take effect without a window event
-            keep_in_place(hwnd);
-            repaint_if_changed(hwnd, true);
+            if awake {
+                fs_update(hwnd); // style switches (auto-hide, dock) take effect without a window event
+                keep_in_place(hwnd);
+                repaint_if_changed(hwnd, true);
+            }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{resolve_shell_polls, ShellPolls};
+
+    #[test]
+    fn the_shell_state_polls_share_one_awake_gate() {
+        assert_eq!(resolve_shell_polls(true), ShellPolls { hide_taskbar: true, desk_icons: true, argus: true });
+        assert_eq!(resolve_shell_polls(false), ShellPolls { hide_taskbar: false, desk_icons: false, argus: false },
+            "dark or locked: none of the three polls; timer 3 and refresh_status keep their heartbeats");
     }
 }

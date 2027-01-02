@@ -90,7 +90,7 @@ pub(super) fn read_threats() {
         let args = ["qe", "Microsoft-Windows-Windows Defender/Operational", "/q:*[System[(EventID=1116 or EventID=1117)]]", "/c:100", "/rd:true", "/f:xml", "/uni:true"];
         // A failed read (no such channel, refused, wevtutil missing) is
         // Err, never an empty list that would read as "no threats".
-        let read = std::process::Command::new(exe).args(args).creation_flags(NO_WINDOW).output()
+        let read = winrust_common::run::output(std::process::Command::new(exe).args(args).creation_flags(NO_WINDOW), std::time::Duration::from_secs(30))
             .ok().filter(|o| o.status.success()).map(|o| o.stdout);
         *THREATS.lock().unwrap() = Some(match read {
             Some(xml) => {
@@ -241,7 +241,7 @@ pub(crate) fn restore(path: String) {
     std::thread::spawn(move || {
         use windows_sys::Win32::{
             Foundation::CloseHandle,
-            System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject},
+            System::Threading::{GetExitCodeProcess, WaitForSingleObject},
             UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW},
         };
         let before = std::path::Path::new(&path).is_file();
@@ -254,10 +254,12 @@ pub(crate) fn restore(path: String) {
         let mut exit_ok = None;
         unsafe {
             if ShellExecuteExW(&mut info) != 0 && !info.hProcess.is_null() {
-                WaitForSingleObject(info.hProcess, INFINITE);
-                let mut code = 1u32;
-                if GetExitCodeProcess(info.hProcess, &mut code) != 0 {
-                    exit_ok = Some(code == 0);
+                // a hung restore must not park this thread forever
+                if WaitForSingleObject(info.hProcess, 120_000) == windows_sys::Win32::Foundation::WAIT_OBJECT_0 {
+                    let mut code = 1u32;
+                    if GetExitCodeProcess(info.hProcess, &mut code) != 0 {
+                        exit_ok = Some(code == 0);
+                    }
                 }
                 CloseHandle(info.hProcess);
             }
@@ -282,7 +284,8 @@ pub(crate) fn defender(args: Vec<String>) {
     std::thread::spawn(move || {
         use std::os::windows::process::CommandExt;
         let exe = std::path::PathBuf::from(std::env::var_os("ProgramFiles").unwrap_or_default()).join(r"Windows Defender\MpCmdRun.exe");
-        let ok = std::process::Command::new(exe).args(&args).creation_flags(NO_WINDOW).status().is_ok_and(|s| s.success());
+        // a scan/update may legitimately run long; an hour is the hang line, not a budget
+        let ok = winrust_common::run::status(std::process::Command::new(exe).args(&args).creation_flags(NO_WINDOW), std::time::Duration::from_secs(3600)).is_ok_and(|s| s.success());
         BUSY.store(false, SeqCst);
         forget();
         note(match (ok, args[0].as_str()) {

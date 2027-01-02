@@ -24,6 +24,23 @@ thread_local! {
     static TRAY: Cell<HWND> = const { Cell::new(null_mut()) }; // the tray stand-in Argus measures from
     static TRAY_KEY: Cell<(i32, i32, i32, i32)> = const { Cell::new((0, 0, 0, 0)) }; // the rect it was placed at
     static SLOT_W: Cell<i32> = const { Cell::new(0) }; // the strip's width, latched at its widest so far
+    static LOOKS: Cell<u32> = const { Cell::new(0) }; // polls so far, for the absent cadence
+    // (monitor, home, retry-at tick): a SetParent that failed (elevation, a lost race)
+    // is not retried every second against the same pair; a new monitor/home pair is a
+    // new generation and is tried at once
+    static REFUSED: Cell<(isize, isize, u32)> = const { Cell::new((0, 0, 0)) };
+}
+
+/// Whether an absent strip is looked for on this poll: every fourth (4 s) is soon
+/// enough to adopt one Argus just opened; a hosted strip is followed every poll.
+fn look_due(look: u32, hosted: bool) -> bool {
+    hosted || look.is_multiple_of(4)
+}
+
+/// Whether a refused adoption may be tried again: a different pair at once, the same
+/// pair only after its backoff (30 polls), never in a 1 s retry loop.
+fn adoption_due(refused: (isize, isize, u32), monitor: isize, home: isize, look: u32) -> bool {
+    (refused.0, refused.1) != (monitor, home) || look >= refused.2
 }
 
 /// The class name of a window ("" when it has none).
@@ -59,6 +76,8 @@ pub(super) unsafe fn keep_control(recipient: HWND) -> bool {
 /// Once a second (the status tick): take an Argus monitor that is invisible because its taskbar is, follow its
 /// width, and let the stand-in track the layout. Everything is cheap window queries; Argus does the rest.
 pub(crate) unsafe fn poll(hwnd: HWND) {
+    let look = LOOKS.get().wrapping_add(1);
+    LOOKS.set(look);
     // a side bar takes no strip (like the widgets): give one back if the bar was horizontal before
     if vert() || HOST.get().is_null() || CLOSING.load(Relaxed) {
         if ARGUS.get() != 0 {
@@ -75,11 +94,19 @@ pub(crate) unsafe fn poll(hwnd: HWND) {
         }
         return;
     }
+    if !look_due(look, false) {
+        return; // no strip hosted: looking for one every second is idle cost
+    }
     let Some((m, home)) = strip_under(HOST.get()).or_else(|| strip_under(find_other("Shell_TrayWnd"))) else { return };
     if GetParent(m) != home { return; }
-    if SetParent(m, hwnd).is_null() {
-        return; // elevation or a lost race: leave it alone, the next tick looks again
+    if !adoption_due(REFUSED.get(), m as isize, home as isize, look) {
+        return;
     }
+    if SetParent(m, hwnd).is_null() {
+        REFUSED.set((m as isize, home as isize, look.wrapping_add(30)));
+        return; // elevation or a lost race: leave it alone, retry after the backoff
+    }
+    REFUSED.set((0, 0, 0));
     HOME.set(home as isize);
     ARGUS.set(m as isize);
     make_tray(hwnd);
@@ -157,6 +184,17 @@ pub(crate) unsafe fn release(hwnd: HWND) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_absent_strip_is_looked_for_at_a_cadence_and_a_refusal_backs_off() {
+        assert!((1..=8).filter(|&n| look_due(n, false)).count() == 2, "absent: one look in four");
+        assert!((1..=8).all(|n| look_due(n, true)), "hosted: followed every poll");
+        assert!(adoption_due((0, 0, 0), 10, 20, 1), "never refused: try at once");
+        assert!(!adoption_due((10, 20, 31), 10, 20, 30), "the same pair waits out its backoff");
+        assert!(adoption_due((10, 20, 31), 10, 20, 31), "then it is tried again, with a cap");
+        assert!(adoption_due((10, 20, 31), 11, 20, 2), "a new monitor is a new generation: at once");
+        assert!(adoption_due((10, 20, 31), 10, 21, 2), "a new home likewise");
+    }
 
     #[test]
     fn finds_a_child_strip_and_keeps_the_tray_anchor_stable_as_it_grows() {

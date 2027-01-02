@@ -16,7 +16,7 @@ struct Back {
     desktop: HWND, host: HWND, picture: HWND, mouse: HWND, parent: HANDLE, pid: u32,
     gpu: Gpu, target: IDCompositionTarget, scene: Scene, clip: Clip, videos: Videos, mirror: Mirror, pulse: volume::Pulse,
     wide: i32, high: i32, scale: i32, origin: POINT, corner: (i32, i32),
-    motion: Motion, design: Design, covered: bool, last: Instant, frames: u32, ticks: u32, wheel: i32,
+    motion: Motion, design: Design, design_stamp: Option<std::time::SystemTime>, covered: bool, last: Instant, frames: u32, ticks: u32, wheel: i32,
     track: u32, title: String, since: Instant, down: (f64, f64), grab: (f64, f64), hit: Option<Do>, pressed: bool, dragging: bool, hand: bool,
     forced: Option<bool>, count: u32, counted: Instant, photo: Option<String>,
 }
@@ -60,10 +60,11 @@ pub fn run(pid: u32) -> Result<()> {
             desktop, host, picture, mouse, parent: OpenProcess(PROCESS_SYNCHRONIZE, false, pid).unwrap_or_default(), pid,
             gpu, target, scene, clip: Clip::default(), videos: Videos::new(), mirror: Mirror::new(desktop, wide, high), pulse: Default::default(),
             wide, high, scale: main_dpi(), origin, corner: (0, 0),
-            motion: Motion::load(), design, covered: false, last: now, frames: 0, ticks: 0, wheel: 0,
+            motion: Motion::load(), design, design_stamp: settings::stamp(), covered: false, last: now, frames: 0, ticks: 0, wheel: 0,
             track: u32::MAX, title: String::new(), since: now, down: (0.0, 0.0), grab: (0.0, 0.0), hit: None, pressed: false, dragging: false, hand: false,
             forced: None, count: 0, counted: now, photo: None,
         };
+        winrust_common::screen::listen(mouse.0 as _); // display off / lock: the scene rests
         SetWindowPos(picture, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_SHOWWINDOW)?;
         b.place_mouse();
         BACK.set(Some(b));
@@ -91,6 +92,7 @@ pub fn run(pid: u32) -> Result<()> {
 }
 
 unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if unsafe { winrust_common::screen::message(msg, wp.0, lp.0) } { return LRESULT(0) }
     if msg == WM_DESTROY && BACK.with(|b| b.try_borrow().is_ok_and(|b| b.as_ref().is_some_and(|b| b.picture == h))) { unsafe { PostQuitMessage(0) } } // a area de trabalho foi reiniciada
     let done = BACK.with(|b| b.try_borrow_mut().ok().and_then(|mut b| b.as_mut().filter(|b| b.mouse == h).and_then(|b| b.handle(msg, wp, lp))));
     done.unwrap_or_else(|| unsafe { DefWindowProcW(h, msg, wp, lp) })
@@ -194,8 +196,10 @@ impl Back {
         let dt = self.last.elapsed().as_secs_f64().min(0.1);
         self.last = Instant::now();
         self.frames += 1;
-        // a janela Personalizar mostra a mudanca enquanto arrasta
-        if self.frames.is_multiple_of(4) && !self.pressed {
+        // a janela Personalizar mostra a mudanca enquanto arrasta: o arquivo e
+        // relido so quando muda (antes: Design inteiro a cada 4 quadros)
+        if self.frames.is_multiple_of(4) && !self.pressed && settings::stamp() != self.design_stamp {
+            self.design_stamp = settings::stamp();
             let d = Design::load();
             if d != self.design { self.design = d.clone(); self.scene.apply(&self.gpu, d); self.place_mouse(); self.show_clip() }
         }
@@ -225,7 +229,7 @@ impl Back {
         unsafe {
             if WaitForSingleObject(self.parent, 0) != WAIT_TIMEOUT || Motion::load() == Motion::Off || !IsWindow(Some(self.host)).as_bool() || screen() != (self.wide, self.high) || main_dpi() != self.scale { return PostQuitMessage(0) }
         }
-        let covered = !self.seen();
+        let covered = !winrust_common::screen::awake() || !self.seen(); // dark or locked: nobody sees the scene
         if covered != self.covered {
             (self.covered, self.last) = (covered, Instant::now());
             if covered { self.clip.step(&self.gpu, 0.0, false); }

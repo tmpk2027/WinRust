@@ -33,7 +33,7 @@ fn set_hz(hz: u32) -> bool {
 }
 
 fn powercfg(args: &[&str]) -> String {
-    Command::new(winrust_common::launch::system_program("powercfg")).args(args).creation_flags(NO_WINDOW).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default()
+    winrust_common::run::output(Command::new(winrust_common::launch::system_program("powercfg")).args(args).creation_flags(NO_WINDOW), std::time::Duration::from_secs(15)).map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default()
 }
 
 /// GUID of our scheme from `powercfg /l`, if it exists.
@@ -65,7 +65,7 @@ pub fn run(on: bool) -> i32 {
     let mut kill = Command::new(winrust_common::launch::system_program("taskkill"));
     kill.arg("/F");
     for n in LAUNCHERS { kill.args(["/IM", &format!("{n}.exe")]); }
-    let _ = kill.creation_flags(NO_WINDOW).output(); // not running -> error exit, ignored on purpose
+    let _ = winrust_common::run::output(kill.creation_flags(NO_WINDOW), std::time::Duration::from_secs(15)); // not running -> error exit, ignored on purpose
 
     let g = match existing.or_else(|| guid_in(&powercfg(&["/duplicatescheme", SAVER]))) {
         Some(g) => g,

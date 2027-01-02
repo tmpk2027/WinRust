@@ -4,7 +4,7 @@ use crate::autostart::{
     startup_folder_ran, startup_run,
 };
 use crate::overlay_boot::{Handoff, Respawn, WALLPAPER_WAIT_MS, claim_overlay_singleton, raise_priority, start_topbar_fast, watch_poll_ms};
-use crate::restarts::{PAUSE, Restarts, StrayGuard};
+use crate::restarts::{Restarts, StrayGuard};
 use crate::schedule;
 use crate::shell::{bar_up, dir, find_exe, find_explorer_exe, hotkey_loop, log, watch_stray_windows, wide};
 use crate::{NO_WINDOW, quiet};
@@ -130,7 +130,7 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
         (Vec::new(), Vec::new())
     };
     let handled = replace && autostart_handled();
-    let mut seen_procs = std::collections::HashSet::new();
+    let (mut seen_procs, mut ticks) = (std::collections::HashSet::new(), 0u64); // ticks: the slow cadences below
     // Record what is already running on the first tick, not after 1 s: the faster handoff can land before
     // that, and an autostart app Explorer already started (and that exited) must not be started a second time.
     let (mut last_schedule, mut last_record) = (began, began.checked_sub(Duration::from_secs(1)).unwrap_or(began));
@@ -138,8 +138,9 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
         // Poll fast until the handoff (the native desktop stands over ours until then; two FindWindow calls
         // are cheap), then 1 s: a dead surface is back in ~1.5 s, not ~6 s.
         thread::sleep(Duration::from_millis(watch_poll_ms(replace, killed)));
+        ticks = ticks.wrapping_add(1); // guardian ticks
         let now_ms = began.elapsed().as_millis() as u64;
-        if last_schedule.elapsed() >= Duration::from_secs(3) {
+        if last_schedule.elapsed() >= Duration::from_secs(15) { // minute-granular schedule: 15 s is soon enough
             last_schedule = Instant::now();
             schedule::apply(); // turns Night Light on and off at the user's times while the session runs
         }
@@ -148,7 +149,8 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
             if winrust_common::proc::shell_explorers().is_empty() { start_native_explorer(); }
         }
         if replace && !killed {
-            if last_record.elapsed() >= Duration::from_secs(1) {
+            // full process snapshot 1/s only until handoff, only while an expected exe is unseen
+            if last_record.elapsed() >= Duration::from_secs(1) && !missing_autostart(&expected, &seen_procs).is_empty() {
                 last_record = Instant::now();
                 record_running(&mut seen_procs, &winrust_common::proc::list());
             }
@@ -210,8 +212,9 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
         let lent = !desk_up && (winrust_common::settings::explorer_lent() || (replace && killed && !winrust_common::proc::shell_explorers().is_empty()));
         if policy.custom_desktop && desktop.exists() && Instant::now() >= desk_rest && desk_gate.due(now_ms, desk_up || lent) {
             if !desk.allow(Instant::now()) {
-                log("overlay: the desktop keeps dying, left alone for 5 minutes");
-                desk_rest = Instant::now() + PAUSE;
+                let pause = desk.pause();
+                log(&format!("overlay: the desktop keeps dying, left alone for {} minutes", pause.as_secs() / 60));
+                desk_rest = Instant::now() + pause;
             } else {
                 let ok = winrust_common::launch::executable_args(&desktop, &["--desktop"]);
                 log(&format!("desktop respawn (user token) -> {ok}"));
@@ -220,7 +223,8 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
         // A stray shell Explorer back after we ended it: end it again, unless Settings is showing (lent, marker
         // or not). One that keeps coming back is respawned by something (Winlogon AutoRestartShell a per-user
         // install could not clear): its windows are hidden at creation and StrayGuard backs off, never leaves it.
-        if replace && killed && !winrust_common::settings::explorer_lent() && !winrust_common::settings::settings_showing() {
+        // every fifth tick: process enumeration + command-line reads every second was the steady cost; a stray is hidden at creation meanwhile
+        if replace && killed && ticks.is_multiple_of(5) && !winrust_common::settings::explorer_lent() && !winrust_common::settings::settings_showing() {
             let explorers = winrust_common::proc::shell_explorers();
             if explorers.is_empty() { stray.absent(Instant::now()); } else {
                 let mut log_once = false;
@@ -244,7 +248,7 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
             // the bar will not stay up: give the system's taskbar (and, if we ended it, Explorer) back and stop
             restore_and_exit(
                 replace,
-                || { let _ = quiet(find_exe("topbar.exe")).arg("--restore").creation_flags(NO_WINDOW).status(); },
+                || { let _ = winrust_common::run::status(quiet(find_exe("topbar.exe")).arg("--restore").creation_flags(NO_WINDOW), Duration::from_secs(15)); },
                 start_shell_explorer,
                 || log("overlay: topbar keeps dying, system shell restored"),
                 std::process::exit,

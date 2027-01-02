@@ -65,10 +65,21 @@ pub(crate) fn refresh_windows() {
     BTNS.with_borrow(|b| b.iter().flat_map(|b| &b.wins).for_each(|&w| unsafe { hide_stub(w); fit_normal(w); fit_restored(w); mac::fit_app(w) }));
 }
 
+/// Whether this tick does the full status read. Dark or locked, nobody sees the
+/// battery/wifi/volume it feeds: one tick in ten keeps the state from going stale
+/// (Explorer gone, tray icons dead) and the first tick after wake is a full one,
+/// so nothing shown is ever more than a second old.
+fn status_due(tick: u32, awake: bool) -> bool {
+    awake || tick.is_multiple_of(10)
+}
+
 /// Everything polled once a second: battery, volume, wifi, explorer, dead tray icons.
 pub(crate) fn refresh_status() {
     let n = TICK.get();
     TICK.set(n + 1);
+    if !status_due(n, crate::awake()) {
+        return;
+    }
     if !quiet::on() {
         rem::check(); // a reminder that fell due pops up; with "Do not disturb" on it waits
     }
@@ -135,7 +146,9 @@ pub(crate) fn refresh_status() {
     if n % 15 == 7 {
         prune_eject_icons(); // sweep leftovers from missed NIM_DELETE / pre-startup unplug events
     }
-    if n % 3 == 2 {
+    // the device-change timer is the real trigger; this is only a slow safety net for
+    // a missed one (enumerating every present device every 3 s was pure idle cost)
+    if n % 60 == 32 && crate::awake() {
         refresh_usb();
     }
 }
@@ -204,15 +217,35 @@ fn is_hotplug_class(class: &str) -> bool {
 /// sent NIM_DELETE, so the icon lingered forever (#usb-eject). Also invoked by the bar's WM_DEVICECHANGE timer.
 /// Our own removable-device icon's count: Explorer's Safely Remove icon never registers under our bar,
 /// so a plugged-in USB drive showed nothing at all. Unknown (None) keeps the last count.
+/// Whether a recount may start: one at a time, and a burst of device-change messages
+/// (one insert makes several) counts once, not once per message.
+fn usb_due(busy: bool, last_ms: u64, now_ms: u64) -> bool {
+    !busy && (last_ms == 0 || now_ms.saturating_sub(last_ms) >= 2_000)
+}
+
 pub(crate) fn refresh_usb() {
     // Enumerating every present device on the UI thread froze the bar (and felt like Explorer) on USB insert:
     // count on a worker, repaint when the number lands. One count at a time; unknown keeps the last number.
     static BUSY: AtomicBool = AtomicBool::new(false);
+    static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let now = unsafe { now_ms() };
+    if !usb_due(BUSY.load(Relaxed), LAST.load(Relaxed), now) { return; }
     if BUSY.swap(true, Relaxed) { return; }
+    LAST.store(now, Relaxed);
     std::thread::spawn(|| {
-        if let Some(n) = hotplug_device_count() { USB_N.store(n, Relaxed); USB_KNOWN.store(true, Relaxed); }
+        let changed = match hotplug_device_count() {
+            Some(n) => {
+                let was_known = USB_KNOWN.swap(true, Relaxed);
+                USB_N.swap(n, Relaxed) != n || !was_known
+            }
+            None => false, // unknown keeps the last number, and the last picture
+        };
         BUSY.store(false, Relaxed);
-        unsafe { let bar = BAR.load(Relaxed) as HWND; InvalidateRect(bar, std::ptr::null(), 0); SetTimer(bar, PRUNE_TIMER, 50, None); };
+        // an unchanged count invalidates nothing: the recount used to repaint the
+        // whole bar (and re-arm the prune) every time, changed or not
+        if changed {
+            unsafe { let bar = BAR.load(Relaxed) as HWND; InvalidateRect(bar, std::ptr::null(), 0); SetTimer(bar, PRUNE_TIMER, 50, None); };
+        }
     });
 }
 
@@ -267,6 +300,21 @@ mod tests {
         assert!(!is_hotplug_class("Safely Remove Hardware and Eject Media"));
         assert!(!is_hotplug_class(""));
         assert!(!is_hotplug_window(std::ptr::null_mut()));
+    }
+
+    #[test]
+    fn a_dark_or_locked_bar_reads_its_status_at_a_heartbeat() {
+        assert!((0..20).all(|n| status_due(n, true)), "awake: every tick");
+        let dark: Vec<u32> = (0..20).filter(|&n| status_due(n, false)).collect();
+        assert_eq!(dark, [0, 10], "dark/locked: one tick in ten, never none");
+    }
+
+    #[test]
+    fn usb_recounts_coalesce_a_device_change_burst() {
+        assert!(usb_due(false, 0, 10_000), "the first count goes at once");
+        assert!(!usb_due(true, 0, 10_000), "one count at a time");
+        assert!(!usb_due(false, 10_000, 11_999), "the same insert, again: coalesced");
+        assert!(usb_due(false, 10_000, 12_000), "a later change counts again");
     }
 
     #[test]

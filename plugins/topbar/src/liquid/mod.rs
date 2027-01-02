@@ -58,7 +58,7 @@ pub(crate) use capture::{aside, forget, home, note, refresh};
 /// all make a fresh screen copy pure waste. A window arriving/leaving under the dock
 /// still refreshes at once; only the timed re-look waits.
 pub(crate) fn look_paused() -> bool {
-    crate::FULLSCREEN.load(Relaxed) || !crate::display_on() || winrust_common::power_mode::battery_saver() || winrust_common::motion::glass_solid()
+    crate::FULLSCREEN.load(Relaxed) || !crate::awake() || winrust_common::power_mode::battery_saver() || winrust_common::motion::glass_solid()
 }
 pub(crate) use gpu::{ready, stop, warm};
 pub(crate) use strip::repaint_strip;

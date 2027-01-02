@@ -1,5 +1,4 @@
 //! Shared UI row, command, action, prompt, theme, and geometry types for rust-settings.
-
 use crate::{audio, bright, ext, live, menu, net, netops, overview, power, sidebar, wifi};
 use windows_sys::Win32::Foundation::RECT;
 

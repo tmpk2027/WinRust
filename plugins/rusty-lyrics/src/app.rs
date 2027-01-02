@@ -9,7 +9,7 @@ use crate::strip::{ROLL, Strip};
 use std::ptr::null_mut;
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::HWND;
-use windows_sys::Win32::UI::WindowsAndMessaging::{PostQuitMessage, SW_HIDE, ShowWindow};
+use windows_sys::Win32::UI::WindowsAndMessaging::{PostQuitMessage, SW_HIDE, SetTimer, ShowWindow};
 use winrust_common::frames;
 
 pub const TICK: usize = 1; // timers
@@ -28,14 +28,30 @@ pub struct App {
     paused: Option<Instant>,
     pointed: Option<Instant>,
     ticks: u32,
+    period: u32, // the tick timer's current period (TICK_MS awake, a heartbeat dark)
 }
 
 impl App {
     pub fn new(strip: HWND, card: HWND, set: Settings) -> App {
-        App { strip: Strip::new(strip), card: Card::new(card), set, bar: null_mut(), spot: None, seen: None, paused: None, pointed: None, ticks: 0 }
+        App { strip: Strip::new(strip), card: Card::new(card), set, bar: null_mut(), spot: None, seen: None, paused: None, pointed: None, ticks: 0, period: TICK_MS }
     }
 
     pub fn tick(&mut self) {
+        // dark or locked: the text hides and the tick slows to a heartbeat that
+        // notices the wake; the song watch slows with it (player::watch)
+        let awake = winrust_common::screen::awake();
+        let want = winrust_common::screen::poll_ms(TICK_MS, awake, self.spot.is_some());
+        if want != self.period {
+            self.period = want;
+            unsafe { SetTimer(self.strip.hwnd, TICK, want, None) };
+        }
+        if !awake {
+            if self.spot.is_some() {
+                self.hide();
+                self.card.hide();
+            }
+            return;
+        }
         self.ticks += 1;
         if self.ticks.is_multiple_of(4) && let Some(set) = Settings::read() { self.set = set; }
         if self.ticks.is_multiple_of(2) && self.update().is_none() { self.leave(); }

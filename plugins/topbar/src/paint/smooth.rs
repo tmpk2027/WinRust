@@ -16,20 +16,30 @@ use super::capsule::{capsule, capsule_spans, cluster_spans};
 /// jumped unevenly however cheap the rim draw is. At 10 fps it jumped several px a
 /// frame and read as stutter. Hidden/fullscreen bars run no timer.
 pub(crate) const FLOW_STEP_MS: u64 = 28;
+/// The rim's step while nobody is touching the bar: still moving (the phase is the
+/// clock's, so the head travels at the same speed in fewer, larger steps), at about
+/// half the repaint rate. A full-bar repaint 30x a second for a decoration nobody is
+/// interacting with was the idle cost; hover/flyout/drag bring the smooth step back.
+pub(crate) const FLOW_IDLE_STEP_MS: u64 = 56;
+
+/// The flow step for this moment: smooth while interacting, idle otherwise. Pure.
+pub(crate) fn flow_step_ms(interacting: bool) -> u64 {
+    if interacting { FLOW_STEP_MS } else { FLOW_IDLE_STEP_MS }
+}
 
 /// Whether a flow repaint is due: the first one at once, then at most one per step.
 /// Pure, so the pacing is tested without a screen.
-pub(crate) fn flow_due(last: u64, now: u64) -> bool {
-    last == 0 || now.saturating_sub(last) >= FLOW_STEP_MS
+pub(crate) fn flow_due_step(last: u64, now: u64, step_ms: u64) -> bool {
+    last == 0 || now.saturating_sub(last) >= step_ms
 }
 
 /// How long to sleep before asking the screen again when a frame came early: waking on every
 /// vsync (up to 165/s per bar) just to find the step not due yet is kernel idle spin. Sleep
 /// until just before the step, then one screen-paced ask lands the repaint on a frame.
 /// 0 means due now (or close enough that the screen ask is the wait).
-pub(crate) fn flow_wait_ms(last: u64, now: u64) -> u32 {
-    if flow_due(last, now) { return 0; }
-    (FLOW_STEP_MS - now.saturating_sub(last)).saturating_sub(4) as u32
+pub(crate) fn flow_wait_step(last: u64, now: u64, step_ms: u64) -> u32 {
+    if flow_due_step(last, now, step_ms) { return 0; }
+    (step_ms - now.saturating_sub(last)).saturating_sub(4) as u32
 }
 
 
@@ -129,7 +139,7 @@ pub(crate) unsafe fn second_capsules(dc: HDC, content: &[(i32, i32)], axis: i32,
 pub(crate) unsafe fn flowing(hwnd: HWND) -> bool {
     use winrust_common::{motion, ui_anim::{liquid_quality, LiquidQuality}};
     let premium = liquid_quality(motion::enabled(), motion::transparency(), motion::high_contrast(), winrust_common::power_mode::battery_saver()) == LiquidQuality::Premium;
-    glow_style() && premium && !motion::glass_solid() && IsWindowVisible(hwnd) != 0 && !FULLSCREEN.load(Relaxed) && crate::display_on() && !crate::settling()
+    glow_style() && premium && !motion::glass_solid() && IsWindowVisible(hwnd) != 0 && !FULLSCREEN.load(Relaxed) && crate::awake() && !crate::settling()
 }
 
 /// The dnd drop indicator: while a button is dragged, a pastel iridescent line marks the slot
@@ -152,16 +162,26 @@ pub(super) unsafe fn drop_line(dc: HDC, l: &Layout, button: &DragButton, cur_x: 
 
 #[cfg(test)]
 mod flow_tests {
-    use super::{flow_due, flow_wait_ms, FLOW_STEP_MS};
+    use super::{flow_due_step, flow_step_ms, flow_wait_step, FLOW_IDLE_STEP_MS, FLOW_STEP_MS};
 
     #[test]
     fn flow_repaints_are_paced_not_bursty() {
-        assert!(flow_due(0, 10_000), "the first frame goes at once");
-        assert!(!flow_due(10_000, 10_000 + FLOW_STEP_MS - 1), "a vsync early waits");
-        assert!(flow_due(10_000, 10_000 + FLOW_STEP_MS), "due on the step");
-        assert!(flow_due(10_000, 60_000), "after a rest it goes at once, no catch-up burst");
-        assert_eq!(flow_wait_ms(10_000, 10_000), (FLOW_STEP_MS - 4) as u32, "early frame sleeps instead of waking every vsync");
-        assert_eq!(flow_wait_ms(10_000, 10_000 + FLOW_STEP_MS - 4), 0, "close to due: the screen ask is the wait");
-        assert_eq!(flow_wait_ms(0, 10_000), 0);
+        assert!(flow_due_step(0, 10_000, FLOW_STEP_MS), "the first frame goes at once");
+        assert!(!flow_due_step(10_000, 10_000 + FLOW_STEP_MS - 1, FLOW_STEP_MS), "a vsync early waits");
+        assert!(flow_due_step(10_000, 10_000 + FLOW_STEP_MS, FLOW_STEP_MS), "due on the step");
+        assert!(flow_due_step(10_000, 60_000, FLOW_STEP_MS), "after a rest it goes at once, no catch-up burst");
+        assert_eq!(flow_wait_step(10_000, 10_000, FLOW_STEP_MS), (FLOW_STEP_MS - 4) as u32, "early frame sleeps instead of waking every vsync");
+        assert_eq!(flow_wait_step(10_000, 10_000 + FLOW_STEP_MS - 4, FLOW_STEP_MS), 0, "close to due: the screen ask is the wait");
+        assert_eq!(flow_wait_step(0, 10_000, FLOW_STEP_MS), 0);
+    }
+
+    #[test]
+    fn an_untouched_bar_flows_at_half_rate() {
+        assert_eq!(flow_step_ms(true), FLOW_STEP_MS);
+        assert_eq!(flow_step_ms(false), FLOW_IDLE_STEP_MS);
+        const { assert!(FLOW_IDLE_STEP_MS >= FLOW_STEP_MS * 2) }; // idle is a real saving, not a nudge
+        assert!(!flow_due_step(10_000, 10_000 + FLOW_STEP_MS, FLOW_IDLE_STEP_MS), "the smooth step is not due yet when idle");
+        assert!(flow_due_step(10_000, 10_000 + FLOW_IDLE_STEP_MS, FLOW_IDLE_STEP_MS));
+        assert_eq!(flow_wait_step(10_000, 10_000, FLOW_IDLE_STEP_MS), (FLOW_IDLE_STEP_MS - 4) as u32);
     }
 }

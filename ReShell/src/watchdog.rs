@@ -4,13 +4,14 @@
 //! ended (Task Manager, taskkill, Stop-Process) stays closed: they get the taskbar back and nothing more. A bar that keeps
 //! dying is given up after `MAX_RESTARTS` tries in a row, so a bar that crashes on start cannot loop forever; the taskbar
 //! then stays. What each try did goes to `%LOCALAPPDATA%\reshell\log.txt`.
-use std::{io::{self, Write}, os::windows::process::CommandExt, path::Path, process::{Command, ExitStatus}, thread, time::Duration};
-use windows_sys::Win32::{Foundation::{CloseHandle, HANDLE, STILL_ACTIVE}, System::{SystemInformation::GetLocalTime, Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess}}, UI::WindowsAndMessaging::{FindWindowW, GetWindowThreadProcessId, IsHungAppWindow, IsWindowVisible}};
+use std::{io::Write, thread, time::Duration};
+use windows_sys::Win32::{Foundation::{CloseHandle, HANDLE, STILL_ACTIVE}, System::{SystemInformation::GetLocalTime, Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION}}, UI::WindowsAndMessaging::{FindWindowW, GetWindowThreadProcessId, IsHungAppWindow, IsWindowVisible}};
 use crate::hang::{HangAct, HangGuard};
+use crate::recover::{desktop_exe, kill_desktop, kill_window, recover, start_desktop, start_explorer, window_exe};
 
 const MAX_RESTARTS: u32 = 3;
 const STABLE_CHECKS: u32 = 12; // ~60 s of a running bar: it was a one-off crash, the tries start over
-const NO_WINDOW: u32 = 0x0800_0000;
+pub(crate) const NO_WINDOW: u32 = 0x0800_0000;
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
@@ -23,7 +24,7 @@ fn broken(bar_up: bool, tray_present: bool, tray_visible: bool) -> bool {
 
 /// How the bar's last process ended, from its exit code once its window is gone.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
-enum End {
+pub(crate) enum End {
     /// An exception nobody caught: an NTSTATUS warning or error code (0xC0000005, 0xC0000409 for a panic, ...).
     Crashed(u32),
     /// Ended on purpose: Task Manager and `taskkill /f` give 1, Stop-Process 0xFFFFFFFF (no NTSTATUS), its own exit 0.
@@ -80,24 +81,41 @@ struct Guard {
     strikes: u32,
     restarts: u32,
     stable: u32,
+    restores: u32,
+    cooldown: u32, // checks to wait before the next restore try
 }
 
 impl Guard {
     /// One look (every 5 s): what to do now. `stopped`: the bar that is gone was ended on purpose.
     fn step(&mut self, bar_up: bool, broke: bool, stopped: bool) -> Act {
         self.stable = if bar_up { self.stable + 1 } else { 0 };
+        if bar_up {
+            self.cooldown = 0;
+        }
         if self.stable >= STABLE_CHECKS {
             self.restarts = 0;
+            self.restores = 0;
+        }
+        if self.cooldown > 0 && broke {
+            // the last restore did not take (the taskbar is still hidden): running
+            // --restore every 10 s forever helps nobody; wait, doubling to a cap
+            self.cooldown -= 1;
+            self.strikes = 0;
+            return Act::Nothing;
         }
         self.strikes = if broke { self.strikes + 1 } else { 0 };
         // two checks in a row (~10 s): a bar that is only just starting must not be "restored" under its feet
         if self.strikes == 2 && (stopped || self.restarts >= MAX_RESTARTS) {
             self.strikes = 0;
+            self.restores = self.restores.saturating_add(1);
+            self.cooldown = (2u32 << self.restores.saturating_sub(1).min(4)).min(60); // 10 s, 20 s, ... 5 min at most
             return Act::Restore; // uses no try: nothing is started
         }
         if self.strikes == 2 {
             self.strikes = 0;
             if self.restarts >= MAX_RESTARTS {
+                self.restores = self.restores.saturating_add(1);
+                self.cooldown = (2u32 << self.restores.saturating_sub(1).min(4)).min(60);
                 return Act::Restore; // given up on the bar, never on the taskbar
             }
             self.restarts += 1;
@@ -111,6 +129,7 @@ pub fn run() {
     let mut g = Guard::default();
     let (mut bar_hang, mut desk_hang) = (HangGuard::default(), HangGuard::default());
     let mut desk_retry = 0u32; // checks until a given-up desktop is tried again (no Explorer rebound meanwhile)
+    let mut desk_give_ups = 0u32; // the retry wait doubles each time, capped (see below)
     let mut seen: Option<BarProcess> = None;
     loop {
         thread::sleep(Duration::from_secs(5));
@@ -125,8 +144,8 @@ pub fn run() {
         // a hung bar or desktop never dies on its own: kill and restart it, or fall back
         if let Ok(exe) = std::env::current_exe() {
             match bar_hang.step(!bar.is_null(), !bar.is_null() && unsafe { IsHungAppWindow(bar) } != 0) {
-                HangAct::Restart => { kill_window(bar); seen = None; log(&format!("topbar hung: killed, {}", recover(&exe.with_file_name("topbar.exe"), End::Unknown, true))); }
-                HangAct::GiveUp => { kill_window(bar); seen = None; log(&format!("topbar keeps hanging: killed, {}", recover(&exe.with_file_name("topbar.exe"), End::Unknown, false))); }
+                HangAct::Restart => { if kill_window(bar, &exe.with_file_name("topbar.exe")) { seen = None; log(&format!("topbar hung: killed, {}", recover(&exe.with_file_name("topbar.exe"), End::Unknown, true))); } }
+                HangAct::GiveUp => { if kill_window(bar, &exe.with_file_name("topbar.exe")) { seen = None; log(&format!("topbar keeps hanging: killed, {}", recover(&exe.with_file_name("topbar.exe"), End::Unknown, false))); } }
                 HangAct::Nothing => {}
             }
             let desk = unsafe { FindWindowW(wide("Progman").as_ptr(), std::ptr::null()) };
@@ -134,17 +153,17 @@ pub fn run() {
             // A file transfer in progress (its progress dialog is up) is not a hung desktop:
             // killing it mid-copy and falling back to Explorer is the rebound the user saw.
             let transferring = !unsafe { FindWindowW(wide("RxProgress").as_ptr(), std::ptr::null()) }.is_null();
-            if desk_retry > 0 && ours { desk_retry = 0; } // rs-shell brought it back first
+            if ours { desk_retry = 0; desk_give_ups = 0; } // back (whoever brought it): the backoff starts over
             if desk_retry > 0 {
                 desk_retry -= 1;
                 if desk_retry == 0 { log(&format!("desktop retry after pause: {}", start_desktop())); }
             }
             match desk_hang.step(ours, ours && !transferring && unsafe { IsHungAppWindow(desk) } != 0) {
-                HangAct::Restart => { kill_window(desk); log(&format!("desktop hung: killed, {}", start_desktop())); }
+                HangAct::Restart => { if kill_desktop(desk) { log(&format!("desktop hung: killed, {}", start_desktop())); } }
                 // Repeated hangs: pause and retry our desktop instead of rebounding to Explorer, which
                 // rs-shell would kill again anyway (the two guardians fought and the native shell flashed
                 // back every cycle). Explorer is only the fallback when our exe is really gone.
-                HangAct::GiveUp => { kill_window(desk); if desktop_exe().is_file() { desk_retry = 12; log("desktop keeps hanging: killed, retry in ~60 s, no Explorer rebound"); } else { log(&format!("desktop exe missing: {}", start_explorer())); } }
+                HangAct::GiveUp => { if kill_desktop(desk) { if desktop_exe().is_file() { desk_give_ups = desk_give_ups.saturating_add(1); desk_retry = (12u32 << desk_give_ups.saturating_sub(1).min(3)).min(96); log(&format!("desktop keeps hanging: killed, retry in ~{} s, no Explorer rebound", desk_retry * 5)); } else { log(&format!("desktop exe missing: {}", start_explorer())); } } }
                 HangAct::Nothing => {}
             }
         }
@@ -162,99 +181,7 @@ pub fn run() {
     }
 }
 
-fn kill_window(w: windows_sys::Win32::Foundation::HWND) {
-    let mut pid = 0;
-    unsafe { GetWindowThreadProcessId(w, &mut pid) };
-    if pid == 0 { return; }
-    let h = unsafe { OpenProcess(PROCESS_TERMINATE, 0, pid) };
-    if !h.is_null() {
-        unsafe { TerminateProcess(h, 1); CloseHandle(h) };
-    }
-}
-
-/// The exe owning a window, lowercased; None when it cannot be read.
-fn window_exe(w: windows_sys::Win32::Foundation::HWND) -> Option<String> {
-    let mut pid = 0;
-    unsafe { GetWindowThreadProcessId(w, &mut pid) };
-    if pid == 0 { return None; }
-    let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
-    if h.is_null() { return None; }
-    let mut buf = [0u16; 520];
-    let mut n = buf.len() as u32;
-    let ok = unsafe { QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut n) } != 0;
-    unsafe { CloseHandle(h) };
-    ok.then(|| String::from_utf16_lossy(&buf[..n as usize]).to_lowercase())
-}
-
-fn desktop_exe() -> std::path::PathBuf {
-    std::path::PathBuf::from(winrust_common::launch::program_files_dir()).join(r"rust-explorer\rust-explorer.exe")
-}
-
-fn start_desktop() -> String {
-    let exe = desktop_exe();
-    match Command::new(&exe).arg("--desktop").creation_flags(NO_WINDOW).spawn() {
-        Ok(_) => "desktop started again".into(),
-        Err(e) => format!("desktop start failed ({e}), {}", start_explorer()),
-    }
-}
-
-/// The fallback when WinRust's desktop will not stay up: Explorer's own desktop.
-fn start_explorer() -> String {
-    match Command::new(winrust_common::launch::system_program("explorer.exe")).creation_flags(NO_WINDOW).spawn() {
-        Ok(_) => "Explorer started as the fallback desktop".into(),
-        Err(e) => format!("Explorer start failed: {e}"),
-    }
-}
-
-/// One try: the taskbar back, then, with `restart`, the bar. The bar's own logon task (`topbar`, made by the installer) starts
-/// it elevated, as at sign-in, and the user may run their own task without elevation. Without that task (a Run-key install,
-/// user mode) the exe itself, with this process's normal rights. Returns what happened, for the log.
-/// Runs a command with a hard deadline: a hung child must not stall the watchdog loop forever.
-fn status_bounded(cmd: &mut Command, secs: u64) -> io::Result<ExitStatus> {
-    let mut child = cmd.spawn()?;
-    let deadline = std::time::Instant::now() + Duration::from_secs(secs);
-    loop {
-        if let Some(s) = child.try_wait()? {
-            return Ok(s);
-        }
-        if std::time::Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(io::Error::new(io::ErrorKind::TimedOut, "timed out"));
-        }
-        thread::sleep(Duration::from_millis(50));
-    }
-}
-
-fn recover(topbar: &Path, end: End, restart: bool) -> String {
-    let mut rc = Command::new(topbar);
-    rc.arg("--restore");
-    if restart { rc.arg("--no-shell"); } // the bar comes right back: never rebound to Explorer in between
-    let restore = status_bounded(rc.creation_flags(NO_WINDOW), 15);
-    let how = match end {
-        End::Crashed(c) => format!("crashed, exit code {c:#X}"),
-        End::Stopped(c) => format!("ended, exit code {c:#X}"),
-        End::Unknown => "exit code unknown".into(),
-    };
-    let done = format!("topbar gone ({how}), taskbar hidden: --restore {}", shown(&restore));
-    if !restart {
-        return format!("{done}, bar left closed");
-    }
-    let start = match status_bounded(Command::new(winrust_common::launch::system_program("schtasks")).args(["/run", "/tn", "topbar"]).creation_flags(NO_WINDOW), 15) {
-        Ok(s) if s.success() => "bar started by its task".to_string(),
-        task => {
-            let exe = Command::new(topbar).creation_flags(NO_WINDOW).spawn(); // detached: the bar outlives this call
-            format!("task: {}, bar started from the exe: {}", shown(&task), exe.map_or_else(|e| e.to_string(), |_| "yes".into()))
-        }
-    };
-    format!("{done}, {start}")
-}
-
-fn shown(r: &io::Result<ExitStatus>) -> String {
-    r.as_ref().map_or_else(|e| e.to_string(), |s| s.to_string())
-}
-
-fn log(line: &str) {
+pub(crate) fn log(line: &str) {
     let mut t = unsafe { std::mem::zeroed() };
     unsafe { GetLocalTime(&mut t) };
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(crate::data_dir().join("log.txt")) {
@@ -306,6 +233,23 @@ mod tests {
         assert_eq!(g.step(false, true, false), Act::Nothing);
         assert_eq!(g.step(false, true, false), Act::Restore);
         assert_eq!(g.restarts, MAX_RESTARTS);
+    }
+
+    #[test]
+    fn a_restore_that_does_not_take_backs_off() {
+        let mut g = Guard::default();
+        let mut restores = 0;
+        for _ in 0..600 {
+            if g.step(false, true, true) == Act::Restore {
+                restores += 1;
+            }
+        }
+        // 600 checks is 50 minutes of a taskbar that stays hidden: a handful of
+        // restores with growing waits, not one every 10 s
+        assert!((3..=12).contains(&restores), "restores={restores}");
+        // the bar back up clears the wait at once
+        g.step(true, false, false);
+        assert_eq!(g.cooldown, 0);
     }
 
     #[test]

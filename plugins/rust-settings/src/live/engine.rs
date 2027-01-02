@@ -164,7 +164,7 @@ pub(super) fn engine_play(exe: &Path, video: Option<&str>) -> Result<(), String>
                 Some(v) => vec!["-control", "openWallpaper", "-file", v, "-monitor", &m],
                 None => vec!["-control", "closeWallpaper", "-monitor", &m],
             };
-            ok &= std::process::Command::new(&exe).args(args).creation_flags(NO_WINDOW).status().is_ok_and(|s| s.success());
+            ok &= winrust_common::run::status(std::process::Command::new(&exe).args(args).creation_flags(NO_WINDOW), std::time::Duration::from_secs(30)).is_ok_and(|s| s.success());
         }
         if !ok {
             fail(t!("Wallpaper Engine не принял команду, прежние обои оставлены", "Wallpaper Engine did not accept the command; the previous wallpaper was kept", zh: "Wallpaper Engine 没接受这条命令，已保留原来的壁纸", tw: "Wallpaper Engine 沒接受這條命令，已保留原來的桌布", uk: "Wallpaper Engine не прийняв команду, попередні шпалери залишено").into());
@@ -205,10 +205,10 @@ pub(crate) fn engine_stop_if(exe: &Path, target: &Path) -> bool {
     const NO_WINDOW: u32 = 0x0800_0000;
     if ["wallpaper64.exe", "wallpaper32.exe"].iter().any(|n| !winrust_common::proc::pids(n).is_empty()) {
         for m in monitors {
-            let _ = std::process::Command::new(exe)
-                .args(["-control", "closeWallpaper", "-monitor", &m.to_string()])
-                .creation_flags(NO_WINDOW)
-                .status();
+            let mut cmd = std::process::Command::new(exe);
+            cmd.args(["-control", "closeWallpaper", "-monitor", &m.to_string()])
+                .creation_flags(NO_WINDOW);
+            let _ = winrust_common::run::status(&mut cmd, std::time::Duration::from_secs(30));
         }
     }
     true

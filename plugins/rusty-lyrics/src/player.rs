@@ -10,6 +10,14 @@ use windows::Media::Control::{
 use windows::core::Result;
 
 const LOOK: Duration = Duration::from_millis(250);
+const LOOK_SLOW: Duration = Duration::from_secs(2); // dark/locked, paused, or no Spotify: a heartbeat
+
+/// How long the watch sleeps between looks: fast only while a song is playing in
+/// front of someone. Paused or absent, a 2 s heartbeat still notices play/launch
+/// soon enough for a lyric line; dark or locked, nobody reads it at all.
+fn look_sleep(awake: bool, playing: bool) -> Duration {
+    if awake && playing { LOOK } else { LOOK_SLOW }
+}
 const SKIPPED: Duration = Duration::from_millis(400); // a song gone before this is not asked for
 const RETRY: Duration = Duration::from_secs(30);
 
@@ -85,20 +93,35 @@ pub fn watch() {
         if all.is_none() {
             manager = Manager::RequestAsync().and_then(|a| a.join()).ok();
         }
-        match all.and_then(|all| all.into_iter().find(is_spotify)).map(|s| look(&s)) {
-            Some(Ok(seen)) => if let Some(track) = heard(&mut SONG.lock().unwrap(), Instant::now(), seen) {
-                std::thread::spawn(move || publish(&SONG, &track, lyrics::lrclib(&track)));
-            },
-            Some(Err(_)) => {} // no answer this time: the song goes on
-            None => if let Some(s) = SONG.lock().unwrap().as_mut() { s.here = false; },
-        }
-        std::thread::sleep(LOOK);
+        let playing = match all.and_then(|all| all.into_iter().find(is_spotify)).map(|s| look(&s)) {
+            Some(Ok(seen)) => {
+                let playing = seen.2;
+                if let Some(track) = heard(&mut SONG.lock().unwrap(), Instant::now(), seen) {
+                    std::thread::spawn(move || publish(&SONG, &track, lyrics::lrclib(&track)));
+                }
+                playing
+            }
+            Some(Err(_)) => SONG.lock().unwrap().as_ref().is_some_and(|s| s.playing), // no answer: the song goes on
+            None => {
+                if let Some(s) = SONG.lock().unwrap().as_mut() { s.here = false; }
+                false
+            }
+        };
+        std::thread::sleep(look_sleep(winrust_common::screen::awake(), playing));
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_watch_looks_fast_only_for_a_song_someone_hears() {
+        assert_eq!(look_sleep(true, true), LOOK);
+        assert_eq!(look_sleep(true, false), LOOK_SLOW, "paused or no Spotify");
+        assert_eq!(look_sleep(false, true), LOOK_SLOW, "dark or locked");
+        assert_eq!(look_sleep(false, false), LOOK_SLOW);
+    }
 
     fn track(title: &str) -> Track {
         Track { artist: "a".into(), title: title.into(), len_ms: 1000 }

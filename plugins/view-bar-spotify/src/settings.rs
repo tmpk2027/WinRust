@@ -22,6 +22,12 @@ fn load() -> Option<Vec<(String, String)>> {
     }
 }
 
+/// When settings.ini last changed: a cheap stamp, so a reader that polls (the
+/// backdrop's Design) only re-reads the file when it actually changed.
+pub fn stamp() -> Option<SystemTime> {
+    fs::metadata(file()).and_then(|m| m.modified()).ok()
+}
+
 pub fn text(key: &str) -> Option<String> {
     CACHE.with_borrow_mut(|c| {
         // o fundo le umas 25 opcoes de cada vez: olha o disco uma vez so

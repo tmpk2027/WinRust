@@ -53,8 +53,20 @@ pub(crate) fn start_topbar_fast() {
             Err(e) => log(&format!("topbar spawn (direct) -> {e}")),
         }
     }
-    let task_ok = quiet(winrust_common::launch::system_program("schtasks.exe")).args(["/Run", "/TN", "topbar"]).creation_flags(NO_WINDOW).status().map(|s| s.success()).unwrap_or(false);
-    log(&format!("topbar scheduled task run -> {task_ok}"));
+    // the task is run only when it is still the installer's own (our exe, no
+    // arguments, the user interactively, least privilege): a replaced task would
+    // otherwise get its program started by us, with its principal and run level
+    let exe = find_exe("topbar.exe");
+    let xml = winrust_common::run::output(
+        quiet(winrust_common::launch::system_program("schtasks.exe")).args(["/Query", "/TN", "topbar", "/XML"]).creation_flags(NO_WINDOW),
+        std::time::Duration::from_secs(15),
+    );
+    let ours = xml.as_ref().is_ok_and(|o| o.status.success() && winrust_common::taskcheck::task_is_ours(&winrust_common::taskcheck::decode_xml(&o.stdout), &exe.to_string_lossy()));
+    let task_ok = ours && winrust_common::run::status(
+        quiet(winrust_common::launch::system_program("schtasks.exe")).args(["/Run", "/TN", "topbar"]).creation_flags(NO_WINDOW),
+        std::time::Duration::from_secs(15),
+    ).map(|s| s.success()).unwrap_or(false);
+    log(&format!("topbar scheduled task run -> {task_ok} (task verified ours: {ours})"));
     if !task_ok && !bar_up() {
         log(&format!("topbar spawn -> {:?}", quiet(find_exe("topbar.exe")).spawn().map(|_| ())));
     }

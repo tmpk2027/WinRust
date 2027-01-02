@@ -49,10 +49,14 @@ fn main() {
         let (instance, class) = (GetModuleHandleW(null()), w!("rusty-lyrics"));
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(DefWindowProcW), hInstance: instance, lpszClassName: class, ..std::mem::zeroed() });
         let strip = window(class, w!("Rusty lyrics"), instance);
+        winrust_common::screen::listen(strip); // display off / session lock: the text rests
         let mut app = App::new(strip, window(class, w!("Rusty lyrics card"), instance), set);
         SetTimer(strip, TICK, TICK_MS, None);
         let mut m = MSG::default();
         while winrust_common::msg::next(&mut m) {
+            if winrust_common::screen::message(m.message, m.wParam, m.lParam) {
+                continue;
+            }
             match (m.message, m.wParam) {
                 (WM_TIMER, TICK) => app.tick(),
                 (WM_TIMER, FRAME) => app.frame(),

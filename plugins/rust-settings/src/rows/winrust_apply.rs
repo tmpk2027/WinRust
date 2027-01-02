@@ -15,8 +15,8 @@ enum ElevatedErr {
 /// Runs `exe` with `args_str` silently elevated (`runas` + `SW_HIDE`), distinguishing user cancel vs antivirus/missing exe.
 fn run_elevated_hidden(exe: &std::path::Path, args_str: &str) -> Result<u32, ElevatedErr> {
     use windows_sys::Win32::{
-        Foundation::GetLastError,
-        System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject},
+        Foundation::{GetLastError, WAIT_OBJECT_0},
+        System::Threading::{GetExitCodeProcess, WaitForSingleObject},
         UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW},
     };
     if !exe.is_file() {
@@ -43,8 +43,10 @@ fn run_elevated_hidden(exe: &std::path::Path, args_str: &str) -> Result<u32, Ele
     }
     let mut code = 1u32;
     unsafe {
-        WaitForSingleObject(sei.hProcess, INFINITE);
-        let read = GetExitCodeProcess(sei.hProcess, &mut code);
+        // an update apply may take minutes; fifteen is the hang line (the elevated
+        // child is left running on timeout: an unelevated caller cannot kill it)
+        let waited = WaitForSingleObject(sei.hProcess, 900_000);
+        let read = if waited == WAIT_OBJECT_0 { GetExitCodeProcess(sei.hProcess, &mut code) } else { 0 };
         CloseHandle(sei.hProcess);
         if read != 0 { Ok(code) } else { Err(ElevatedErr::Failed) }
     }

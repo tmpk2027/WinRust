@@ -227,10 +227,12 @@ pub fn check_latest_unelevated(installed_ver: &str) -> Result<Option<String>, St
         return Err(no_release_for_cpu());
     }
     let url = format!("{RELEASE_BASE}/latest/download/manifest.txt");
-    let out = std::process::Command::new(crate::launch::system_program("curl.exe"))
-        .args(["-sSL", "--retry", "1", "--max-time", "15", "-w", "\n__HTTP__%{http_code}", &url])
-        .creation_flags(0x0800_0000)
-        .output()
+    let out = crate::run::output(
+        std::process::Command::new(crate::launch::system_program("curl.exe"))
+            .args(["-sSL", "--retry", "1", "--max-time", "15", "-w", "\n__HTTP__%{http_code}", &url])
+            .creation_flags(0x0800_0000),
+        std::time::Duration::from_secs(45),
+    )
         .map_err(|e| friendly_update_error(&e.to_string()))?;
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);

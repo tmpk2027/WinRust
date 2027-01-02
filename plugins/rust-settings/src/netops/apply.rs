@@ -124,11 +124,11 @@ fn dns_configured(act: &Action, ipv6: bool) -> String {
 /// netsh.exe by its full System32 path with a fixed argument array, hidden, waited for: its exit code.
 fn netsh(args: &[&str]) -> bool {
     use std::os::windows::process::CommandExt;
-    std::process::Command::new(winrust_common::launch::system_program("netsh.exe"))
-        .args(args)
-        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
-        .output()
-        .is_ok_and(|o| o.status.success())
+    winrust_common::run::output(
+        std::process::Command::new(winrust_common::launch::system_program("netsh.exe")).args(args).creation_flags(0x0800_0000), // CREATE_NO_WINDOW
+        std::time::Duration::from_secs(60),
+    )
+    .is_ok_and(|o| o.status.success())
 }
 
 /// Asks DHCP for a fresh lease on interface `index` (IpRenewAddress over the map GetInterfaceInfo gives,

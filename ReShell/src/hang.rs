@@ -22,6 +22,8 @@ pub(crate) struct HangGuard {
     strikes: u32,
     restarts: u32,
     stable: u32,
+    give_ups: u32,
+    cooldown: u32, // checks to leave a given-up window alone before acting again
 }
 
 impl HangGuard {
@@ -33,10 +35,19 @@ impl HangGuard {
         }
         if !hung {
             self.strikes = 0;
+            self.cooldown = 0;
             self.stable += 1;
             if self.stable >= STABLE_CHECKS {
                 self.restarts = 0;
+                self.give_ups = 0;
             }
+            return HangAct::Nothing;
+        }
+        if self.cooldown > 0 {
+            // given up on recently: killing and falling back every 15 s is its own
+            // loop (the two guardians fought this way); wait, with a capped backoff
+            self.cooldown -= 1;
+            self.strikes = 0;
             return HangAct::Nothing;
         }
         self.stable = 0;
@@ -46,6 +57,8 @@ impl HangGuard {
         }
         self.strikes = 0;
         if self.restarts >= MAX_RESTARTS {
+            self.give_ups = self.give_ups.saturating_add(1);
+            self.cooldown = (6u32 << self.give_ups.saturating_sub(1).min(2)).min(24); // 30 s, 60 s, then 2 min at most
             return HangAct::GiveUp;
         }
         self.restarts += 1;
@@ -81,6 +94,20 @@ mod tests {
         assert_eq!(g.step(true, true), HangAct::Nothing);
         assert_eq!(g.step(true, true), HangAct::Nothing);
         assert_eq!(g.step(true, true), HangAct::GiveUp);
+    }
+
+    #[test]
+    fn giving_up_is_not_a_kill_loop() {
+        let mut g = HangGuard::default();
+        let mut give_ups = 0;
+        for _ in 0..400 {
+            if g.step(true, true) == HangAct::GiveUp {
+                give_ups += 1;
+            }
+        }
+        // 400 checks is ~33 minutes of a permanently hung window: a handful of
+        // give-ups with growing waits, not one every three checks
+        assert!((2..=8).contains(&give_ups), "give_ups={give_ups}");
     }
 
     #[test]

@@ -342,7 +342,8 @@ mod tests {
         assert!(blocked.contains("家庭版") && blocked.contains("TermService") && blocked.contains("防火墙") && blocked.contains("NLA"), "{blocked}");
         assert!(blocked.contains("组策略") && blocked.contains("3390") && blocked.contains("远程桌面用户"), "{blocked}");
         // the status line: on-but-blocked is never plain "on"
-        assert!(status_text(true, &bad).contains("已写入但还连不上"));
+        let status = status_text(true, &bad);
+        assert!(status.contains("已写入，但还连不上"), "{status}");
         assert!(status_text(true, &good).contains("3389"));
         assert_eq!(blockers(&good).len(), 0);
         assert!(!status_text(false, &good).contains("3389"));

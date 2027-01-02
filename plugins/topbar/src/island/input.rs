@@ -255,7 +255,7 @@ pub(super) unsafe fn menu(h: HWND, lp: LPARAM) {
             ST.with_borrow_mut(|s| (s.hover, s.pinned, s.block, s.dirty) = (false, false, true, true));
             open_bar_settings();
         }
-        6 => { if let Some(n) = reply_note { crate::notif::reply_ui::open(&n); } }
+        6 => { if let Some(n) = reply_note { crate::notif::reply_ui::open(&n, Some(h as isize)); } }
         5 => ST.with_borrow_mut(|s| {
             (s.hover, s.pinned, s.block) = (false, false, true);
             s.hud = None;

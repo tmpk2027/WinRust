@@ -16,6 +16,7 @@ pub(crate) mod fonts;
 pub(crate) mod graphics;
 pub(crate) mod mouse_wheel;
 pub(crate) mod optimize;
+pub(crate) mod slim_state;
 mod pages;
 pub(crate) mod sound_scheme;
 pub(crate) mod perf;

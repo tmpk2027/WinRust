@@ -4,6 +4,7 @@ use crate::*;
 mod bounded;
 mod clean;
 mod explorer;
+mod guards;
 mod journal;
 mod liquid_island;
 mod peruser;
@@ -21,7 +22,7 @@ mod topbar;
 mod trial;
 mod wintools_links;
 pub(crate) use peruser::*;
-pub(crate) use {bounded::*, clean::*, explorer::*, journal::*, liquid_island::*, put::*, regfix::*, reggone::*, rollback::*, search::*, session::*, sid::*, taskmgr::*, tools::*, topbar::*, trial::*};
+pub(crate) use {bounded::*, clean::*, explorer::*, guards::*, journal::*, liquid_island::*, put::*, regfix::*, reggone::*, rollback::*, search::*, session::*, sid::*, taskmgr::*, tools::*, topbar::*, trial::*};
 
 pub(crate) fn out(prog: &str, args: &[&str]) -> Result<String, String> {
     // reg.exe: HKCU means the signed-in user's, not the elevated account's (see session.rs)

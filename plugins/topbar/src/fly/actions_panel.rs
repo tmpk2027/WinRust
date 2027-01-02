@@ -2,6 +2,42 @@
 
 use super::*;
 
+/// The notification list's right-click menu rows: reply (only where the toast itself
+/// offers one — WeChat/QQ do not, and the row says so by staying grey), open, dismiss.
+pub(super) fn note_menu_rows(replyable: bool) -> [(usize, bool); 3] {
+    [(1, replyable), (2, true), (3, true)]
+}
+
+pub(super) unsafe fn note_menu(hw: HWND, id: u32, x: i32, y: i32) {
+    let Some(note) = crate::notif::LIST.lock().unwrap().iter().flatten().find(|n| n.id == id).cloned() else { return };
+    let m = CreatePopupMenu();
+    if m.is_null() {
+        return;
+    }
+    let labels = [
+        t!("Ответить", "Reply", zh: "回复这条", tw: "回覆這條", uk: "Відповісти"),
+        t!("Открыть приложение", "Open the app", zh: "打开应用", tw: "開啟應用程式", uk: "Відкрити програму"),
+        t!("Убрать уведомление", "Dismiss", zh: "消除这条通知", tw: "消除這條通知", uk: "Прибрати сповіщення"),
+    ];
+    for ((cmd, enabled), label) in note_menu_rows(note.reply.is_some()).into_iter().zip(labels) {
+        AppendMenuW(m, if enabled { MF_STRING } else { MF_STRING | MF_GRAYED }, cmd, wide(label).as_ptr());
+    }
+    let mut pt = POINT { x, y };
+    ClientToScreen(hw, &mut pt);
+    i18n::style::menus();
+    let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hw, null());
+    DestroyMenu(m);
+    match cmd {
+        1 if note.reply.is_some() => {
+            close();
+            crate::notif::reply_ui::open(&note, Some(hw as isize)); // the card follows this panel's screen
+        }
+        2 => run_act(Act::NoteOpen(id), zeroed(), x),
+        3 => run_act(Act::Note(id), zeroed(), x),
+        _ => {}
+    }
+}
+
 pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
     match a {
         Act::CalPrev | Act::CalNext => {

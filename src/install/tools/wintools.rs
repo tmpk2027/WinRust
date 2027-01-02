@@ -145,7 +145,8 @@ pub(crate) fn wt_uninstall() -> Result<(), String> {
         wt_links(true);
         wt_open_without();
         wt_app_paths(true);
-        return Ok(()); // keep the exe the IFEO Debugger points at
+        // keep the exe the IFEO Debugger points at, and say the removal did not finish
+        return Err(t!("记事本等接管还在（需要管理员权限才能去掉），程序文件先保留；以管理员身份运行 WinRust 再卸载", "The Notepad-style takeover is still in place (removing it needs administrator rights), so the program files were kept; run WinRust as administrator and remove again", zh: "记事本等接管还在（需要管理员权限才能去掉），程序文件先保留；以管理员身份运行 WinRust 再卸载", tw: "記事本等接管還在（需要系統管理員權限才能去掉），程式檔案先保留；以系統管理員身分執行 WinRust 再解除安裝").into());
     }
     wt_restore()?; // first: with the exe gone, Notepad and the rest would not start at all
     wt_links(true);

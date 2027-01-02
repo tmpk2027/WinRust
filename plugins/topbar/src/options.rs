@@ -65,12 +65,11 @@ pub(crate) fn island_rest_effective(raw: u32, touched: bool, smooth: bool) -> u3
 pub(crate) fn island_rest_value() -> u32 { island_rest_effective(opt(Opt::IslandRest), opt_touched(Opt::IslandRest), crate::smooth_style()) }
 static PRESET_BUSY: AtomicBool = AtomicBool::new(false); /* applying a preset: its own writes must not clear it back to Custom; 1 Essential (line at rest, alerts only), 2 Complete (clock pill, stats, home, codes), 0 Custom sets nothing. */ pub(crate) fn island_preset_bundle(v: u32) -> Option<[(Opt, u32); 6]> { match v { 1 => Some([(Opt::Island, 1), (Opt::IslandRest, 0), (Opt::IslandStats, 0), (Opt::IslandHomeOff, 1), (Opt::IslandCodeOff, 1), (Opt::IslandQuiet, 2)]), 2 => Some([(Opt::Island, 1), (Opt::IslandRest, 2), (Opt::IslandStats, 1), (Opt::IslandHomeOff, 0), (Opt::IslandCodeOff, 0), (Opt::IslandQuiet, 2)]), _ => None } }
 pub(crate) fn apply_island_preset(v: u32) { if winrust_common::install::component_path(r"liquid-island\liquid-island.txt").is_file() && !PRESET_BUSY.swap(true, Relaxed) { if let Some(b) = island_preset_bundle(v) { for (o, x) in b { set_opt(o, x); } } set_opt(Opt::IslandPreset, v.min(2)); PRESET_BUSY.store(false, Relaxed); } }
-pub(crate) fn mid_click() -> u32 { if opt_touched(Opt::MidNew) { opt(Opt::MidNew) } else { 1 } } // middle click: 0 close, 1 new window (default), 2 nothing
+pub(crate) fn mid_click_of(raw: u32, touched: bool) -> u32 { if touched { raw.min(2) } else { 1 } } // 0 close, 1 new window (default), 2 nothing; every bar reads it here, the raw option's 0 closed windows on secondary bars
+pub(crate) fn mid_click() -> u32 { mid_click_of(opt(Opt::MidNew), opt_touched(Opt::MidNew)) }
 
 /// Windows-style Start's Recent layout. The original toggle saved 1.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u32)]
-pub(crate) enum StartRecentLayout {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[repr(u32)] pub(crate) enum StartRecentLayout {
     Off = 0,
     Vertical = 1,
     Horizontal = 2,
@@ -308,6 +307,15 @@ mod tests {
         assert!(prtsc_region_of(1));
         assert!(!prtsc_region_of(2));
         assert!(!prtsc_region_of(u32::MAX));
+    }
+
+    #[test]
+    fn middle_click_defaults_to_a_new_window_on_every_bar() {
+        assert_eq!(mid_click_of(0, false), 1); // untouched: new window, never an accidental close
+        assert_eq!(mid_click_of(0, true), 0); // the user chose close
+        assert_eq!(mid_click_of(1, true), 1);
+        assert_eq!(mid_click_of(2, true), 2);
+        assert_eq!(mid_click_of(9, true), 2); // a stray value reads as do-nothing, not close
     }
 
     #[test]

@@ -141,6 +141,21 @@ pub(crate) fn sweep_dirs(dirs: &[PathBuf]) -> Vec<String> {
     left
 }
 
+/// Folders that must not be deleted yet: a takeover still points at the exe inside
+/// (task manager / wintools IFEO, the rs-shell logon Shell). Deleting first would leave
+/// Ctrl+Shift+Esc, Notepad or the logon shell pointing at nothing; the removal reports
+/// the kept folder instead and an administrator run finishes it.
+pub(crate) fn guarded_dirs() -> Vec<PathBuf> {
+    let ifeo = |exe: &str| reg_str(&format!(r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\{exe}"), "Debugger");
+    let shell = [r"HKCU\Software\Microsoft\Windows NT\CurrentVersion\Winlogon", WINLOGON_KEY].iter().any(|k| shell_ours(reg_str(k, "Shell").as_deref()));
+    let dirs = |name: &str| [component_dir(name), legacy_component_dir(name)].into_iter().flatten().collect::<Vec<_>>();
+    kept_dirs(&[
+        (ifeo_ours(ifeo("taskmgr.exe").as_deref(), "rtaskmgr"), dirs("rtaskmgr-win32")),
+        (winrust_common::assoc::WT_REPLACES.iter().any(|e| ifeo_ours(ifeo(e).as_deref(), "wintools.exe")), dirs("wintools")),
+        (shell, dirs("rust-explorer")),
+    ])
+}
+
 pub(crate) fn rollback() -> Result<String, String> {
     WARN.lock().unwrap().clear();
     init_soft();
@@ -163,7 +178,15 @@ pub(crate) fn rollback() -> Result<String, String> {
     updater_sync(); // nothing left: the update task, the ARP entry and the installer copy go too
     errs.extend(sweep_orphans(&PLUGINS.iter().map(|p| p.name).collect::<Vec<_>>()));
     errs.extend(sweep_registry(&PLUGINS.iter().map(|p| p.name).collect::<Vec<_>>()));
-    let left_all = sweep_dirs(&component_dirs());
+    // a takeover that could not be removed (no administrator rights) still points at its
+    // exe: that folder stays, said plainly, instead of leaving the takeover dangling
+    let guarded = guarded_dirs();
+    for dir in guarded.iter().filter(|d| d.is_dir()) {
+        let dir = dir.display().to_string();
+        errs.push(tf!("接管还在，文件夹先保留：{dir}。以管理员身份运行 WinRust 再卸载一次即可清掉", "a takeover is still in place, so its folder was kept: {dir}. Run WinRust as administrator and remove again to clear it", zh: "接管还在，文件夹先保留：{dir}。以管理员身份运行 WinRust 再卸载一次即可清掉", tw: "接管還在，資料夾先保留：{dir}。以系統管理員身分執行 WinRust 再解除安裝一次即可清掉"));
+    }
+    let dirs: Vec<PathBuf> = component_dirs().into_iter().filter(|d| !guarded.contains(d)).collect();
+    let left_all = sweep_dirs(&dirs);
     let (left, legacy_left): (Vec<String>, Vec<String>) = left_all.into_iter()
         .partition(|p| elevated() || !Path::new(p).starts_with(legacy_base()));
     for p in &legacy_left {

@@ -123,16 +123,18 @@ pub(super) fn engine_preview(file: &str) -> Option<PathBuf> {
     project(dir).and_then(|p| p.preview).or_else(|| ["preview.jpg", "preview.gif", "preview.png"].iter().map(|n| dir.join(n)).find(|p| p.is_file()))
 }
 
-/// Has Wallpaper Engine play `video` on the chosen display, or take its wallpaper away (None). Our own player steps
-/// aside; a Wallpaper Engine that is not running is started first. On a thread: starting it takes seconds.
-pub(super) fn engine_play(exe: &Path, video: Option<&str>) {
+/// Has Wallpaper Engine play `video` on the chosen display, or take its wallpaper away (None).
+/// Build before teardown: Wallpaper Engine is started and answers the command first; only then
+/// does our own player step aside. A failure keeps the old wallpaper and says so (the bottom
+/// bar, from the worker thread) instead of the old silent success. Starting it takes seconds,
+/// so the work is on a thread; the immediate errors (missing file) return at once.
+pub(super) fn engine_play(exe: &Path, video: Option<&str>) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
-    let mut live = Live::load();
-    if live.active() {
-        live.set_video(None, "");
-        let _ = live.save(); // rs-wallpaper exits once nothing is chosen
+    if let Some(v) = video {
+        if !Path::new(v).is_file() {
+            return Err(t!("Файл обоев не найден, прежние обои оставлены", "The wallpaper file was not found; the previous wallpaper was kept", zh: "找不到这个壁纸文件，已保留原来的壁纸", tw: "找不到這個桌布檔案，已保留原來的桌布", uk: "Файл шпалер не знайдено, попередні шпалери залишено").into());
+        }
     }
-    sys::set_hkcu_string(RUN, RUN_NAME, "");
     let monitors: Vec<usize> = match SCREEN.get() {
         0 => (0..displays().len().max(1)).collect(),
         n => vec![n - 1],
@@ -141,29 +143,49 @@ pub(super) fn engine_play(exe: &Path, video: Option<&str>) {
     std::thread::spawn(move || {
         const NO_WINDOW: u32 = 0x0800_0000;
         let running = || ["wallpaper64.exe", "wallpaper32.exe"].iter().any(|n| !winrust_common::proc::pids(n).is_empty());
-        if !running() {
-            if video.is_none() {
-                return; // nothing shows: nothing to take away
-            }
-            let _ = std::process::Command::new(&exe).creation_flags(NO_WINDOW).spawn();
-            let started = (0..40).any(|_| {
+        let fail = |msg: String| crate::input::note(msg);
+        if !running() && video.is_some() {
+            let spawned = std::process::Command::new(&exe).creation_flags(NO_WINDOW).spawn().is_ok();
+            let started = spawned && (0..40).any(|_| {
                 std::thread::sleep(std::time::Duration::from_millis(500));
                 running()
             });
             if !started {
+                fail(t!("Wallpaper Engine не запустился, прежние обои оставлены", "Wallpaper Engine did not start; the previous wallpaper was kept", zh: "Wallpaper Engine 没启动起来，已保留原来的壁纸", tw: "Wallpaper Engine 沒啟動起來，已保留原來的桌布", uk: "Wallpaper Engine не запустився, попередні шпалери залишено").into());
                 return;
             }
             std::thread::sleep(std::time::Duration::from_secs(3)); // it answers commands once its window is up
         }
-        for m in monitors {
+        let mut ok = true;
+        // turning off with Wallpaper Engine not running: no command (it would start it), just our player below
+        for m in if running() { &monitors[..] } else { &[] } {
             let m = m.to_string();
             let args: Vec<&str> = match &video {
                 Some(v) => vec!["-control", "openWallpaper", "-file", v, "-monitor", &m],
                 None => vec!["-control", "closeWallpaper", "-monitor", &m],
             };
-            let _ = std::process::Command::new(&exe).args(args).creation_flags(NO_WINDOW).status();
+            ok &= std::process::Command::new(&exe).args(args).creation_flags(NO_WINDOW).status().is_ok_and(|s| s.success());
+        }
+        if !ok {
+            fail(t!("Wallpaper Engine не принял команду, прежние обои оставлены", "Wallpaper Engine did not accept the command; the previous wallpaper was kept", zh: "Wallpaper Engine 没接受这条命令，已保留原来的壁纸", tw: "Wallpaper Engine 沒接受這條命令，已保留原來的桌布", uk: "Wallpaper Engine не прийняв команду, попередні шпалери залишено").into());
+            return;
+        }
+        {
+            // only now, with the command accepted, does our own player step aside
+            let mut live = Live::load();
+            if live.active() {
+                live.set_video(None, "");
+                if live.save().is_err() {
+                    fail(t!("Новые обои включены, но прежний плеер не удалось остановить", "The new wallpaper is on, but the previous player could not be stopped", zh: "新壁纸已启用，但原来的播放器没能停下来", tw: "新桌布已啟用，但原來的播放器沒能停下來", uk: "Нові шпалери ввімкнено, але попередній програвач не вдалося зупинити").into());
+                    return;
+                }
+            }
+            if !sys::set_hkcu_string(RUN, RUN_NAME, "") {
+                fail(t!("Новые обои включены, но автозапуск прежнего плеера не убрался", "The new wallpaper is on, but the previous player's autostart was not removed", zh: "新壁纸已启用，但原播放器的开机自启没去掉", tw: "新桌布已啟用，但原播放器的開機自啟沒去掉", uk: "Нові шпалери ввімкнено, але автозапуск попереднього програвача не прибрано").into());
+            }
         }
     });
+    Ok(())
 }
 
 /// Stops Wallpaper Engine on any monitor currently displaying `target` (never launches it).

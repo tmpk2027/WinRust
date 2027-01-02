@@ -555,4 +555,10 @@ mod disconnect_tests {
         NETS.set(prev_nets);
         WIFI.set(prev_wifi);
     }
+
+    #[test]
+    fn the_notification_menu_only_offers_reply_where_the_toast_does() {
+        assert_eq!(super::actions_panel::note_menu_rows(true), [(1, true), (2, true), (3, true)]);
+        assert_eq!(super::actions_panel::note_menu_rows(false), [(1, false), (2, true), (3, true)]); // WeChat/QQ: grey, not faked
+    }
 }

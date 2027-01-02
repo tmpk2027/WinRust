@@ -154,7 +154,7 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
             }
         }
         Op::PictureScreen => backdrop::next(),
-        Op::LiveScreen | Op::LiveVolume | Op::LiveSpeed | Op::LiveFit | Op::LivePause => live::change(op),
+        Op::LiveScreen | Op::LiveVolume | Op::LiveSpeed | Op::LiveFit | Op::LivePause => if let Err(e) = live::change(op) { note(e); },
         Op::DeskColor => wall::pick_color(_hwnd),
         Op::WallpaperLink => wall::link::start(_hwnd),
         Op::FwDomain | Op::FwPrivate | Op::FwPublic | Op::SmartScreen | Op::Pua | Op::EdgeSmartScreen | Op::EdgePua | Op::Cfa | Op::MemoryIntegrity => security::toggle(op),
@@ -189,7 +189,7 @@ pub(super) fn ping() {
 }
 
 /// Shows `s` in the bottom bar and reads the page again (from any thread).
-pub(super) fn note(s: String) {
+pub(crate) fn note(s: String) {
     let b = Box::into_raw(Box::new(s));
     if unsafe { PostMessageW(MAIN.load(std::sync::atomic::Ordering::Relaxed) as HWND, WM_NOTE, 0, b as isize) } == 0 {
         drop(unsafe { Box::from_raw(b) });

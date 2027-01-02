@@ -4,19 +4,9 @@
 use super::*;
 
 thread_local! {
-    // the state last asked of each Explorer taskbar window (ABM_SETSTATE), when, and its owner's pid:
-    // a taskbar that did not take it is not asked again on every tick (#1778), but the entry must
-    // expire and must not follow a reused HWND — forever-remembered, a restarted Explorer whose
-    // taskbar reused the handle was never asked again and its sliver kept flashing back.
-    static ASKED: RefCell<HashMap<isize, (usize, u64, u32)>> = RefCell::new(HashMap::new());
-}
-
-/// How long a refused state is remembered before asking once more.
-const ASKED_TTL_MS: u64 = 10_000;
-
-/// The remembered ask for `hwnd` if it is still that window's and still fresh.
-fn asked_fresh(entry: Option<(usize, u64, u32)>, pid: u32, now: u64) -> Option<usize> {
-    entry.filter(|&(_, at, owner)| owner == pid && now.saturating_sub(at) < ASKED_TTL_MS).map(|(s, ..)| s)
+    // the state last asked of each Explorer taskbar window (ABM_SETSTATE): a taskbar that did not take it is not asked
+    // again on every tick (#1778)
+    static ASKED: RefCell<HashMap<isize, usize>> = RefCell::new(HashMap::new());
 }
 
 pub(super) unsafe fn set_state(hwnd: HWND, state: usize) {
@@ -51,14 +41,10 @@ unsafe fn taskbar_state(hwnd: HWND) -> usize {
 /// Puts taskbar `hwnd` into the mode `want` (auto-hide while the bar replaces it, the user's own when given back),
 /// asking Explorer once for a state it does not take.
 unsafe fn ask_state(hwnd: HWND, want: usize) {
-    let (mut pid, now) = (0u32, GetTickCount64());
-    GetWindowThreadProcessId(hwnd, &mut pid);
-    // prune dead windows so the map cannot grow or match a reused handle later
-    ASKED.with_borrow_mut(|m| m.retain(|&h, _| IsWindow(h as HWND) != 0));
     let cur = taskbar_state(hwnd);
-    let asked = asked_fresh(ASKED.with_borrow(|m| m.get(&(hwnd as isize)).copied()), pid, now);
+    let asked = ASKED.with_borrow(|m| m.get(&(hwnd as isize)).copied());
     if let Some(s) = state_to_set(cur, want, asked) {
-        ASKED.with_borrow_mut(|m| { m.insert(hwnd as isize, (s, now, pid)); });
+        ASKED.with_borrow_mut(|m| { m.insert(hwnd as isize, s); });
         set_state(hwnd, s);
     } else if mode_bits(cur) == mode_bits(want) {
         ASKED.with_borrow_mut(|m| { m.remove(&(hwnd as isize)); }); // it took it: a later change may be asked again
@@ -195,14 +181,5 @@ mod tests {
         // but giving the user's own mode back is another state: that one is sent
         assert_eq!(state_to_set(AUTOHIDE, ALWAYS, Some(AUTOHIDE)), Some(ALWAYS));
         assert_eq!(state_to_set(ALWAYS, ALWAYS, Some(AUTOHIDE)), None);
-    }
-
-    #[test]
-    fn a_remembered_ask_expires_and_never_follows_a_reused_handle() {
-        let entry = Some((AUTOHIDE, 1_000, 42));
-        assert_eq!(asked_fresh(entry, 42, 2_000), Some(AUTOHIDE));
-        assert_eq!(asked_fresh(entry, 42, 1_000 + ASKED_TTL_MS), None, "expired: ask once more");
-        assert_eq!(asked_fresh(entry, 43, 2_000), None, "another process reused the HWND");
-        assert_eq!(asked_fresh(None, 42, 2_000), None);
     }
 }

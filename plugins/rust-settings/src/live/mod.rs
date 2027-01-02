@@ -187,25 +187,28 @@ pub fn shown(live: &Live, n: usize) -> Option<(Option<PathBuf>, Option<std::time
     Some((preview, None))
 }
 
-/// Plays `video` on the chosen display (None: stops it), starts the player and keeps it starting at sign-in.
+/// Plays `video` on the chosen display (None: stops it). Build before teardown: player proven running and video present before the saved choice changes; failures report, never pretend.
+fn play_gate(video: bool, exe_there: bool, file_there: bool, player_up: bool) -> Result<(), &'static str> { match (video, exe_there, file_there, player_up) { (false, ..) | (true, true, true, true) => Ok(()), (_, false, ..) => Err("exe"), (_, _, false, _) => Err("file"), _ => Err("player") } }
 pub fn play(video: Option<&str>) -> Result<(), String> {
-    if let Some(exe) = engine() {
-        engine_play(&exe, video);
-        return Ok(());
-    }
+    if let Some(exe) = engine() { return engine_play(&exe, video); }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("rs-wallpaper.exe");
-    if video.is_some() && !exe.is_file() {
-        return Err(t!("Нет rs-wallpaper.exe: переустановите «Параметры» через WinRust", "rs-wallpaper.exe is missing: reinstall Settings with WinRust", ja: "rs-wallpaper.exe がありません。WinRust で設定を再インストールしてください", pt: "Falta rs-wallpaper.exe: reinstale as Configurações pelo WinRust", zh: "缺少 rs-wallpaper.exe：请用 WinRust 重新安装“设置”", es: "Falta rs-wallpaper.exe: reinstala Configuración con WinRust", de: "rs-wallpaper.exe fehlt: Einstellungen mit WinRust neu installieren", fr: "rs-wallpaper.exe est absent : réinstallez Paramètres avec WinRust", tr: "rs-wallpaper.exe yok: Ayarlar’ı WinRust ile yeniden kurun", tw: "缺少 rs-wallpaper.exe：請用 WinRust 重新安裝「設定」", ko: "rs-wallpaper.exe가 없습니다. WinRust로 설정을 다시 설치하세요", uk: "Немає rs-wallpaper.exe: перевстановіть «Параметри» через WinRust").into());
+    if let Some(v) = video {
+        let (exe_there, file_there) = (exe.is_file(), Path::new(v).is_file());
+        let mut player_up = !winrust_common::proc::pids("rs-wallpaper.exe").is_empty();
+        if exe_there && file_there && !player_up { // start the player first: if it will not run, the old choice stays
+            player_up = winrust_common::launch::executable_args(&exe, &[]) && (0..20).any(|_| { std::thread::sleep(std::time::Duration::from_millis(100)); !winrust_common::proc::pids("rs-wallpaper.exe").is_empty() });
+        }
+        match play_gate(true, exe_there, file_there, player_up) { Ok(()) => {}
+            Err("exe") => return Err(t!("Нет rs-wallpaper.exe: переустановите «Параметры» через WinRust", "rs-wallpaper.exe is missing: reinstall Settings with WinRust", ja: "rs-wallpaper.exe がありません。WinRust で設定を再インストールしてください", pt: "Falta rs-wallpaper.exe: reinstale as Configurações pelo WinRust", zh: "缺少 rs-wallpaper.exe：请用 WinRust 重新安装“设置”", es: "Falta rs-wallpaper.exe: reinstala Configuración con WinRust", de: "rs-wallpaper.exe fehlt: Einstellungen mit WinRust neu installieren", fr: "rs-wallpaper.exe est absent : réinstallez Paramètres avec WinRust", tr: "rs-wallpaper.exe yok: Ayarlar’ı WinRust ile yeniden kurun", tw: "缺少 rs-wallpaper.exe：請用 WinRust 重新安裝「設定」", ko: "rs-wallpaper.exe가 없습니다. WinRust로 설정을 다시 설치하세요", uk: "Немає rs-wallpaper.exe: перевстановіть «Параметри» через WinRust").into()),
+            Err("file") => return Err(t!("Видео не найдено, прежние обои оставлены", "The video was not found; the previous wallpaper was kept", zh: "找不到这个视频，已保留原来的动态壁纸", tw: "找不到這個影片，已保留原來的動態桌布", uk: "Відео не знайдено, попередні шпалери залишено").into()),
+            _ => return Err(t!("Плеер живых обоев не запустился, прежние обои оставлены", "The live wallpaper player did not start; the previous wallpaper was kept", zh: "动态壁纸播放器没启动起来，已保留原来的壁纸", tw: "動態桌布播放器沒啟動起來，已保留原來的桌布", uk: "Програвач живих шпалер не запустився, попередні шпалери залишено").into()),
+        }
     }
     let mut live = Live::load();
     live.set_video(screen().as_deref(), video.unwrap_or_default());
     live.save().map_err(|e| e.to_string())?;
     let run = if live.active() { format!("\"{}\"", exe.display()) } else { String::new() };
-    sys::set_hkcu_string(RUN, RUN_NAME, &run);
-    if video.is_some() {
-        // a second copy exits at once: the running one follows the file
-        winrust_common::launch::executable_args(&exe, &[]);
-    }
+    if !sys::set_hkcu_string(RUN, RUN_NAME, &run) { return Err(t!("Обои применены, но автозапуск при входе не записался", "The wallpaper is applied, but its sign-in autostart was not saved", zh: "壁纸已应用，但开机自启没写上（下次登录可能不会自动播放）", tw: "桌布已套用，但開機自啟沒寫上（下次登入可能不會自動播放）", uk: "Шпалери застосовано, але автозапуск під час входу не записався").into()); }
     Ok(())
 }
 
@@ -213,10 +216,10 @@ fn after(steps: &[u32], now: u32) -> u32 {
     steps.iter().copied().find(|&s| s > now).unwrap_or(steps[0])
 }
 
-pub(super) fn change(op: Op) {
+pub(super) fn change(op: Op) -> Result<(), String> {
     if matches!(op, Op::LiveScreen) {
         SCREEN.set((SCREEN.get() + 1) % (displays().len() + 1));
-        return;
+        return Ok(());
     }
     let mut live = Live::load();
     match op {
@@ -224,9 +227,9 @@ pub(super) fn change(op: Op) {
         Op::LiveSpeed => live.speed = after(&SPEEDS, live.speed),
         Op::LiveFit => live.fit = !live.fit,
         Op::LivePause => live.pause = !live.pause,
-        _ => return,
+        _ => return Ok(()),
     }
-    let _ = live.save();
+    live.save().map_err(|e| tf!("Настройка живых обоев не сохранилась: {e}", "The live wallpaper setting was not saved: {e}", zh: "动态壁纸设置没保存成功：{e}", tw: "動態桌布設定沒儲存成功：{e}", uk: "Налаштування живих шпалер не збереглося: {e}"))
 }
 
 /// The displays by number and size (the main one marked), then all of them; and the one the rows act on.
@@ -350,6 +353,15 @@ mod tests {
     fn steam_libraries_are_read() {
         let vdf = "\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"D:\\\\Games\\\\Steam\"\n\t\t\"label\"\t\t\"\"\n\t}\n}\n";
         assert_eq!(super::engine::libraries(vdf), [r"D:\Games\Steam"]);
+    }
+
+    #[test]
+    fn the_saved_choice_changes_only_once_the_player_runs() {
+        assert!(super::play_gate(false, false, false, false).is_ok()); // turning off needs no player
+        assert_eq!(super::play_gate(true, false, true, true), Err("exe"));
+        assert_eq!(super::play_gate(true, true, false, true), Err("file"));
+        assert_eq!(super::play_gate(true, true, true, false), Err("player"));
+        assert!(super::play_gate(true, true, true, true).is_ok());
     }
 
     #[test]

@@ -59,9 +59,10 @@ pub(crate) fn tm_install() -> Result<(), String> {
 
 pub(crate) fn tm_uninstall() -> Result<(), String> {
     if tm_ifeo_ours() && !elevated() {
-        // Deleting the exe would leave Ctrl+Shift+Esc pointing at nothing.
+        // Deleting the exe would leave Ctrl+Shift+Esc pointing at nothing, and
+        // reporting success would be a lie: nothing was removed.
         let _ = optional_admin("Task Manager takeover removal");
-        return Ok(());
+        return Err(t!("任务管理器的接管还在（需要管理员权限才能去掉），这次没有卸载；以管理员身份运行 WinRust 再卸载", "The Task Manager takeover is still in place (removing it needs administrator rights), so nothing was uninstalled; run WinRust as administrator and remove again", zh: "任务管理器的接管还在（需要管理员权限才能去掉），这次没有卸载；以管理员身份运行 WinRust 再卸载", tw: "工作管理員的接管還在（需要系統管理員權限才能去掉），這次沒有解除安裝；以系統管理員身分執行 WinRust 再解除安裝").into());
     }
     // first what the Speed page switched on (profile, shell blocks, debloat groups): it needs the exe and debloat.exe next to it.
     // On failure everything stays, so uninstalling again retries.
@@ -85,7 +86,18 @@ pub(crate) fn tm_uninstall() -> Result<(), String> {
     let _ = run("taskkill", &["/f", "/im", "rtaskmgr-win32.exe"]);
     let _ = fs::remove_file(tm_dir().join("rtaskmgr-win32.exe"));
     cleaner_release(bar_dir().join("topbar.exe").is_file());
-    Ok(())
+    // read the result back: a leftover exe or a takeover still pointing at it is
+    // not a successful uninstall, however the individual steps reported
+    let mut left: Vec<&str> = Vec::new();
+    if tm_dir().join("rtaskmgr-win32.exe").is_file() { left.push("rtaskmgr-win32.exe"); }
+    if tm_ifeo_ours() { left.push("IFEO"); }
+    if crate::task::exists("rtaskmgr") { left.push("rtaskmgr task"); }
+    if left.is_empty() {
+        Ok(())
+    } else {
+        let left = left.join(", ");
+        Err(tf!("任务管理器没有卸干净，还剩：{left}。重启电脑后再卸载一次", "Task Manager was not fully removed; still there: {left}. Restart the PC and remove again", zh: "任务管理器没有卸干净，还剩：{left}。重启电脑后再卸载一次", tw: "工作管理員沒有卸乾淨，還剩：{left}。重新啟動電腦後再解除安裝一次"))
+    }
 }
 
 /// The drives with files in the disk cleaner's quarantine: it keeps a non-empty list for each drive next to its exe.

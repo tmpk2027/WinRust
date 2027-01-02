@@ -61,6 +61,10 @@ name = "install-journal"
 path = "src/install/journal/ops.rs"
 
 [[test]]
+name = "install-guards"
+path = "src/install/guards.rs"
+
+[[test]]
 name = "explorer-folder-backups"
 path = "src/install/explorer/folder_backup.rs"
 

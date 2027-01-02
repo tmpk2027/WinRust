@@ -17,18 +17,9 @@ pub(crate) fn exe(rel: &str) -> Option<PathBuf> {
     let p = winrust_common::install::component_path(rel);
     p.is_file().then_some(p)
 }
-/// The debloat undo journals (per-user or system) of the base and background
-/// groups: their presence is what "optimization applied" means.
-fn applied() -> bool {
-    let user = winrust_common::install::local_data_dir().map(|d| d.join("debloat"));
-    let system = PathBuf::from(winrust_common::launch::program_data_dir()).join("winrust-debloat");
-    ["undo.txt", "undo-background.txt"].iter().any(|f| {
-        [user.as_ref().map(|d| d.join(f)), Some(system.join(f))]
-            .into_iter()
-            .flatten()
-            .any(|p| std::fs::metadata(&p).is_ok_and(|m| m.is_file() && m.len() > 0))
-    })
-}
+/// This row's own undo journal (the background group only): the base group's
+/// journal is another feature's record and must not read as this row applied.
+fn applied() -> bool { journal("undo-background.txt") }
 fn state_text() -> String {
     if exe(r"debloat\debloat.exe").is_none() {
         t!("未安装", "Not installed", zh: "未安装", tw: "未安裝", uk: "Не встановлено").into()
@@ -50,26 +41,8 @@ pub(crate) fn journal(file: &str) -> bool {
     let system = PathBuf::from(winrust_common::launch::program_data_dir()).join("winrust-debloat").join(file);
     [user, Some(system)].into_iter().flatten().any(|p| std::fs::metadata(&p).is_ok_and(|m| m.is_file() && m.len() > 0))
 }
-/// A group reads as disabled when its undo journal exists or a sentinel
-/// value already holds the disabled state (the broader one-click
-/// optimization sets some of the same values).
-fn group_on(i: usize) -> bool {
-    if journal(GROUPS[i].1) {
-        return true;
-    }
-    let cu = |key: &str, name: &str| sys::dword(HKEY_CURRENT_USER, key, name);
-    let lm = |key: &str, name: &str| sys::dword(HKEY_LOCAL_MACHINE, key, name);
-    match i {
-        0 => cu(r"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", "SilentInstalledAppsEnabled") == Some(0)
-            || lm(r"SOFTWARE\Policies\Microsoft\Windows\CloudContent", "DisableWindowsConsumerFeatures") == Some(1),
-        1 => lm(r"SOFTWARE\Policies\Microsoft\Windows\DataCollection", "AllowTelemetry") == Some(0)
-            || cu(r"Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo", "Enabled") == Some(0),
-        2 => lm(r"SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot", "TurnOffWindowsCopilot") == Some(1)
-            || cu(r"Software\Microsoft\Windows\Shell\ClickToDo", "DisableClickToDo") == Some(1),
-        _ => cu(r"Software\Microsoft\Windows\CurrentVersion\Search", "BingSearchEnabled") == Some(0)
-            || cu(r"Software\Policies\Microsoft\Windows\Explorer", "DisableSearchBoxSuggestions") == Some(1),
-    }
-}
+/// A group reads as disabled only when every item of it really is (rows/slim_state.rs).
+use super::slim_state::group_on;
 fn slim_on(i: usize) -> Option<bool> { exe(r"debloat\debloat.exe").map(|_| group_on(i)) }
 fn promo_on() -> Option<bool> { slim_on(0) } fn telemetry_on() -> Option<bool> { slim_on(1) }
 fn ai_on() -> Option<bool> { slim_on(2) } fn bing_on() -> Option<bool> { slim_on(3) }
@@ -77,15 +50,31 @@ fn slim_state_text() -> String {
     if exe(r"debloat\debloat.exe").is_none() {
         return t!("未安装", "Not installed", zh: "未安装", tw: "未安裝", uk: "Не встановлено").into();
     }
-    let n = (0..4).filter(|&i| group_on(i)).count();
-    tf!("已禁用 {n}/4", "{n}/4 disabled", zh: "已禁用 {n}/4", tw: "已停用 {n}/4", uk: "Вимкнено {n}/4")
+    let states: Vec<_> = (0..4).map(super::slim_state::state).collect();
+    let n = states.iter().filter(|(done, total, _)| done == total).count();
+    let partial = states.iter().filter(|(done, total, _)| *done > 0 && done < total).count();
+    if partial > 0 {
+        tf!("已禁用 {n}/4，{partial} 组部分完成", "{n}/4 disabled, {partial} partly", zh: "已禁用 {n}/4，{partial} 组部分完成", tw: "已停用 {n}/4，{partial} 組部分完成", uk: "Вимкнено {n}/4, {partial} частково")
+    } else {
+        tf!("已禁用 {n}/4", "{n}/4 disabled", zh: "已禁用 {n}/4", tw: "已停用 {n}/4", uk: "Вимкнено {n}/4")
+    }
 }
 /// Classic full right-click menu: on by default; only opting out leaves
 /// the short-menu marker rust-explorer reads.
 fn short_menu_marker() -> Option<PathBuf> {
     std::env::var_os("APPDATA").filter(|v| !v.is_empty()).map(|v| PathBuf::from(v).join(r"rust-explorer\short-menu"))
 }
-fn classic_on() -> Option<bool> { short_menu_marker().map(|m| !m.exists()) }
+fn classic_on() -> Option<bool> {
+    // both sides, not just our marker: WinRust's menu (marker absent) and
+    // native Explorer's CLSID override (empty default value) must agree
+    short_menu_marker().map(|m| classic_state(!m.exists(), native_classic()) == Classic::On)
+}
+fn native_classic() -> bool { winrust_common::reg::get_text(&format!(r"HKCU\{CLASSIC_KEY}"), "").as_deref() == Some("") }
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Classic { On, Off, Mismatch }
+fn classic_state(own_on: bool, native_on: bool) -> Classic {
+    match (own_on, native_on) { (true, true) => Classic::On, (false, false) => Classic::Off, _ => Classic::Mismatch }
+}
 
 const CLASSIC_KEY: &str = r"Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32";
 
@@ -120,29 +109,27 @@ pub(crate) fn rows() -> Vec<Row> {
             t!("开关开=已禁用：Windows 搜索没有 Bing 网页结果，Edge 侧栏/Copilot 入口和读页面关；关=恢复。Edge 策略会显示由组织管理，个人配置可能需重启 Edge", "On = disabled: no Bing web results in Windows Search, Edge sidebar/Copilot entry points and page-context access off; off = restored. Edge policies show as managed by your organization; personal profiles may need an Edge restart", zh: "开关开=已禁用：Windows 搜索没有 Bing 网页结果，Edge 侧栏/Copilot 入口和读页面关；关=恢复。Edge 策略会显示由组织管理，个人配置可能需重启 Edge", tw: "開關開=已停用：Windows 搜尋沒有 Bing 網頁結果，Edge 側欄/Copilot 入口和讀頁面關；關=還原。Edge 原則會顯示由組織管理，個人設定檔可能需重新啟動 Edge", uk: "Увімкнено = вимкнено: без веб-результатів Bing у пошуку Windows, бічну панель Edge/входи Copilot і доступ до контексту сторінок вимкнено; вимкнено = відновлено. Політики Edge покажуться як керовані організацією; особистим профілям може знадобитися перезапуск Edge"),
         ),
         switch(Row::Switch(t!("5 右键默认显示全部选项（经典菜单）", "5 Right-click shows all options (classic menu)", zh: "5 右键默认显示全部选项（经典菜单）", tw: "5 右鍵預設顯示全部選項（經典功能表）", uk: "5 Правий клік показує всі пункти (класичне меню)").into(), classic_on, Op::Slim(4)),
-            t!("默认开：WinRust 资源管理器和桌面右键直接出完整菜单，原生资源管理器也不再先出简版再点显示更多选项；关=回到简版短菜单。原生那边可能要重启资源管理器或重新登录才生效", "On by default: WinRust Explorer and the desktop open the full menu at once, and native Explorer skips the compact menu with Show more options; off = back to the short menu. The native side may need an Explorer restart or sign-in", zh: "默认开：WinRust 资源管理器和桌面右键直接出完整菜单，原生资源管理器也不再先出简版再点显示更多选项；关=回到简版短菜单。原生那边可能要重启资源管理器或重新登录才生效", tw: "預設開：WinRust 檔案總管和桌面右鍵直接出完整功能表，原生檔案總管也不再先出簡版再點顯示其他選項；關=回到簡版短功能表。原生那邊可能要重新啟動檔案總管或重新登入才生效", uk: "Увімкнено за замовчуванням: Провідник WinRust і стіл одразу відкривають повне меню, а рідний Провідник пропускає компактне меню з «Показати більше параметрів»; вимкнено = коротке меню. Рідній стороні може знадобитися перезапуск Провідника чи вхід"),
+            t!("默认开：WinRust 资源管理器和桌面右键直接出完整菜单，原生资源管理器也不再先出简版再点显示更多选项；关=回到简版短菜单。开关同时看 WinRust 和原生两边，两边不一致时显示关、点一次先修复成一致。原生那边可能要重启资源管理器或重新登录才生效", "On by default: both the WinRust and native sides are read; if they disagree the switch shows off and one click repairs them to agree. WinRust Explorer and the desktop open the full menu at once, and native Explorer skips the compact menu with Show more options; off = back to the short menu. The native side may need an Explorer restart or sign-in", zh: "默认开：WinRust 资源管理器和桌面右键直接出完整菜单，原生资源管理器也不再先出简版再点显示更多选项；关=回到简版短菜单。原生那边可能要重启资源管理器或重新登录才生效", tw: "預設開：WinRust 檔案總管和桌面右鍵直接出完整功能表，原生檔案總管也不再先出簡版再點顯示其他選項；關=回到簡版短功能表。開關同時看 WinRust 和原生兩邊，兩邊不一致時顯示關、點一次先修復成一致。原生那邊可能要重新啟動檔案總管或重新登入才生效", uk: "Увімкнено за замовчуванням: Провідник WinRust і стіл одразу відкривають повне меню, а рідний Провідник пропускає компактне меню з «Показати більше параметрів»; вимкнено = коротке меню. Рідній стороні може знадобитися перезапуск Провідника чи вхід"),
         ),
     ];
-    rows.extend(super::perf::rows()); rows.extend([
-        head(t!("一键优化", "One-click optimization", zh: "一键优化", tw: "一鍵最佳化", uk: "Оптимізація в один клік")),
+    rows.extend(super::perf::rows()); rows.extend([head(t!("一键优化", "One-click optimization", zh: "一键优化", tw: "一鍵最佳化", uk: "Оптимізація в один клік")),
         hint(
-            t!("一键优化（关广告追踪、Copilot、Recall）", "Optimize now (ads, tracking, Copilot, Recall off)", zh: "一键优化（关广告追踪、Copilot、Recall）", tw: "一鍵最佳化（關廣告追蹤、Copilot、Recall）", uk: "Оптимізувати (реклама, стеження, Copilot, Recall вимкнено)").into(),
+            t!("一键优化（后台应用、更新分享、启动延迟）", "Optimize now (background apps, update sharing, startup delay)", zh: "一键优化（后台应用、更新分享、启动延迟）", tw: "一鍵最佳化（背景應用程式、更新分享、啟動延遲）", uk: "Оптимізувати (фонові програми, спільні оновлення, затримка запуску)").into(),
             state_text(),
             Cmd::Optimize(0),
-            t!("清理开始菜单、任务栏和资源管理器推荐，减少后台服务和计划任务；旧值先记录，可一键恢复；点击后默认请求管理员权限，点「是」后自动继续", "Cleans Start, taskbar and Explorer recommendations and cuts background services and tasks; old values are journaled first and one click restores them; clicking requests administrator rights by default and continues after Yes", zh: "清理开始菜单、任务栏和资源管理器推荐，减少后台服务和计划任务；旧值先记录，可一键恢复；点击后默认请求管理员权限，点「是」后自动继续", tw: "清理開始功能表、工作列和檔案總管推薦，減少背景服務和排程工作；舊值先記錄，可一鍵還原；點擊後預設請求系統管理員權限，點「是」後自動繼續", uk: "Чистить рекомендації меню Пуск, панелі завдань і Провідника, ріже фонові служби та завдання; старі значення записуються, один клік відновлює; системні пункти раз запитають права адміністратора"),
+            t!("只做这四样：商店应用不后台运行、Windows 更新不分享给其他电脑、开机启动延迟取消、Defender 计划扫描低优先级。广告追踪、Copilot、Recall 在上面「系统精简」里，不在这行。旧值先记录，可一键恢复；点击后默认请求管理员权限", "Only these four: Store apps do not run in the background, Windows Update is not shared with other PCs, startup delay removed, Defender scheduled scans at low priority. Ads, tracking, Copilot and Recall are in System slimming above, not here. Old values are journaled first; clicking requests administrator rights by default", zh: "只做这四样：商店应用不后台运行、Windows 更新不分享给其他电脑、开机启动延迟取消、Defender 计划扫描低优先级。广告追踪、Copilot、Recall 在上面「系统精简」里，不在这行。旧值先记录，可一键恢复；点击后默认请求管理员权限", tw: "只做這四樣：商店應用程式不背景執行、Windows 更新不分享給其他電腦、開機啟動延遲取消、Defender 排程掃描低優先順序。廣告追蹤、Copilot、Recall 在上面「系統精簡」裡，不在這行。舊值先記錄，可一鍵還原；點擊後預設請求系統管理員權限", uk: "Лише ці чотири: програми Store не працюють у фоні, оновлення Windows не роздаються іншим ПК, затримку запуску прибрано, планові сканування Defender з низьким пріоритетом. Реклама, стеження, Copilot і Recall — у «Спрощенні системи» вище, не тут. Старі значення записуються; клацання запитує права адміністратора"),
         ),
         hint(
             t!("恢复一键优化", "Restore before optimization", zh: "恢复一键优化", tw: "還原一鍵最佳化", uk: "Відновити до оптимізації").into(),
             String::new(),
             Cmd::Optimize(1),
-            t!("把广告、追踪、Copilot、Recall 和后台服务恢复成优化前的样子", "Puts ads, tracking, Copilot, Recall and background services back as they were", zh: "把广告、追踪、Copilot、Recall 和后台服务恢复成优化前的样子", tw: "把廣告、追蹤、Copilot、Recall 和背景服務還原成最佳化前的樣子", uk: "Повертає рекламу, стеження, Copilot, Recall і фонові служби як було"),
+            t!("把上面一键优化那四样恢复成优化前的样子（不动系统精简的四组）", "Puts the four one-click items above back as they were (the four slimming groups are untouched)", zh: "把上面一键优化那四样恢复成优化前的样子（不动系统精简的四组）", tw: "把上面一鍵最佳化那四樣還原成最佳化前的樣子（不動系統精簡的四組）", uk: "Повертає чотири пункти оптимізації вище як було (чотири групи спрощення не чіпаються)"),
         ),
         hint(
             t!("查看将卸载的预装软件…", "See preinstalled apps to remove…", zh: "查看将卸载的预装软件…", tw: "查看將解除安裝的預裝軟體…", uk: "Подивитися попередньо встановлені програми…").into(),
             String::new(),
             Cmd::Optimize(2),
-            t!("只列清单，不删除任何东西", "Lists them only, removes nothing", zh: "只列清单，不删除任何东西", tw: "只列清單，不刪除任何東西", uk: "Лише список, нічого не видаляє"),
-        ),
+            t!("只列清单，不删除任何东西", "Lists them only, removes nothing", zh: "只列清单，不删除任何东西", tw: "只列清單，不刪除任何東西", uk: "Лише список, нічого не видаляє")),
         hint(
             t!("卸载预装垃圾软件", "Remove preinstalled junk apps", zh: "卸载预装垃圾软件", tw: "解除安裝預裝垃圾軟體", uk: "Видалити попередньо встановлений мотлох").into(),
             t!("点两次确认", "Click twice to confirm", zh: "点两次确认", tw: "點兩次確認", uk: "Клацніть двічі для підтвердження").into(),
@@ -221,11 +208,20 @@ pub(crate) fn run(action: u8, note: fn(String)) {
         let outcome = super::elevate::execute(&path, args, admin);
         let ok = outcome == super::elevate::Outcome::Done(0);
         let partial = ok && verdict(action, [0, 1, 2, 3].map(group_on), [0, 1, 2, 3].map(|i| journal(GROUPS[i].1)), applied(), journal("undo-perf.txt")) == Verdict::Partial;
+        // name the items that did not take (apply) or are still held off (undo), per item
+        let groups: &[usize] = match action { 4 | 5 => &[0, 1, 2, 3], 10..=13 => &[(action - 10) as usize], 20..=23 => &[(action - 20) as usize], _ => &[] };
+        let named: Vec<String> = groups.iter().flat_map(|&i| {
+            let undo = matches!(action, 5 | 20..=23);
+            super::slim_state::items(i).into_iter().filter(|(_, done)| *done == undo).map(|(label, _)| label).collect::<Vec<_>>()
+        }).collect();
+        let named = super::slim_state::name_missing(&named);
         note(if partial {
             if matches!(action, 1 | 5 | 7 | 20..=23) {
-                t!("本组记录已恢复，但仍有值被一键优化或外部关着，开关还会显示已禁用；请再用对应的恢复行", "This group's record is restored, but some values are still held off by one-click optimization or outside, so the switch still shows disabled; use the matching restore row too", zh: "本组记录已恢复，但仍有值被一键优化或外部关着，开关还会显示已禁用；请再用对应的恢复行", tw: "本組記錄已還原，但仍有值被一鍵最佳化或外部關著，開關還會顯示已停用；請再用對應的還原行", uk: "Запис цієї групи відновлено, але частину значень досі тримає вимкненою оптимізація або зовні, тож перемикач ще показує вимкнено; скористайтеся й відповідним рядком відновлення").into()
-            } else {
+                tf!("记录已恢复，但这些还被关着（外部或别的组）：{named}；开关状态以实际为准", "The record is restored, but these are still held off (outside or by another group): {named}; the switch shows the real state", zh: "记录已恢复，但这些还被关着（外部或别的组）：{named}；开关状态以实际为准", tw: "記錄已還原，但這些還被關著（外部或別的組）：{named}；開關狀態以實際為準", uk: "Запис відновлено, але це досі вимкнено (зовні або іншою групою): {named}; перемикач показує справжній стан")
+            } else if named.is_empty() {
                 t!("没全部完成：回读发现还有项目没禁用成功，开关状态以实际为准", "Not fully done: read-back shows some items did not disable; the switch shows the real state", zh: "没全部完成：回读发现还有项目没禁用成功，开关状态以实际为准", tw: "沒全部完成：回讀發現還有項目沒停用成功，開關狀態以實際為準", uk: "Не все виконано: зворотне читання показує, що частина пунктів не вимкнулася; перемикач показує справжній стан").into()
+            } else {
+                tf!("没全部完成，这些没禁用成功：{named}；开关状态以实际为准，再点一次会补全", "Not fully done; these did not disable: {named}; the switch shows the real state, click again to complete", zh: "没全部完成，这些没禁用成功：{named}；开关状态以实际为准，再点一次会补全", tw: "沒全部完成，這些沒停用成功：{named}；開關狀態以實際為準，再點一次會補全", uk: "Не все виконано; не вимкнулося: {named}; перемикач показує справжній стан, клацніть ще раз, щоб завершити")
             }
         } else if ok {
             match action {
@@ -254,15 +250,15 @@ pub(crate) fn toggle(id: u8, note: fn(String)) {
     match id {
         0..=3 => {
             let i = id as usize;
-            if journal(GROUPS[i].1) {
-                run(20 + id, note);
-            } else if group_on(i) {
-                // sentinel only: already disabled by one-click optimization or
-                // outside, with no undo record here. Applying again would do
-                // the opposite of the click and journal the rest; say so.
-                note(t!("这项已经是禁用状态，但不是本开关关的（可能是一键优化或外部设置），这里没有恢复记录；要恢复用下面「恢复一键优化」，要把整组关全用「一键禁用」", "Already disabled, but not by this switch (one-click optimization or outside), so there is no restore record here; restore via Restore before optimization below, or disable the whole group via Disable all four", zh: "这项已经是禁用状态，但不是本开关关的（可能是一键优化或外部设置），这里没有恢复记录；要恢复用下面「恢复一键优化」，要把整组关全用「一键禁用」", tw: "這項已經是停用狀態，但不是本開關關的（可能是一鍵最佳化或外部設定），這裡沒有還原記錄；要還原用下面「還原一鍵最佳化」，要把整組關全用「一鍵停用」", uk: "Вже вимкнено, але не цим перемикачем (оптимізація або зовні), тож запису відновлення тут немає; відновлюйте рядком нижче або вимикайте групу цілком").into());
-            } else {
-                run(10 + id, note);
+            let (done, total, _) = super::slim_state::state(i);
+            match super::slim_state::click(done, total, journal(GROUPS[i].1)) {
+                super::slim_state::Click::Undo => run(20 + id, note),
+                // partly or not disabled (with or without a record): complete the
+                // group; only newly changed items join the undo record
+                super::slim_state::Click::Apply => run(10 + id, note),
+                super::slim_state::Click::External => {
+                    note(t!("这组每一项都已是禁用状态，但不是本开关关的（外部设置），这里没有恢复记录，所以点它不能恢复；要改回请在 Windows 设置/组策略里改，或先在对应功能里恢复", "Every item of this group is already disabled, but not by this switch (outside settings), so there is no restore record here and clicking cannot restore it; change it back in Windows Settings/group policy, or restore it in the matching feature first", zh: "这组每一项都已是禁用状态，但不是本开关关的（外部设置），这里没有恢复记录，所以点它不能恢复；要改回请在 Windows 设置/组策略里改，或先在对应功能里恢复", tw: "這組每一項都已是停用狀態，但不是本開關關的（外部設定），這裡沒有還原記錄，所以點它不能還原；要改回請在 Windows 設定/群組原則裡改，或先在對應功能裡還原", uk: "Кожен пункт цієї групи вже вимкнено, але не цим перемикачем (зовнішні налаштування), тож запису відновлення тут немає і клацання не відновить; повертайте в налаштуваннях Windows/групових політиках").into());
+                }
             }
         }
         4 => {
@@ -270,7 +266,9 @@ pub(crate) fn toggle(id: u8, note: fn(String)) {
                 note(t!("找不到用户配置目录，经典右键菜单没改成", "User profile folder not found; the classic menu was not changed", zh: "找不到用户配置目录，经典右键菜单没改成", tw: "找不到使用者設定資料夾，經典右鍵功能表沒改成", uk: "Папку профілю не знайдено; класичне меню не змінено").into());
                 return;
             };
-            let turning_off = !marker.exists();
+            let own_on = !marker.exists();
+            let repair = classic_state(own_on, native_classic()) == Classic::Mismatch;
+            let turning_off = if repair { !own_on } else { own_on };
             let saved = if turning_off {
                 marker.parent().map(std::fs::create_dir_all).transpose().is_ok()
                     && std::fs::write(&marker, "1").is_ok()
@@ -285,7 +283,9 @@ pub(crate) fn toggle(id: u8, note: fn(String)) {
             // read both sides back: marker for our Explorer, CLSID for native
             let native_back = winrust_common::reg::get_text(&format!(r"HKCU\{CLASSIC_KEY}"), "");
             let verified = marker.exists() == turning_off && if turning_off { native_back.is_none() } else { native_back.as_deref() == Some("") };
-            note(if saved && native && verified {
+            note(if saved && native && verified && repair {
+                t!("两边不一致已修复：WinRust 菜单和原生右键现在一致了，原生那边可能要重启资源管理器或重新登录", "The two sides disagreed and are repaired: WinRust's menu and the native right-click now agree; the native side may need an Explorer restart or sign-in", zh: "两边不一致已修复：WinRust 菜单和原生右键现在一致了，原生那边可能要重启资源管理器或重新登录", tw: "兩邊不一致已修復：WinRust 功能表和原生右鍵現在一致了，原生那邊可能要重新啟動檔案總管或重新登入", uk: "Сторони не збігалися й виправлені: меню WinRust і рідний правий клік тепер збігаються; рідній стороні може знадобитися перезапуск Провідника чи вхід").into()
+            } else if saved && native && verified {
                 if turning_off {
                     t!("已回到简版右键菜单，原生那边可能要重启资源管理器或重新登录", "Back to the short right-click menu; the native side may need an Explorer restart or sign-in", zh: "已回到简版右键菜单，原生那边可能要重启资源管理器或重新登录", tw: "已回到簡版右鍵功能表，原生那邊可能要重新啟動檔案總管或重新登入", uk: "Повернуто коротке меню правого кліка; рідній стороні може знадобитися перезапуск Провідника чи вхід").into()
                 } else {
@@ -324,6 +324,14 @@ mod tests {
     }
 
     #[test]
+    fn classic_menu_reads_both_sides() {
+        assert_eq!(classic_state(true, true), Classic::On);
+        assert_eq!(classic_state(false, false), Classic::Off);
+        assert_eq!(classic_state(true, false), Classic::Mismatch); // new user: native not written yet
+        assert_eq!(classic_state(false, true), Classic::Mismatch);
+    }
+
+    #[test]
     fn verdict_never_calls_a_leftover_sentinel_restored() {
         assert_eq!(verdict(20, [true, false, false, false], [false; 4], false, false), Verdict::Partial);
         assert_eq!(verdict(20, [false; 4], [false; 4], false, false), Verdict::Full);
@@ -349,7 +357,8 @@ mod tests {
             })
             .collect();
         assert_eq!(ids, [0, 1, 2, 3, 4]);
-        assert_eq!(classic_on(), short_menu_marker().map(|m| !m.exists()));
+        // the switch reads both sides: on only when marker and native CLSID agree on
+        assert_eq!(classic_on(), short_menu_marker().map(|m| classic_state(!m.exists(), native_classic()) == Classic::On));
     }
 
     #[test]

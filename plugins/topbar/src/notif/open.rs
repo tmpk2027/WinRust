@@ -124,18 +124,19 @@ unsafe fn locate_in(window: HWND, n: &Note) -> bool {
     false
 }
 
-/// Brings a found window forward; `App` even if foreground is slow — "not found" here was the old failure.
-unsafe fn bring_found(w: HWND, n: &Note) -> Opened {
+fn verdict(alive: bool, foreground: bool, visible: bool, iconic: bool, located: bool) -> Opened { // alive+front, or restored+visible; died/minimized/hidden = Failed, notification kept
+    match (located, alive && (foreground || (visible && !iconic))) {
+        (true, _) => Opened::Located, (false, true) => Opened::App, (false, false) => Opened::Failed,
+    }
+}
+unsafe fn bring_found(w: HWND, n: &Note) -> Opened { // bring, then read the result back before calling it opened
     crate::activate::bring(w);
     for i in 0..6 {
-        if GetForegroundWindow() == w {
-            break;
-        }
-        if i < 5 {
-            std::thread::sleep(std::time::Duration::from_millis(60));
-        }
+        if GetForegroundWindow() == w { break; }
+        if i < 5 { std::thread::sleep(std::time::Duration::from_millis(60)); }
     }
-    if locate_in(w, n) { Opened::Located } else { Opened::App }
+    let located = locate_in(w, n);
+    verdict(IsWindow(w) != 0, GetForegroundWindow() == w, IsWindowVisible(w) != 0, IsIconic(w) != 0, located)
 }
 
 /// Best visible top-level window of the app (or of `exe`), button or not, any desktop; helper-sized ones excluded.
@@ -225,7 +226,7 @@ unsafe fn launch_app(n: &Note) -> bool {
         winrust_common::launch::executable_args(std::path::Path::new(id), &[])
     } else {
         crate::activate::open(&crate::wide(&format!(r"shell:AppsFolder\{id}")));
-        true // a strong catalog match handed to the shell, as Start itself opens it
+        true // handed to the shell; the caller still waits for the window before calling it opened
     }
 }
 
@@ -277,20 +278,19 @@ pub fn open_note(n: &Note) -> Opened {
                 ShowWindow(w, SW_SHOW);
                 return bring_found(w, n);
             }
-            return Opened::App; // the icon was the app's and was clicked, as Explorer would
+            return Opened::Failed; // tray clicked, no window came up (it may have toggled the app away): notification stays
         }
         if launch_app(n) {
-            if chat_app(n) {
-                for i in 0..10 {
-                    if i > 0 {
-                        std::thread::sleep(std::time::Duration::from_millis(120));
-                    }
-                    if let Some(w) = visible_window(n, None) {
-                        return bring_found(w, n);
-                    }
+            // handed to the shell is not opened until its window shows; slow starters get a wait, then failure keeps the notification
+            for i in 0..16 {
+                if i > 0 {
+                    std::thread::sleep(std::time::Duration::from_millis(150));
+                }
+                if let Some(w) = visible_window(n, None) {
+                    return bring_found(w, n);
                 }
             }
-            return Opened::App;
+            return Opened::Failed;
         }
     }
     Opened::Failed
@@ -340,6 +340,17 @@ mod tests {
         assert!(super::tip_belongs(&n("微信", ""), "微信：张三发来一条消息"));
         assert!(!super::tip_belongs(&n("微信", ""), "QQ"));
         assert!(!super::tip_belongs(&n("QQ", ""), "QQ音乐")); // a short ascii name must stand alone in the tip
+    }
+
+    #[test]
+    fn only_a_window_really_up_counts_as_opened() {
+        use super::Opened::*;
+        assert_eq!(super::verdict(true, true, true, false, true), Located);
+        assert_eq!(super::verdict(true, true, true, false, false), App);
+        assert_eq!(super::verdict(true, false, true, false, false), App); // restored, just not foreground yet
+        assert_eq!(super::verdict(true, false, true, true, false), Failed); // stayed minimized
+        assert_eq!(super::verdict(true, false, false, false, false), Failed); // stayed hidden
+        assert_eq!(super::verdict(false, false, false, false, false), Failed); // died on the way
     }
 
     #[test]

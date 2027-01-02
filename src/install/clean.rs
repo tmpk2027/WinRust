@@ -33,6 +33,16 @@ fn orphans(name: &str) -> (&'static [&'static str], &'static [&'static str], &'s
     }
 }
 
+fn sweep_ifeo(exe: &str, ours: bool, errs: &mut Vec<String>) {
+    if !ours { return; }
+    let key = format!(r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\{exe}");
+    if !elevated() {
+        errs.push(tf!("{exe} 的旧管理员接管还在（可选：以管理员身份运行 WinRust 清掉）", "the old administrator takeover of {exe} is still there (optional: run WinRust as administrator to remove it)", zh: "{exe} 的旧管理员接管还在（可选：以管理员身份运行 WinRust 清掉）", tw: "{exe} 的舊管理員接管還在（可選：以系統管理員身分執行 WinRust 清掉）"));
+    } else if let Err(e) = run("reg", &["delete", &key, "/v", "Debugger", "/f"]) {
+        errs.push(tf!("没能去掉注册表里对 {exe} 的接管：{e}", "could not remove the {exe} takeover in the registry: {e}", zh: "没能去掉注册表里对 {exe} 的接管：{e}", tw: "沒能去掉登錄檔裡對 {exe} 的接管：{e}"));
+    }
+}
+
 /// Removes orphan shortcuts/tasks/IFEO values of `names`; returns one plain line per failure.
 pub(crate) fn sweep_orphans(names: &[&str]) -> Vec<String> {
     let mut errs = Vec::new();
@@ -72,25 +82,14 @@ pub(crate) fn sweep_orphans(names: &[&str]) -> Vec<String> {
         }
         for exe in ifeos {
             let key = format!(r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\{exe}");
-            // only ours: a Debugger pointing into a WinRust component folder
-            let ours = reg_str(&key, "Debugger").is_some_and(|d| {
-                let d = d.to_lowercase();
-                ["rs-search", "rtaskmgr", "wintools"].iter().any(|dir| d.contains(&format!(r"\{dir}\")))
-            });
-            if ours && !elevated() {
-                errs.push(tf!("{exe} 的旧管理员接管还在（可选：以管理员身份运行 WinRust 清掉）", "the old administrator takeover of {exe} is still there (optional: run WinRust as administrator to remove it)", zh: "{exe} 的旧管理员接管还在（可选：以管理员身份运行 WinRust 清掉）", tw: "{exe} 的舊管理員接管還在（可選：以系統管理員身分執行 WinRust 清掉）"));
-            } else if ours {
-                if let Err(e) = run("reg", &["delete", &key, "/v", "Debugger", "/f"]) {
-                    errs.push(tf!("не удалось убрать перехват {exe} в реестре: {e}", "could not remove the {exe} takeover in the registry: {e}", ja: "レジストリの {exe} の置き換えを外せませんでした: {e}", pt: "não foi possível remover a substituição de {exe} no registro: {e}", zh: "没能去掉注册表里对 {exe} 的接管：{e}", es: "no se pudo quitar la sustitución de {exe} en el registro: {e}", de: "Übernahme von {exe} in der Registrierung konnte nicht entfernt werden: {e}", fr: "impossible de retirer le remplacement de {exe} dans le registre : {e}", tr: "kayıt defterindeki {exe} devralması kaldırılamadı: {e}", tw: "沒能去掉登錄檔裡對 {exe} 的接管：{e}", uk: "не вдалося прибрати перехоплення {exe} у реєстрі: {e}"));
-                }
-            }
+            let debugger = reg_str(&key, "Debugger"); // only ours: our component, or the SearchHost block's exact value
+            let ours = searchhost_blocked(debugger.as_deref()) || ["rs-search", "rtaskmgr", "wintools"].iter().any(|dir| ifeo_ours(debugger.as_deref(), &format!(r"\{dir}\")));
+            sweep_ifeo(exe, ours, &mut errs);
         }
         if *name == "wintools" {
             for exe in winrust_common::assoc::WT_REPLACES {
                 let key = format!(r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\{exe}");
-                if reg_str(&key, "Debugger").is_some_and(|d| d.to_lowercase().contains("wintools.exe")) {
-                    let _ = run("reg", &["delete", &key, "/v", "Debugger", "/f"]);
-                }
+                sweep_ifeo(exe, ifeo_ours(reg_str(&key, "Debugger").as_deref(), "wintools.exe"), &mut errs);
             }
         }
     }
@@ -262,8 +261,9 @@ pub(crate) fn clean_old(picked: &[usize], wipe_settings: bool) -> Result<(), Str
     for e in sweep_registry(&swept) {
         WARN.lock().unwrap().push(e);
     }
-    let mut dirs: Vec<PathBuf> = names.iter().filter(|n| !kept.contains(n)).filter_map(|n| component_dir(n)).collect();
+    let guarded = guarded_dirs(); let mut dirs: Vec<PathBuf> = names.iter().filter(|n| !kept.contains(n)).filter_map(|n| component_dir(n)).collect();
     dirs.extend(names.iter().filter(|n| !kept.contains(n)).filter_map(|n| legacy_component_dir(n)));
+    dirs.retain(|d| !guarded.contains(d));
     for left in sweep_dirs(&dirs) {
         if !elevated() && Path::new(&left).starts_with(legacy_base()) {
             let _ = optional_admin(&left);

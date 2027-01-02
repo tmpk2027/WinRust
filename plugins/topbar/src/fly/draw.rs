@@ -9,14 +9,16 @@ pub(crate) mod win7;
 pub(crate) use win7::*;
 use super::*;
 
+/// The card shadow on the light style (the shared SHADOW_CARD tier, kept inside the card).
+pub(super) unsafe fn card_shadow(dc: HDC, rc: RECT, rad: i32) {
+    if style().light() { fill(dc, RECT { top: rc.top + sc(winrust_common::style::SHADOW_CARD.dy), ..rc }, mix(pal().bg, pal().dim, winrust_common::style::SHADOW_CARD.strength(true)), rad); }
+}
+
 /// A raised rounded surface: a hairline edge (a soft shadow on the light style) around `base`.
 pub(super) unsafe fn surface(dc: HDC, rc: RECT, base: u32, rad: i32) {
     let rad = if crate::smooth_style() { rad.max(sc(16)) } else { rad }; // Smooth: inner cards are capsules too
-    let light = style().light();
-    if light {
-        fill(dc, RECT { top: rc.top + sc(2), ..rc }, mix(pal().bg, pal().dim, 0.16), rad); // shadow stays inside the card: no spill past the panel edge
-    }
-    fill(dc, rc, if light { mix(pal().bg, pal().line, 0.9) } else { mix(base, pal().text, 0.07) }, rad);
+    card_shadow(dc, rc, rad);
+    fill(dc, rc, edge(base), rad);
     fill(dc, RECT { left: rc.left + 1, top: rc.top + 1, right: rc.right - 1, bottom: rc.bottom - 1 }, base, (rad - 2).max(0));
 }
 
@@ -29,16 +31,14 @@ pub(super) fn edge(base: u32) -> u32 {
 /// when the switch is on.
 pub(super) unsafe fn panel(dc: HDC, rc: RECT, base: u32, edge: u32, rad: i32) {
     let rad = if crate::smooth_style() { rad.max(sc(16)) } else { rad };
-    if style().light() {
-        fill(dc, RECT { top: rc.top + sc(2), ..rc }, mix(pal().bg, pal().dim, 0.16), rad); // shadow stays inside the card: no spill past the panel edge
-    }
+    card_shadow(dc, rc, rad);
     fill(dc, rc, edge, rad);
     fill(dc, inset(rc, 1), base, (rad - 2).max(2));
 }
 
 /// The ground and the edge of what is switched on or chosen: `base` with a hint of the accent, the edge with more of it.
 pub(super) fn lit(base: u32) -> (u32, u32) {
-    let ground = mix(base, pal().accent, 0.2);
+    let ground = mix(base, pal().accent, winrust_common::style::MIX_SELECTED);
     (ground, mix(ground, pal().accent, 0.6))
 }
 

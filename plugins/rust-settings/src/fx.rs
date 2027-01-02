@@ -10,6 +10,7 @@ pub(super) struct Fx {
     /// When the view on screen appeared (None until its first paint, so a slow start does not eat the animation).
     shown: Option<Instant>,
     row: (Option<usize>, f32),
+    row_out: (Option<usize>, f32), // the row the pointer just left, fading instead of vanishing
     back: f32,
     pub back_hover: bool,
     switches: HashMap<usize, f32>,
@@ -62,6 +63,7 @@ impl Fx {
     pub(super) fn enter(&mut self) {
         self.shown = None;
         self.row = (None, 0.0);
+        self.row_out = (None, 0.0);
         self.switches.clear();
         (self.scroll, self.back_hover, self.preview_init) = (0.0, false, 0);
     }
@@ -85,10 +87,30 @@ impl Fx {
     }
     pub(super) fn row_hover(&mut self, i: Option<usize>) -> f32 {
         if self.row.0 != i {
-            self.row = (i, 0.0);
+            // the row being left keeps its light and fades out (row_fading); coming straight
+            // back to it resumes from that light instead of restarting from dark
+            if self.row.0.is_some() && self.row.1 > 0.0 {
+                self.row_out = self.row;
+            }
+            self.row = (i, if i.is_some() && i == self.row_out.0 { self.row_out.1 } else { 0.0 });
+            if i.is_some() && i == self.row_out.0 {
+                self.row_out = (None, 0.0);
+            }
         }
-        self.row.1 = self.step(self.row.1, i.is_some() as u8 as f32, winrust_common::ui_anim::approach_speed(winrust_common::ui_anim::DUR_HOVER_MS));
+        let speed = winrust_common::ui_anim::approach_speed(winrust_common::ui_anim::DUR_HOVER_MS);
+        self.row.1 = self.step(self.row.1, i.is_some() as u8 as f32, speed);
+        if self.row_out.0.is_some() {
+            self.row_out.1 = self.step(self.row_out.1, 0.0, speed);
+            if self.row_out.1 == 0.0 {
+                self.row_out = (None, 0.0);
+            }
+        }
         self.row.1
+    }
+    /// The row still fading out after the pointer left it, and how lit it is. Read after
+    /// `row_hover` in the same paint: that call is the one that steps both rows.
+    pub(super) fn row_fading(&self) -> Option<(usize, f32)> {
+        self.row_out.0.map(|i| (i, self.row_out.1))
     }
     pub(super) fn back(&mut self) -> f32 {
         self.back = self.step(self.back, self.back_hover as u8 as f32, winrust_common::ui_anim::approach_speed(winrust_common::ui_anim::DUR_HOVER_MS));
@@ -197,6 +219,27 @@ mod tests {
         }
         assert_eq!(fx.scroll, 80_000.0);
         assert!(!fx.moving());
+    }
+
+    #[test]
+    fn a_row_the_pointer_left_fades_out_instead_of_vanishing() {
+        let mut fx = Fx { dt: 0.016, ..Fx::default() };
+        for _ in 0..200 { fx.moving = false; fx.row_hover(Some(1)); }
+        assert_eq!(fx.row_hover(Some(1)), 1.0);
+        fx.moving = false;
+        assert_eq!(fx.row_hover(None), 0.0);
+        let (row, k) = fx.row_fading().expect("the left row is still fading");
+        assert_eq!(row, 1);
+        assert!(k > 0.0 && k < 1.0 && fx.moving(), "fading, and asking for the next frame");
+        // coming straight back resumes from the fading light, not from dark
+        assert!(fx.row_hover(Some(1)) > k);
+        assert!(fx.row_fading().is_none());
+        for _ in 0..200 { fx.moving = false; fx.row_hover(None); }
+        assert!(fx.row_fading().is_none() && !fx.moving(), "settled dark: no more frames");
+        fx.still = true; // animations off: straight to the end state, nothing left fading
+        fx.row_hover(Some(2));
+        fx.row_hover(None);
+        assert!(fx.row_fading().is_none());
     }
 
     #[test]

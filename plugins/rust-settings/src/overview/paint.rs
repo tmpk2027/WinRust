@@ -29,7 +29,7 @@ pub(crate) unsafe fn paint(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32, scrol
     let lay = geometry(cw, a.dpi);
     let (snap, d) = (SNAP.with_borrow(Arc::clone), DISP.with_borrow(Disp::clone));
     let (level, bt, wu) = (bright::level(), bt::state(), wu::state());
-    let lit_k = fx::FX.with_borrow_mut(|f| f.row_hover(a.hover));
+    let (lit_k, fading) = fx::FX.with_borrow_mut(|f| (f.row_hover(a.hover), f.row_fading()));
     let night = fx::FX.with_borrow_mut(|f| f.knob(usize::MAX, d.night));
     let on = |r: &RECT| place(r, cw, a.dpi, scroll);
     let visible = |r: &RECT| r.bottom > p(HEAD) && r.top < ch;
@@ -47,7 +47,7 @@ pub(crate) unsafe fn paint(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32, scrol
                 if !visible(&r) {
                     continue;
                 }
-                let lit = if a.hover == Some(i) { lit_k } else { 0.0 };
+                let lit = if a.hover == Some(i) { lit_k } else if fading.is_some_and(|(row, _)| row == i) { fading.unwrap().1 } else { 0.0 };
                 let box_text = RECT { left: r.left + p(12), right: r.right - p(12), ..r };
                 let row = above(r, 20);
                 match *part {

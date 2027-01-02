@@ -69,10 +69,11 @@ pub(super) unsafe fn paint_pick(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32) 
             let r = if down { RECT { bottom: pr.top + hh, ..pr } } else { RECT { top: pr.bottom - hh, ..pr } };
             let rad = rd(12) * 2;
             glass::with_canvas(mem, |g| {
-                for n in [5, 3, 1] {
-                    // a soft shadow, a little lower than the list
+                for n in winrust_common::style::SHADOW_POPUP_SPREADS {
+                    // a soft shadow, a little lower than the list: the shared popup tier
                     let s = inset(r, -p(n));
-                    glass::fill_rounded_on(g, RECT { top: s.top + p(3), bottom: s.bottom + p(3), ..s }, 0, if t.light { 0.05 } else { 0.13 }, if t.square { 0 } else { rad + 2 * p(n) });
+                    let dy = p(winrust_common::style::SHADOW_POPUP.dy);
+                    glass::fill_rounded_on(g, RECT { top: s.top + dy, bottom: s.bottom + dy, ..s }, 0, winrust_common::style::SHADOW_POPUP.strength(t.light), if t.square { 0 } else { rad + 2 * p(n) });
                 }
             });
             shape(mem, r, t.sep, rad);

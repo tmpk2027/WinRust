@@ -199,7 +199,7 @@ pub(crate) fn scale() -> f32 { SCALE.get() }
 
 pub(crate) fn now() -> u64 { unsafe { GetTickCount64() } }
 
-pub(crate) fn ease(t: f32) -> f32 { t * t * (3.0 - 2.0 * t) }
+pub(crate) fn ease(t: f32) -> f32 { winrust_common::ui_anim::Bezier::GLIDE.eval(t) } // the shared hover curve, reversible mid-flight
 
 pub(crate) fn mix(a: u32, b: u32, t: f32) -> u32 {
     let ch = |s: u32| {

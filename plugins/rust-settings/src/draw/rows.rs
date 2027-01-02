@@ -18,6 +18,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
             let at = fx::FX.with_borrow_mut(|f| f.knob(i, on == Some(true))); // the knob glides
             glass::with_canvas(mem, |g| glass::switch(g, inner.right, (r.top + r.bottom) / 2, on.map(|_| at), &t, a.dpi, false));
         };
+        let (lit_k, fading) = fx::FX.with_borrow_mut(|f| (f.row_hover(hover), f.row_fading())); // stepped once a paint, hover or not, so a left row can fade
         let (cl, cr) = col(cw, a.dpi);
         let row_y = |i: usize| p(ROWS_TOP + ROW_H * i as i32) - scroll;
         let heads: Vec<bool> = pg.rows.iter().map(|r| matches!(r, Row::Header(_))).collect();
@@ -52,12 +53,12 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                 }
                 if found == Some(i) {
                     // the row a search result opened, until another page opens
-                    glass::fill_rounded_on(g, inset(r, p(4)), t.fg, 0.1, rd(20));
+                    glass::fill_rounded_on(g, inset(r, p(winrust_common::style::SPACE_XS)), t.fg, winrust_common::style::ALPHA_SELECTED, rd(20));
                     glass::fill_rounded_on(g, RECT { left: r.left + p(6), top: r.top + p(14), right: r.left + p(9), bottom: r.bottom - p(14) }, t.accent, 1.0, rd(3));
                 }
-                if hover == Some(i) {
-                    let k = fx::FX.with_borrow_mut(|f| f.row_hover(hover));
-                    glass::fill_rounded_on(g, inset(r, p(4)), t.fg, 0.07 * k, rd(20));
+                let k = if hover == Some(i) { lit_k } else if fading.is_some_and(|(row, _)| row == i) { fading.unwrap().1 } else { 0.0 };
+                if k > 0.01 {
+                    glass::fill_rounded_on(g, inset(r, p(winrust_common::style::SPACE_XS)), t.fg, winrust_common::style::ALPHA_HOVER * k, rd(20));
                 }
             });
             let (row, hint) = match row { Row::Hint(inner, h) => (inner.as_ref(), Some(h.as_str())), r => (r, None) };

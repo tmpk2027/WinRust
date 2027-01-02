@@ -22,6 +22,42 @@ pub const CAPSULE_GAP: i32 = 8;
 pub const CAPSULE_INSET: i32 = 12;
 const _: () = assert!(CAPSULE_RADIUS_D < PANEL_RADIUS_D && CAPSULE_GAP < CAPSULE_INSET);
 
+/// State tints, one ladder for every surface: how strongly a row or capsule answers the
+/// pointer. ALPHA_* is an overlay of the foreground colour (Settings rows); MIX_* is how far
+/// a ground moves towards the accent (flyout tiles, Explorer nav). Hover whispers, selection
+/// speaks, press confirms: each step is visibly stronger than the one before, and no surface
+/// invents its own in-between value.
+pub const ALPHA_HOVER: f32 = 0.07;
+pub const ALPHA_SELECTED: f32 = 0.12;
+pub const ALPHA_PRESS: f32 = 0.18;
+pub const MIX_SELECTED: f32 = 0.20;
+pub const MIX_PRESS: f32 = 0.30;
+const _: () = assert!(0.0 < ALPHA_HOVER && ALPHA_HOVER < ALPHA_SELECTED && ALPHA_SELECTED < ALPHA_PRESS && ALPHA_PRESS < 1.0);
+const _: () = assert!(0.0 < MIX_SELECTED && MIX_SELECTED < MIX_PRESS && MIX_PRESS < 1.0);
+
+/// Spacing rhythm, logical px before the painter's own scaling: multiples of 4 only, so
+/// insets and gaps line up across surfaces instead of drifting by a pixel or two per painter.
+pub const SPACE_XS: i32 = 4;
+pub const SPACE_SM: i32 = 8;
+pub const SPACE_MD: i32 = 12;
+pub const SPACE_LG: i32 = 16;
+pub const SPACE_XL: i32 = 24;
+pub const SPACE_XXL: i32 = 32;
+
+/// One shadow tier: how far below its surface it sits and how strong it is on a dark or a
+/// light ground (an overlay alpha, or a mix factor where the painter blends colours).
+/// Cards rest on the panel (SHADOW_CARD); popups float above it (SHADOW_POPUP, drawn as
+/// SHADOW_POPUP_SPREADS stacked layers, widest first, so the edge falls off softly).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shadow { pub dy: i32, pub dark: f32, pub light: f32 }
+impl Shadow {
+    pub fn strength(self, light: bool) -> f32 { if light { self.light } else { self.dark } }
+}
+pub const SHADOW_CARD: Shadow = Shadow { dy: 2, dark: 0.16, light: 0.16 };
+pub const SHADOW_POPUP: Shadow = Shadow { dy: 3, dark: 0.13, light: 0.05 };
+pub const SHADOW_POPUP_SPREADS: [i32; 3] = [5, 3, 1];
+const _: () = assert!(SHADOW_POPUP.dy > SHADOW_CARD.dy && SHADOW_POPUP.light < SHADOW_POPUP.dark);
+
 /// Corner diameter for a capsule `height` px tall: fully round ends on short pills, capped at
 /// the panel radius on tall cards so a big card never turns into a lozenge. Never negative,
 /// never wider than the capsule is tall (an over-wide arc is what clipped panel corners).
@@ -66,6 +102,32 @@ mod tests {
         assert_eq!(capsule_radius_d(28), 28);
         assert_eq!(capsule_radius_d(400), PANEL_RADIUS_D);
         assert_eq!(capsule_radius_d(-5), 0);
+    }
+
+    #[test]
+    fn state_tints_climb_one_ladder() {
+        // the ladder itself is asserted at compile time above; here the steps stay visible
+        assert!(std::hint::black_box(ALPHA_SELECTED) - ALPHA_HOVER >= 0.04 && ALPHA_PRESS - ALPHA_SELECTED >= 0.04);
+        assert!(std::hint::black_box(MIX_PRESS) - MIX_SELECTED >= 0.08);
+    }
+
+    #[test]
+    fn spacing_keeps_the_four_pixel_rhythm() {
+        let spaces = [SPACE_XS, SPACE_SM, SPACE_MD, SPACE_LG, SPACE_XL, SPACE_XXL];
+        assert!(spaces.iter().all(|s| s % 4 == 0));
+        assert!(spaces.windows(2).all(|w| w[0] < w[1]));
+        assert_eq!(CAPSULE_GAP, SPACE_SM);
+        assert_eq!(CAPSULE_INSET, SPACE_MD);
+    }
+
+    #[test]
+    fn shadows_float_higher_and_stay_soft() {
+        for s in [SHADOW_CARD, SHADOW_POPUP] {
+            assert!(s.strength(false) > 0.0 && s.strength(false) < 0.5);
+            assert!(s.strength(true) > 0.0 && s.strength(true) < 0.5);
+        }
+        assert!(SHADOW_POPUP.strength(true) < SHADOW_POPUP.strength(false), "a light ground needs less shadow");
+        assert!(SHADOW_POPUP_SPREADS.windows(2).all(|w| w[0] > w[1] && w[1] > 0));
     }
 
     #[test]

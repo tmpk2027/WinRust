@@ -130,7 +130,7 @@ pub unsafe fn message(h: HWND, msg: u32, lp: LPARAM) -> bool {
         return true;
     }
     if di.itemState & ODS_SELECTED != 0 && !e.off {
-        fill(dc, RECT { left: r.left + sc(4), top: r.top + sc(1), right: r.right - sc(4), bottom: r.bottom - sc(1) }, pal().hover, sc(8));
+        fill(dc, RECT { left: r.left + sc(winrust_common::style::SPACE_XS), top: r.top + sc(1), right: r.right - sc(winrust_common::style::SPACE_XS), bottom: r.bottom - sc(1) }, pal().hover, sc(winrust_common::style::RADIUS_SM));
     }
     let disabled = di.itemState & (ODS_GRAYED | ODS_DISABLED) != 0;
     let (label, shortcut) = parts(e);

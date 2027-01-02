@@ -170,16 +170,6 @@ pub(crate) unsafe fn button_rect(w: HWND, bar: HWND) -> RECT {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum NetRightClick {
-    WifiFlyout,
-    SettingsMenu,
-}
-
-pub(crate) fn net_right_click(has_wifi: bool) -> NetRightClick {
-    if has_wifi { NetRightClick::WifiFlyout } else { NetRightClick::SettingsMenu }
-}
-
 /// Screen coordinate along the bar's main axis for a client-area click `(x, y)` on the primary bar.
 pub(crate) fn bar_click_axis(vertical: bool, bar_x: i32, x: i32, y: i32) -> i32 {
     if vertical { y } else { bar_x + x }

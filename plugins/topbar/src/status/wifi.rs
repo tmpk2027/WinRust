@@ -223,15 +223,40 @@ pub(crate) fn net() -> Link {
     link(WIFI.get(), INET.get(), WIRED.get())
 }
 
-/// True when a physical non-Wi-Fi adapter carries the default route; a VPN must not override the Wi-Fi reading.
-/// A cable in use still outranks connected Wi-Fi (#555).
-fn wired_in_use() -> bool {
+/// The adapter that carries the default route: the connection actually in use, which the network
+/// icon's menu names and whose GUID its Properties row expands in rust-settings.
+pub(crate) struct RouteAdapter {
+    pub(crate) guid: String, // "{...}", as rust-settings names the adapter
+    pub(crate) name: String, // the connection name Windows shows ("Wi-Fi", "Ethernet 2")
+    pub(crate) wifi: bool,
+    pub(crate) hardware: bool, // a physical card, not a VPN or a virtual switch
+}
+
+/// The default route's adapter, or None when there is no route at all (offline, no gateway).
+pub(crate) fn default_route_adapter() -> Option<RouteAdapter> {
     use windows_sys::Win32::NetworkManagement::IpHelper::{GetBestInterface, GetIfEntry2, IF_TYPE_IEEE80211, MIB_IF_ROW2};
     let mut idx = 0u32;
-    // no route at all: keep the Wi-Fi reading rather than claim a cable
-    if unsafe { GetBestInterface(0, &mut idx) } != 0 { return false; }
+    if unsafe { GetBestInterface(0, &mut idx) } != 0 {
+        return None;
+    }
     let mut row = MIB_IF_ROW2 { InterfaceIndex: idx, ..Default::default() };
-    unsafe { GetIfEntry2(&mut row) == 0 && wired_route(row.Type == IF_TYPE_IEEE80211, row.InterfaceAndOperStatusFlags._bitfield & 1 != 0) }
+    if unsafe { GetIfEntry2(&mut row) } != 0 {
+        return None;
+    }
+    let g = row.InterfaceGuid;
+    let alias = String::from_utf16_lossy(&row.Alias[..row.Alias.iter().position(|&c| c == 0).unwrap_or(row.Alias.len())]);
+    Some(RouteAdapter {
+        guid: crate::link::guid_text(g.data1, g.data2, g.data3, g.data4),
+        name: alias,
+        wifi: row.Type == IF_TYPE_IEEE80211,
+        hardware: row.InterfaceAndOperStatusFlags._bitfield & 1 != 0,
+    })
+}
+
+/// True when a physical non-Wi-Fi adapter carries the default route; a VPN must not override the Wi-Fi reading.
+/// A cable in use still outranks connected Wi-Fi (#555). No route at all keeps the Wi-Fi reading.
+fn wired_in_use() -> bool {
+    default_route_adapter().is_some_and(|a| wired_route(a.wifi, a.hardware))
 }
 
 #[cfg(test)]

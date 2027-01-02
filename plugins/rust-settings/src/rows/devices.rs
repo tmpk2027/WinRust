@@ -46,8 +46,10 @@ pub(crate) fn network_rows() -> Vec<Row> {
     for a in adapters {
         let open = EXPANDED.with_borrow(|e| e.as_deref() == Some(a.name.as_str()));
         let details = if open { a.details() } else { vec![] };
-        let actions = if open { netops::rows(&a) } else { vec![] }; // enable/disable, renew, DNS/IP, category
+        let ip = if open { netops::ip_rows(&a) } else { vec![] }; // the IP assignment selector, right under the card
+        let actions = if open { netops::rows(&a) } else { vec![] }; // enable/disable, renew, DNS, category
         rows.push(Row::Adapter(a, open));
+        rows.extend(ip);
         rows.extend(details.into_iter().map(|(l, v)| Row::Info(l, v)));
         rows.extend(actions);
     }

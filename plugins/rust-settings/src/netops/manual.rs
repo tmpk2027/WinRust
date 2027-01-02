@@ -15,10 +15,11 @@ pub(crate) struct Manual {
 /// What the prompt collects, one field per Enter, prefilled with what the adapter has now.
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) struct ManualDraft {
-    pub(crate) step: u8, // 0 address/prefix, 1 gateway, 2 DNS
+    pub(crate) step: u8, // 0 address/prefix, 1 gateway, 2 preferred DNS, 3 alternate DNS
     pub(crate) ip: String,
     pub(crate) gateway: String,
-    pub(crate) dns: String,
+    pub(crate) dns: String,  // preferred DNS; empty: automatic
+    pub(crate) dns2: String, // alternate DNS; empty: none
 }
 
 impl Manual {
@@ -89,6 +90,17 @@ pub(crate) fn parse_dns(text: &str) -> Result<Vec<Ipv4Addr>, Bad> {
     Ok(out)
 }
 
+/// One DNS field of the prompt (preferred or alternate): empty is allowed (automatic / none), a
+/// typed value must be one usable IPv4 address. Which field was wrong is the prompt's to say.
+pub(crate) fn parse_dns_one(text: &str) -> Result<Option<Ipv4Addr>, Bad> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Ok(None);
+    }
+    let ip: Ipv4Addr = text.parse().map_err(|_| Bad::Dns)?;
+    usable(ip).then_some(Some(ip)).ok_or(Bad::Dns)
+}
+
 pub(crate) fn build(ip: &str, gateway: &str, dns: &str) -> Result<Manual, Bad> {
     let (ip, prefix) = parse_ip(ip)?;
     Ok(Manual { ip, prefix, gateway: parse_gateway(gateway, ip, prefix)?, dns: parse_dns(dns)? })
@@ -108,6 +120,15 @@ mod tests {
         // a bare address is /24; no gateway and no DNS are allowed (local-only, DNS stays automatic)
         let m = build("10.0.0.5", "", "").unwrap();
         assert_eq!((m.prefix, m.gateway, m.dns.len()), (24, None, 0));
+    }
+
+    #[test]
+    fn one_dns_field_is_empty_or_one_usable_address() {
+        assert_eq!(parse_dns_one(""), Ok(None));
+        assert_eq!(parse_dns_one(" 223.5.5.5 "), Ok(Some("223.5.5.5".parse().unwrap())));
+        assert_eq!(parse_dns_one("223.5.5.5, 223.6.6.6"), Err(Bad::Dns), "one field, one address");
+        assert_eq!(parse_dns_one("127.0.0.1"), Err(Bad::Dns));
+        assert_eq!(parse_dns_one("dns.example"), Err(Bad::Dns));
     }
 
     #[test]

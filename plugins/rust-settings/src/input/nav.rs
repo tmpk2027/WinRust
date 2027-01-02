@@ -25,11 +25,89 @@ pub(crate) fn fill(i: usize) {
 
 /// The network was read in its thread.
 pub(crate) unsafe fn net_arrived(hwnd: HWND) {
+    // a Properties request from the bar resolves against this fresh read, by GUID exactly
+    let pending = PENDING_NET_PROPS.with_borrow_mut(|p| p.take());
+    let mut scroll_to: Option<String> = None;
+    if let Some(req) = pending {
+        let found = req.guid.as_deref().and_then(|guid| {
+            netdata::get().and_then(|d| d.adapters.into_iter().find(|a| a.guid.eq_ignore_ascii_case(guid)).map(|a| a.name))
+        });
+        match found {
+            Some(name) => {
+                EXPANDED.with_borrow_mut(|e| *e = Some(name.clone()));
+                scroll_to = Some(name);
+            }
+            None => {
+                // say so and expand nothing: never another card in the missing one's place
+                EXPANDED.with_borrow_mut(|e| *e = None);
+                let msg = match &req.ssid {
+                    Some(ssid) => tf!("Адаптер сети «{ssid}» не найден: ничего не раскрыто", "The adapter for \"{ssid}\" was not found: nothing was expanded", ja: "「{ssid}」のアダプターが見つかりません: 何も展開されていません", pt: "O adaptador de \"{ssid}\" não foi encontrado: nada foi expandido", zh: "找不到“{ssid}”的网卡：没有展开任何网卡", es: "No se encontró el adaptador de «{ssid}»: no se expandió nada", de: "Der Adapter für „{ssid}“ wurde nicht gefunden: nichts wurde aufgeklappt", fr: "La carte de « {ssid} » est introuvable : rien n’a été déplié", tr: "\"{ssid}\" bağdaştırıcısı bulunamadı: hiçbir şey açılmadı", tw: "找不到「{ssid}」的網路介面卡：沒有展開任何介面卡", uk: "Адаптер мережі «{ssid}» не знайдено: нічого не розкрито"),
+                    None => t!("Текущий адаптер не найден: ничего не раскрыто", "The current adapter was not found: nothing was expanded", ja: "現在のアダプターが見つかりません: 何も展開されていません", pt: "O adaptador atual não foi encontrado: nada foi expandido", zh: "找不到当前连接的网卡：没有展开任何网卡", es: "No se encontró el adaptador actual: no se expandió nada", de: "Der aktuelle Adapter wurde nicht gefunden: nichts wurde aufgeklappt", fr: "La carte actuelle est introuvable : rien n’a été déplié", tr: "Geçerli bağdaştırıcı bulunamadı: hiçbir şey açılmadı", tw: "找不到目前連線的網路介面卡：沒有展開任何介面卡", uk: "Поточний адаптер не знайдено: нічого не розкрито").into(),
+                };
+                APP.with_borrow_mut(|a| a.msg = Some(msg));
+                unsafe { SetTimer(hwnd, MSG_TIMER, MSG_MS, None) };
+            }
+        }
+    }
     if APP.with_borrow(|a| a.page == NET_PAGE) {
         unsafe { show_page(hwnd) }
     } else {
         let rows = network_rows();
         APP.with_borrow_mut(|a| if let Some(p) = a.pages.get_mut(NET_PAGE) { p.rows = rows });
+    }
+    if let Some(name) = scroll_to {
+        unsafe { scroll_to_ip(hwnd, &name) };
+    }
+}
+
+/// A Properties request the bar left for this window (see `common::settings::net_props`): opens the
+/// Network page and lets the fresh network read resolve it. Called when the window opens and when a
+/// second launch shows it again; no request, nothing happens.
+pub(crate) unsafe fn queue_net_properties(hwnd: HWND) {
+    if let Some(req) = winrust_common::settings::take_network_properties() {
+        PENDING_NET_PROPS.with_borrow_mut(|p| *p = Some(req));
+        unsafe { goto(hwnd, NET_PAGE) }; // reads the network fresh; net_arrived resolves the request
+    }
+}
+
+/// Expands the adapter with this GUID (a Wi-Fi row's Properties, inside this window) and scrolls to
+/// its IP rows; a GUID no adapter has says so and expands nothing.
+pub(crate) unsafe fn expand_adapter_by_guid(hwnd: HWND, guid: &str, ssid: Option<&str>) {
+    PENDING_NET_PROPS.with_borrow_mut(|p| *p = Some(winrust_common::settings::NetProps { guid: Some(guid.to_string()), ssid: ssid.map(str::to_string) }));
+    unsafe {
+        netdata::read(); // net_arrived resolves it against the fresh read
+        refresh_page(hwnd);
+    }
+}
+
+/// The IP selector row of adapter `name` in the page's rows: the first IP action row after its
+/// adapter row. Pure over (is this adapter's row, is an IP action row) so the rule is tested.
+fn ip_row_from(flags: &[(bool, bool)]) -> Option<usize> {
+    let start = flags.iter().position(|&(adapter, _)| adapter)?;
+    flags[start..].iter().position(|&(_, ip)| ip).map(|i| start + i)
+}
+
+/// Scrolls the Network page so adapter `name`'s IP selector is at the top of the rows.
+unsafe fn scroll_to_ip(hwnd: HWND, name: &str) {
+    unsafe {
+        let idx = APP.with_borrow(|a| {
+            let rows = &a.pages.get(NET_PAGE)?.rows;
+            let flags: Vec<(bool, bool)> = rows
+                .iter()
+                .map(|r| match r {
+                    Row::Adapter(ad, _) => (ad.name == name, false),
+                    Row::Item(_, _, Cmd::Net(act)) => (false, matches!(act.op, netops::Op::IpAuto | netops::Op::Manual)),
+                    _ => (false, false),
+                })
+                .collect();
+            ip_row_from(&flags)
+        });
+        if let Some(idx) = idx {
+            let mut rc: RECT = std::mem::zeroed();
+            GetClientRect(hwnd, &mut rc);
+            APP.with_borrow_mut(|a| a.scroll = (ROW_H * idx as i32).clamp(0, view_max(a, rc.right, rc.bottom)));
+            InvalidateRect(hwnd, null(), 0);
+        }
     }
 }
 
@@ -188,5 +266,22 @@ pub(crate) unsafe fn clamp_scroll(hwnd: HWND, by: i32) {
             a.scroll = (a.scroll + by).clamp(0, view_max(a, rc.right, rc.bottom));
             a.nav_scroll = a.nav_scroll.clamp(0, sidebar::max_scroll(sidebar::entries(&a.pages, &a.nav_query).len(), rc.bottom * 96 / a.dpi.max(1)));
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ip_row_from;
+
+    #[test]
+    fn ip_row_is_the_first_ip_action_after_its_adapter() {
+        // header, adapter A, its IP rows, details, adapter B, its IP rows
+        let flags = [(false, false), (true, false), (false, true), (false, true), (false, false), (false, false), (false, true)];
+        assert_eq!(ip_row_from(&flags), Some(2));
+        // the second adapter's selector is not the first one's
+        let flags = [(false, false), (false, true), (true, false), (false, true)];
+        assert_eq!(ip_row_from(&flags), Some(3));
+        assert_eq!(ip_row_from(&[(false, true)]), None, "no such adapter");
+        assert_eq!(ip_row_from(&[(true, false), (false, false)]), None, "adapter without IP rows");
     }
 }

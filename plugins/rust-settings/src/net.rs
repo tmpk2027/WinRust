@@ -92,7 +92,6 @@ impl Adapter {
             out.push((t!("Шлюз", "Gateway", ja: "ゲートウェイ", pt: "Gateway", zh: "网关", es: "Puerta de enlace", fr: "Passerelle", tr: "Ağ geçidi", tw: "閘道", uk: "Шлюз").into(), join(self.gateway.clone())));
             out.push(("DNS".into(), join(self.dns.clone())));
         }
-        out.push((t!("Адрес IP", "IP assignment", ja: "IP の割り当て", pt: "Atribuição de IP", zh: "IP 分配", es: "Asignación de IP", de: "IP-Zuweisung", fr: "Attribution IP", tr: "IP ataması", tw: "IP 指派", uk: "Призначення IP").into(), if self.dhcp { t!("Автоматически (DHCP)", "Automatic (DHCP)", ja: "自動 (DHCP)", pt: "Automática (DHCP)", zh: "自动 (DHCP)", es: "Automática (DHCP)", de: "Automatisch (DHCP)", fr: "Automatique (DHCP)", tr: "Otomatik (DHCP)", tw: "自動 (DHCP)", uk: "Автоматично (DHCP)").into() } else { t!("Вручную", "Manual", ja: "手動", pt: "Manual", zh: "手动", es: "Manual", de: "Manuell", fr: "Manuelle", tr: "Elle", tw: "手動", uk: "Вручну").into() }));
         if let Some(private) = self.private {
             out.push((t!("Тип сети", "Network type", ja: "ネットワークの種類", pt: "Tipo de rede", zh: "网络类型", es: "Tipo de red", de: "Netzwerktyp", fr: "Type de réseau", tr: "Ağ türü", tw: "網路類型", uk: "Тип мережі").into(), if private { t!("Частная", "Private", ja: "プライベート", pt: "Privada", zh: "专用", es: "Privada", de: "Privat", fr: "Privé", tr: "Özel", tw: "私人", uk: "Приватна").into() } else { t!("Публичная", "Public", ja: "パブリック", pt: "Pública", zh: "公用", es: "Pública", de: "Öffentlich", fr: "Public", tr: "Genel", tw: "公用", uk: "Публічна").into() }));
         }

@@ -34,6 +34,44 @@ pub(crate) fn link(wifi: i32, online: bool, wired: bool) -> Link {
     }
 }
 
+/// An adapter GUID as "{8-4-4-4-12 hex}": the form rust-settings expands an adapter by, and the form
+/// GetAdaptersAddresses names it. The parts are a Win32 GUID's fields, kept apart so this stays pure.
+pub(crate) fn guid_text(data1: u32, data2: u16, data3: u16, data4: [u8; 8]) -> String {
+    format!("{{{data1:08X}-{data2:04X}-{data3:04X}-{:02X}{:02X}-{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}}}", data4[0], data4[1], data4[2], data4[3], data4[4], data4[5], data4[6], data4[7])
+}
+
+/// One row of the network icon's right-click menu, in the order Windows' own menu has them.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum NetMenu {
+    Current,       // the connection in use; a click opens its panel (Wi-Fi list, or the Network page on a cable)
+    Properties,    // that adapter expanded in rust-settings, by GUID
+    Settings,      // the Network page
+    Troubleshoot,  // Windows' own troubleshooters page
+}
+
+/// The panel the menu's "current connection" row opens: the Wi-Fi list only when Wi-Fi is the
+/// connection in use (or nothing is connected but there is Wi-Fi hardware to connect with); a cable
+/// in use opens the Network page even on a machine that also has Wi-Fi hardware.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum NetPanel {
+    Wifi,
+    NetworkPage,
+}
+
+/// The right-click menu for a connection state: always the same four rows (a menu, not a panel
+/// guessed from whether Wi-Fi hardware exists), with the current row aimed by the route in use.
+/// `route_wifi`: the default route's adapter is Wi-Fi; None: no default route at all.
+/// `has_wifi`: Wi-Fi hardware is present.
+pub(crate) fn net_menu(route_wifi: Option<bool>, has_wifi: bool) -> ([NetMenu; 4], NetPanel) {
+    let panel = match route_wifi {
+        Some(true) => NetPanel::Wifi,
+        Some(false) => NetPanel::NetworkPage, // a cable in use: its panel is the Network page, Wi-Fi hardware or not
+        None if has_wifi => NetPanel::Wifi,   // nothing connected: the list is how a connection gets made
+        None => NetPanel::NetworkPage,
+    };
+    ([NetMenu::Current, NetMenu::Properties, NetMenu::Settings, NetMenu::Troubleshoot], panel)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -61,5 +99,22 @@ mod tests {
     fn a_cable_in_use_outranks_connected_wifi() {
         assert_eq!(link(80, true, true), Link::Cable);
         assert_eq!(link(80, false, true), Link::Offline);
+    }
+
+    #[test]
+    fn guid_text_is_the_braced_form_settings_expands_by() {
+        assert_eq!(guid_text(0x12345678, 0x9ABC, 0xDEF0, [0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC, 0xDE, 0xF0]), "{12345678-9ABC-DEF0-1234-56789ABCDEF0}");
+        assert_eq!(guid_text(0, 0, 0, [0; 8]), "{00000000-0000-0000-0000-000000000000}");
+    }
+
+    #[test]
+    fn right_click_is_always_a_menu_aimed_by_the_route_in_use() {
+        let rows = [NetMenu::Current, NetMenu::Properties, NetMenu::Settings, NetMenu::Troubleshoot];
+        assert_eq!(net_menu(Some(true), true), (rows, NetPanel::Wifi));
+        // a cable in use on a machine with Wi-Fi hardware: the current row is the cable's, not the Wi-Fi list
+        assert_eq!(net_menu(Some(false), true), (rows, NetPanel::NetworkPage));
+        assert_eq!(net_menu(Some(false), false), (rows, NetPanel::NetworkPage));
+        assert_eq!(net_menu(None, true), (rows, NetPanel::Wifi));
+        assert_eq!(net_menu(None, false), (rows, NetPanel::NetworkPage));
     }
 }

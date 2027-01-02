@@ -47,18 +47,36 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
         LANG if left => lang_menu(BAR.load(Relaxed) as HWND),
         LANG => next_lang(BAR.load(Relaxed) as HWND, false),
         WIFI_I if left => fly::toggle_click(fly::Kind::Quick),
-        WIFI_I => match net_right_click(quick::has_wifi()) {
-            NetRightClick::WifiFlyout => fly::toggle_click(fly::Kind::Wifi),
-            NetRightClick::SettingsMenu => {
-                // right click with no wireless adapter: only Network settings (like Windows 11's Ethernet icon)
-                let items = vec![
-                    fly::MItem::new(t!("Параметры сети", "Network settings", ja: "ネットワーク設定", pt: "Configurações de rede", zh: "网络设置", es: "Configuración de red", de: "Netzwerkeinstellungen", fr: "Paramètres réseau", tr: "Ağ ayarları", tw: "網路設定", uk: "Параметри мережі")),
-                ];
-                fly::menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), WIFI_I), None, items, |_| {
-                    open(&wide("ms-settings:network"));
-                });
-            }
-        },
+        // right click: a real menu, like Windows' own — the connection in use (by the default route,
+        // so a cable in use is named even on a machine with Wi-Fi hardware), its Properties (that
+        // adapter expanded in rust-settings, by GUID), Network settings, and the troubleshooters
+        WIFI_I => {
+            let route = default_route_adapter();
+            let (_, panel) = net_menu(route.as_ref().map(|a| a.wifi), quick::has_wifi());
+            let current = match &route {
+                Some(a) => {
+                    let name = if a.name.is_empty() { if a.wifi { "Wi-Fi".to_string() } else { t!("Ethernet", "Ethernet", zh: "以太网", tw: "乙太網路", ja: "イーサネット", pt: "Ethernet", cs: "Ethernet", es: "Ethernet", de: "Ethernet", fr: "Ethernet", tr: "Ethernet", ko: "이더넷", uk: "Ethernet").into() } } else { a.name.clone() };
+                    tf!("Текущее подключение: {name}", "Current connection: {name}", ja: "現在の接続: {name}", pt: "Conexão atual: {name}", zh: "当前连接：{name}", es: "Conexión actual: {name}", de: "Aktuelle Verbindung: {name}", fr: "Connexion actuelle : {name}", tr: "Geçerli bağlantı: {name}", tw: "目前連線：{name}", uk: "Поточне підключення: {name}")
+                }
+                None => t!("Текущее подключение: нет", "Current connection: none", ja: "現在の接続: なし", pt: "Conexão atual: nenhuma", zh: "当前连接：未连接", es: "Conexión actual: ninguna", de: "Aktuelle Verbindung: keine", fr: "Connexion actuelle : aucune", tr: "Geçerli bağlantı: yok", tw: "目前連線：未連線", uk: "Поточне підключення: немає").into(),
+            };
+            let items = vec![
+                fly::MItem::new(current),
+                fly::MItem::new(t!("Свойства", "Properties", ja: "プロパティ", pt: "Propriedades", zh: "属性", es: "Propiedades", de: "Eigenschaften", fr: "Propriétés", tr: "Özellikler", tw: "內容", uk: "Властивості")),
+                fly::MItem::new(t!("Параметры сети", "Network settings", ja: "ネットワーク設定", pt: "Configurações de rede", zh: "网络设置", es: "Configuración de red", de: "Netzwerkeinstellungen", fr: "Paramètres réseau", tr: "Ağ ayarları", tw: "網路設定", uk: "Параметри мережі")),
+                fly::MItem::new(t!("Устранение неполадок", "Troubleshoot", ja: "トラブルシューティング", pt: "Solução de problemas", zh: "疑难解答", es: "Solucionar problemas", de: "Problembehandlung", fr: "Dépannage", tr: "Sorun giderme", tw: "疑難排解", uk: "Усунення неполадок")),
+            ];
+            let guid = route.map(|a| a.guid);
+            fly::menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), WIFI_I), None, items, move |i| match i {
+                0 => match panel {
+                    NetPanel::Wifi => fly::toggle_click(fly::Kind::Wifi),
+                    NetPanel::NetworkPage => winrust_common::settings::open("ms-settings:network"),
+                },
+                1 => winrust_common::settings::open_network_properties(guid.as_deref(), None),
+                2 => winrust_common::settings::open("ms-settings:network"),
+                _ => winrust_common::settings::open_native("ms-settings:troubleshoot"),
+            });
+        }
         VOL_I if !left => {
             fly::close_now();
             if mid {

@@ -34,7 +34,8 @@ pub(super) unsafe fn paint_bar(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32) {
                 Prompt::ManualIp(_, d) => match d.step {
                     0 => t!("IP-адрес вручную/префикс (как 192.168.1.10/24)", "Manual IP address/prefix (like 192.168.1.10/24)", zh: "手动 IP 地址/前缀（如 192.168.1.10/24）", tw: "手動 IP 位址/前綴（如 192.168.1.10/24）", uk: "IP-адреса вручну/префікс (як 192.168.1.10/24)").into(),
                     1 => t!("Шлюз (пусто: без шлюза)", "Gateway (empty: none)", zh: "网关（留空：不设网关）", tw: "閘道（留空：不設閘道）", uk: "Шлюз (порожньо: без шлюзу)").into(),
-                    _ => t!("DNS-серверы (до двух, через запятую; пусто: автоматически)", "DNS servers (up to two, comma separated; empty: automatic)", zh: "DNS 服务器（最多两个，逗号隔开；留空自动）", tw: "DNS 伺服器（最多兩個，逗號隔開；留空自動）", uk: "DNS-сервери (до двох, через кому; порожньо: автоматично)").into(),
+                    2 => t!("Основной DNS (пусто: автоматически)", "Preferred DNS (empty: automatic)", zh: "首选 DNS（留空：自动）", tw: "慣用 DNS（留空：自動）", uk: "Основний DNS (порожньо: автоматично)").into(),
+                    _ => t!("Дополнительный DNS (пусто: нет)", "Alternate DNS (empty: none)", zh: "备用 DNS（留空：不设）", tw: "備用 DNS（留空：不設）", uk: "Додатковий DNS (порожньо: немає)").into(),
                 },
                 Prompt::Key(n, false) => tf!("Пароль «{}»", "Password for \"{}\"", ja: "「{}」のパスワード", pt: "Senha de \"{}\"", zh: "“{}”的密码", es: "Contraseña para «{}»", de: "Kennwort für „{}“", fr: "Mot de passe pour « {} »", tr: "\"{}\" için parola", tw: "「{}」的密碼", uk: "Пароль «{}»", n.ssid),
             };

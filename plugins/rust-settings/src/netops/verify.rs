@@ -1,0 +1,208 @@
+//! Reading an adapter action back, part by part: which parts of what was asked for Windows does not
+//! report yet (or at all). Pure over the adapter as read and its configured DNS, so the rule — a
+//! secondary DNS or an IPv6 DNS that did not take is a failure, not a success — is unit-tested, and
+//! the bottom bar can name the part that failed instead of a bare "Windows refused".
+
+use super::{Action, DNS, Op};
+use crate::net;
+
+/// One part of an action that can fail on its own, named in the failure message.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Part {
+    Adapter, // the card is gone (or renamed) since the row was built
+    State,   // enabled/disabled did not change
+    Dhcp,    // the address is not automatic again
+    Ip,      // the manual address is not on the card
+    Prefix,  // the address is there with another prefix length
+    Gateway, // the gateway is missing, or one remains where none was asked
+    Dns,     // the preferred (or automatic) IPv4 DNS
+    Dns2,    // the alternate IPv4 DNS
+    Dns6,    // the IPv6 DNS that was written (automatic again)
+    Action,  // a step Windows refused outright
+}
+
+const PARTS: [Part; 10] = [Part::Adapter, Part::State, Part::Dhcp, Part::Ip, Part::Prefix, Part::Gateway, Part::Dns, Part::Dns2, Part::Dns6, Part::Action];
+
+/// The parts as a bit mask: the elevated helper's exit code carries it back to the window
+/// (`0x400 | mask`), so a failure through UAC names its parts like an in-process one does.
+pub(crate) fn mask_of(parts: &[Part]) -> u32 {
+    parts.iter().fold(0, |m, p| m | 1 << PARTS.iter().position(|q| q == p).unwrap_or(9))
+}
+
+pub(crate) fn parts_of(mask: u32) -> Vec<Part> {
+    PARTS.iter().copied().filter(|p| mask & (1 << PARTS.iter().position(|q| q == p).unwrap_or(9)) != 0).collect()
+}
+
+/// The DNS servers set by hand, as the registry `NameServer` lists them (comma or space separated).
+fn configured(list: &str) -> Vec<&str> {
+    list.split([',', ' ']).map(str::trim).filter(|d| !d.is_empty()).collect()
+}
+
+/// What of `act` the adapter does not report: empty means done and verified. `card` is the adapter
+/// read back by GUID; `dns4`/`dns6` are its configured (by-hand) DNS servers, empty when automatic.
+pub(crate) fn verify_parts(act: &Action, card: Option<&net::Adapter>, dns4: &str, dns6: &str) -> Vec<Part> {
+    let Some(a) = card else { return vec![Part::Adapter] };
+    let (dns4, dns6) = (configured(dns4), configured(dns6));
+    let mut bad = vec![];
+    match act.op {
+        Op::Enable(on) => {
+            if a.disabled == on {
+                bad.push(Part::State);
+            }
+        }
+        Op::IpAuto => {
+            if !a.dhcp {
+                bad.push(Part::Dhcp);
+            }
+            if !dns4.is_empty() {
+                bad.push(Part::Dns);
+            }
+            if !dns6.is_empty() {
+                bad.push(Part::Dns6);
+            }
+        }
+        Op::DnsAuto => {
+            if !dns4.is_empty() {
+                bad.push(Part::Dns);
+            }
+            if !dns6.is_empty() {
+                bad.push(Part::Dns6);
+            }
+        }
+        Op::Dns(i) => {
+            let (primary, secondary) = DNS[i];
+            if dns4.first() != Some(&primary) {
+                bad.push(Part::Dns);
+            }
+            if dns4.get(1) != Some(&secondary) || dns4.len() != 2 {
+                bad.push(Part::Dns2);
+            }
+        }
+        Op::Manual => {
+            let Some(m) = &act.manual else { return vec![Part::Action] };
+            if a.dhcp || !a.ipv4.iter().any(|(ip, _)| *ip == m.ip) {
+                bad.push(Part::Ip);
+            } else if !a.ipv4.iter().any(|(ip, p)| *ip == m.ip && *p == m.prefix) {
+                bad.push(Part::Prefix);
+            }
+            let gateways: Vec<&str> = a.gateway.iter().map(String::as_str).filter(|g| g.parse::<std::net::Ipv4Addr>().is_ok()).collect();
+            match m.gateway {
+                Some(gw) if !gateways.iter().any(|g| *g == gw.to_string()) => bad.push(Part::Gateway),
+                None if !gateways.is_empty() => bad.push(Part::Gateway),
+                _ => {}
+            }
+            match m.dns.len() {
+                0 => {
+                    if !dns4.is_empty() {
+                        bad.push(Part::Dns);
+                    }
+                }
+                1 => {
+                    if dns4 != [m.dns[0].to_string().as_str()] {
+                        bad.push(Part::Dns);
+                    }
+                }
+                _ => {
+                    if dns4.first().is_none_or(|d| *d != m.dns[0].to_string()) {
+                        bad.push(Part::Dns);
+                    }
+                    if dns4.get(1).is_none_or(|d| *d != m.dns[1].to_string()) || dns4.len() != 2 {
+                        bad.push(Part::Dns2);
+                    }
+                }
+            }
+        }
+        Op::Renew | Op::Flush | Op::Private(_) => {} // verified by their own calls, not by reading back
+    }
+    bad
+}
+
+/// A part's name for the failure message.
+fn part_text(part: Part) -> &'static str {
+    match part {
+        Part::Adapter => t!("адаптер не найден", "the adapter was not found", zh: "找不到网卡", tw: "找不到網路介面卡", uk: "адаптер не знайдено"),
+        Part::State => t!("включение/отключение", "enable/disable", zh: "启用/禁用", tw: "啟用/停用", uk: "увімкнення/вимкнення"),
+        Part::Dhcp => t!("автоматический IP (DHCP)", "automatic IP (DHCP)", zh: "自动 IP (DHCP)", tw: "自動 IP (DHCP)", uk: "автоматичний IP (DHCP)"),
+        Part::Ip => t!("IP-адрес", "the IP address", zh: "IP 地址", tw: "IP 位址", uk: "IP-адреса"),
+        Part::Prefix => t!("префикс подсети", "the subnet prefix", zh: "子网前缀", tw: "子網路前綴", uk: "префікс підмережі"),
+        Part::Gateway => t!("шлюз", "the gateway", zh: "网关", tw: "閘道", uk: "шлюз"),
+        Part::Dns => t!("основной DNS", "the preferred DNS", zh: "首选 DNS", tw: "慣用 DNS", uk: "основний DNS"),
+        Part::Dns2 => t!("дополнительный DNS", "the alternate DNS", zh: "备用 DNS", tw: "備用 DNS", uk: "додатковий DNS"),
+        Part::Dns6 => t!("DNS IPv6", "the IPv6 DNS", zh: "IPv6 DNS", tw: "IPv6 DNS", uk: "DNS IPv6"),
+        Part::Action => t!("действие отклонено Windows", "Windows refused the action", zh: "Windows 拒绝了这个操作", tw: "Windows 拒絕了這個操作", uk: "дію відхилено Windows"),
+    }
+}
+
+/// The bottom-bar failure: which card, and which parts did not take.
+pub(crate) fn failed_text(name: &str, parts: &[Part]) -> String {
+    let list = parts.iter().map(|p| part_text(*p)).collect::<Vec<_>>().join(", ");
+    tf!("Не удалось: «{name}» — не применилось: {list}", "Failed on \"{name}\": {list} did not take", ja: "失敗しました:「{name}」— 適用されませんでした: {list}", pt: "Falhou em \"{name}\": {list} não foi aplicado", zh: "“{name}”没改成：{list}没生效", es: "Falló en «{name}»: {list} no se aplicó", de: "Fehlgeschlagen bei „{name}“: {list} wurde nicht übernommen", fr: "Échec sur « {name} » : {list} n’a pas été appliqué", tr: "\"{name}\" başarısız: {list} uygulanmadı", tw: "「{name}」沒改成：{list}沒生效", uk: "Не вдалося: «{name}» — не застосувалося: {list}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::manual;
+    use super::*;
+
+    fn act(op: Op) -> Action {
+        Action { op, name: "Wi-Fi 2".into(), guid: "{12345678-9ABC-DEF0-1234-56789ABCDEF0}".into(), index: 7, manual: None }
+    }
+
+    fn card(dhcp: bool) -> net::Adapter {
+        net::Adapter {
+            name: "Wi-Fi 2".into(), guid: "{12345678-9ABC-DEF0-1234-56789ABCDEF0}".into(), index: 7,
+            disabled: false, private: Some(true), dns_static: false, desc: String::new(), wifi: true,
+            up: true, speed: 0, ipv4: vec![("192.168.1.10".parse().unwrap(), 24)], ipv6: vec![],
+            gateway: vec!["192.168.1.1".into()], dns: vec![], mac: String::new(), traffic: (0, 0),
+            dhcp, internet: Some(true),
+        }
+    }
+
+    fn manual_act() -> Action {
+        let mut a = act(Op::Manual);
+        a.manual = Some(manual::build("192.168.1.10/24", "192.168.1.1", "223.5.5.5, 223.6.6.6").unwrap());
+        a
+    }
+
+    #[test]
+    fn a_manual_setup_verifies_every_part() {
+        let a = manual_act();
+        assert_eq!(verify_parts(&a, Some(&card(false)), "223.5.5.5,223.6.6.6", ""), Vec::<Part>::new());
+        // the alternate DNS missing is a failure, not a success
+        assert_eq!(verify_parts(&a, Some(&card(false)), "223.5.5.5", ""), vec![Part::Dns2]);
+        assert_eq!(verify_parts(&a, Some(&card(false)), "223.6.6.6,223.5.5.5", ""), vec![Part::Dns, Part::Dns2], "order matters");
+        let mut wrong_prefix = card(false);
+        wrong_prefix.ipv4 = vec![("192.168.1.10".parse().unwrap(), 16)];
+        assert_eq!(verify_parts(&a, Some(&wrong_prefix), "223.5.5.5,223.6.6.6", ""), vec![Part::Prefix]);
+        let mut no_gateway = card(false);
+        no_gateway.gateway = vec![];
+        assert_eq!(verify_parts(&a, Some(&no_gateway), "223.5.5.5,223.6.6.6", ""), vec![Part::Gateway]);
+        assert_eq!(verify_parts(&a, Some(&card(true)), "223.5.5.5,223.6.6.6", ""), vec![Part::Ip], "still DHCP: not manual");
+        assert_eq!(verify_parts(&a, None, "", ""), vec![Part::Adapter]);
+    }
+
+    #[test]
+    fn automatic_verifies_dhcp_and_both_dns_families() {
+        assert_eq!(verify_parts(&act(Op::IpAuto), Some(&card(true)), "", ""), Vec::<Part>::new());
+        assert_eq!(verify_parts(&act(Op::IpAuto), Some(&card(true)), "223.5.5.5", ""), vec![Part::Dns], "DNS left manual");
+        assert_eq!(verify_parts(&act(Op::IpAuto), Some(&card(true)), "", "2400:3200::1"), vec![Part::Dns6], "IPv6 DNS left manual");
+        assert_eq!(verify_parts(&act(Op::IpAuto), Some(&card(false)), "223.5.5.5", "2400:3200::1"), vec![Part::Dhcp, Part::Dns, Part::Dns6]);
+        assert_eq!(verify_parts(&act(Op::DnsAuto), Some(&card(false)), "", "2400:3200::1"), vec![Part::Dns6]);
+    }
+
+    #[test]
+    fn a_public_dns_verifies_primary_and_secondary() {
+        assert_eq!(verify_parts(&act(Op::Dns(0)), Some(&card(true)), "223.5.5.5 223.6.6.6", ""), Vec::<Part>::new());
+        assert_eq!(verify_parts(&act(Op::Dns(0)), Some(&card(true)), "223.5.5.5", ""), vec![Part::Dns2]);
+        assert_eq!(verify_parts(&act(Op::Dns(2)), Some(&card(true)), "223.5.5.5,223.6.6.6", ""), vec![Part::Dns, Part::Dns2]);
+    }
+
+    #[test]
+    fn parts_round_trip_through_the_exit_mask_and_are_named() {
+        for parts in [vec![], vec![Part::Dns2], vec![Part::Ip, Part::Gateway, Part::Dns6], PARTS.to_vec()] {
+            assert_eq!(parts_of(mask_of(&parts)), parts);
+        }
+        let text = failed_text("Wi-Fi 2", &[Part::Dns2]);
+        assert!(text.contains("Wi-Fi 2") && text.len() > "Wi-Fi 2".len());
+    }
+}

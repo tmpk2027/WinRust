@@ -46,6 +46,9 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             if msg == activate_msg() && wp > 0 && wp - 1 < APP.with_borrow(|a| a.pages.len()) {
                 goto(hwnd, wp - 1);
             }
+            if msg == activate_msg() {
+                queue_net_properties(hwnd); // a Properties request from the bar, if one was left
+            }
             InvalidateRect(hwnd, null(), 0);
             return 0;
         }

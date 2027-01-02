@@ -111,6 +111,7 @@ unsafe fn right_click(hwnd: HWND, x: i32, y: i32) {
         NONE | crate::WIDGET => fly::context_menu(cx),
         CHEV => return choose(hwnd),
         CLOCK => clock_menu(cx),
+        crate::WIFI_I => click(h, false, false), // the network menu, made by the primary bar and moved here below
         0 => start_menu(cx),
         i if i > 0 => return app_menu_on(hwnd, i, Some((cx, hwnd, top))),
         _ => return, // a tray icon: its own menu comes from the icon itself on WM_RBUTTONUP

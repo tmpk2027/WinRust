@@ -67,6 +67,7 @@ pub(crate) const SYSTEM_PAGE: usize = 15;
 pub(crate) const ABOUT_PAGE: usize = 16;
 
 thread_local! { pub(crate) static EXPANDED: RefCell<Option<String>> = const { RefCell::new(None) } } // the adapter whose details show
+thread_local! { pub(crate) static PENDING_NET_PROPS: RefCell<Option<winrust_common::settings::NetProps>> = const { RefCell::new(None) } } // a Properties request waiting for the network read
 thread_local! { pub(crate) static RADIO: std::cell::Cell<Option<(bool, bool)>> = const { std::cell::Cell::new(None) } }
 
 /// The order of the installed programs; a click on "Sort by" goes to the next one.

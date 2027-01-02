@@ -12,8 +12,10 @@ use crate::{
 
 mod apply;
 mod manual;
+mod verify;
 pub(crate) use apply::run_cli;
 pub(crate) use manual::{Bad, Manual, ManualDraft};
+pub(crate) use verify::Part;
 
 /// The public DNS choices offered, (primary, secondary): AliDNS, 114DNS, Google.
 pub(crate) const DNS: [(&str, &str); 3] = [("223.5.5.5", "223.6.6.6"), ("114.114.114.114", "114.114.115.115"), ("8.8.8.8", "8.8.4.4")];
@@ -129,9 +131,11 @@ pub(crate) fn encode_cli(act: &Action) -> Vec<String> {
 pub(crate) fn manual_draft(act: &Action) -> ManualDraft {
     let cur = fresh(act);
     let ip = cur.as_ref().and_then(|a| a.ipv4.iter().find(|(ip, _)| ip.octets()[..2] != [169, 254]).map(|(ip, p)| format!("{ip}/{p}"))).unwrap_or_default();
-    let gateway = cur.as_ref().and_then(|a| a.gateway.first().cloned()).unwrap_or_default();
-    let dns = cur.map(|a| a.dns.join(", ")).unwrap_or_default();
-    ManualDraft { step: 0, ip, gateway, dns }
+    let gateway = cur.as_ref().and_then(|a| a.gateway.iter().find(|g| g.parse::<std::net::Ipv4Addr>().is_ok()).cloned()).unwrap_or_default();
+    let dns4: Vec<&String> = cur.as_ref().map(|a| a.dns.iter().filter(|d| d.parse::<std::net::Ipv4Addr>().is_ok()).collect()).unwrap_or_default();
+    let dns = dns4.first().map(|d| (*d).clone()).unwrap_or_default();
+    let dns2 = dns4.get(1).map(|d| (*d).clone()).unwrap_or_default();
+    ManualDraft { step: 0, ip, gateway, dns, dns2 }
 }
 
 /// Validates one prompt field and builds the setup on the last one: Ok(Some) is ready to run.
@@ -142,11 +146,32 @@ pub(crate) fn manual_step(draft: &ManualDraft, text: &str) -> Result<Option<Manu
             let (ip, prefix) = manual::parse_ip(&draft.ip)?;
             manual::parse_gateway(text, ip, prefix).map(|_| None)
         }
-        _ => manual::build(&draft.ip, &draft.gateway, text).map(Some),
+        2 => manual::parse_dns_one(text).map(|_| None),
+        _ => {
+            // an alternate without a preferred would silently become the preferred: refuse it here
+            if draft.dns.trim().is_empty() && !text.trim().is_empty() {
+                return Err(Bad::Dns);
+            }
+            let dns = [draft.dns.trim(), text.trim()].into_iter().filter(|d| !d.is_empty()).collect::<Vec<_>>().join(", ");
+            manual::build(&draft.ip, &draft.gateway, &dns).map(Some)
+        }
     }
 }
 
-/// The action rows under an expanded adapter.
+/// The IP assignment selector, right under the expanded adapter (where the read-only "IP assignment"
+/// line used to be): two clickable rows, the current one marked. Automatic also returns DNS to
+/// automatic, like Windows' own switch; manual opens the fill-in flow at once (address/prefix,
+/// gateway, preferred and alternate DNS, prefilled with the current values).
+pub(crate) fn ip_rows(a: &net::Adapter) -> Vec<Row> {
+    let act = |op: Op| Cmd::Net(Action { op, name: a.name.clone(), guid: a.guid.clone(), index: a.index, manual: None });
+    let current = |on: bool| if on { t!("текущий", "current", ja: "現在", pt: "atual", zh: "当前", es: "actual", de: "aktuell", fr: "actuel", tr: "geçerli", tw: "目前", uk: "поточний").into() } else { String::new() };
+    vec![
+        Row::Item(t!("Назначение IP: автоматически (DHCP), DNS тоже автоматически", "IP assignment: automatic (DHCP), DNS automatic too", ja: "IP の割り当て: 自動 (DHCP)、DNS も自動", pt: "Atribuição de IP: automática (DHCP), DNS também automático", zh: "IP 分配：自动 (DHCP)，DNS 一并自动", es: "Asignación de IP: automática (DHCP), DNS también automático", de: "IP-Zuweisung: automatisch (DHCP), DNS auch automatisch", fr: "Attribution IP : automatique (DHCP), DNS aussi automatique", tr: "IP ataması: otomatik (DHCP), DNS de otomatik", tw: "IP 指派：自動 (DHCP)，DNS 一併自動", uk: "Призначення IP: автоматично (DHCP), DNS теж автоматично").into(), current(a.dhcp), act(Op::IpAuto)),
+        Row::Item(t!("Назначение IP: вручную — заполнить адрес, шлюз и DNS…", "IP assignment: manual — fill in address, gateway and DNS…", ja: "IP の割り当て: 手動 — アドレス、ゲートウェイ、DNS を入力…", pt: "Atribuição de IP: manual — preencher endereço, gateway e DNS…", zh: "IP 分配：手动——点此填写地址、网关和 DNS…", es: "Asignación de IP: manual — rellenar dirección, puerta de enlace y DNS…", de: "IP-Zuweisung: manuell — Adresse, Gateway und DNS ausfüllen…", fr: "Attribution IP : manuelle — saisir adresse, passerelle et DNS…", tr: "IP ataması: elle — adres, ağ geçidi ve DNS doldur…", tw: "IP 指派：手動——點此填寫位址、閘道和 DNS…", uk: "Призначення IP: вручну — заповнити адресу, шлюз і DNS…").into(), current(!a.dhcp), act(Op::Manual)),
+    ]
+}
+
+/// The action rows under an expanded adapter, below its details and the IP selector.
 pub(crate) fn rows(a: &net::Adapter) -> Vec<Row> {
     let act = |op: Op| Cmd::Net(Action { op, name: a.name.clone(), guid: a.guid.clone(), index: a.index, manual: None });
     let current = |on: bool| if on { t!("текущий", "current", ja: "現在", pt: "atual", zh: "当前", es: "actual", de: "aktuell", fr: "actuel", tr: "geçerli", tw: "目前", uk: "поточний").into() } else { String::new() };
@@ -162,8 +187,6 @@ pub(crate) fn rows(a: &net::Adapter) -> Vec<Row> {
             act(Op::Renew),
         ),
         Row::Item(t!("Сбросить кэш DNS", "Clear the DNS cache", ja: "DNS キャッシュを消去", pt: "Limpar o cache DNS", zh: "清除 DNS 缓存", es: "Borrar la caché DNS", de: "DNS-Cache leeren", fr: "Vider le cache DNS", tr: "DNS önbelleğini temizle", tw: "清除 DNS 快取", uk: "Очистити кеш DNS").into(), String::new(), act(Op::Flush)),
-        Row::Item(t!("IP-адрес: автоматически (DHCP)", "IP address: automatic (DHCP)", ja: "IP アドレス: 自動 (DHCP)", pt: "Endereço IP: automático (DHCP)", zh: "IP 改回自动获取 (DHCP)", es: "Dirección IP: automática (DHCP)", de: "IP-Adresse: automatisch (DHCP)", fr: "Adresse IP : automatique (DHCP)", tr: "IP adresi: otomatik (DHCP)", tw: "IP 改回自動取得 (DHCP)", uk: "IP-адреса: автоматично (DHCP)").into(), current(a.dhcp), act(Op::IpAuto)),
-        Row::Item(t!("IP-адрес: вручную…", "IP address: manual…", ja: "IP アドレス: 手動…", pt: "Endereço IP: manual…", zh: "IP 地址：手动设置…", es: "Dirección IP: manual…", de: "IP-Adresse: manuell…", fr: "Adresse IP : manuelle…", tr: "IP adresi: elle…", tw: "IP 位址：手動設定…", uk: "IP-адреса: вручну…").into(), if a.dhcp { String::new() } else { current(true) }, act(Op::Manual)),
         Row::Item(t!("DNS: автоматически (DHCP)", "DNS: automatic (DHCP)", ja: "DNS: 自動 (DHCP)", pt: "DNS: automático (DHCP)", zh: "DNS 改为自动获取 (DHCP)", es: "DNS: automático (DHCP)", de: "DNS: automatisch (DHCP)", fr: "DNS : automatique (DHCP)", tr: "DNS: otomatik (DHCP)", tw: "DNS 改為自動取得 (DHCP)", uk: "DNS: автоматично (DHCP)").into(), current(!a.dns_static), act(Op::DnsAuto)),
     ];
     for (i, (primary, secondary)) in DNS.iter().enumerate() {
@@ -199,7 +222,7 @@ pub(crate) fn manual_bad_text(bad: Bad) -> &'static str {
     match bad {
         Bad::Ip => t!("Не IP/префикс: пишите как 192.168.1.10/24", "Not an IP/prefix: write it like 192.168.1.10/24", zh: "IP 格式不对：照 192.168.1.10/24 这样填", tw: "IP 格式不對：照 192.168.1.10/24 這樣填", uk: "Не IP/префікс: пишіть як 192.168.1.10/24"),
         Bad::Gateway => t!("Шлюз должен быть в той же подсети, что и IP, или пустым", "Gateway must be in the same subnet as the IP, or empty", zh: "网关不对：要和 IP 同一网段，或留空", tw: "閘道不對：要和 IP 同一網段，或留空", uk: "Шлюз має бути в тій самій підмережі, що й IP, або порожній"),
-        Bad::Dns => t!("DNS: не больше двух, через запятую, или пусто для автоматического", "DNS: at most two, comma separated, or empty for automatic", zh: "DNS 不对：最多两个，逗号隔开，或留空自动", tw: "DNS 不對：最多兩個，逗號隔開，或留空自動", uk: "DNS: щонайбільше два, через кому, або порожньо для автоматичного"),
+        Bad::Dns => t!("DNS: один адрес, или пусто (автоматически / нет)", "DNS: one address, or empty (automatic / none)", zh: "DNS 不对：填一个地址，或留空（自动/不设）", tw: "DNS 不對：填一個位址，或留空（自動/不設）", uk: "DNS: одна адреса, або порожньо (автоматично / немає)"),
     }
 }
 
@@ -225,24 +248,31 @@ fn execute(act: &Action) -> String {
     if let Some(m) = pointless(act.op, &cur) {
         return m.into();
     }
-    let done: Option<bool> = if !act.op.needs_admin() {
+    // every outcome keeps its reason: a cancelled prompt, a helper that never started, a wait that
+    // timed out, and the parts that read back different are four different messages
+    let done: apply::Elev = if !act.op.needs_admin() {
         match act.op {
-            Op::Flush => Some(apply::flush_dns()),
+            Op::Flush => if apply::flush_dns() { apply::Elev::Done } else { apply::Elev::Failed(vec![Part::Action]) },
             _ => match apply::renew(cur.index) {
-                0 => Some(true),
+                0 => apply::Elev::Done,
                 5 => apply::elevated(act), // ERROR_ACCESS_DENIED: this Windows wants admin even for a renew
-                _ => Some(false),
+                _ => apply::Elev::Failed(vec![Part::Action]),
             },
         }
     } else if apply::is_admin() {
-        Some(apply::apply(act))
+        match apply::apply(act) {
+            Ok(()) => apply::Elev::Done,
+            Err(parts) => apply::Elev::Failed(parts),
+        }
     } else {
         apply::elevated(act)
     };
     match done {
-        None => t!("Отменено", "Cancelled", ja: "キャンセルされました", pt: "Cancelado", zh: "已取消", es: "Cancelado", de: "Abgebrochen", fr: "Annulé", tr: "İptal edildi", tw: "已取消", uk: "Скасовано").into(),
-        Some(true) => done_text(act),
-        Some(false) => tf!("Не удалось: «{}». Windows отклонила действие", "Failed on \"{}\": Windows refused the action", ja: "失敗しました:「{}」。Windows が操作を拒否しました", pt: "Falhou em \"{}\": o Windows recusou a ação", zh: "“{}”操作失败：Windows 拒绝了这个操作", es: "Falló en «{}»: Windows rechazó la acción", de: "Fehlgeschlagen bei „{}“: Windows hat die Aktion abgelehnt", fr: "Échec sur « {} » : Windows a refusé l’action", tr: "\"{}\" başarısız: Windows işlemi reddetti", tw: "「{}」操作失敗：Windows 拒絕了這個操作", uk: "Не вдалося: «{}». Windows відхилила дію", act.name),
+        apply::Elev::Done => done_text(act),
+        apply::Elev::Cancelled => t!("Отменено: запрос прав администратора отклонён", "Cancelled: the administrator prompt was declined", ja: "キャンセルされました: 管理者プロンプトが拒否されました", pt: "Cancelado: o prompt de administrador foi recusado", zh: "已取消：你拒绝了管理员权限请求", es: "Cancelado: se rechazó el aviso de administrador", de: "Abgebrochen: Die Administratorabfrage wurde abgelehnt", fr: "Annulé : la demande d’administrateur a été refusée", tr: "İptal edildi: yönetici istemi reddedildi", tw: "已取消：你拒絕了系統管理員權限請求", uk: "Скасовано: запит прав адміністратора відхилено").into(),
+        apply::Elev::LaunchFailed(code) => tf!("Не удалось запустить помощника с правами администратора (ошибка {code})", "Could not start the administrator helper (error {code})", ja: "管理者ヘルパーを起動できませんでした (エラー {code})", pt: "Não foi possível iniciar o auxiliar de administrador (erro {code})", zh: "管理员助手没能启动（错误 {code}），不是你取消的", es: "No se pudo iniciar el auxiliar de administrador (error {code})", de: "Der Administrator-Helfer konnte nicht starten (Fehler {code})", fr: "Impossible de démarrer l’assistant administrateur (erreur {code})", tr: "Yönetici yardımcısı başlatılamadı (hata {code})", tw: "系統管理員助手沒能啟動（錯誤 {code}），不是你取消的", uk: "Не вдалося запустити помічника з правами адміністратора (помилка {code})"),
+        apply::Elev::TimedOut => t!("Ожидание истекло: действие может ещё выполняться в фоне, обновите список позже", "Timed out waiting: the action may still be running in the background, refresh the list later", ja: "待機がタイムアウトしました: 操作はまだバックグラウンドで実行中の可能性があります。後で一覧を更新してください", pt: "Tempo de espera esgotado: a ação pode ainda estar em execução em segundo plano, atualize a lista depois", zh: "等待超时：操作可能还在后台进行，请稍后刷新列表查看", es: "Tiempo de espera agotado: la acción puede seguir en segundo plano, actualiza la lista después", de: "Zeitüberschreitung: Die Aktion läuft möglicherweise noch im Hintergrund, Liste später aktualisieren", fr: "Délai dépassé : l’action peut encore tourner en arrière-plan, actualisez la liste plus tard", tr: "Bekleme zaman aşımına uğradı: işlem arka planda hâlâ çalışıyor olabilir, listeyi sonra yenileyin", tw: "等待逾時：操作可能還在背景進行，請稍後重新整理清單查看", uk: "Очікування вичерпано: дія може ще виконуватися у фоні, оновіть список пізніше").into(),
+        apply::Elev::Failed(parts) => verify::failed_text(&act.name, &parts),
     }
 }
 
@@ -257,7 +287,7 @@ fn done_text(act: &Action) -> String {
             None => tf!("IP обновлён, но адрес не получен (DHCP не ответил)", "The lease was renewed but no address came (DHCP did not answer)", ja: "リースは更新されましたがアドレスがありません（DHCP が応答しません）", pt: "A concessão foi renovada, mas sem endereço (o DHCP não respondeu)", zh: "已续租，但没拿到地址（DHCP 没响应）", es: "La concesión se renovó, pero sin dirección (DHCP no respondió)", de: "Lease erneuert, aber keine Adresse (DHCP antwortete nicht)", fr: "Bail renouvelé, mais aucune adresse (DHCP sans réponse)", tr: "Kira yenilendi ama adres yok (DHCP yanıt vermedi)", tw: "已續租，但沒拿到位址（DHCP 沒回應）", uk: "Оренду оновлено, але адреси немає (DHCP не відповів)"),
         },
         Op::Flush => t!("Кэш DNS сброшен", "DNS cache cleared", ja: "DNS キャッシュを消去しました", pt: "Cache DNS limpo", zh: "DNS 缓存已清除", es: "Caché DNS borrada", de: "DNS-Cache geleert", fr: "Cache DNS vidé", tr: "DNS önbelleği temizlendi", tw: "DNS 快取已清除", uk: "Кеш DNS очищено").into(),
-        Op::IpAuto => tf!("«{}»: IP-адрес снова автоматический (DHCP)", "\"{}\": the IP address is automatic again (DHCP)", ja: "「{}」: IP アドレスが自動に戻りました (DHCP)", pt: "\"{}\": o IP voltou a ser automático (DHCP)", zh: "“{}”已改回自动获取 IP (DHCP)", es: "«{}»: la IP vuelve a ser automática (DHCP)", de: "„{}“: Die IP-Adresse ist wieder automatisch (DHCP)", fr: "« {} » : l’adresse IP est de nouveau automatique (DHCP)", tr: "\"{}\": IP adresi yeniden otomatik (DHCP)", tw: "「{}」已改回自動取得 IP (DHCP)", uk: "«{}»: IP-адреса знову автоматична (DHCP)", name),
+        Op::IpAuto => tf!("«{}»: IP-адрес снова автоматический (DHCP)", "\"{}\": IP and DNS are automatic again (DHCP)", ja: "「{}」: IP アドレスが自動に戻りました (DHCP)", pt: "\"{}\": o IP voltou a ser automático (DHCP)", zh: "“{}”已改回自动获取 IP (DHCP)，DNS 一并自动", es: "«{}»: la IP vuelve a ser automática (DHCP)", de: "„{}“: Die IP-Adresse ist wieder automatisch (DHCP)", fr: "« {} » : l’adresse IP est de nouveau automatique (DHCP)", tr: "\"{}\": IP adresi yeniden otomatik (DHCP)", tw: "「{}」已改回自動取得 IP (DHCP)，DNS 一併自動", uk: "«{}»: IP-адреса знову автоматична (DHCP)", name),
         Op::Manual => tf!("«{}»: IP-адрес задан вручную: {}", "\"{}\": the IP address is manual now: {}", ja: "「{}」: IP アドレスを手動にしました: {}", pt: "\"{}\": o IP agora é manual: {}", zh: "“{}”已手动设置 IP：{}", es: "«{}»: la IP ahora es manual: {}", de: "„{}“: Die IP-Adresse ist jetzt manuell: {}", fr: "« {} » : l’adresse IP est maintenant manuelle : {}", tr: "\"{}\": IP adresi artık elle ayarlı: {}", tw: "「{}」已手動設定 IP：{}", uk: "«{}»: IP-адресу задано вручну: {}", name, act.manual.as_ref().map(|m| format!("{}/{}", m.ip, m.prefix)).unwrap_or_default()),
         Op::DnsAuto => tf!("«{}»: DNS снова автоматический (DHCP)", "\"{}\": DNS is automatic again (DHCP)", ja: "「{}」: DNS が自動に戻りました (DHCP)", pt: "\"{}\": o DNS voltou a ser automático (DHCP)", zh: "“{}”的 DNS 已改回自动获取 (DHCP)", es: "«{}»: el DNS vuelve a ser automático (DHCP)", de: "„{}“: DNS ist wieder automatisch (DHCP)", fr: "« {} » : le DNS est de nouveau automatique (DHCP)", tr: "\"{}\": DNS yeniden otomatik (DHCP)", tw: "「{}」的 DNS 已改回自動取得 (DHCP)", uk: "«{}»: DNS знову автоматичний (DHCP)", name),
         Op::Dns(i) => tf!("«{}»: DNS теперь {}", "\"{}\": DNS is now {}", ja: "「{}」: DNS は {} になりました", pt: "\"{}\": o DNS agora é {}", zh: "“{}”的 DNS 已改为 {}", es: "«{}»: el DNS ahora es {}", de: "„{}“: DNS ist jetzt {}", fr: "« {} » : le DNS est maintenant {}", tr: "\"{}\": DNS artık {}", tw: "「{}」的 DNS 已改為 {}", uk: "«{}»: DNS тепер {}", name, DNS[i].0),
@@ -345,12 +375,46 @@ mod tests {
     #[test]
     fn expanded_adapter_offers_every_action_in_order() {
         let got = rows(&adapter(false, true, Some(true)));
-        assert_eq!(ops(&got), vec![Op::Enable(false), Op::Renew, Op::Flush, Op::IpAuto, Op::Manual, Op::DnsAuto, Op::Dns(0), Op::Dns(1), Op::Dns(2), Op::Private(false)]);
+        assert_eq!(ops(&got), vec![Op::Enable(false), Op::Renew, Op::Flush, Op::DnsAuto, Op::Dns(0), Op::Dns(1), Op::Dns(2), Op::Private(false)]);
         // a disabled card offers enabling, and no category row while no network is attached to it
         let got = rows(&adapter(true, true, None));
-        assert_eq!(ops(&got), vec![Op::Enable(true), Op::Renew, Op::Flush, Op::IpAuto, Op::Manual, Op::DnsAuto, Op::Dns(0), Op::Dns(1), Op::Dns(2)]);
+        assert_eq!(ops(&got), vec![Op::Enable(true), Op::Renew, Op::Flush, Op::DnsAuto, Op::Dns(0), Op::Dns(1), Op::Dns(2)]);
         // a public network offers making it private
         assert_eq!(ops(&rows(&adapter(false, false, Some(false)))).last(), Some(&Op::Private(true)));
+    }
+
+    #[test]
+    fn ip_assignment_is_a_clickable_selector_with_the_current_one_marked() {
+        let auto = ip_rows(&adapter(false, true, Some(true)));
+        assert_eq!(ops(&auto), vec![Op::IpAuto, Op::Manual]);
+        let marks: Vec<&str> = auto.iter().map(|r| match r { Row::Item(_, v, _) => v.as_str(), _ => panic!("selector rows are items") }).collect();
+        assert!(!marks[0].is_empty() && marks[1].is_empty(), "DHCP card: automatic is current");
+        let manual = ip_rows(&adapter(false, false, Some(true)));
+        let marks: Vec<&str> = manual.iter().map(|r| match r { Row::Item(_, v, _) => v.as_str(), _ => panic!("selector rows are items") }).collect();
+        assert!(marks[0].is_empty() && !marks[1].is_empty(), "manual card: manual is current");
+    }
+
+    #[test]
+    fn manual_prompt_validates_each_field_and_builds_on_the_last() {
+        let mut draft = ManualDraft { step: 0, ip: String::new(), gateway: String::new(), dns: String::new(), dns2: String::new() };
+        assert_eq!(manual_step(&draft, "192.168.1.10/24"), Ok(None));
+        assert_eq!(manual_step(&draft, "192.168.1.0/24"), Err(Bad::Ip));
+        draft.ip = "192.168.1.10/24".into();
+        draft.step = 1;
+        assert_eq!(manual_step(&draft, "192.168.2.1"), Err(Bad::Gateway));
+        assert_eq!(manual_step(&draft, "192.168.1.1"), Ok(None));
+        draft.gateway = "192.168.1.1".into();
+        draft.step = 2;
+        assert_eq!(manual_step(&draft, "223.5.5.5, 223.6.6.6"), Err(Bad::Dns), "preferred is one address");
+        assert_eq!(manual_step(&draft, "223.5.5.5"), Ok(None));
+        draft.dns = "223.5.5.5".into();
+        draft.step = 3;
+        let built = manual_step(&draft, "223.6.6.6").unwrap().unwrap();
+        assert_eq!(built.dns.len(), 2);
+        assert_eq!(manual_step(&draft, "223.5.5.5"), Err(Bad::Dns), "no duplicates");
+        draft.dns = String::new();
+        assert_eq!(manual_step(&draft, "223.6.6.6"), Err(Bad::Dns), "alternate without preferred");
+        assert!(manual_step(&draft, "").unwrap().is_some(), "both empty: DNS automatic");
     }
 
     #[test]

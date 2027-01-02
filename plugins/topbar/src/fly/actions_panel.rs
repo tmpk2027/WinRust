@@ -112,9 +112,11 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
                     close();
                 }
                 Some(4) => {
-                    // Windows' Properties for the network: our network page with the adapter's
-                    // details (IP assignment, DNS, network type, MAC) and actions
-                    winrust_common::settings::open_own("ms-settings:network-wifi");
+                    // Windows' Properties for the network: our network page with this row's adapter
+                    // expanded at its IP rows, named by GUID (and SSID) — never a generic page, and
+                    // never some other Wi-Fi card when this one is gone
+                    let guid = crate::link::guid_text(g.data1, g.data2, g.data3, g.data4);
+                    winrust_common::settings::open_network_properties(Some(&guid), Some(&ssid));
                     close();
                 }
                 _ => {}

@@ -171,9 +171,13 @@ pub(super) unsafe fn submit_prompt(hwnd: HWND) {
             Some(Prompt::ManualIp(mut act, mut draft)) => match netops::manual_step(&draft, &s) {
                 Ok(Some(manual)) => { close_prompt(hwnd); act.manual = Some(manual); netops::run(act, note); }
                 Ok(None) => {
-                    if draft.step == 0 { draft.ip = s.trim().to_string() } else { draft.gateway = s.trim().to_string() }
+                    match draft.step {
+                        0 => draft.ip = s.trim().to_string(),
+                        1 => draft.gateway = s.trim().to_string(),
+                        _ => draft.dns = s.trim().to_string(),
+                    }
                     draft.step += 1;
-                    let prefill = if draft.step == 1 { draft.gateway.clone() } else { draft.dns.clone() };
+                    let prefill = match draft.step { 1 => draft.gateway.clone(), 2 => draft.dns.clone(), _ => draft.dns2.clone() };
                     open_prompt_prefill(hwnd, Prompt::ManualIp(act, draft), &prefill);
                 }
                 Err(bad) => {
@@ -278,16 +282,11 @@ unsafe fn wifi_menu_net(hwnd: HWND, x: i32, y: i32, picked: Option<wifi::Net>) {
                 note(if profile.as_deref().is_some_and(wifi::forget) { t!("Сеть забыта", "Network forgotten", zh: "已忘记此网络", tw: "已忘記此網路").into() } else { t!("Не удалось забыть сеть", "Could not forget the network", zh: "忘记网络失败，请重试", tw: "忘記網路失敗，請重試").into() });
             }
             3 => {
-                // expand the Wi-Fi adapter card: its details are the Windows properties
-                // (IP assignment, DNS, network type, MAC, traffic) with the adapter actions
+                // expand this network's adapter card by its GUID, at the IP rows: when that card is
+                // gone the page says so and expands nothing, never another Wi-Fi card in its place
                 let g = &n.iface;
                 let want = format!("{{{:08X}-{:04X}-{:04X}-{:02X}{:02X}-{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}}}", g.data1, g.data2, g.data3, g.data4[0], g.data4[1], g.data4[2], g.data4[3], g.data4[4], g.data4[5], g.data4[6], g.data4[7]);
-                let adapters = net::adapters();
-                match adapters.iter().find(|a| a.guid.eq_ignore_ascii_case(&want)).or_else(|| adapters.iter().find(|a| a.wifi && a.up)).or_else(|| adapters.iter().find(|a| a.wifi)) {
-                    Some(a) => EXPANDED.with_borrow_mut(|e| *e = Some(a.name.clone())),
-                    None => note(t!("Адаптер этой сети не найден", "This network's adapter was not found", zh: "找不到这个网络的网卡", tw: "找不到這個網路的網卡").into()),
-                }
-                refresh_page(hwnd);
+                expand_adapter_by_guid(hwnd, &want, Some(&n.ssid));
             }
             _ => return,
         }

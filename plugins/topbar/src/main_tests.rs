@@ -589,9 +589,10 @@ mod bar_tests {
     }
 
     #[test]
-    fn network_right_click_opens_wifi_only_when_wireless_present() {
-        assert_eq!(super::net_right_click(true), super::NetRightClick::WifiFlyout);
-        assert_eq!(super::net_right_click(false), super::NetRightClick::SettingsMenu);
+    fn network_right_click_is_a_menu_aimed_by_the_route_in_use() {
+        // the menu rows and panel rule themselves are tested in link.rs; here: the bar sees them
+        assert_eq!(super::net_menu(Some(false), true).1, super::NetPanel::NetworkPage);
+        assert_eq!(super::net_menu(Some(true), true).1, super::NetPanel::Wifi);
     }
 
     #[test]

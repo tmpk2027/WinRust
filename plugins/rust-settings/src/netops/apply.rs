@@ -4,62 +4,85 @@
 //! user may make alone (DHCP renew, DNS cache flush). Each action reads the adapter back before it
 //! reports success, so a click never claims what Windows did not do.
 
+use super::verify::{Part, mask_of, parts_of, verify_parts};
 use super::{Action, DNS, Op, encode_cli, parse_cli};
 use crate::net;
 use std::time::Duration;
 use windows_sys::Win32::NetworkManagement::IpHelper::*;
 
 /// Entry point for the elevated helper: `rust-settings.exe --net ...`.
-/// Exit code: 0 done and verified, 1 refused/failed, 2 invalid arguments.
+/// Exit code: 0 done and verified, 2 invalid arguments, `0x400 | mask` the parts that did not take
+/// (see `verify::Part`), 1 anything else.
 pub(crate) fn run_cli(args: &[String]) -> i32 {
     let Some(act) = parse_cli(args) else { return 2 };
-    if apply(&act) { 0 } else { 1 }
+    match apply(&act) {
+        Ok(()) => 0,
+        Err(parts) => 0x400 | mask_of(&parts) as i32,
+    }
 }
 
-/// Does the action and verifies it by reading the adapter back. The card must still be the one the row was
-/// built for (same GUID, same name), so a stale row or a renamed card fails instead of acting on another.
-pub(crate) fn apply(act: &Action) -> bool {
-    let Some(cur) = net::adapters().into_iter().find(|a| a.guid.eq_ignore_ascii_case(&act.guid)) else { return false };
+/// Does the action and verifies it by reading the adapter back, part by part. The card must still be
+/// the one the row was built for (same GUID, same name), so a stale row or a renamed card fails
+/// instead of acting on another. Err names the parts Windows does not report as asked.
+pub(crate) fn apply(act: &Action) -> Result<(), Vec<Part>> {
+    let Some(cur) = net::adapters().into_iter().find(|a| a.guid.eq_ignore_ascii_case(&act.guid)) else { return Err(vec![Part::Adapter]) };
     if cur.name != act.name {
-        return false;
+        return Err(vec![Part::Adapter]);
     }
     let plan = netsh_plan(act, &act.name);
     if !plan.is_empty() {
-        for (args, must) in &plan {
+        for (args, must, part) in &plan {
             let argv: Vec<&str> = args.iter().map(String::as_str).collect();
             if !netsh(&argv) && *must {
-                return false; // a best-effort step (IPv6 DNS, the secondary DNS) may fail without failing the action
+                return Err(vec![*part]);
             }
         }
-        return verify(act);
+        // read back until every part reports as asked (enabling a card or taking a lease is not
+        // instant); what is still different after the wait is the failure, named part by part
+        let mut bad = verify_parts(act, card(act).as_ref(), &dns_configured(act, false), &dns_configured(act, true));
+        for _ in 0..10 {
+            if bad.is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(400));
+            bad = verify_parts(act, card(act).as_ref(), &dns_configured(act, false), &dns_configured(act, true));
+        }
+        return if bad.is_empty() { Ok(()) } else { Err(bad) };
     }
-    match act.op {
+    let done = match act.op {
         Op::Flush => flush_dns(),
         Op::Renew => renew(cur.index) == 0,
         Op::Private(on) => set_category(act, on),
         _ => false, // every other op has a netsh plan above
-    }
+    };
+    if done { Ok(()) } else { Err(vec![Part::Action]) }
 }
 
-/// The netsh commands of an action as (argument array, must succeed) steps, in order: pure, so the exact
-/// commands are unit-tested. Empty for the actions that are not netsh (renew, flush, category).
-fn netsh_plan(act: &Action, adapter: &str) -> Vec<(Vec<String>, bool)> {
+/// The netsh commands of an action as (argument array, must succeed, the part it writes) steps, in
+/// order: pure, so the exact commands are unit-tested. Empty for the actions that are not netsh
+/// (renew, flush, category). Only the IPv6-DNS reset is best-effort as a step (a card with IPv6 off
+/// refuses it); reading it back still decides, so a stale IPv6 DNS is reported, not claimed away.
+fn netsh_plan(act: &Action, adapter: &str) -> Vec<(Vec<String>, bool, Part)> {
     let op = act.op;
     let name = format!("name={adapter}");
-    let step = |args: &[&str], must: bool| (args.iter().map(|a| a.to_string()).collect::<Vec<_>>(), must);
+    let step = |args: &[&str], must: bool, part: Part| (args.iter().map(|a| a.to_string()).collect::<Vec<_>>(), must, part);
     match op {
-        Op::Enable(on) => vec![step(&["interface", "set", "interface", &name, if on { "admin=enabled" } else { "admin=disabled" }], true)],
-        Op::IpAuto => vec![step(&["interface", "ipv4", "set", "address", &name, "source=dhcp"], true)],
-        // IPv6 back to automatic too, best effort: a card with IPv6 off refuses it, and that is fine
+        Op::Enable(on) => vec![step(&["interface", "set", "interface", &name, if on { "admin=enabled" } else { "admin=disabled" }], true, Part::State)],
+        // automatic means the address and the DNS, like Windows' own switch: IPv4 and IPv6 DNS too
+        Op::IpAuto => vec![
+            step(&["interface", "ipv4", "set", "address", &name, "source=dhcp"], true, Part::Dhcp),
+            step(&["interface", "ipv4", "set", "dnsservers", &name, "source=dhcp"], true, Part::Dns),
+            step(&["interface", "ipv6", "set", "dnsservers", &name, "source=dhcp"], false, Part::Dns6),
+        ],
         Op::DnsAuto => vec![
-            step(&["interface", "ipv4", "set", "dnsservers", &name, "source=dhcp"], true),
-            step(&["interface", "ipv6", "set", "dnsservers", &name, "source=dhcp"], false),
+            step(&["interface", "ipv4", "set", "dnsservers", &name, "source=dhcp"], true, Part::Dns),
+            step(&["interface", "ipv6", "set", "dnsservers", &name, "source=dhcp"], false, Part::Dns6),
         ],
         Op::Dns(i) => {
             let (primary, secondary) = DNS[i];
             vec![
-                step(&["interface", "ipv4", "set", "dnsservers", &name, "source=static", &format!("address={primary}"), "register=primary", "validate=no"], true),
-                step(&["interface", "ipv4", "add", "dnsservers", &name, &format!("address={secondary}"), "index=2", "validate=no"], false),
+                step(&["interface", "ipv4", "set", "dnsservers", &name, "source=static", &format!("address={primary}"), "register=primary", "validate=no"], true, Part::Dns),
+                step(&["interface", "ipv4", "add", "dnsservers", &name, &format!("address={secondary}"), "index=2", "validate=no"], true, Part::Dns2),
             ]
         }
         Op::Manual => {
@@ -70,14 +93,14 @@ fn netsh_plan(act: &Action, adapter: &str) -> Vec<(Vec<String>, bool)> {
                 addr.push(format!("gateway={gw}"));
                 addr.push("gwmetric=1".into());
             }
-            steps.push((addr, true));
+            steps.push((addr, true, Part::Ip));
             if m.dns.is_empty() {
                 // no DNS typed: back to automatic, so a stale manual DNS does not outlive the setup
-                steps.push((vec!["interface".into(), "ipv4".into(), "set".into(), "dnsservers".into(), name.clone(), "source=dhcp".into()], true));
+                steps.push((vec!["interface".into(), "ipv4".into(), "set".into(), "dnsservers".into(), name.clone(), "source=dhcp".into()], true, Part::Dns));
             } else {
-                steps.push((vec!["interface".into(), "ipv4".into(), "set".into(), "dnsservers".into(), name.clone(), "source=static".into(), format!("address={}", m.dns[0]), "register=primary".into(), "validate=no".into()], true));
+                steps.push((vec!["interface".into(), "ipv4".into(), "set".into(), "dnsservers".into(), name.clone(), "source=static".into(), format!("address={}", m.dns[0]), "register=primary".into(), "validate=no".into()], true, Part::Dns));
                 if let Some(second) = m.dns.get(1) {
-                    steps.push((vec!["interface".into(), "ipv4".into(), "add".into(), "dnsservers".into(), name, format!("address={second}"), "index=2".into(), "validate=no".into()], false));
+                    steps.push((vec!["interface".into(), "ipv4".into(), "add".into(), "dnsservers".into(), name, format!("address={second}"), "index=2".into(), "validate=no".into()], true, Part::Dns2));
                 }
             }
             steps
@@ -86,48 +109,16 @@ fn netsh_plan(act: &Action, adapter: &str) -> Vec<(Vec<String>, bool)> {
     }
 }
 
-/// Reads the card back after its netsh steps: the state Windows reports must be the state asked for.
-fn verify(act: &Action) -> bool {
-    match act.op {
-        Op::Enable(on) => wait_until(|| card(act).is_some_and(|a| a.disabled == !on)),
-        Op::IpAuto => wait_until(|| card(act).is_some_and(|a| a.dhcp)),
-        Op::DnsAuto => wait_until(|| dns_configured(act).is_empty()),
-        Op::Dns(i) => wait_until(|| dns_configured(act).split([',', ' ']).any(|d| d == DNS[i].0)),
-        Op::Manual => match &act.manual {
-            Some(m) => wait_until(|| {
-                card(act).is_some_and(|a| {
-                    !a.dhcp
-                        && a.ipv4.iter().any(|(ip, p)| *ip == m.ip && *p == m.prefix)
-                        && m.gateway.is_none_or(|gw| a.gateway.iter().any(|g| g == &gw.to_string()))
-                        && (m.dns.is_empty() || dns_configured(act).split([',', ' ']).any(|d| d == m.dns[0].to_string()))
-                })
-            }),
-            None => false,
-        },
-        Op::Renew | Op::Flush | Op::Private(_) => false,
-    }
-}
-
 fn card(act: &Action) -> Option<net::Adapter> {
     net::adapters().into_iter().find(|a| a.guid.eq_ignore_ascii_case(&act.guid))
 }
 
-/// The DNS servers set by hand on the card (the registry `NameServer`), empty when they come from DHCP:
-/// what netsh writes, so it verifies a DNS change even while the card is unplugged.
-fn dns_configured(act: &Action) -> String {
-    let key = format!(r"HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\{}", act.guid);
+/// The DNS servers set by hand on the card (the registry `NameServer`), empty when they come from
+/// DHCP: what netsh writes, so it verifies a DNS change even while the card is unplugged.
+fn dns_configured(act: &Action, ipv6: bool) -> String {
+    let stack = if ipv6 { "Tcpip6" } else { "Tcpip" };
+    let key = format!(r"HKLM\SYSTEM\CurrentControlSet\Services\{stack}\Parameters\Interfaces\{}", act.guid);
     winrust_common::reg::get_text(&key, "NameServer").unwrap_or_default()
-}
-
-/// Polls `done` for up to about four seconds: enabling a card or taking a DHCP lease is not instant.
-fn wait_until(mut done: impl FnMut() -> bool) -> bool {
-    for _ in 0..10 {
-        if done() {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(400));
-    }
-    done()
 }
 
 /// netsh.exe by its full System32 path with a fixed argument array, hidden, waited for: its exit code.
@@ -228,15 +219,25 @@ pub(crate) fn is_admin() -> bool {
     }
 }
 
-/// Runs `rust-settings.exe --net ...` elevated through one UAC prompt and waits for it.
-/// None when the user cancelled the prompt, Some(done and verified) otherwise.
-pub(crate) fn elevated(act: &Action) -> Option<bool> {
+/// How an action ended, with its reason kept: never a bare "cancelled" for a helper that never
+/// started or a wait that timed out. The wait is bounded (the UAC prompt itself is the user's).
+pub(crate) enum Elev {
+    Done,              // done and read back as asked
+    Cancelled,         // the user declined the UAC prompt
+    LaunchFailed(u32), // the elevated helper never started (the Windows error)
+    TimedOut,          // the helper outlived the wait; it may still be running
+    Failed(Vec<Part>), // ran, and these parts did not take
+}
+const ELEVATED_WAIT_MS: u32 = 120_000;
+
+/// Runs `rust-settings.exe --net ...` elevated through one UAC prompt and waits for it, bounded.
+pub(crate) fn elevated(act: &Action) -> Elev {
     use windows_sys::Win32::{
-        Foundation::{CloseHandle, ERROR_CANCELLED, GetLastError},
-        System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject},
+        Foundation::{CloseHandle, ERROR_CANCELLED, GetLastError, WAIT_OBJECT_0},
+        System::Threading::{GetExitCodeProcess, WaitForSingleObject},
         UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW},
     };
-    let me = std::env::current_exe().ok()?;
+    let Ok(me) = std::env::current_exe() else { return Elev::LaunchFailed(2) }; // ERROR_FILE_NOT_FOUND-ish: no exe to elevate, not a cancellation
     let args = encode_cli(act).iter().map(|a| quote_win_arg(a)).collect::<Vec<_>>().join(" ");
     let (verb, exe, params) = (crate::sys::wide("runas"), crate::sys::wide(&me.to_string_lossy()), crate::sys::wide(&args));
     let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
@@ -245,16 +246,24 @@ pub(crate) fn elevated(act: &Action) -> Option<bool> {
     (info.lpVerb, info.lpFile, info.lpParameters) = (verb.as_ptr(), exe.as_ptr(), params.as_ptr());
     unsafe {
         if ShellExecuteExW(&mut info) == 0 {
-            return (GetLastError() != ERROR_CANCELLED).then_some(false);
+            let error = GetLastError();
+            return if error == ERROR_CANCELLED { Elev::Cancelled } else { Elev::LaunchFailed(error) };
         }
         if info.hProcess.is_null() {
-            return Some(false);
+            return Elev::LaunchFailed(0);
         }
-        WaitForSingleObject(info.hProcess, INFINITE);
+        if WaitForSingleObject(info.hProcess, ELEVATED_WAIT_MS) != WAIT_OBJECT_0 {
+            CloseHandle(info.hProcess); // the helper keeps running; killing it mid-netsh could leave half a setup
+            return Elev::TimedOut;
+        }
         let mut code = 1u32;
         GetExitCodeProcess(info.hProcess, &mut code);
         CloseHandle(info.hProcess);
-        Some(code == 0)
+        match code {
+            0 => Elev::Done,
+            code if code & 0x400 != 0 => Elev::Failed(parts_of(code & !0x400)),
+            _ => Elev::Failed(vec![Part::Action]),
+        }
     }
 }
 
@@ -289,6 +298,7 @@ fn quote_win_arg(arg: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::super::{Action, Op, manual};
+    use super::super::verify::Part;
     use super::{netsh_plan, quote_win_arg};
 
     #[test]
@@ -299,7 +309,7 @@ mod tests {
         assert_eq!(quote_win_arg(r#"a\"b"#), r#""a\\\"b""#);
     }
 
-    fn plan(op: Op) -> Vec<(Vec<String>, bool)> {
+    fn plan(op: Op) -> Vec<(Vec<String>, bool, Part)> {
         let act = Action { op, name: "Wi-Fi 2".into(), guid: "{12345678-9ABC-DEF0-1234-56789ABCDEF0}".into(), index: 7, manual: None };
         netsh_plan(&act, "Wi-Fi 2")
     }
@@ -310,18 +320,26 @@ mod tests {
 
     #[test]
     fn enable_and_disable_are_one_must_succeed_netsh_step() {
-        assert_eq!(plan(Op::Enable(true)), vec![(args(&["interface", "set", "interface", "name=Wi-Fi 2", "admin=enabled"]), true)]);
-        assert_eq!(plan(Op::Enable(false)), vec![(args(&["interface", "set", "interface", "name=Wi-Fi 2", "admin=disabled"]), true)]);
+        assert_eq!(plan(Op::Enable(true)), vec![(args(&["interface", "set", "interface", "name=Wi-Fi 2", "admin=enabled"]), true, Part::State)]);
+        assert_eq!(plan(Op::Enable(false)), vec![(args(&["interface", "set", "interface", "name=Wi-Fi 2", "admin=disabled"]), true, Part::State)]);
     }
 
     #[test]
     fn ip_auto_is_dhcp_and_dns_auto_resets_v4_then_v6_best_effort() {
-        assert_eq!(plan(Op::IpAuto), vec![(args(&["interface", "ipv4", "set", "address", "name=Wi-Fi 2", "source=dhcp"]), true)]);
+        // automatic returns the DNS too, like Windows' own switch; only the IPv6 step is best-effort
+        assert_eq!(
+            plan(Op::IpAuto),
+            vec![
+                (args(&["interface", "ipv4", "set", "address", "name=Wi-Fi 2", "source=dhcp"]), true, Part::Dhcp),
+                (args(&["interface", "ipv4", "set", "dnsservers", "name=Wi-Fi 2", "source=dhcp"]), true, Part::Dns),
+                (args(&["interface", "ipv6", "set", "dnsservers", "name=Wi-Fi 2", "source=dhcp"]), false, Part::Dns6),
+            ]
+        );
         assert_eq!(
             plan(Op::DnsAuto),
             vec![
-                (args(&["interface", "ipv4", "set", "dnsservers", "name=Wi-Fi 2", "source=dhcp"]), true),
-                (args(&["interface", "ipv6", "set", "dnsservers", "name=Wi-Fi 2", "source=dhcp"]), false),
+                (args(&["interface", "ipv4", "set", "dnsservers", "name=Wi-Fi 2", "source=dhcp"]), true, Part::Dns),
+                (args(&["interface", "ipv6", "set", "dnsservers", "name=Wi-Fi 2", "source=dhcp"]), false, Part::Dns6),
             ]
         );
     }
@@ -332,8 +350,8 @@ mod tests {
             assert_eq!(
                 plan(op),
                 vec![
-                    (args(&["interface", "ipv4", "set", "dnsservers", "name=Wi-Fi 2", "source=static", &format!("address={primary}"), "register=primary", "validate=no"]), true),
-                    (args(&["interface", "ipv4", "add", "dnsservers", "name=Wi-Fi 2", &format!("address={secondary}"), "index=2", "validate=no"]), false),
+                    (args(&["interface", "ipv4", "set", "dnsservers", "name=Wi-Fi 2", "source=static", &format!("address={primary}"), "register=primary", "validate=no"]), true, Part::Dns),
+                    (args(&["interface", "ipv4", "add", "dnsservers", "name=Wi-Fi 2", &format!("address={secondary}"), "index=2", "validate=no"]), true, Part::Dns2),
                 ],
                 "{op:?}"
             );
@@ -346,9 +364,9 @@ mod tests {
         assert_eq!(
             netsh_plan(&act, "Wi-Fi 2"),
             vec![
-                (args(&["interface", "ipv4", "set", "address", "name=Wi-Fi 2", "source=static", "address=192.168.1.10", "mask=255.255.255.0", "gateway=192.168.1.1", "gwmetric=1"]), true),
-                (args(&["interface", "ipv4", "set", "dnsservers", "name=Wi-Fi 2", "source=static", "address=223.5.5.5", "register=primary", "validate=no"]), true),
-                (args(&["interface", "ipv4", "add", "dnsservers", "name=Wi-Fi 2", "address=223.6.6.6", "index=2", "validate=no"]), false),
+                (args(&["interface", "ipv4", "set", "address", "name=Wi-Fi 2", "source=static", "address=192.168.1.10", "mask=255.255.255.0", "gateway=192.168.1.1", "gwmetric=1"]), true, Part::Ip),
+                (args(&["interface", "ipv4", "set", "dnsservers", "name=Wi-Fi 2", "source=static", "address=223.5.5.5", "register=primary", "validate=no"]), true, Part::Dns),
+                (args(&["interface", "ipv4", "add", "dnsservers", "name=Wi-Fi 2", "address=223.6.6.6", "index=2", "validate=no"]), true, Part::Dns2),
             ]
         );
         // no gateway typed and no DNS: local-only address, DNS back to automatic

@@ -49,7 +49,7 @@ pub(super) fn type_key(name: &str, dir: bool) -> (String, String, Vec<u8>) {
         Some((stem, e)) if !stem.is_empty() && !e.is_empty() => e.to_uppercase(),
         _ => String::new(),
     };
-    (type_text(name, dir), ext, name_key(file))
+    (type_text(name, dir), ext, name_key(&winrust_common::mojibake::display_name(file)))
 }
 
 /// Column of `sort_rows` for the desktop "Sort icons by" menu item: 8 name, 9 date, 10 size, 12 type.
@@ -67,10 +67,10 @@ pub(super) fn desk_sort_col(id: i32) -> Option<usize> {
 /// Folders first (unless "Folders first" is off in the folder's menu, #162); inside each group by the column (0 name, 1 modified, 2 type, 3 size), ties by name.
 /// With `by` the rows are then ordered by date bucket or by type, so each heading is followed by its files.
 pub(super) fn sort_rows(rows: &mut [Row], col: usize, asc: bool, by: Option<Group>) {
-    fn key(r: &Row) -> &str { r.name.rsplit('\\').next().unwrap_or("") }
+    fn key(r: &Row) -> std::borrow::Cow<'_, str> { winrust_common::mojibake::display_name(r.name.rsplit('\\').next().unwrap_or("")) }
     let mixed = !desk() && (mixed_marker().exists() || (col == 3 && winrust_common::reg::get_dword(r"HKCU\Software\WinRust\Enhancements", "MixedBySize").unwrap_or(0) != 0));
     // by name first: each later sort keeps the order of the rows that are equal for it
-    if col != 2 { sort_by(rows, asc || (1..=3).contains(&col), |r| name_key(key(r))); } // the type key has the name in it
+    if col != 2 { sort_by(rows, asc || (1..=3).contains(&col), |r| name_key(&key(r))); } // the type key has the name in it
     match col {
         1 => sort_by(rows, asc, |r| r.shown_time()),
         2 => sort_by(rows, asc, |r| type_key(&r.name, r.dir)),

@@ -104,7 +104,7 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                 let hit = ST.with(|c| c.try_borrow().ok().and_then(|st| {
                     let drives = this_pc(&st.dir) && !ui::searching(); // a drive is found by its label and by its letter
                     find_row(st.rows.len(), start, &typed, |i| st.rows.get(i).filter(|r| !r.hdr).into_iter()
-                        .flat_map(move |r| [Some(shown_name(&r.name, desk())), drives.then(|| ui::drive_text(&r.name, 0))]).flatten())
+                        .flat_map(move |r| [Some(shown_name(&r.name, desk())), Some(edit_name(&r.name, desk())), drives.then(|| ui::drive_text(&r.name, 0))]).flatten())
                 }));
                 return hit.map_or(-1, |i| i as LRESULT);
             }

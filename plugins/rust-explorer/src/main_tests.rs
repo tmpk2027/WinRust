@@ -321,6 +321,25 @@ mod tests {
     }
 
     #[test]
+    fn a_mojibake_name_is_shown_repaired_but_edited_as_it_is() {
+        // 娓告垙 is 游戏 with its UTF-8 bytes read as GBK, left on disk by an old extractor
+        assert_eq!(shown_name("娓告垙", false), "游戏");
+        assert_eq!(shown_name("娓告垙", true), "游戏");
+        assert_eq!(shown_name("游戏", false), "游戏");
+        assert_eq!(shown_name("最新版", false), "最新版");
+        // the rename box opens on the real name: Enter alone must not rename it
+        assert_eq!(edit_name("娓告垙", false), "娓告垙");
+        assert_eq!(edit_name("娓告垙", true), "娓告垙");
+        // and rows sort by the name shown: the mojibake row lands where 游戏 itself would
+        let order = |first: &str| {
+            let mut v = vec![r(first, true, 0, 1), r("动画", true, 0, 2), r("音乐", true, 0, 3)];
+            sort_rows(&mut v, 0, true, None);
+            v.iter().position(|row| row.name == first).unwrap()
+        };
+        assert_eq!(order("娓告垙"), order("游戏"));
+    }
+
+    #[test]
     fn folders_first_then_by_the_chosen_column() {
         let mut v = vec![r("b.txt", false, 5, 1), r("A", true, 0, 2), r("a.txt", false, 9, 3)];
         sort_rows(&mut v, 0, true, None);

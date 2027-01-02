@@ -110,6 +110,8 @@ unsafe fn dlg_submit() {
 }
 
 pub(super) unsafe extern "system" fn dlg_edit_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, id: usize, _data: usize) -> LRESULT {
+    // composing: Enter/Esc/Tab are the IME's, not submit/cancel/next-field
+    if m == WM_KEYDOWN && winrust_common::ime::key_belongs_to_ime(winrust_common::ime::composing(h), wp as u32) { return 0; }
     match m {
         WM_KEYDOWN if matches!(wp as u16, VK_RETURN | VK_ESCAPE | VK_TAB) => {
             SendMessageW(GetParent(h), WM_DLG_KEY, wp, id as isize);

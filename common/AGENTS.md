@@ -36,7 +36,9 @@ Use it with `#[macro_use] extern crate winrust_common;` at the crate root.
 | `quiet.rs` | the "Do not disturb" switch shared by the bar and the notification centre |
 | `crash.rs` | `log_panics(name)`, first in `main`: writes a panic to `%LOCALAPPDATA%\WinRust\<name>-crash.log` |
 | `vulkan.rs` | `crashed()`: a Vulkan driver crashed one of our programs before, so rust-glass draws without Vulkan (#1727); notes such a crash in `%LOCALAPPDATA%\WinRust\vulkan-crash.txt` |
+| `mojibake.rs` | display repair of names already mojibake on disk (UTF-8 read as GBK by an old extractor): `display_name` for showing, `repaired_name` for a confirmed rename; never changes the real name |
 | `mods.rs` | `.txt` mods (see `mods/README.md`) |
+| `ime.rs` | IME composition for every text field: `composing(h)`, the key-ownership rule (Enter/Esc/arrows are the IME's while composing), candidate-window placement + `WM_IME_REQUEST` answers, and `should_retop` — a bar/island re-raise never climbs over the system candidate list |
 | `edits.rs` | Ctrl+Backspace for a plain `EDIT` field, which would type a small box instead |
 | `brightness.rs` | brightness of the built-in panel |
 | `bt.rs` | which audio endpoint belongs to a paired Bluetooth device |

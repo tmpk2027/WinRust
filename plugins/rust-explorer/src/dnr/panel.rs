@@ -12,6 +12,8 @@ pub(crate) unsafe fn subclass_cmd(cmd: HWND) {
 }
 unsafe extern "system" fn cmd_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
+        // composing: Enter commits the candidate (not run), Esc cancels it (not clear), arrows pick it
+        if m == WM_KEYDOWN && winrust_common::ime::key_belongs_to_ime(winrust_common::ime::composing(h), wp as u32) { return 0; }
         if m == WM_KEYDOWN {
             let root = GetAncestor(h, GA_ROOT);
             match wp as u32 {

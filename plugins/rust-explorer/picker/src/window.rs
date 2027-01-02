@@ -161,7 +161,7 @@ pub(crate) unsafe fn refresh(h: HWND,v:&View,filters:&[(&str,&str)]) {
     let mut visible=v.visible.borrow_mut();
     visible.clear();
     for (i,row) in v.rows.borrow().iter().enumerate() {
-        if (row.dir || listing::matches(&row.name,mask)) && (query.is_empty() || row.name.to_lowercase().contains(&query)) { visible.push(i); }
+        if (row.dir || listing::matches(&row.name,mask)) && (query.is_empty() || row.name.to_lowercase().contains(&query) || winrust_common::mojibake::display_name(&row.name).to_lowercase().contains(&query)) { visible.push(i); }
     }
     let count=visible.len();
     drop(visible);

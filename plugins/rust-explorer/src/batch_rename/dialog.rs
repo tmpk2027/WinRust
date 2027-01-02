@@ -184,6 +184,8 @@ unsafe fn key(hw: HWND, vk: u16, from: HWND) {
 }
 
 unsafe extern "system" fn edit_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT {
+    // composing: Enter commits the candidate, Esc cancels it — neither renames nor closes
+    if m == WM_KEYDOWN && winrust_common::ime::key_belongs_to_ime(winrust_common::ime::composing(h), wp as u32) { return 0; }
     match m {
         WM_KEYDOWN if wp as u16 == VK_RETURN && lp & (1 << 30) != 0 => return 0, // still held from the menu that opened this window: not an answer
         WM_KEYDOWN if matches!(wp as u16, VK_RETURN | VK_ESCAPE | VK_TAB | VK_PRIOR | VK_NEXT) => { SendMessageW(GetParent(h), WM_KEYSTEP, wp, h as isize); return 0; }

@@ -29,7 +29,7 @@ fn selected_title(n: usize) -> String {
 
 /// The folder that holds `path`, or "This PC" for a drive root (there is no parent folder above it).
 pub(super) fn location_of(path: &Path) -> String {
-    path.parent().filter(|p| !p.as_os_str().is_empty()).map_or_else(|| pc_label().to_string(), |p| p.to_string_lossy().into_owned())
+    path.parent().filter(|p| !p.as_os_str().is_empty()).map_or_else(|| pc_label().to_string(), |p| winrust_common::mojibake::display_name(&p.to_string_lossy()).into_owned())
 }
 
 /// What the pane tells about a drive: its kind, its size and what is left on it, if Windows can tell.
@@ -101,7 +101,7 @@ pub(super) fn snapshot() -> Info {
         }
         let path = dir.join(name);
         let display = shown_name(name, false);
-        let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(display);
+        let file = path.file_name().map(|n| winrust_common::mojibake::display_name(&n.to_string_lossy()).into_owned()).unwrap_or(display);
         // a single real file previews on the right; never decode virtual (zip / portable) entries
         let real = !*is_dir && !in_zip() && !sh::is_portable(&dir);
         let pic = real && is_picture(&path);

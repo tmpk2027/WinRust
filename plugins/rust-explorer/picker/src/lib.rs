@@ -125,7 +125,9 @@ unsafe fn run(h: HWND,v: &View,folder: PathBuf, filters:&[(&str,&str)], host:HWN
             back=false;
             continue;
         }
-        let key=(m.message==WM_KEYDOWN || m.message==WM_SYSKEYDOWN) && (m.hwnd==h || IsChild(h,m.hwnd)!=0);
+        // composing in a field: Enter commits the candidate, Esc cancels it — not accept/cancel
+        let key=(m.message==WM_KEYDOWN || m.message==WM_SYSKEYDOWN) && (m.hwnd==h || IsChild(h,m.hwnd)!=0)
+            && !winrust_common::ime::key_belongs_to_ime(winrust_common::ime::composing(m.hwnd), m.wParam as u32);
         let action=if m.message==ACTION && m.hwnd==h {
             Some(((m.wParam & 0xffff) as i32,(m.wParam>>16) as u32))
         } else if key && m.hwnd != control(TYPES) {
@@ -181,7 +183,10 @@ unsafe fn run(h: HWND,v: &View,folder: PathBuf, filters:&[(&str,&str)], host:HWN
             }
         } else {
             if m.message==WM_TIMER && !host.is_null() && (IsWindow(host)==0 || IsWindowVisible(host)!=0) { return Choice::Windows; }
-            if IsDialogMessageW(h,&m)==0 { TranslateMessage(&m);DispatchMessageW(&m); }
+            // composing: dispatch the key to the field, IsDialogMessage would answer OK/Cancel with it
+            if (m.message==WM_KEYDOWN || m.message==WM_SYSKEYDOWN) && winrust_common::ime::composing(m.hwnd) {
+                TranslateMessage(&m);DispatchMessageW(&m);
+            } else if IsDialogMessageW(h,&m)==0 { TranslateMessage(&m);DispatchMessageW(&m); }
         }
     }
     Choice::Windows

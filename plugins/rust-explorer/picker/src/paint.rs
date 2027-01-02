@@ -32,7 +32,7 @@ pub(super) unsafe fn draw(v:&View,item:&DRAWITEMSTRUCT) {
             label(dc,r,v.font,&size,p.dim,DT_RIGHT);
             r.right-=v.px(115);
         }
-        label(dc,r,v.font,&row.name,p.text,DT_LEFT);
+        label(dc,r,v.font,&winrust_common::mojibake::display_name(&row.name),p.text,DT_LEFT);
     } else {
         let mut align=DT_CENTER;
         if (PLACE..PLACE+5).contains(&id) {

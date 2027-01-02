@@ -33,7 +33,7 @@ The file manager, Recycle Bin and desktop. `main.rs` wires modules, re-exports s
 | `main_helpers.rs` | `namespace_target`, `bin_wanted`, `focus_is_text_input`, `toggle_fullscreen`. |
 | `main_tests.rs` | unit tests moved out of `main.rs`. |
 | `menu/` | WinRust menu drawing on top of native, keyboard-accessible popup menus. |
-| `menus/` | the context menus and "open terminal here". |
+| `menus/` | the context menus and "open terminal here" (`fix_name.rs`: the confirmed rename of a mojibake name to the repaired name shown; rows always carry the real name, `shown_name` repairs only the display, `edit_name` is what the rename box opens on). |
 | `navigate/` | going to folders, the address bar, tabs and drive names. |
 | `newfile/` | "New" submenu: registry ShellNew file types with their icons, plus "Shortcut…" (`shortcut.rs`, #1888) and "New file type…". |
 | `openwith.rs` | "Open with…" (#667): Windows' picker when Explorer is the shell, else our own list of the file type's programs (`IAssocHandler`) and "Choose another app…". |

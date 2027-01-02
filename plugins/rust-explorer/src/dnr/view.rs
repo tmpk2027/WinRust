@@ -70,7 +70,7 @@ pub(crate) unsafe fn show(parent: HWND, path: &Path) {
             Ok(rd) => {
                 let mut names: Vec<String> = rd.flatten().map(|e| {
                     let dir = e.metadata().is_ok_and(|m| m.is_dir());
-                    format!("{}{}", if dir { "[" } else { "" }, e.file_name().to_string_lossy()) + if dir { "]" } else { "" }
+                    format!("{}{}", if dir { "[" } else { "" }, winrust_common::mojibake::display_name(&e.file_name().to_string_lossy())) + if dir { "]" } else { "" }
                 }).collect();
                 names.sort_by_cached_key(|n| n.to_lowercase());
                 lines.extend(names);
@@ -92,7 +92,7 @@ pub(crate) unsafe fn show(parent: HWND, path: &Path) {
     PATH.set(path.to_path_buf());
     let inst = GetModuleHandleW(ptr::null());
     let p = winrust_common::place::centered(ui::sc(860), ui::sc(620));
-    let title = format!("{} — {}", path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned()),
+    let title = format!("{} — {}", path.file_name().map_or_else(|| path.display().to_string(), |n| winrust_common::mojibake::display_name(&n.to_string_lossy()).into_owned()),
         t!("Просмотр", "View", zh: "查看", tw: "檢視"));
     let win = CreateWindowExW(0, w("RxDnrView").as_ptr(), w(&title).as_ptr(),
         WS_OVERLAPPEDWINDOW, p.x, p.y, p.w, p.h, parent, 0 as _, inst, ptr::null());

@@ -1,7 +1,8 @@
 //! rust-explorer: searches answered by the rust-search service (plugins/rust-search), which knows every file name on its drives.
 //! All of this runs on workers: the service can be busy and a disk asleep.
 
-use super::local::{flip_layout, has_wildcards, matcher};
+use super::local::flip_layout;
+use super::matching::{has_wildcards, matcher};
 use super::scope::in_recycle_bin;
 use super::*;
 use std::collections::HashSet;

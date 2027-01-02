@@ -153,7 +153,7 @@ fn rename_in(all: &mut [Collection], old: &str, new: &str) -> bool {
 /// The items in name order, saved: the order the collection opens in until a column sort.
 fn sort_in(all: &mut [Collection], name: &str) -> bool {
     let Some(c) = find(all, name) else { return false };
-    c.items.sort_by_key(|p| p.file_name().map_or_else(|| p.to_string_lossy().to_lowercase(), |n| n.to_string_lossy().to_lowercase()));
+    c.items.sort_by_key(|p| p.file_name().map_or_else(|| p.to_string_lossy().to_lowercase(), |n| winrust_common::mojibake::display_name(&n.to_string_lossy()).to_lowercase()));
     true
 }
 

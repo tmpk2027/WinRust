@@ -5,6 +5,7 @@ mod collection;
 mod gone;
 mod indexed;
 mod local;
+mod matching;
 mod net;
 mod recent;
 mod scope;
@@ -34,7 +35,7 @@ use std::sync::atomic::AtomicUsize;
 use net::connected_folder;
 use scope::in_recycle_bin;
 #[cfg(test)]
-use local::wildcard_match;
+use matching::wildcard_match;
 
 static SEARCH_LIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 

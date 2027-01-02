@@ -9,8 +9,8 @@ use winrust_common::{style::mix, t, tf};
 
 /// Orders the items by the sorted column: 0 name, 1 original folder, 2 date deleted, 3 size.
 pub(super) fn sort(v: &mut [Item], col: usize, asc: bool) {
-    let name = |i: &Item| i.orig.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let dir = |i: &Item| i.orig.parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = |i: &Item| i.orig.file_name().map(|n| winrust_common::mojibake::display_name(&n.to_string_lossy()).into_owned()).unwrap_or_default();
+    let dir = |i: &Item| i.orig.parent().map(|p| winrust_common::mojibake::display_name(&p.to_string_lossy()).into_owned()).unwrap_or_default();
     match col {
         1 => sort_by(v, asc, |i| name_key(&dir(i))),
         2 => sort_by(v, asc, |i| i.deleted),
@@ -21,8 +21,10 @@ pub(super) fn sort(v: &mut [Item], col: usize, asc: bool) {
 
 /// The search: every word of `q` somewhere in the item's original path, case ignored.
 pub(super) fn matches(it: &Item, q: &str) -> bool {
-    let p = it.orig.to_string_lossy().to_lowercase();
-    q.split_whitespace().all(|w| p.contains(&w.to_lowercase()))
+    let raw = it.orig.to_string_lossy();
+    let p = raw.to_lowercase();
+    let shown = winrust_common::mojibake::display_name(&raw).to_lowercase(); // found by the repaired name too
+    q.split_whitespace().all(|w| { let w = w.to_lowercase(); p.contains(&w) || shown.contains(&w) })
 }
 
 // ---------- the window ----------
@@ -223,8 +225,8 @@ pub(super) unsafe fn draw(lp: LPARAM) -> LRESULT {
                 let v = c.try_borrow().ok()?;
                 let it = v.get(i)?;
                 let fetch = (it.icon < 0).then(|| (it.orig.clone(), it.dir));
-                let name = it.orig.file_name().map_or_else(|| it.orig.to_string_lossy().into_owned(), |n| n.to_string_lossy().into_owned());
-                Some((name, it.orig.parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(), it.deleted, it.size, it.icon, fetch))
+                let name = it.orig.file_name().map_or_else(|| it.orig.to_string_lossy().into_owned(), |n| winrust_common::mojibake::display_name(&n.to_string_lossy()).into_owned());
+                Some((name, it.orig.parent().map(|p| winrust_common::mojibake::display_name(&p.to_string_lossy()).into_owned()).unwrap_or_default(), it.deleted, it.size, it.icon, fetch))
             });
             let Some((name, from, deleted, size, mut icon, fetch)) = row else { return CDRF_DODEFAULT as isize };
             if let Some((orig, dir)) = fetch {

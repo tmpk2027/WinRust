@@ -207,9 +207,11 @@ fn strip_link_ext(name: &str) -> &str {
 
 /// Display text of a row: shortcuts always hide their `.lnk` / `.url` / `.pif` extension (matching Explorer),
 /// and desktop rows also reduce public-desktop paths to the file name and localize the Recycle Bin.
-pub(super) fn shown_name(name: &str, desktop: bool) -> String {
-    display_label(name, desktop, ui::searching())
-}
+/// Display only: a mojibake name on disk (UTF-8 read as GBK by an old extractor) is shown repaired; the
+/// row still carries the real name and every operation works on that. `edit_name` is that real name, for
+/// the rename box: Enter alone must not silently rename it (that is the confirmed right-click repair).
+pub(super) fn shown_name(name: &str, desktop: bool) -> String { winrust_common::mojibake::display_name(&edit_name(name, desktop)).into_owned() }
+pub(super) fn edit_name(name: &str, desktop: bool) -> String { display_label(name, desktop, ui::searching()) }
 
 /// The text of a row: the file name alone on the desktop and for search results (their rows carry whole paths), the
 /// row's own name otherwise.
@@ -241,7 +243,7 @@ pub(super) fn this_pc(path: &Path) -> bool { path.as_os_str() == THIS_PC }
 
 pub(super) fn pc_label() -> &'static str { t!("Этот компьютер", "This PC", ja: "PC", pt: "Este Computador", zh: "此电脑", es: "Este equipo", de: "Dieser PC", fr: "Ce PC", tr: "Bu Bilgisayar", tw: "本機", ko: "내 PC", uk: "Цей ПК") }
 
-pub(super) fn address_text(path: &Path) -> String {
+pub(super) fn address_text(path: &Path) -> String { // the real path, unrepaired: typed into and copied from
     if this_pc(path) { pc_label().into() } else { path.to_string_lossy().into_owned() }
 }
 
@@ -264,7 +266,7 @@ pub(super) fn drive_at(i: isize) -> Option<PathBuf> {
 
 pub(super) fn label(dir: &PathBuf) -> String {
     if this_pc(dir) { return pc_label().into(); }
-    dir.file_name().map_or_else(|| dir.to_string_lossy().into_owned(), |n| n.to_string_lossy().into_owned())
+    dir.file_name().map_or_else(|| dir.to_string_lossy().into_owned(), |n| winrust_common::mojibake::display_name(&n.to_string_lossy()).into_owned())
 }
 
 pub(super) fn col(list: HWND, i: i32, text: &str, width: i32) {

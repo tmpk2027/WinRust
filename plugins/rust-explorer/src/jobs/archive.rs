@@ -110,7 +110,7 @@ pub fn extract(h: isize, archives: Vec<(PathBuf, PathBuf)>) -> bool {
             if !p.wait() { return Ok(JobProduct::None); }
             p.set_current(a);
             let stem = tar_rar::stem(a).unwrap_or_else(|| a.file_stem().unwrap_or_default().to_string_lossy().into_owned());
-            let out = free_name(dir, &stem, true);
+            let out = free_name(dir, &winrust_common::mojibake::display_name(&stem), true);
             let r = extract_with(a, &out, p);
             if r.is_err() && p.cancelled() {
                 return Ok(JobProduct::None);

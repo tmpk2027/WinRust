@@ -9,6 +9,7 @@ mod runas;
 mod shelf_menu;
 mod collections_menu;
 mod zip_menu;
+mod fix_name;
 pub(super) use zip_menu::zip_menu;
 pub(super) use shelf_menu::{shelf_add_label, shelf_append_bg, shelf_clear_bg, shelf_paste_bg, shelf_save_error};
 pub(super) use collections_menu::{collection_add, collection_add_named, collection_new, collection_readonly, collection_relocate, collection_relocate_label, collection_remove, collections_label, collections_menu, rename_collection};
@@ -80,6 +81,7 @@ pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], shor
             add(MENU_COLLECTION_RELOCATE, "\u{E8B7}", collection_relocate_label());
         }
         if !ui::in_collection() { reuse(MENU_RENAME, "\u{E8AC}"); }
+        if !ui::in_collection() { reuse(MENU_FIX_NAME, "\u{E8AC}"); }
         let delete_label = if ui::in_collection() { collections_menu::collection_remove_label() } else { t!("Удалить", "Delete", ja: "削除", pt: "Excluir", zh: "删除", es: "Eliminar", de: "Löschen", fr: "Supprimer", tr: "Sil", tw: "刪除", uk: "Видалити") };
         add(MENU_DELETE, "\u{E74D}", delete_label);
         menu::sep(m);
@@ -156,6 +158,10 @@ pub(super) fn item_menu_with(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<
     }
     // the shell menu has no Rename here (it needs the shell's own folder view to answer it): the same command as F2
     if !paths.is_empty() && (!ui::in_collection() || rename.is_some()) { extra.push((MENU_RENAME, rename_label())); }
+    // a mojibake name is shown repaired; this is the confirmed rename to that name (never in a collection)
+    if !ui::in_collection() {
+        if let [p] = paths { if let Some(label) = fix_name::fix_name_label(p) { extra.push((MENU_FIX_NAME, label)); } }
+    }
     // the shell's "Set as desktop background" needs Explorer's own verb handler (#571)
     if let [p] = paths { if is_wallpaper_image(p) { extra.push((MENU_WALLPAPER, t!("Сделать фоновым изображением рабочего стола", "Set as desktop background", ja: "デスクトップの背景に設定", pt: "Definir como plano de fundo da área de trabalho", zh: "设置为桌面背景", es: "Establecer como fondo de escritorio", de: "Als Desktophintergrund festlegen", fr: "Choisir comme arrière-plan du Bureau", tr: "Masaüstü arka planı olarak ayarla", tw: "設定為桌面背景", uk: "Зробити фоновим зображенням робочого стола"))); } }
     extra.extend(screens.iter().map(|(id, label)| (*id, label.as_str())));
@@ -231,6 +237,7 @@ pub(super) fn item_menu_with(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<
             let items = ST.with_borrow(|st| folder_names_for(dir, &st.rows, paths));
             if !items.is_empty() { folder_sizes(h, dir.to_path_buf(), items, None); }
         }
+        Ok(sh::MenuChoice::Custom(MENU_FIX_NAME)) if !ui::in_collection() => if let [p] = paths { fix_name::fix_name(h, p) },
         Ok(sh::MenuChoice::Custom(MENU_CHECKSUM)) => checksum::start(paths[0].clone()),
         Ok(sh::MenuChoice::Custom(MENU_COLLAGE)) if !ui::in_collection() => collage::start(paths.to_vec(), own.to_path_buf()),
         Ok(sh::MenuChoice::Custom(MENU_SHELF_ADD)) => if let Err(e) = shelf::add(paths) { warn(h, &shelf_save_error(&e)); },
@@ -270,6 +277,7 @@ pub(super) fn item_menu_with(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<
         },
         Ok(sh::MenuChoice::Custom(MENU_ZIP)) => {
             let base = if paths.len() == 1 { (if paths[0].is_dir() { paths[0].file_name() } else { paths[0].file_stem() }).unwrap_or_default().to_string_lossy().into_owned() } else { own.file_name().map_or("Archive".into(), |n| n.to_string_lossy().into_owned()) };
+            let base = winrust_common::mojibake::display_name(&base).into_owned();
             let dest = jobs::free_name(own, &format!("{base}.zip"), false);
             jobs::zip(h as isize, paths.to_vec(), dest);
         }

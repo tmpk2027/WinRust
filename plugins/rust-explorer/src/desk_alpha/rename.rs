@@ -83,7 +83,7 @@ pub(super) unsafe fn box_for_text(text: &str) -> Option<RECT> {
 /// Places the rename EDIT control over the desktop label: full displayed name, centred on the icon, wrapped to the
 /// label's own width (like the label), and remembers its rect so the list view cannot shrink or move it while typing.
 pub(crate) unsafe fn begin_rename(list: HWND, edit: HWND, item: usize, is_dir: bool, name: &str) {
-    let shown = crate::shown_name(name, true);
+    let shown = crate::edit_name(name, true); // the real name, not the repaired display (see edit_name)
     let (cw, anchor) = STATE.with_borrow(|s| {
         (s.cw.max(1), s.items.iter().find(|it| it.idx == item).map(|it| (it.cx, it.lbl_top, it.max_lbl_w)))
     });

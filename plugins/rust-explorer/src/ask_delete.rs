@@ -29,7 +29,7 @@ pub(super) fn label() -> &'static str {
 
 fn question(paths: &[PathBuf]) -> String {
     if let [p] = paths {
-        let name = p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let name = p.file_name().map(|s| winrust_common::mojibake::display_name(&s.to_string_lossy()).into_owned()).unwrap_or_default();
         return tf!("Переместить «{}» в корзину?", "Are you sure you want to move \"{}\" to the Recycle Bin?", ja: "「{}」をごみ箱に移動しますか?", pt: "Tem certeza de que deseja mover \"{}\" para a Lixeira?", zh: "确实要把“{}”移到回收站吗？", es: "¿Seguro que quieres mover \"{}\" a la Papelera de reciclaje?", de: "Möchten Sie \"{}\" wirklich in den Papierkorb verschieben?", fr: "Voulez-vous vraiment placer « {} » dans la Corbeille ?", tr: "\"{}\" öğesini Geri Dönüşüm Kutusu'na taşımak istediğinizden emin misiniz?", tw: "確定要將「{}」移至資源回收筒嗎？", ko: "\"{}\"을(를) 휴지통으로 이동하시겠습니까?", uk: "Перемістити «{}» до Кошика?", name);
     }
     tf!("Переместить эти элементы ({}) в корзину?", "Are you sure you want to move these {} items to the Recycle Bin?", ja: "これらの {} 個の項目をごみ箱に移動しますか?", pt: "Tem certeza de que deseja mover estes {} itens para a Lixeira?", zh: "确实要把这 {} 个项目移到回收站吗？", es: "¿Seguro que quieres mover estos {} elementos a la Papelera de reciclaje?", de: "Möchten Sie diese {} Elemente wirklich in den Papierkorb verschieben?", fr: "Voulez-vous vraiment placer ces {} éléments dans la Corbeille ?", tr: "Bu {} öğeyi Geri Dönüşüm Kutusu'na taşımak istediğinizden emin misiniz?", tw: "確定要將這 {} 個項目移至資源回收筒嗎？", ko: "이 {}개 항목을 휴지통으로 이동하시겠습니까?", uk: "Перемістити ці елементи ({}) до Кошика?", paths.len())

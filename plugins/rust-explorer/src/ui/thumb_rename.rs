@@ -170,7 +170,8 @@ pub(crate) fn has_invalid_name_chars(name: &str) -> bool {
 /// Preselect only the name stem of the label being renamed; the list view sets its own selection after
 /// LVN_BEGINLABELEDIT returns, so post EM_SETSEL instead of sending it now (#682).
 pub(crate) unsafe fn select_rename_stem(edit: HWND, is_dir: bool, name: &str) {
-    PostMessageW(edit, EM_SETSEL, 0, stem_utf16_len(name, is_dir) as isize);
+    let real = crate::edit_name(name, false);
+    let _ = crate::wm::LABEL_FULL.post(edit as isize, (w(&real), stem_utf16_len(&real, is_dir)));
 }
 
 /// Aligns and styles the native SysListView32 rename EDIT control to match list_draw's custom row layout.
@@ -178,7 +179,8 @@ pub unsafe fn begin_rename(list: HWND, edit: HWND, item: usize, is_dir: bool, na
     let (drives, thumbs) = ST.with(|c| c.try_borrow().map_or((false, true), |s| (this_pc(&s.dir) && !searching(), s.thumbs)));
     if thumbs && !drives {
         // the thumbnail view hands the list a shortened label: once the list has filled the box, put the full display name back
-        let _ = crate::wm::LABEL_FULL.post(edit as isize, (w(&crate::shown_name(name, false)), stem_utf16_len(name, is_dir)));
+        let real = crate::edit_name(name, false); // the real name, not the repaired display (see edit_name)
+        let _ = crate::wm::LABEL_FULL.post(edit as isize, (w(&real), stem_utf16_len(&real, is_dir)));
         return;
     }
     PostMessageW(edit, EM_SETSEL, 0, stem_utf16_len(name, is_dir) as isize);

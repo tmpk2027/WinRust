@@ -69,8 +69,13 @@ pub(crate) fn ask(parent: HWND, title: &str, initial: &str) -> Option<String> { 
     SendMessageW(edit, EM_SETSEL, 0, -1);
     let mut msg: MSG = std::mem::zeroed();
     while IsWindow(win) != 0 && GetMessageW(&mut msg, ptr::null_mut(), 0, 0) > 0 {
-        if msg.message == WM_KEYDOWN && msg.wParam == 0x1B { DestroyWindow(win); break; }
-        if IsDialogMessageW(win, &msg) == 0 {
+        // composing in the field: Esc cancels the preedit, Enter commits it — neither answers the prompt
+        let composing = winrust_common::ime::composing(edit);
+        if msg.message == WM_KEYDOWN && msg.wParam == 0x1B && !composing { DestroyWindow(win); break; }
+        if composing && msg.message == WM_KEYDOWN {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        } else if IsDialogMessageW(win, &msg) == 0 {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }

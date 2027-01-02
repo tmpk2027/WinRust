@@ -118,6 +118,8 @@ pub(super) unsafe fn style_edit(edit: HWND) {
 
 /// Esc clears the search, Down / Enter go to the list.
 unsafe extern "system" fn edit_sub(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT {
+    // composing: Esc/Down/Enter are the IME's, not clear-the-search or go-to-the-list
+    if m == WM_KEYDOWN && winrust_common::ime::key_belongs_to_ime(winrust_common::ime::composing(h), wp as u32) { return 0; }
     if m == WM_KEYDOWN {
         match wp as u32 {
             0x1B => { SetWindowTextW(h, w("").as_ptr()); return 0; }

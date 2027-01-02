@@ -28,7 +28,7 @@ pub fn matches(name: &str, spec: &str) -> bool {
 }
 
 fn sort_rows(rows: &mut [Row]) {
-    rows.sort_by_cached_key(|r| (!r.dir, winrust_common::files::name_key(&r.name)));
+    rows.sort_by_cached_key(|r| (!r.dir, winrust_common::files::name_key(&winrust_common::mojibake::display_name(&r.name))));
 }
 
 fn scan(path: &Path, stale: impl Fn() -> bool) -> io::Result<Vec<Row>> {

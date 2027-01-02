@@ -48,7 +48,7 @@ pub(super) unsafe extern "system" fn label_proc(h: HWND, m: u32, wp: WPARAM, lp:
         if m == WM_WINDOWPOSCHANGING {
             ui::clamp_rename_pos(lp);
         }
-        if m == WM_CHAR && wp == CTRL_BACKSPACE {
+        if m == WM_CHAR && wp == CTRL_BACKSPACE && !winrust_common::ime::composing(h) {
             delete_word(h);
             if desk() {
                 desk_alpha::hide_native_caret(h);
@@ -84,11 +84,13 @@ pub(super) unsafe extern "system" fn label_proc(h: HWND, m: u32, wp: WPARAM, lp:
 /// Address bar subclass: Enter / Esc go to the main window, everything else is the normal edit control.
 pub(super) unsafe extern "system" fn edit_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
+        // composing: Enter commits the candidate, Esc cancels it — neither goes nor leaves the box
+        if m == WM_KEYDOWN && winrust_common::ime::key_belongs_to_ime(winrust_common::ime::composing(h), wp as u32) { return 0; }
         if matches!(wp, 13 | 27) && matches!(m, WM_KEYDOWN | WM_CHAR) {
             if m == WM_KEYDOWN { PostMessageW(GetAncestor(h, GA_ROOT), WM_GO, wp, 0); }
             return 0; // WM_CHAR swallowed so there is no beep
         }
-        if m == WM_CHAR && wp == CTRL_BACKSPACE { delete_word(h); return 0; }
+        if m == WM_CHAR && wp == CTRL_BACKSPACE && !winrust_common::ime::composing(h) { delete_word(h); return 0; }
         CallWindowProcW(std::mem::transmute::<isize, WNDPROC>(EDIT_OLD.load(std::sync::atomic::Ordering::Relaxed)), h, m, wp, lp)
     }
 }

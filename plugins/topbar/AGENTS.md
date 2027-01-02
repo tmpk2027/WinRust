@@ -91,6 +91,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `rem.rs` | Reminders of the calendar flyout: added for a day with "HH:MM text", kept in `%APPDATA%\topbar-reminders.txt`; `rem/text.rs`: a reminder as a line of the file; `rem/repeat.rs`: the days a repeating one falls on and its next time |
 | `run/` | the keyboard hook and the Win-key shortcuts (`mod.rs`, `desktops.rs`, `hook.rs`, `hook_match.rs`, `hook_shortcuts.rs`, `synth.rs`, `run_tests.rs`) |
 | `second/` | a bar on every other monitor (#124), like Windows 11's (`mod.rs`, `dock.rs` and `dock_mouse.rs`: the Oxid dock there, `draw.rs`, `layout.rs`, `monitors.rs`, `wnd.rs`, `second_tests.rs`); the ordinary and vertical bars carry the network icon between tray and clock (the main bar's click and right-click menu, hidden with it by `Opt::NoNet`). |
+| `settings/dock_rows.rs` | Bar mode choice (Dock/islands/taskbar, `common::style::try_set_bar_mode`) and, in Dock mode, its position (bottom/left/right), auto-hide, hover magnification, Recycle Bin entry, size and opacity — all the shared settings, no duplicate state. Bottom Dock is the macOS shelf (`mac/`), left/right is the vertical bar. |
 | `settings/` | the bar's settings window (the gear, "Bar settings" in the bar's right-click menu): sections on the left, the |
 | `shared.rs` | shared helpers. Start threads with its `spawn` / `spawn_one`: `std::thread::spawn` ends the bar when Windows is out of memory. |
 | `shot/` | PrtSc screenshots without Explorer |

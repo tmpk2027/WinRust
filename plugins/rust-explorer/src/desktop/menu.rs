@@ -191,7 +191,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         let program = folder_program();
         menu::item(view, 64, "\u{E8B7}", &folder_program_label(program.as_deref()), program.is_some());
         menu::item(view, 57, "\u{E712}", full_menu_label(), full_menu_on());
-        super::groups::menu_append(view);
+        super::groups::menu_append(view); super::widgets::menu_append(view);
         menu::submenu(m, "\u{E890}", t!("Просмотр", "View", ja: "表示", pt: "Exibir", zh: "查看", es: "Ver", de: "Ansicht", fr: "Affichage", tr: "Görünüm", tw: "檢視", uk: "Перегляд"), view);
         layouts_menu.append(m, layouts::Store::local());
         apps.append(m);
@@ -208,7 +208,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
     let dir = cur_dir();
     match id {
         90 | 91 | 1000.. if desk() => return layouts_menu.run(h, id),
-        88..=89 | 300..=899 if desk() => return super::groups::menu_pick(h, id),
+        920..=926 if desk() => return super::widgets::menu_pick(id), 88..=89 | 300..=999 if desk() => return super::groups::menu_pick(h, id),
         7 => return set_icons_hidden(!icons_hidden()), // the list is still filled: no reload (#267)
         46 => { calc_dir_folder_sizes(h, false, None); return; }
         47 => {

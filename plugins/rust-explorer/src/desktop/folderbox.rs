@@ -111,9 +111,9 @@ pub(crate) fn unmerge(cfg: &mut GroupsCfg, key: &str) {
 #[derive(Clone, Debug)]
 pub(crate) struct Entry { pub name: String, pub path: PathBuf, pub is_dir: bool }
 
-/// At most this many items are painted in a box; the title still shows the real
-/// total and double-clicking the box opens the folder for the rest.
-pub(crate) const SHOWN_CAP: usize = 40;
+/// At most this many items are listed for a box; the painted window scrolls
+/// over them (desk/boxctl.rs) and the title shows the real total.
+pub(crate) const SHOWN_CAP: usize = 1000;
 
 /// List a mapped folder: folders first, then by name; hidden/system items and
 /// desktop.ini stay out, like the desktop itself. Returns (shown, total).
@@ -161,7 +161,7 @@ pub(crate) fn tick(list: HWND) {
     if now.saturating_sub(LAST.load(Ordering::Relaxed)) < 4 { return; }
     LAST.store(now, Ordering::Relaxed);
     let cfg = groups::load_cfg();
-    if !cfg.enabled || cfg.folders.is_empty() { return; }
+    if !cfg.enabled || cfg.boxes_hidden || cfg.folders.is_empty() { return; }
     let changed = SEEN.with_borrow_mut(|seen| {
         let mut any = seen.len() != cfg.folders.len();
         for f in &cfg.folders {
@@ -254,6 +254,9 @@ pub(crate) fn remove_folder_box(index: usize) {
     for keys in &mut cfg.merges { keys.retain(|k| k != &key); }
     cfg.merges.retain(|keys| keys.len() >= 2);
     cfg.pos.remove(&key);
+    cfg.sizes.remove(&key);
+    cfg.active_tab.remove(&key);
+    cfg.active_tab.retain(|_, v| v != &key);
     cfg.collapsed.retain(|c| c != &key);
     groups::save_cfg(&cfg);
     desk::relayout(ST.with_borrow(|st| st.list));
@@ -278,7 +281,7 @@ pub(crate) fn assign_dropped_group(screen_pt: (i32, i32), paths: &[PathBuf]) {
     if let Some((None, Some(group))) = desk::box_drop_at((p.x, p.y)) {
         let mut cfg = groups::load_cfg();
         for path in paths {
-            if let Some(n) = path.file_name() { cfg.manual.insert(n.to_string_lossy().to_lowercase(), group.clone()); }
+            if let Some(n) = path.file_name() { let n = n.to_string_lossy().to_lowercase(); cfg.loose.remove(&n); cfg.manual.insert(n, group.clone()); }
         }
         groups::save_cfg(&cfg);
     }

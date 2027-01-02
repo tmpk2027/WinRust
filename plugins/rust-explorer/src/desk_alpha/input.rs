@@ -207,8 +207,7 @@ pub(super) unsafe extern "system" fn desk_list_sub(h: HWND, m: u32, wp: WPARAM, 
         WM_SIZE => { let r = DefSubclassProc(h, m, wp, lp); mark_surface_dirty(); render_core(h, None, None); return r; }
         WM_LBUTTONDOWN => {
             let hit = hit_item(h, pt);
-            if hit < 0 && desk::box_click(h, (pt.x, pt.y)) { SetFocus(h); return 0; }
-            if hit < 0 && desk::box_drag_begin(h, (pt.x, pt.y)) { SetFocus(h); SetCapture(h); return 0; }
+            if hit < 0 && desk::widget_or_box_press(h, (pt.x, pt.y)) { return 0; }
             if hit < 0 {
                 SetFocus(h); SetCapture(h);
                 let keep = GetKeyState(VK_CONTROL as i32) < 0 || GetKeyState(VK_SHIFT as i32) < 0;
@@ -233,7 +232,7 @@ pub(super) unsafe extern "system" fn desk_list_sub(h: HWND, m: u32, wp: WPARAM, 
             return 0;
         }
         WM_LBUTTONDBLCLK => { let hit = hit_item(h, pt);
-            if hit < 0 { desk::box_dblclick(h, (pt.x, pt.y)); return 0; }
+            if hit < 0 { if !desk::widget_dblclick(h, (pt.x, pt.y)) { desk::box_dblclick(h, (pt.x, pt.y)); } return 0; }
             let r = DefSubclassProc(h, m, wp, remap_tile_lp(h, lp, hit));
             request_render(h);
             return r;
@@ -245,8 +244,8 @@ pub(super) unsafe extern "system" fn desk_list_sub(h: HWND, m: u32, wp: WPARAM, 
             return r;
         }
         WM_MOUSEMOVE => {
-            if desk::box_dragging() { desk::box_drag_move(h, (pt.x, pt.y)); return 0; }
-            if desk::dragging() { return 0; } // no hover/hot-tracking repaints under the drag ghost
+            if desk::widget_or_box_drag_move(h, (pt.x, pt.y)) { return 0; }
+            if desk::dragging() { return 0; } desk::box_hover(h, (pt.x, pt.y)); // collapsed capsule peeks open under the pointer
             let step = STATE.with_borrow_mut(|s| s.marquee.as_mut().map(|(st, cur)| { let old = norm_rect(*st, *cur); *cur = pt; (old, norm_rect(*st, pt), s.marquee_base.clone()) }));
             if let Some((old_r, new_r, base)) = step {
                 let sel_d = apply_item_sel(h, |it| rects_intersect(new_r, it.tile) || base.contains(&it.idx), true);
@@ -276,7 +275,7 @@ pub(super) unsafe extern "system" fn desk_list_sub(h: HWND, m: u32, wp: WPARAM, 
             return DefSubclassProc(h, m, wp, lp);
         }
         WM_LBUTTONUP | WM_CAPTURECHANGED => {
-            if desk::box_drag_end() { if m == WM_LBUTTONUP && GetCapture() == h { ReleaseCapture(); } request_render(h); return 0; }
+            if desk::widget_drag_end() || desk::box_pointer_up(h, (m == WM_LBUTTONUP).then_some((pt.x, pt.y))) { if m == WM_LBUTTONUP && GetCapture() == h { ReleaseCapture(); } request_render(h); return 0; }
             if let Some((a, b)) = STATE.with_borrow_mut(|s| { s.marquee_base.clear(); s.marquee.take() }) {
                 if m == WM_LBUTTONUP && GetCapture() == h { ReleaseCapture(); }
                 render_core(h, Some(rect_inflate(norm_rect(a, b), 4)), None);
@@ -285,14 +284,15 @@ pub(super) unsafe extern "system" fn desk_list_sub(h: HWND, m: u32, wp: WPARAM, 
             let r = DefSubclassProc(h, m, wp, lp); request_render(h); return r;
         }
         WM_KEYDOWN if wp == VK_ESCAPE as usize => {
-            if desk::box_drag_cancel(h) { if GetCapture() == h { ReleaseCapture(); } return 0; }
+            if desk::widget_drag_cancel(h) || desk::box_pointer_cancel(h) { if GetCapture() == h { ReleaseCapture(); } return 0; }
             if let Some((a, b)) = STATE.with_borrow_mut(|s| { s.marquee_base.clear(); s.marquee.take() }) {
                 if GetCapture() == h { ReleaseCapture(); }
                 render_core(h, Some(rect_inflate(norm_rect(a, b), 4)), None);
                 return 0;
             }
         }
-        WM_RBUTTONUP | WM_SETFOCUS | WM_KILLFOCUS | WM_KEYDOWN | WM_CHAR => { let r = DefSubclassProc(h, m, wp, lp); request_render(h); return r; }
+        WM_MOUSEWHEEL | WM_SETCURSOR => if let Some(r) = desk::box_wheel_cursor(h, m, wp, lp) { return r; },
+        WM_RBUTTONUP | WM_SETFOCUS | WM_KILLFOCUS | WM_KEYDOWN | WM_CHAR => { if m == WM_RBUTTONUP && hit_item(h, pt) < 0 && desk::box_context(h, (pt.x, pt.y)) { return 0; } let r = DefSubclassProc(h, m, wp, lp); request_render(h); return r; }
         _ => {}
     }
     let _ = desk::dragging();

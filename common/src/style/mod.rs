@@ -10,6 +10,7 @@ mod backdrop;
 mod bar;
 mod cache;
 mod corners;
+mod dock;
 mod fonts;
 mod glass;
 mod island;
@@ -34,6 +35,7 @@ pub use bar::{
     try_set_floating, try_set_icon_size, try_set_side, try_set_start_left,
 };
 pub use island::{BarAlign, ISLAND_ALIGNS, ISLAND_SIZES, align_start, island_align, island_scaled, island_size, set_island_align, set_island_size, try_set_island_align, try_set_island_size};
+pub use dock::{BAR_MODES, BarMode, DOCK_SIDES, bar_mode, dock_magnify, dock_magnify_on, dock_side_of, mode_of, pinned_separator, set_bar_mode, try_set_bar_mode, try_set_dock_magnify};
 pub use corners::{CORNERS, Corners, corners, try_set_corners};
 pub use fonts::{
     custom_ui_font, icon_face, load_private_fonts, mac_face, sans_face, set_custom_ui_font,

@@ -105,7 +105,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
                 let base = if win98 { pal().bg } else { mix(pal().bg, pal().text, 0.05) };
                 fill(dc, r, base, rad);
             }
-            let grow = grow_scale(th, tp) * if att { 1.15 } else { 1.0 }; // flashing for attention: bigger, not amber-filled
+            let grow = dock_grow(th, tp) * if att { 1.15 } else { 1.0 }; // flashing for attention: bigger, not amber-filled
             if i == 0 {
                 // Windows logo in four tiles, lit from the top left; grows a little on hover, squeezes on click
                 start_logo(dc, r, th, tp);
@@ -158,7 +158,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     });
 
     if let Some((button, _, cur_x)) = &dragging { super::smooth::drop_line(dc, &l, button, *cur_x, top, bot); } // dnd landing line
-    if !smooth_style() { fill(dc, RECT { left: l.apps.0 - sc(5), top: mid - sc(9), right: l.apps.0 - sc(5) + 1, bottom: mid + sc(9) }, pal().line, 0); } // hairline to the tray (Smooth: the capsule gap is the divider)
+    if let Some(at) = pinned_separator_at() { let x = l.btn_pos(at as i32); if x > l.x0 && x < l.apps.0 { fill(dc, RECT { left: x - sc(3), top: mid - sc(9), right: x - sc(2), bottom: mid + sc(9) }, i18n::style::flow_colour(i18n::style::flow_phase()), 0); } }; if !smooth_style() { fill(dc, RECT { left: l.apps.0 - sc(5), top: mid - sc(9), right: l.apps.0 - sc(5) + 1, bottom: mid + sc(9) }, pal().line, 0); } // hairline to the tray (Smooth: the capsule gap is the divider)
 
     if win98 { // the notification area is one sunken field
         fill(dc, RECT { left: l.apps.0 - sc(2), top, right: l.clock.1, bottom: bot }, mix(pal().bg, 0, 0.06), rad);

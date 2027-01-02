@@ -115,7 +115,7 @@ mod rows_extra;
 mod rows_look;
 mod screenshots;
 mod snapshot;
-mod wnd; mod hotcorner_rows; mod island_rows; mod tools_rows;
+mod wnd; mod dock_rows; mod hotcorner_rows; mod island_rows; mod tools_rows;
 #[cfg(test)]
 mod tests;
 

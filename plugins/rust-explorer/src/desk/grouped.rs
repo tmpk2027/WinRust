@@ -26,16 +26,19 @@ pub(crate) struct BoxView {
     pub items: Vec<BoxItem>,
     pub folder: Option<PathBuf>, // active tab is a mapped folder
     pub group: Option<String>,   // active tab is a smart group
-    pub total: usize,            // active tab's real item count (items may be capped)
+    pub total: usize,            // active tab's real item count (items are the scroll window)
+    pub partition: Option<String>, // active tab is a named partition
+    pub peeked: bool,            // collapsed in cfg but hover-peeked open
+    pub col: i32, pub row: i32, pub cols: i32, pub rows: i32, // box place and size in grid cells
+    pub cell: (i32, i32),        // grid cell w/h in px
+    pub bounds: (i32, i32, i32, i32), // real grid bounds across monitors (min col/row, max col/row)
+    pub scroll: i32, pub max_scroll: i32, // wheel scroll offset / maximum, in rows
 }
 
 thread_local! {
     pub(crate) static BOX_VIEWS: RefCell<Vec<BoxView>> = const { RefCell::new(Vec::new()) };
-    static SELECTED_ITEM: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
     static ICON_CACHE: RefCell<HashMap<PathBuf, i32>> = RefCell::new(HashMap::new());
 }
-
-pub(crate) fn selected_item() -> Option<PathBuf> { SELECTED_ITEM.with_borrow(|s| s.clone()) }
 
 fn icon_cached(path: &Path, is_dir: bool) -> i32 {
     if let Some(i) = ICON_CACHE.with_borrow(|c| c.get(path).copied()) { return i; }
@@ -73,13 +76,15 @@ pub(super) fn layout_grouped(list: HWND, names: &[String]) {
     let defs = groups::all_defs(&cfg);
     let dirs: Vec<bool> = ST.with_borrow(|st| st.rows.iter().map(|r| r.dir).collect());
     let mut members: Vec<Vec<usize>> = vec![Vec::new(); defs.len()];
+    let mut loose_icons: Vec<usize> = Vec::new();
     for (i, name) in names.iter().enumerate() {
+        if crate::desktop::partition::is_loose(&cfg, name) { loose_icons.push(i); continue; }
         let g = groups::classify(name, dirs.get(i).copied().unwrap_or(false), &defs, &cfg.manual);
         members[g].push(i);
     }
     let units = folderbox::units(&cfg, &defs);
     // per unit: active member, its shown count, real total, folder entries
-    struct UnitPlan { active: Member, shown: usize, total: usize, entries: Vec<folderbox::Entry>, collapsed: bool }
+    struct UnitPlan { active: Member, shown: usize, total: usize, entries: Vec<folderbox::Entry>, collapsed: bool, force: bool, size: Option<(i32, i32)>, peeked: bool }
     let mut uplans: Vec<UnitPlan> = Vec::new();
     for unit in &units {
         let active = folderbox::active_member(&cfg, &defs, unit);
@@ -90,16 +95,22 @@ pub(super) fn layout_grouped(list: HWND, names: &[String]) {
                 (entries.len(), total, entries)
             }
         };
-        // an empty folder/merged box still shows (drop target); an empty lone group stays hidden as before
-        let shown = if shown == 0 && (unit.len() > 1 || matches!(active, Member::Folder(_))) { 1 } else { shown };
-        let collapsed = cfg.collapsed.iter().any(|c| c == &folderbox::member_key(&cfg, &defs, active) || c == &folderbox::unit_key(&cfg, &defs, unit));
-        uplans.push(UnitPlan { active, shown, total, entries, collapsed });
+        // an empty partition/folder/merged box still shows (drop target); an empty lone group stays hidden as before
+        let force = unit.len() > 1 || matches!(active, Member::Folder(_)) || matches!(active, Member::Group(i) if defs[i].partition);
+        let unit_key = folderbox::unit_key(&cfg, &defs, unit);
+        let peeked = super::boxctl::peek_key().as_deref() == Some(unit_key.as_str());
+        let collapsed = !peeked && cfg.collapsed.iter().any(|c| c == &folderbox::member_key(&cfg, &defs, active) || c == &unit_key);
+        let size = cfg.sizes.get(&folderbox::unit_key(&cfg, &defs, unit)).or_else(|| cfg.sizes.get(&folderbox::member_name(&cfg, &defs, active))).copied();
+        uplans.push(UnitPlan { active, shown, total, entries, collapsed, force, size, peeked });
     }
     let g = Grid::of(list);
-    let (cols, rows) = g.cells.iter().fold((0, 0), |(c, r), &(x, y)| (c.max(x + 1), r.max(y + 1)));
+    let bounds = g.cells.iter().fold((0, 0, 0, 0), |(a, b, c, d), &(x, y)| (a.min(x), b.min(y), c.max(x), d.max(y)));
+    let (cols, rows) = (bounds.2 + 1, bounds.3 + 1);
     let counts: Vec<usize> = uplans.iter().map(|u| u.shown).collect();
     let collapsed: Vec<bool> = uplans.iter().map(|u| u.collapsed).collect();
-    let plans = groups::plan_boxes(&counts, &collapsed, cols, rows);
+    let force: Vec<bool> = uplans.iter().map(|u| u.force).collect();
+    let sizes: Vec<Option<(i32, i32)>> = uplans.iter().map(|u| u.size).collect();
+    let plans = crate::desktop::partition::plan(&counts, &collapsed, &force, &sizes, cols, rows);
     let o = origin();
     let mut boxes = Vec::new();
     let mut views = Vec::new();
@@ -110,16 +121,21 @@ pub(super) fn layout_grouped(list: HWND, names: &[String]) {
         let up = &uplans[plan.group];
         let key = folderbox::unit_key(&cfg, &defs, unit);
         let (col, row) = cfg.pos.get(&key).or_else(|| cfg.pos.get(&folderbox::member_name(&cfg, &defs, up.active)))
-            .map(|&(c, r)| groups::clamp_pos(c, r, plan.cols, plan.rows, cols, rows))
+            .map(|&(c, r)| crate::desktop::partition::clamp_in_bounds(c, r, plan.cols, plan.rows, bounds))
             .unwrap_or((plan.col, plan.row));
-        let (dx, dy) = (col - plan.col, row - plan.row);
+        let (scroll, max_scroll) = if up.collapsed { (0, 0) } else { super::boxctl::scroll_offset(&key, up.shown, plan.cols, plan.rows) };
         let (x, y) = (o.0 + col * g.cx, o.1 + row * g.cy);
         let rect = (x, y, x + plan.cols * g.cx, y + plan.rows * g.cy);
+        // only the scroll window of members is placed; the rest park offscreen
+        let window = |k: usize| -> Option<(i32, i32)> {
+            let row_in = (k as i32) / plan.cols.max(1) - scroll;
+            (0..(plan.rows - 1).max(0)).contains(&row_in).then_some((col + (k as i32) % plan.cols.max(1), row + 1 + row_in))
+        };
         if !up.collapsed {
             if let Member::Group(gi) = up.active {
                 for (k, &i) in members[gi].iter().enumerate() {
-                    if let Some(cell) = plan.cells.get(k) {
-                        set_pos(list, i, g.at((cell.0 + dx, cell.1 + dy)));
+                    if let Some(cell) = window(k) {
+                        set_pos(list, i, g.at(cell));
                         placed[i] = true;
                     }
                 }
@@ -127,8 +143,8 @@ pub(super) fn layout_grouped(list: HWND, names: &[String]) {
         }
         let items: Vec<BoxItem> = if up.collapsed { Vec::new() } else {
             up.entries.iter().enumerate().filter_map(|(k, e)| {
-                let cell = plan.cells.get(k)?;
-                let (ix, iy) = (o.0 + (cell.0 + dx) * g.cx, o.1 + (cell.1 + dy) * g.cy);
+                let cell = window(k)?;
+                let (ix, iy) = (o.0 + cell.0 * g.cx, o.1 + cell.1 * g.cy);
                 Some(BoxItem { path: e.path.clone(), name: crate::shown_name(&e.name, true), rect: (ix, iy, ix + g.cx, iy + g.cy), sys_idx: icon_cached(&e.path, e.is_dir) })
             }).collect()
         };
@@ -148,8 +164,20 @@ pub(super) fn layout_grouped(list: HWND, names: &[String]) {
             Member::Group(i) => (None, Some(defs[i].name.clone())),
         };
         let title = folderbox::member_name(&cfg, &defs, up.active);
+        let partition = match up.active { Member::Group(i) if defs[i].partition => Some(defs[i].name.clone()), _ => None };
         boxes.push((key.clone(), rect, up.collapsed, up.total, y + g.cy));
-        views.push(BoxView { key, title, rect, title_bot: y + g.cy, collapsed: up.collapsed, tabs, items, folder, group, total: up.total });
+        views.push(BoxView { key, title, rect, title_bot: y + g.cy, collapsed: up.collapsed, tabs, items, folder, group, total: up.total,
+            partition, peeked: up.peeked, col, row, cols: plan.cols, rows: plan.rows, cell: (g.cx, g.cy), bounds, scroll, max_scroll });
+    }
+    // scattered icons sit at their own cell, snapped to a real monitor cell
+    // (never a dead zone between monitors), never on top of each other
+    let mut loose_taken: std::collections::HashSet<(i32, i32)> = std::collections::HashSet::new();
+    for &i in &loose_icons {
+        let want = cfg.loose.get(&names[i].to_lowercase()).copied().unwrap_or((0, 0));
+        let cell = if g.cell(g.at(want)) == Some(want) && !loose_taken.contains(&want) { want } else { g.free(&loose_taken, Some(want)) };
+        loose_taken.insert(cell);
+        set_pos(list, i, g.at(cell));
+        placed[i] = true;
     }
     for (i, &done) in placed.iter().enumerate() {
         if !done { set_pos(list, i, (-100_000, -100_000)); }
@@ -161,88 +189,28 @@ pub(super) fn layout_grouped(list: HWND, names: &[String]) {
     BOX_VIEWS.with_borrow_mut(|b| *b = views);
 }
 
-/// The box under a list-coords point, for drag-into-box and clicks.
-pub(crate) fn box_at(pt: (i32, i32)) -> Option<BoxView> {
-    BOX_VIEWS.with_borrow(|b| b.iter().find(|v| pt.0 >= v.rect.0 && pt.0 < v.rect.2 && pt.1 >= v.rect.1 && pt.1 < v.rect.3).cloned())
-}
-
-/// Lightweight drop target of the box under a point: (mapped folder, group).
-pub(crate) fn box_drop_at(pt: (i32, i32)) -> Option<(Option<PathBuf>, Option<String>)> {
-    BOX_VIEWS.with_borrow(|b| {
-        let v = b.iter().find(|v| pt.0 >= v.rect.0 && pt.0 < v.rect.2 && pt.1 >= v.rect.1 && pt.1 < v.rect.3)?;
-        // dropping on a tab pill lands in that tab, active or not
-        if let Some(tab) = v.tabs.iter().find(|t| in_rect(pt, t.rect)) {
-            return Some((tab.folder.clone(), tab.group.clone()));
-        }
-        Some((v.folder.clone(), v.group.clone()))
-    })
-}
-
-fn in_rect(pt: (i32, i32), r: (i32, i32, i32, i32)) -> bool {
-    pt.0 >= r.0 && pt.0 < r.2 && pt.1 >= r.1 && pt.1 < r.3
-}
-
-/// Left click inside a box where no desktop icon is hit: switch tab, select a
-/// folder item, or just take the click (no marquee through a box). True = taken.
-/// Title-row clicks outside tab pills fall through to box dragging.
-pub(crate) fn box_click(list: HWND, pt: (i32, i32)) -> bool {
-    let Some(view) = box_at(pt) else { return false };
-    if let Some(tab) = view.tabs.iter().find(|t| in_rect(pt, t.rect)) {
-        if !tab.active {
-            let mut cfg = crate::desktop::groups::load_cfg();
-            cfg.active_tab.insert(view.key.clone(), tab.key.clone());
-            crate::desktop::groups::save_cfg(&cfg);
-            relayout(list);
-            unsafe { desk_alpha::request_render(list) };
-        }
-        return true;
-    }
-    if pt.1 < view.title_bot { return false; } // title row: box drag territory
-    if let Some(item) = view.items.iter().find(|i| in_rect(pt, i.rect)) {
-        SELECTED_ITEM.with_borrow_mut(|s| *s = Some(item.path.clone()));
-        unsafe { desk_alpha::request_render(list) };
-    }
-    true
-}
-
-/// Double click inside a box: open the folder item, or the mapped folder itself
-/// on empty box space. True = taken.
-pub(crate) fn box_dblclick(list: HWND, pt: (i32, i32)) -> bool {
-    let Some(view) = box_at(pt) else { return false };
-    if view.tabs.iter().any(|t| in_rect(pt, t.rect)) { return true; }
-    if let Some(item) = view.items.iter().find(|i| in_rect(pt, i.rect)) {
-        folderbox::open_path(list, &item.path);
-        return true;
-    }
-    if let Some(folder) = &view.folder {
-        folderbox::open_path(list, folder);
-        return true;
-    }
-    true
-}
-
 thread_local! {
-    /// A box drag by its title row: (group, press point, box col/row then, cell w/h,
-    /// box cols/rows, grid cols/rows). Icons are never grabbed this way: the caller
-    /// only starts it where no icon is hit.
-    static BOX_DRAG: RefCell<Option<(String, (i32, i32), (i32, i32), (i32, i32), (i32, i32), (i32, i32))>> = const { RefCell::new(None) };
+    /// A box drag by its title row: (key, press point, box col/row then, cell w/h,
+    /// box cols/rows, grid bounds, moved-by-a-cell). Icons are never grabbed this
+    /// way: the caller only starts it where no icon is hit.
+    static BOX_DRAG: RefCell<Option<(String, (i32, i32), (i32, i32), (i32, i32), (i32, i32), (i32, i32, i32, i32), bool)>> = const { RefCell::new(None) };
 }
 
 /// Press on a box title row starts dragging the whole box. True when grabbed.
 pub(crate) fn box_drag_begin(list: HWND, pt: (i32, i32)) -> bool {
-    if !crate::desktop::groups::groups_enabled() { return false; }
+    if !crate::desktop::groups::groups_active() { return false; }
     let hit = GROUP_BOXES.with_borrow(|b| b.iter()
         .find(|(_, (l, t, r, _), _, _, title_bot)| pt.0 >= *l && pt.0 < *r && pt.1 >= *t && pt.1 < *title_bot)
         .map(|(n, rect, ..)| (n.clone(), *rect)));
     let Some((name, (l, t, r, bot))) = hit else { return false };
     let g = Grid::of(list);
-    let (cols, rows) = g.cells.iter().fold((0, 0), |(c, r), &(x, y)| (c.max(x + 1), r.max(y + 1)));
+    let bounds = g.cells.iter().fold((0, 0, 0, 0), |(a, b, c, d), &(x, y)| (a.min(x), b.min(y), c.max(x), d.max(y)));
     let o = origin();
     let col = (l - o.0).div_euclid(g.cx.max(1));
     let row = (t - o.1).div_euclid(g.cy.max(1));
     let box_cols = ((r - l) / g.cx.max(1)).max(1);
     let box_rows = ((bot - t) / g.cy.max(1)).max(1);
-    BOX_DRAG.with_borrow_mut(|d| *d = Some((name, pt, (col, row), (g.cx, g.cy), (box_cols, box_rows), (cols, rows))));
+    BOX_DRAG.with_borrow_mut(|d| *d = Some((name, pt, (col, row), (g.cx, g.cy), (box_cols, box_rows), bounds, false)));
     true
 }
 
@@ -251,10 +219,11 @@ pub(crate) fn box_dragging() -> bool { BOX_DRAG.with_borrow(|d| d.is_some()) }
 /// Move the dragged box by whole cells; the position is saved as it changes so a
 /// restart keeps it, and clamped so the box never leaves the screen.
 pub(crate) fn box_drag_move(list: HWND, pt: (i32, i32)) {
-    let Some((name, start, orig, cell, size, grid)) = BOX_DRAG.with_borrow(|d| d.clone()) else { return };
+    let Some((name, start, orig, cell, size, bounds, _)) = BOX_DRAG.with_borrow(|d| d.clone()) else { return };
     let dc = ((pt.0 - start.0) as f32 / cell.0.max(1) as f32).round() as i32;
     let dr = ((pt.1 - start.1) as f32 / cell.1.max(1) as f32).round() as i32;
-    let want = crate::desktop::groups::clamp_pos(orig.0 + dc, orig.1 + dr, size.0, size.1, grid.0, grid.1);
+    let want = crate::desktop::partition::clamp_in_bounds(orig.0 + dc, orig.1 + dr, size.0, size.1, bounds);
+    if want != orig { BOX_DRAG.with_borrow_mut(|d| if let Some(d) = d { d.6 = true; }); }
     let mut cfg = crate::desktop::groups::load_cfg();
     if cfg.pos.get(&name) == Some(&want) { return; }
     cfg.pos.insert(name, want);
@@ -262,7 +231,39 @@ pub(crate) fn box_drag_move(list: HWND, pt: (i32, i32)) {
     relayout(list);
 }
 
-pub(crate) fn box_drag_end() -> bool { BOX_DRAG.with_borrow_mut(|d| d.take().is_some()) }
+/// Collapse or expand one box by its unit key (the active member's own
+/// collapsed entry, from the View menu, is cleared along the way).
+pub(crate) fn toggle_collapsed(list: HWND, key: &str) {
+    let member = BOX_VIEWS.with_borrow(|b| b.iter().find(|v| v.key == key).and_then(|v| {
+        v.group.clone().or_else(|| v.folder.as_ref().map(|f| folderbox::folder_key(&f.to_string_lossy())))
+    }));
+    let mut cfg = crate::desktop::groups::load_cfg();
+    if super::boxctl::peek_key().as_deref() == Some(key) {
+        // clicking a peeked capsule pins it open for real
+        cfg.collapsed.retain(|c| c != key && Some(c) != member.as_ref());
+        crate::desktop::groups::save_cfg(&cfg);
+        relayout(list);
+        unsafe { desk_alpha::request_render(list) };
+        return;
+    }
+    if cfg.collapsed.iter().any(|c| c == key || Some(c) == member.as_ref()) {
+        cfg.collapsed.retain(|c| c != key && Some(c) != member.as_ref());
+    } else {
+        cfg.collapsed.push(key.into());
+    }
+    crate::desktop::groups::save_cfg(&cfg);
+    relayout(list);
+    unsafe { desk_alpha::request_render(list) };
+}
+
+/// Release after a title press: a press that never moved the box by a cell
+/// and barely moved the pointer is a title click — collapse/expand.
+pub(crate) fn box_drag_end(list: HWND, pt: Option<(i32, i32)>) -> bool {
+    let Some((name, start, _, _, _, _, moved)) = BOX_DRAG.with_borrow_mut(|d| d.take()) else { return false };
+    let still = pt.is_some_and(|p| (p.0 - start.0).abs() < crate::ui::sc(4).max(3) && (p.1 - start.1).abs() < crate::ui::sc(4).max(3));
+    if !moved && still { toggle_collapsed(list, &name); }
+    true
+}
 
 /// Esc during a box drag puts the box back where it was grabbed.
 pub(crate) fn box_drag_cancel(list: HWND) -> bool {

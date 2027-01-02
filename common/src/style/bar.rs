@@ -259,6 +259,7 @@ pub(super) fn invalidate_all() {
         c.invalidate();
     }
     super::island::invalidate();
+    super::dock::invalidate();
 }
 
 pub(super) fn invalidate_opacity() {

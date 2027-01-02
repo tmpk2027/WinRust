@@ -75,7 +75,7 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             let att = !act && flash_phase() && flashing_in(&b.wins);
             // Muelle-style magnification: the icon under the pointer grows most, its
             // neighbours less, the layout itself never moves (hit-testing stays put).
-            let mag = magnify(hv(k, hot == k), hv(k - 1, hot == k - 1).max(hv(k + 1, hot == k + 1)), hv(k - 2, hot == k - 2).max(hv(k + 2, hot == k + 2)));
+            let mag = i18n::style::dock_magnify(hv(k, hot == k), hv(k - 1, hot == k - 1).max(hv(k + 1, hot == k + 1)), hv(k - 2, hot == k - 2).max(hv(k + 2, hot == k + 2)), i18n::style::dock_magnify_on());
             let s = (app_rest * (0.7 + 0.3 * appear(key)) * app_icon::running_scale(run_t(b, !b.wins.is_empty(), false)) * mag * (1.0 + 0.24 * tp) * if att { 1.15 } else { 1.0 }).min((h - sc(2)) as f32).round();
             let lift = hop(key, !b.wins.is_empty(), att && attention_mode() == attention::Mode::Blink) * sc(4) as f32;
             let ic = match b.pin {
@@ -85,6 +85,13 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             let ic = if ic.is_null() { b.wins.first().map_or(ic, |&w| icon_of(w)) } else { ic };
             let ic = second::icon_for(b, ic);
             if !ic.is_null() {
+                // WinRust's own touch: the magnified icon stands on an iridescent flow
+                // capsule (the island rim's colours, same phase), not a plain tile
+                let glow = hv(k, hot == k);
+                if glow > 0.01 && i18n::style::dock_magnify_on() {
+                    let gw = s * 1.15;
+                    fill_round(dc, cx - gw / 2.0, h as f32 - sc(7) as f32, gw, sc(3) as f32, sc(2) as f32, i18n::style::flow_colour(i18n::style::flow_phase() + k as f32 * 0.07), 0.55 * glow);
+                }
                 draw_icon(dc, ic, (cx - s / 2.0).round(), ((h as f32 - s) / 2.0 - sc(1) as f32 - lift).round(), s, 0.0);
                 progress::paint(dc, (cx - s / 2.0).round() as i32, ((h as f32 - s) / 2.0 - sc(1) as f32 - lift).round() as i32, s as i32, &b.wins, true);
             }
@@ -98,6 +105,13 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
         }
     });
     RestoreDC(dc, saved);
+    // pinned apps | running-only apps: a hairline in the existing gap, layout untouched
+    if let Some(at) = pinned_separator_at() {
+        let x = l.btn_pos(at as i32);
+        if x > a0 && x < apps_limit {
+            fill_round(dc, x as f32 - sc(4) as f32, sc(8) as f32, 1.5, (h - sc(16)) as f32, 0.75, i18n::style::flow_colour(i18n::style::flow_phase()), 0.8); // flow-coloured, in step with the islands
+        }
+    }
     let apps_right = if n > 1 { (a0 + (n - 1) * l.bw).min(apps_limit) } else { a0 - divider_room() };
     divider(dc, apps_right + divider_room() / 2, h);
 
@@ -218,24 +232,4 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     SelectObject(dc, scaled_font(f_txt, scale));
     text(dc, &clock_line(), expand(cb, scale), ink, DT_CENTER);
     winrust_common::dwrite::finish_text_frame();
-}
-
-/// Icon scale from the hover animation of this icon and its neighbours (0..1 each):
-/// 1.5x under the pointer (the bar's hover rule), less beside it, easing back as hover falls.
-/// `dock_sizes` keeps the dock tall enough that the 1.5x icon is not clipped by the window.
-fn magnify(own: f32, near: f32, far: f32) -> f32 {
-    1.0 + 0.5 * (own.clamp(0.0, 1.0) + 0.55 * near.clamp(0.0, 1.0) + 0.22 * far.clamp(0.0, 1.0)).min(1.0)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::magnify;
-
-    #[test]
-    fn magnification_fades_with_distance() {
-        assert_eq!(magnify(0.0, 0.0, 0.0), 1.0);
-        assert!((magnify(1.0, 0.0, 0.0) - 1.5).abs() < 0.001);
-        assert!(magnify(0.0, 1.0, 0.0) > magnify(0.0, 0.0, 1.0) && magnify(0.0, 0.0, 1.0) > 1.0);
-        assert_eq!(magnify(2.0, 2.0, 2.0), magnify(1.0, 0.0, 0.0), "clamped, never past 1.5x");
-    }
 }

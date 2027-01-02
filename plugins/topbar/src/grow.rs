@@ -11,6 +11,26 @@ pub(crate) fn grow_scale(hover: f32, press: f32) -> f32 {
     1.0 + 0.5 * hover.clamp(0.0, 1.0) + 0.15 * press.clamp(0.0, 1.0)
 }
 
+/// An app icon's hover grow: in Dock mode the magnification switch governs it (off keeps
+/// only the click press), everywhere else the bar's usual 1.5x hover.
+pub(crate) fn dock_grow(hover: f32, press: f32) -> f32 {
+    if i18n::style::bar_mode() == i18n::style::BarMode::Dock && !i18n::style::dock_magnify_on() {
+        1.0 + 0.15 * press.clamp(0.0, 1.0)
+    } else {
+        grow_scale(hover, press)
+    }
+}
+
+/// The button index the pinned/running separator stands before, if the two groups are
+/// contiguous (Start excluded). Dock mode only: islands/taskbar keep their own grouping.
+pub(crate) fn pinned_separator_at() -> Option<usize> {
+    if i18n::style::bar_mode() != i18n::style::BarMode::Dock {
+        return None;
+    }
+    let pinned: Vec<bool> = BTNS.with_borrow(|b| b.iter().take(PRIMARY_N.get()).skip(1).map(|b| b.pin.is_some()).collect());
+    i18n::style::pinned_separator(&pinned).map(|i| i + 1)
+}
+
 /// `grow_scale` for element `key` with its eased hover value `hover` (0..1).
 pub(crate) unsafe fn press_scale(key: i32, hover: f32) -> f32 {
     grow_scale(hover, press_t(key))

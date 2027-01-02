@@ -10,17 +10,38 @@ use winrust_common::{t, tf};
 pub(super) unsafe fn draw_boxes(g: *mut GpGraphics, eff: RECT, font_px: f32) {
     let views = crate::desk::BOX_VIEWS.with_borrow(|v| v.clone());
     let selected = crate::desk::selected_item();
-    for (bi, view) in views.iter().enumerate() {
+    let lit = crate::desk::drop_lit_key();
+    let focus = crate::desk::focus_key();
+    for view in views.iter() {
         let (l, t, r, b) = view.rect;
         let rect = RECT { left: l + ui::sc(4), top: t + ui::sc(2), right: r - ui::sc(4), bottom: b - ui::sc(2) };
         if !rects_intersect(rect, eff) { continue; }
-        let hues = [0x50C8FFu32, 0xFFBE3C, 0x5AE6A0, 0xC878FF, 0xFF6EA0, 0x64DCFF];
-        let hue = hues[bi % hues.len()];
-        draw_rounded_rect(g, rect, ui::sc(16) as f32, 0xB416_1828, Some((argb(190, hue), 1.6)));
-        let line = RECT { left: rect.left + ui::sc(14), top: rect.top + 2, right: rect.right - ui::sc(14), bottom: rect.top + 5 };
-        draw_rounded_rect(g, line, 1.5, argb(235, hue), None);
+        let hue = crate::desktop::partition::hue_of(&view.key);
+        let is_lit = lit.as_deref() == Some(view.key.as_str());
+        let dimmed = focus.is_some() && focus.as_deref() != Some(view.key.as_str());
+        // collapsed = 灵动岛-style capsule pill; lit = drag hovering, 流光 flares;
+        // dimmed = another box is focused
+        let radius = if view.collapsed { ((rect.bottom - rect.top) / 2).min(ui::sc(30)) as f32 } else { ui::sc(16) as f32 };
+        let fill = if is_lit { argb(150, hue) } else if dimmed { 0x5916_1828 } else if view.collapsed { argb(64, hue) } else { 0xB416_1828 };
+        let border = if is_lit { (argb(255, hue), 2.8) } else if dimmed { (argb(70, hue), 1.2) } else { (argb(190, hue), 1.6) };
+        if is_lit {
+            let glow = RECT { left: rect.left - ui::sc(3), top: rect.top - ui::sc(3), right: rect.right + ui::sc(3), bottom: rect.bottom + ui::sc(3) };
+            draw_rounded_rect(g, glow, radius + 3.0, 0, Some((argb(120, hue), 5.0)));
+        }
+        draw_rounded_rect(g, rect, radius, fill, Some(border));
+        let line = RECT { left: rect.left + ui::sc(14), top: rect.top + 2, right: rect.right - ui::sc(14), bottom: rect.top + if is_lit { 7 } else { 5 } };
+        draw_rounded_rect(g, line, 1.5, argb(if dimmed { 80 } else { 235 }, hue), None);
+        if view.collapsed && view.tabs.is_empty() {
+            // count badge on the capsule, like an island notification dot
+            let d = ui::sc(24);
+            let badge = RECT { left: rect.right - d - ui::sc(10), top: (rect.top + rect.bottom - d) / 2, right: rect.right - ui::sc(10), bottom: (rect.top + rect.bottom + d) / 2 };
+            draw_rounded_rect(g, badge, (d / 2) as f32, argb(220, hue), None);
+            if let Some((lbl, lw, lh, _, pad)) = ensure_label(&view.total.to_string(), d, font_px * 0.92, 1) {
+                GdipDrawImageRectI(g, lbl as *mut GpImage, badge.left + ((d - lw) / 2).max(0), badge.top + ((d - lh) / 2).max(0) - pad, lw, lh);
+            }
+        }
         if view.tabs.is_empty() {
-            let label = format!("{}  {} {}", view.title, view.total, if view.collapsed { "▸" } else { "▾" });
+            let label = if view.collapsed { format!("{}  ▸", view.title) } else { format!("{}  {} ▾", view.title, view.total) };
             if let Some((lbl, lw, lh, _, pad)) = ensure_label(&label, (rect.right - rect.left - ui::sc(16)).max(24), font_px * 1.05, 1) {
                 GdipDrawImageRectI(g, lbl as *mut GpImage, rect.left + ui::sc(14), rect.top + ui::sc(8) - pad, lw, lh);
             }
@@ -62,12 +83,40 @@ pub(super) unsafe fn draw_boxes(g: *mut GpGraphics, eff: RECT, font_px: f32) {
             if let Some((lbl, lw, lh, _, pad)) = ensure_label(hint, (rect.right - rect.left - ui::sc(16)).max(24), font_px, 2) {
                 GdipDrawImageRectI(g, lbl as *mut GpImage, rect.left + ui::sc(14), view.title_bot + ui::sc(8) - pad, lw, lh);
             }
-        } else if view.folder.is_some() && view.total > view.items.len() && !view.collapsed {
-            let more = view.total - view.items.len();
-            let hint = tf!("还有 {more} 个 · 双击打开文件夹", "{more} more · double-click to open the folder", zh: "还有 {more} 个 · 双击打开文件夹", tw: "還有 {more} 個 · 雙擊開啟資料夾");
+        } else if view.folder.is_some() && !view.collapsed && view.total > (view.scroll * view.cols) as usize + view.items.len() {
+            let more = view.total - (view.scroll * view.cols) as usize - view.items.len();
+            let hint = if view.scroll < view.max_scroll {
+                tf!("还有 {more} 个 · 滚轮滚动查看", "{more} more · scroll with the wheel", zh: "还有 {more} 个 · 滚轮滚动查看", tw: "還有 {more} 個 · 滾輪捲動查看")
+            } else {
+                tf!("还有 {more} 个 · 双击打开文件夹", "{more} more · double-click to open the folder", zh: "还有 {more} 个 · 双击打开文件夹", tw: "還有 {more} 個 · 雙擊開啟資料夾")
+            };
             if let Some((lbl, lw, lh, _, pad)) = ensure_label(&hint, (rect.right - rect.left - ui::sc(16)).max(24), font_px, 1) {
                 GdipDrawImageRectI(g, lbl as *mut GpImage, rect.left + ui::sc(14), rect.bottom - lh - ui::sc(4) + pad, lw, lh);
             }
+        } else if view.group.is_some() && view.total == 0 && !view.collapsed {
+            let hint = if view.partition.is_some() {
+                t!("空分区 · 把图标拖到这里", "Empty partition · drag icons here", zh: "空分区 · 把图标拖到这里", tw: "空分區 · 把圖示拖到這裡")
+            } else {
+                t!("空盒子 · 把图标拖到这里", "Empty box · drag icons here", zh: "空盒子 · 把图标拖到这里", tw: "空盒子 · 把圖示拖到這裡")
+            };
+            if let Some((lbl, lw, lh, _, pad)) = ensure_label(hint, (rect.right - rect.left - ui::sc(16)).max(24), font_px, 2) {
+                GdipDrawImageRectI(g, lbl as *mut GpImage, rect.left + ui::sc(14), view.title_bot + ui::sc(8) - pad, lw, lh);
+            }
+        }
+        // wheel-scroll thumb on the right edge when content overflows the box
+        if view.max_scroll > 0 && !view.collapsed {
+            let (track_t, track_b) = (view.title_bot + ui::sc(4), rect.bottom - ui::sc(6));
+            let visible = (view.rows - 1).max(1);
+            let thumb_h = ((track_b - track_t) * visible / (visible + view.max_scroll)).max(ui::sc(18));
+            let thumb_t = track_t + (track_b - track_t - thumb_h) * view.scroll / view.max_scroll;
+            let thumb = RECT { left: rect.right - ui::sc(7), top: thumb_t, right: rect.right - ui::sc(3), bottom: thumb_t + thumb_h };
+            draw_rounded_rect(g, thumb, 2.0, argb(170, hue), None);
+        }
+        // resize grip in the bottom-right corner (drag the edge/corner)
+        for i in 0..2 {
+            let d = ui::sc(5 + i * 5);
+            let grip = RECT { left: rect.right - d - ui::sc(6), top: rect.bottom - ui::sc(4), right: rect.right - ui::sc(4), bottom: rect.bottom - ui::sc(2) };
+            draw_rounded_rect(g, grip, 1.0, argb(130, hue), None);
         }
     }
 }

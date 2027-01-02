@@ -47,6 +47,11 @@ pub(super) fn run(h: HWND, pairs: &[(PathBuf, PathBuf)], stop: bool) -> (Vec<Pat
     let steps::Ran { at, errors } = off_ui(|| steps::run(pairs, stop, recycle::move_no_replace));
     let rows = rename_rows(&pairs.iter().map(|(from, _)| from).zip(&at).filter(|(from, at)| from != at).collect());
     if desk() { layouts::rename_positions(h, &rows); }
+    // desktop icons keep their box assignment / scattered cell under the new name
+    let desk_pairs: Vec<(String, String)> = pairs.iter().zip(&at).filter(|((from, _), at)| from != *at
+        && from.parent().is_some_and(|d| sh::desktop_dirs().iter().any(|x| x == d)))
+        .filter_map(|((from, _), at)| Some((from.file_name()?.to_string_lossy().into_owned(), at.file_name()?.to_string_lossy().into_owned()))).collect();
+    crate::desktop::partition::sync_icon_renames(&desk_pairs);
     RENAMING.store(was_renaming, Relaxed);
     if errors.is_empty() { return (at, None); }
     let mut text: Vec<String> = errors.iter().take(5).map(|(i, e)| format!("{}: {e}", name_of(&pairs[*i].0))).collect();

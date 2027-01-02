@@ -123,7 +123,7 @@ impl IDropTarget_Impl for DropT_Impl {
         Ok(())
     }
     fn DragOver(&self, k: MODIFIERKEYS_FLAGS, pt: &POINTL, e: *mut DROPEFFECT) -> Result<()> {
-        if crate::desk::dragging() && self.own == crate::ST.with_borrow(|st| st.list as isize) { crate::desk::drag_update_preview_at((pt.x, pt.y)); }
+        if crate::desk::dragging() && self.own == crate::ST.with_borrow(|st| st.list as isize) { crate::desk::drag_update_preview_at((pt.x, pt.y)); } else if crate::desk() && self.own == crate::ST.with_borrow(|st| st.list as isize) { crate::desk::set_drop_lit(crate::ST.with_borrow(|st| st.list), Some((pt.x, pt.y))); }
         unsafe {
             self.offer(k, pt, e);
             if let Some(h) = &self.helper { let p = POINT { x: pt.x, y: pt.y }; let _ = h.DragOver(&p, *e); }
@@ -133,6 +133,7 @@ impl IDropTarget_Impl for DropT_Impl {
     fn DragLeave(&self) -> Result<()> {
         self.last_offer.set(None);
         self.unlight();
+        if crate::desk() { crate::desk::set_drop_lit(crate::ST.with_borrow(|st| st.list), None); }
         if crate::desk::dragging() {
             let list = crate::ST.with_borrow(|st| st.list);
             if self.own == list as isize { crate::desk::hide_preview_ghost(list); }
@@ -145,7 +146,7 @@ impl IDropTarget_Impl for DropT_Impl {
         unsafe { *e = DROPEFFECT_NONE };
         let to = self.target(pt);
         let pin = self.pin.get();
-        self.unlight();
+        self.unlight(); if crate::desk() { crate::desk::set_drop_lit(crate::ST.with_borrow(|st| st.list), None); }
         if pin {
             // dropped on the pane's empty part: pin the folders to Quick access, nothing is moved or copied
             let paths = hdrop_paths(o.ok()?)?;

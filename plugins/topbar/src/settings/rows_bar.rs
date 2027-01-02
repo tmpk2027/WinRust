@@ -29,7 +29,7 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
         head(t!("Положение", "Position", ja: "位置", pt: "Posição", zh: "位置", es: "Posición", tr: "Konum", tw: "位置", ko: "위치", uk: "Положення", fr: "Position", de: "Position", tr: "Konum")),
         Row::new(String::new(), Kind::PosPicker, move |k| {
             if let Some(&(s, _)) = sides.get(k) {
-                crate::dragbar::forget(); st::set_side(s);
+                crate::dragbar::forget(); st::set_side(st::dock_side_of(st::bar_mode(), s)); // a Dock has no top edge
                 refresh_buttons();
                 second::invalidate();
                 relook(true);

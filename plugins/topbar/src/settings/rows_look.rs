@@ -20,7 +20,8 @@ pub(super) unsafe fn theme_rows() -> Vec<Row> {
     use i18n::style::{self as st, ALL, PALS};
     // where WinRust Settings is installed its Personalization picks the theme and colours; the bar alone keeps them here
     let own = !in_settings();
-    let mut v = vec![head(t!("Популярные стили", "Popular styles", zh: "流行样式", tw: "流行樣式", es: "Estilos populares", uk: "Популярні стилі"))];
+    let mut v = super::dock_rows::dock_rows();
+    v.push(head(t!("Популярные стили", "Popular styles", zh: "流行样式", tw: "流行樣式", es: "Estilos populares", uk: "Популярні стилі")));
     // one tap: the look only; the island alignment/size below are the user's and stay as picked
     for (s, name) in [
         (st::Style::Mac, t!("Apple (док macOS)", "Apple (macOS dock)", zh: "苹果（macOS 程序坞）", tw: "蘋果（macOS Dock）", es: "Apple (dock de macOS)", uk: "Apple (док macOS)")),

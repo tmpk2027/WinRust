@@ -84,7 +84,16 @@ pub(super) fn rename_entry(path: &Path) -> Option<(fs::File, (u64, [u8; 16]))> {
 }
 
 pub(super) fn rename_file(h: HWND, from: &PathBuf, new: &str) -> (sh::Outcome, Option<String>) {
-    if !desk() { return sh::rename(h as _, from, new); }
+    if !desk() {
+        let (outcome, name) = sh::rename(h as _, from, new);
+        // renamed in a folder window onto the desktop folder: the box assignment follows
+        if matches!(outcome, sh::Outcome::Done) && from.parent().is_some_and(|d| sh::desktop_dirs().iter().any(|x| x == d)) {
+            if let (Some(old), Some(actual)) = (from.file_name().map(|n| n.to_string_lossy().into_owned()), name.clone()) {
+                crate::desktop::partition::sync_icon_renames(&[(old, actual)]);
+            }
+        }
+        return (outcome, name);
+    }
     let was_renaming = RENAMING.swap(true, Relaxed);
     let old = ST.with_borrow(|st| st.rows.iter().find(|r| crate::exact::row_path(&st.dir, &r.name) == *from).map(|r| r.name.clone()))
         .filter(|_| rename_names(from, new) == Some((true, false)));
@@ -96,6 +105,7 @@ pub(super) fn rename_file(h: HWND, from: &PathBuf, new: &str) -> (sh::Outcome, O
         let to = from.with_file_name(actual_name);
         let stored = if Path::new(&old).is_absolute() { to.to_string_lossy().into_owned() } else { actual_name.to_string() };
         layouts::rename_position(h, &old, &stored);
+        crate::desktop::partition::sync_icon_renames(&[(old.clone(), stored.clone())]);
     }
     RENAMING.store(was_renaming, Relaxed);
     (outcome, name)
@@ -141,7 +151,7 @@ pub fn snapshot(list: HWND) -> (String, Vec<String>) {
 
 pub fn save(list: HWND) {
     // grouped positions are computed, not the user's layout: never save over it
-    if RENAMING.load(Relaxed) || crate::desktop::groups::groups_enabled() { return; }
+    if RENAMING.load(Relaxed) || crate::desktop::groups::groups_active() { return; }
     let (text, _) = snapshot(list);
     if !text.is_empty() { layouts::persist(list, &text); }
 }
@@ -242,12 +252,12 @@ fn layout_grid(list: HWND, persist_new: bool) {
     let names = names();
     // not filled yet: saving now would wipe the saved positions
     if names.is_empty() || put(list, LVM_GETITEMCOUNT, 0, 0) as usize != names.len() { return; }
-    if crate::desktop::groups::groups_enabled() {
-        layout_grouped(list, &names);
+    if crate::desktop::groups::groups_active() {
+        layout_grouped(list, &names); layout_widgets(list);
         unsafe { desk_alpha::request_render(list) };
         return;
     }
-    GROUP_BOXES.with_borrow_mut(|b| b.clear()); grouped::BOX_VIEWS.with_borrow_mut(|b| b.clear());
+    GROUP_BOXES.with_borrow_mut(|b| b.clear()); grouped::BOX_VIEWS.with_borrow_mut(|b| b.clear()); layout_widgets(list);
     let (g, mut old) = (Grid::of(list), saved());
     // just created here: a saved cell under its name is a deleted file's
     let pending = place::take_pending_area_pt(list, &names);
@@ -275,9 +285,11 @@ fn layout_grid(list: HWND, persist_new: bool) {
 
 // ---------- moving icons ----------
 
-mod drag; mod fill; mod grouped; mod place; mod wallpaper; mod wallpaper_we;
+mod boxctl; mod drag; mod widget_host; mod fill; mod grouped; mod place; mod wallpaper; mod wallpaper_we;
 pub use fill::fill;
-pub(crate) use grouped::{box_click, box_drop_at, box_dblclick, box_drag_begin, box_drag_cancel, box_drag_end, box_drag_move, box_dragging, selected_item, BOX_VIEWS}; use grouped::layout_grouped;
+pub(crate) use boxctl::{box_captured, box_context, box_dblclick, box_drop_at, box_hover, box_pointer_cancel, box_pointer_move, box_pointer_up, box_press, box_wheel_cursor, drop_lit_key, drop_scroll, focus_key, rename_scroll, selected_item, set_drop_lit, toggle_focus};
+pub(crate) use grouped::{toggle_collapsed, BoxView, BOX_VIEWS}; use grouped::layout_grouped;
+pub(crate) use widget_host::{layout_widgets, widget_dblclick, widget_drag_cancel, widget_drag_end, widget_or_box_drag_move, widget_or_box_press, widgets_stale, WIDGET_VIEWS};
 pub use drag::{drag_end, drag_icon, drag_preview_begin, drag_start, dragging, dropped_here, forget_if_cancelled};
 pub(super) use drag::{drag_update_preview_at, hide_preview_ghost}; pub(crate) use place::expect_new_at;
 pub use wallpaper::{check_live, check_work_area, context_key, context_menu, defview_proc, erase, list_offset, place_list, spawn_workerw, work_area_changed, workerw_proc};

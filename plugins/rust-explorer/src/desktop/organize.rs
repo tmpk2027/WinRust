@@ -58,7 +58,7 @@ pub(crate) fn plan() -> Option<(Vec<Move>, usize)> {
     let root = organizer_root()?;
     let cfg = groups::load_cfg();
     let defs = groups::all_defs(&cfg);
-    let skip_groups: Vec<&str> = defs.iter().filter(|d| !d.custom).take(2).map(|d| d.name.as_str()).collect();
+    let skip_groups: Vec<&str> = defs.iter().filter(|d| !d.custom && !d.partition).take(2).chain(defs.iter().filter(|d| d.partition)).map(|d| d.name.as_str()).collect();
     let mut moves = Vec::new();
     let mut unsettled = 0usize;
     let mut taken: Vec<PathBuf> = Vec::new();
@@ -72,6 +72,7 @@ pub(crate) fn plan() -> Option<(Vec<Move>, usize)> {
             if md.is_file() && age.is_some_and(|a| a < SETTLE) { unsettled += 1; }
             continue;
         }
+        if super::partition::is_loose(&cfg, &name) { continue; } // scattered by hand: never auto-archived
         let g = groups::classify(&name, false, &defs, &cfg.manual);
         let group = defs[g].name.clone();
         if skip_groups.contains(&group.as_str()) { continue; }

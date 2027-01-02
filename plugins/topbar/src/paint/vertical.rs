@@ -28,7 +28,7 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             let att = !act && flash_phase() && flashing_in(&b.wins); // flashing: blinks until it is activated (#129)
             let (th, tp, tr) = (hv(i as i32, hot == i as i32), press_t(i as i32), run_t(b, !b.wins.is_empty(), false));
             // no background on hover/click: the icon (and title) grow past the cell instead
-            let grow = grow_scale(th, tp) * if att { 1.15 } else { 1.0 };
+            let grow = dock_grow(th, tp) * if att { 1.15 } else { 1.0 };
             if i == 0 {
                 start_logo(dc, r, th, tp);
                 continue;
@@ -62,6 +62,10 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
         }
     });
 
+    if let Some(at) = pinned_separator_at() { // pinned | running-only, in the existing gap
+        let y = l.btn_pos(at as i32);
+        if y > 0 && y < l.apps.0 { fill(dc, RECT { left: cx - sc(9), top: y - sc(3), right: cx + sc(9), bottom: y - sc(2) }, i18n::style::flow_colour(i18n::style::flow_phase()), 0); }
+    }
     if !smooth_style() { fill(dc, RECT { left: cx - sc(9), top: l.apps.0 - sc(5), right: cx + sc(9), bottom: l.apps.0 - sc(5) + 1 }, pal().line, 0); }
 
     let has_chevron = tray::chevron_shown();

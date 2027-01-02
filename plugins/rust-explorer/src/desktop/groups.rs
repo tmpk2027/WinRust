@@ -15,6 +15,7 @@ pub(crate) struct GroupDef {
     pub keys: Vec<String>,
     pub collapsed: bool,
     pub custom: bool,
+    pub partition: bool, // a named empty-capable box: manual assignment only, no rules
 }
 
 /// A real folder pinned as a desktop box (mapped in place, never moved).
@@ -32,12 +33,17 @@ pub(crate) struct GroupsCfg {
     pub folders: Vec<FolderDef>, // mapped real-folder boxes
     pub merges: Vec<Vec<String>>, // tab-merged boxes: member keys per unit
     pub active_tab: HashMap<String, String>, // unit key -> active member key
+    pub widgets: Vec<super::widgets::WidgetDef>, // desktop widgets, one per kind
+    pub partitions: Vec<String>, // named partitions, shown even when empty
+    pub sizes: HashMap<String, (i32, i32)>, // box key -> dragged box size (cols, rows incl. title)
+    pub loose: HashMap<String, (i32, i32)>, // icon name (lower) -> scattered cell outside every box
+    pub boxes_hidden: bool, // all boxes hidden (blank double-click); icons scatter to saved places
 }
 
 pub(crate) fn groups_file() -> PathBuf { icons_marker().with_file_name("desktop-groups.txt") }
 
 fn builtin_defs() -> Vec<GroupDef> {
-    let mk = |name: &str| GroupDef { name: name.into(), exts: vec![], keys: vec![], collapsed: false, custom: false };
+    let mk = |name: &str| GroupDef { name: name.into(), exts: vec![], keys: vec![], collapsed: false, custom: false, partition: false };
     vec![
         mk(t!("Приложения", "Apps", zh: "应用", tw: "應用程式")),
         mk(t!("Папки", "Folders", zh: "文件夹", tw: "資料夾")),
@@ -67,6 +73,7 @@ pub(crate) fn load_cfg() -> GroupsCfg {
                         keys: f[2].split(',').map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()).collect(),
                         collapsed: false,
                         custom: true,
+                        partition: false,
                     });
                 }
             }
@@ -86,14 +93,16 @@ pub(crate) fn load_cfg() -> GroupsCfg {
             (Some("tab"), Some(v)) => {
                 if let Some((u, a)) = v.rsplit_once('|') { cfg.active_tab.insert(u.trim().into(), a.trim().into()); }
             }
-            (Some("pos"), Some(v)) => {
-                let f: Vec<&str> = v.rsplitn(3, '|').collect();
-                if f.len() == 3 {
-                    if let (Ok(r), Ok(c)) = (f[0].trim().parse(), f[1].trim().parse()) {
-                        cfg.pos.insert(f[2].trim().into(), (c, r));
-                    }
+            (Some("widget"), Some(v)) => {
+                if let Some(w) = super::widgets::parse_line(v) {
+                    if !cfg.widgets.iter().any(|x| x.kind == w.kind) { cfg.widgets.push(w); }
                 }
             }
+            (Some("pos"), Some(v)) => { if let Some((k, c, r)) = super::partition::parse_kcr(v) { cfg.pos.insert(k, (c, r)); } }
+            (Some("partition"), Some(v)) => { if let Some(n) = super::partition::clean_name(v) { if !cfg.partitions.contains(&n) { cfg.partitions.push(n); } } }
+            (Some("size"), Some(v)) => { if let Some((k, c, r)) = super::partition::parse_kcr(v) { cfg.sizes.insert(k, (c, r)); } }
+            (Some("loose"), Some(v)) => { if let Some((k, c, r)) = super::partition::parse_kcr(v) { cfg.loose.insert(k.to_lowercase(), (c, r)); } }
+            (Some("boxes-hidden"), Some(v)) => cfg.boxes_hidden = v.trim() == "1",
             _ => {}
         }
     }
@@ -101,7 +110,7 @@ pub(crate) fn load_cfg() -> GroupsCfg {
 }
 
 pub(crate) fn save_cfg(cfg: &GroupsCfg) {
-    let mut out = format!("enabled\t{}\nauto\t{}\n", u8::from(cfg.enabled), u8::from(cfg.auto_organize));
+    let mut out = format!("enabled\t{}\nauto\t{}\nboxes-hidden\t{}\n", u8::from(cfg.enabled), u8::from(cfg.auto_organize), u8::from(cfg.boxes_hidden));
     for g in &cfg.custom {
         out += &format!("group\t{}|{}|{}\n", g.name, g.exts.join(","), g.keys.join(","));
     }
@@ -111,21 +120,31 @@ pub(crate) fn save_cfg(cfg: &GroupsCfg) {
     for f in &cfg.folders { out += &format!("folder\t{}|{}\n", f.name, f.path); }
     for keys in &cfg.merges { out += &format!("merge\t{}\n", keys.join("|")); }
     for (u, a) in &cfg.active_tab { out += &format!("tab\t{u}|{a}\n"); }
+    for w in &cfg.widgets { out += &super::widgets::format_line(w); }
+    for n in &cfg.partitions { out += &format!("partition\t{n}\n"); }
+    for (n, (c, r)) in &cfg.sizes { out += &format!("size\t{n}|{c}|{r}\n"); }
+    for (n, (c, r)) in &cfg.loose { out += &format!("loose\t{n}|{c}|{r}\n"); }
     if let Some(parent) = groups_file().parent() { let _ = fs::create_dir_all(parent); }
     let _ = winrust_common::style::write_atomic_bytes(&groups_file(), out.as_bytes());
 }
 
 pub(crate) fn groups_enabled() -> bool { load_cfg().enabled }
 
+/// Grouping is on and the boxes are not hidden: the grouped layout rules.
+pub(crate) fn groups_active() -> bool { let cfg = load_cfg(); cfg.enabled && !cfg.boxes_hidden }
+
 pub(crate) fn set_groups_enabled(on: bool) {
     let mut cfg = load_cfg();
     cfg.enabled = on;
+    cfg.boxes_hidden = false; // turning grouping on always shows the boxes
     save_cfg(&cfg);
 }
 
-/// All groups in display order: custom first (their rules win), then built-ins.
+/// All groups in display order: custom first (their rules win), then named
+/// partitions (manual only), then the built-ins (always the last eight).
 pub(crate) fn all_defs(cfg: &GroupsCfg) -> Vec<GroupDef> {
     let mut defs = cfg.custom.clone();
+    defs.extend(cfg.partitions.iter().map(|n| GroupDef { name: n.clone(), exts: vec![], keys: vec![], collapsed: false, custom: false, partition: true }));
     defs.extend(builtin_defs());
     for d in &mut defs { d.collapsed = cfg.collapsed.iter().any(|c| c == &d.name); }
     defs
@@ -176,45 +195,6 @@ pub(crate) struct BoxPlan {
     pub cells: Vec<(i32, i32)>, // per member, same order as input members
 }
 
-/// Lay boxes left-to-right, wrapping to a new band when a box would overflow the
-/// grid width; box width adapts to member count so the desktop stays balanced.
-/// Collapsed boxes are one title row tall and members stack under the title. Pure.
-pub(crate) fn plan_boxes(counts: &[usize], collapsed: &[bool], grid_cols: i32, grid_rows: i32) -> Vec<BoxPlan> {
-    let (grid_cols, grid_rows) = (grid_cols.max(4), grid_rows.max(3));
-    let mut plans = Vec::new();
-    let (mut x, mut y, mut band_h) = (0i32, 0i32, 0i32);
-    for (group, &n) in counts.iter().enumerate() {
-        if n == 0 { continue; }
-        let is_collapsed = collapsed.get(group).copied().unwrap_or(false);
-        let avail_rows = (grid_rows - 1).max(1);
-        let cols = if is_collapsed { 2 } else {
-            ((n as f32).sqrt().ceil() as i32).clamp(2, 5).max(((n as i32) + avail_rows - 1) / avail_rows)
-        }.min(grid_cols);
-        let icon_rows = if is_collapsed { 0 } else { ((n as i32) + cols - 1) / cols };
-        let rows = 1 + icon_rows;
-        if x + cols > grid_cols && x > 0 {
-            x = 0;
-            y += band_h + 1;
-            band_h = 0;
-        }
-        if y + rows > grid_rows && y > 0 {
-            // out of vertical room: keep flowing below; the grid clips, nothing is lost
-        }
-        let cells = (0..n).map(|i| {
-            if is_collapsed { (x, y) } else { (x + (i as i32) % cols, y + 1 + (i as i32) / cols) }
-        }).collect();
-        plans.push(BoxPlan { group, col: x, row: y, cols, rows, cells });
-        x += cols + 1;
-        band_h = band_h.max(rows);
-    }
-    plans
-}
-
-/// A dragged box position kept wholly on the grid. Pure.
-pub(crate) fn clamp_pos(col: i32, row: i32, box_cols: i32, box_rows: i32, grid_cols: i32, grid_rows: i32) -> (i32, i32) {
-    (col.clamp(0, (grid_cols - box_cols).max(0)), row.clamp(0, (grid_rows - box_rows).max(0)))
-}
-
 /// Desktop right-click "View" rows: toggle, per-group collapse, custom-group rules.
 pub(crate) unsafe fn menu_append(view: HMENU) {
     let cfg = load_cfg();
@@ -260,12 +240,12 @@ pub(crate) fn menu_pick(h: HWND, id: i32) {
             // seed an example custom group once, then open the rules file for editing
             let mut cfg = load_cfg();
             if cfg.custom.is_empty() {
-                cfg.custom.push(GroupDef { name: t!("Моя группа", "My group", zh: "我的组", tw: "我的群組").into(), exts: vec!["pdf".into()], keys: vec![], collapsed: false, custom: true });
+                cfg.custom.push(GroupDef { name: t!("Моя группа", "My group", zh: "我的组", tw: "我的群組").into(), exts: vec!["pdf".into()], keys: vec![], collapsed: false, custom: true, partition: false });
                 save_cfg(&cfg);
             }
             let _ = std::process::Command::new(winrust_common::launch::system_program("notepad.exe")).arg(groups_file()).spawn();
         }
-        340..=899 => super::boxmenu::pick(h, id),
+        340..=999 => super::boxmenu::pick(h, id),
         _ => {
             let mut cfg = load_cfg();
             if let Some(d) = all_defs(&cfg).get((id - 300) as usize) {
@@ -302,7 +282,7 @@ mod tests {
     #[test]
     fn custom_rules_and_manual_win() {
         let mut cfg = GroupsCfg::default();
-        cfg.custom.push(GroupDef { name: "Invoices".into(), exts: vec!["pdf".into()], keys: vec!["invoice".into()], collapsed: false, custom: true });
+        cfg.custom.push(GroupDef { name: "Invoices".into(), exts: vec!["pdf".into()], keys: vec!["invoice".into()], collapsed: false, custom: true, partition: false });
         let d = all_defs(&cfg);
         assert_eq!(classify("a.pdf", false, &d, &cfg.manual), 0);
         assert_eq!(classify("invoice-2026.txt", false, &d, &cfg.manual), 0);
@@ -310,22 +290,4 @@ mod tests {
         assert_eq!(classify("a.pdf", false, &d, &cfg.manual), 3);
     }
 
-    #[test]
-    fn dragged_pos_stays_on_grid() {
-        assert_eq!(clamp_pos(-2, 99, 3, 2, 16, 9), (0, 7));
-        assert_eq!(clamp_pos(20, -1, 3, 2, 16, 9), (13, 0));
-        assert_eq!(clamp_pos(4, 3, 3, 2, 16, 9), (4, 3));
-    }
-
-    #[test]
-    fn boxes_do_not_overlap() {
-        let plans = plan_boxes(&[12, 4, 8, 3, 5], &[false; 5], 16, 9);
-        let mut seen = std::collections::HashSet::new();
-        for p in &plans {
-            for c in &p.cells { assert!(seen.insert(*c), "cell {c:?} reused"); }
-            assert!(p.col + p.cols <= 17);
-        }
-        let collapsed = plan_boxes(&[12, 4], &[true, false], 16, 9);
-        assert_eq!(collapsed[0].rows, 1);
-    }
 }

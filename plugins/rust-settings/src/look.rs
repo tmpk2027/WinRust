@@ -63,6 +63,7 @@ pub(super) fn topbar_core_rows() -> Vec<Row> {
         row(t!("Непрозрачность панели", "Bar opacity", ja: "バーの不透明度", pt: "Opacidade da barra", zh: "任务栏不透明度", es: "Opacidad de la barra", de: "Deckkraft der Leiste", fr: "Opacité de la barre", tr: "Çubuk opaklığı", tw: "工作列不透明度", ko: "작업 표시줄 불투명도", uk: "Непрозорість панелі"), value::<4>, 4),
         row(t!("Кнопки программ", "App buttons", ja: "アプリのボタン", pt: "Botões dos aplicativos", zh: "应用按钮", es: "Botones de las apps", de: "App-Schaltflächen", fr: "Boutons des applications", tr: "Uygulama düğmeleri", tw: "應用程式按鈕", ko: "앱 버튼", uk: "Кнопки програм"), value::<5>, 5),
         row(t!("Кнопка Пуск", "Start button", ja: "スタート ボタン", pt: "Botão Iniciar", zh: "开始按钮", es: "Botón Inicio", de: "Start-Schaltfläche", fr: "Bouton Démarrer", tr: "Başlat düğmesi", tw: "「開始」按鈕", ko: "시작 버튼", uk: "Кнопка «Пуск»"), value::<6>, 6),
+        row(t!("Режим панели: Dock, острова или панель задач", "Bar mode: Dock, islands or taskbar", zh: "任务栏模式：Dock、岛或任务栏", tw: "工作列模式：Dock、島或工作列", es: "Modo de la barra: Dock, islas o barra de tareas", uk: "Режим панелі: Dock, острови чи панель завдань"), value::<12>, 12),
         Row::Header(t!("Популярные стили и острова", "Popular styles & islands", zh: "流行样式与岛", tw: "流行樣式與島", es: "Estilos populares e islas", uk: "Популярні стилі й острови").into()),
         row(t!("Популярный стиль", "Popular style", zh: "流行样式", tw: "流行樣式", es: "Estilo popular", uk: "Популярний стиль"), value::<11>, 11),
         hinted(row(t!("Выравнивание островов", "Island alignment", zh: "岛对齐", tw: "島對齊", es: "Alineación de islas", uk: "Вирівнювання островів"), value::<9>, 9),
@@ -124,6 +125,7 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
         ], st::ISLAND_ALIGNS.iter().position(|&a| a == st::island_align())),
         10 => (pct(&st::ISLAND_SIZES), st::ISLAND_SIZES.iter().position(|&v| v == st::island_size())),
         11 => (POPULAR.iter().map(|&(_, n)| n.to_string()).collect(), POPULAR.iter().position(|&(s, _)| s == st::style())),
+        12 => (st::BAR_MODES.into_iter().map(|m| m.title().to_string()).collect(), st::BAR_MODES.iter().position(|&m| m == st::bar_mode())),
         20..=22 => (crate::preset_rows::actions(), None),
         23..=26 => (crate::preset_rows::builtin_actions(), None),
         _ => (vec![t!("Вместе с программами", "With the apps", ja: "アプリと一緒", pt: "Com os aplicativos", zh: "与应用在一起", es: "Con las apps", de: "Bei den Apps", fr: "Avec les applications", tr: "Uygulamalarla", tw: "與應用程式一起", ko: "앱과 함께", uk: "Разом із програмами").into(), t!("В самом углу", "In the corner", ja: "隅に配置", pt: "No canto", zh: "放在角落", es: "En la esquina", de: "In der Ecke", fr: "Dans le coin", tr: "Köşede", tw: "放在角落", ko: "모서리", uk: "У самому кутку").into()], Some(st::start_left() as usize)),
@@ -140,7 +142,7 @@ pub(super) fn choose(id: u8, i: usize) {
         return;
     }
     let res = match id {
-        0 => SIDES.get(i).copied().map_or(Ok(()), st::try_set_side),
+        0 => SIDES.get(i).copied().map_or(Ok(()), |s| st::try_set_side(st::dock_side_of(st::bar_mode(), s))), // a Dock has no top edge: it lands at the bottom, read back as such
         1 => AUTOHIDES.get(i).copied().map_or(Ok(()), st::try_set_autohide_mode),
         2 => st::BAR_SIZES.get(i).copied().map_or(Ok(()), st::try_set_bar_size),
         3 => ICON_SIZES.get(i).copied().map_or(Ok(()), st::try_set_icon_size),
@@ -160,6 +162,7 @@ pub(super) fn choose(id: u8, i: usize) {
         10 => st::ISLAND_SIZES.get(i).copied().map_or(Ok(()), st::try_set_island_size),
         // a popular style is the look only: island alignment/size stay as picked
         11 => POPULAR.get(i).map_or(Ok(()), |&(s, _)| st::try_set_style(s)),
+        12 => st::BAR_MODES.get(i).copied().map_or(Ok(()), st::try_set_bar_mode),
         _ => return,
     };
     if res.is_err() {

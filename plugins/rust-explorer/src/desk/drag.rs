@@ -21,6 +21,7 @@ pub(crate) fn hide_preview_ghost(list: HWND) {
 
 fn clear_preview(list: HWND) {
     PREVIEW.with_borrow_mut(|p| { p.take(); });
+    super::boxctl::set_drop_lit(list, None);
     hide_preview_ghost(list);
 }
 
@@ -66,6 +67,7 @@ pub(crate) fn drag_update_preview_at(at: (i32, i32)) {
     let Some(from) = DRAG_FROM.get() else { return; };
     let mut pt = POINT { x: at.0, y: at.1 };
     unsafe { ScreenToClient(list, &mut pt); }
+    super::boxctl::set_drop_lit(list, Some(at)); // 流光: the box that would take the drop lights up
     let mut ht: LVHITTESTINFO = unsafe { std::mem::zeroed() };
     ht.pt = pt;
     let tgt = put(list, LVM_HITTEST, 0, &mut ht as *mut _ as isize);
@@ -211,9 +213,10 @@ pub fn drag_end(h: HWND, list: HWND) -> bool {
         }
     }
     // Smart grouping: dropping onto a box assigns the icons to that group (manual
-    // assignment wins over rules); the computed layout then reflows. Original
-    // positions stay untouched, so turning grouping off restores the desktop.
-    if crate::desktop::groups::groups_enabled() {
+    // assignment wins over rules); dropping on blank desktop scatters them loose
+    // at the dropped cells, out of every box. Original positions stay untouched,
+    // so turning grouping off restores the desktop.
+    if crate::desktop::groups::groups_active() {
         if let Some((folder, group)) = super::box_drop_at((pt.x, pt.y)) {
             if let Some(folder) = folder.filter(|f| f.is_dir() && !paths.is_empty()) {
                 // onto a mapped-folder box: the real files move in (Ctrl copies), like a folder icon
@@ -224,9 +227,26 @@ pub fn drag_end(h: HWND, list: HWND) -> bool {
             if let Some(group) = group {
                 let mut cfg = crate::desktop::groups::load_cfg();
                 let names = ST.with_borrow(|st| sel.iter().filter_map(|&i| st.rows.get(i).map(|r| r.name.clone())).collect::<Vec<_>>());
-                for n in names { cfg.manual.insert(n.to_lowercase(), group.clone()); }
+                for n in names { let n = n.to_lowercase(); cfg.loose.remove(&n); cfg.manual.insert(n, group.clone()); }
                 crate::desktop::groups::save_cfg(&cfg);
             }
+        } else if !sel.is_empty() {
+            // out of every box: unassign and scatter at the dropped cells (the
+            // same snapped targets the drag preview painted), never bounce back
+            let g = Grid::of(list);
+            let n = put(list, LVM_GETITEMCOUNT, 0, 0).max(0) as usize;
+            let mut taken: HashSet<(i32, i32)> = (0..n).filter(|i| !sel.contains(i)).filter_map(|i| g.cell(pos(list, i))).collect();
+            let cells: Vec<(i32, i32)> = sel.iter().map(|&i| pos(list, i)).collect();
+            let targets = placed_targets(&g, &cells, pt.x - from.0, pt.y - from.1, &mut taken);
+            let names = ST.with_borrow(|st| sel.iter().map(|&i| st.rows.get(i).map(|r| r.name.clone())).collect::<Vec<_>>());
+            let mut cfg = crate::desktop::groups::load_cfg();
+            for (name, cell) in names.iter().zip(targets) {
+                let Some(name) = name else { continue };
+                let key = name.to_lowercase();
+                cfg.manual.remove(&key);
+                cfg.loose.insert(key, cell);
+            }
+            crate::desktop::groups::save_cfg(&cfg);
         }
         super::relayout(list);
         unsafe { desk_alpha::request_render(list) };

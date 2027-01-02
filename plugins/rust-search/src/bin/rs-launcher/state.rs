@@ -242,7 +242,9 @@ pub(crate) fn chip_query(cat: u16, current: &str) -> String {
 pub(crate) fn normalize_prefix(q: &str) -> String {
     let t = q.trim_start();
     for (prefix, syntax) in [("apps:", "ext:exe;lnk "), ("apps\u{ff1a}", "ext:exe;lnk "), ("files:", "file: "), ("files\u{ff1a}", "file: ")] {
-        if t.len() >= prefix.len() && t[..prefix.len()].eq_ignore_ascii_case(prefix) {
+        // `get`, not `[..len]`: checking "apps:" against "apps：…" would slice inside the
+        // full-width colon (bytes 4..7) and panic; a non-boundary length simply does not match.
+        if t.get(..prefix.len()).is_some_and(|h| h.eq_ignore_ascii_case(prefix)) {
             return format!("{syntax}{}", t[prefix.len()..].trim_start());
         }
     }
@@ -318,6 +320,13 @@ mod tests {
         assert_eq!(normalize_prefix("apps"), "apps");
         assert_eq!(normalize_prefix("apps\u{ff1a}code"), "ext:exe;lnk code", "full-width colon");
         assert_eq!(normalize_prefix("files\u{ff1a} report"), "file: report");
+        assert_eq!(normalize_prefix("APPS\u{ff1a}\u{5fae}\u{4fe1}"), "ext:exe;lnk \u{5fae}\u{4fe1}", "full-width colon, Chinese term");
+        assert_eq!(normalize_prefix("Files\u{ff1a}\u{62a5}\u{544a}"), "file: \u{62a5}\u{544a}", "mixed case, Chinese term");
+        assert_eq!(normalize_prefix("apps\u{ff1a}"), "ext:exe;lnk ", "prefix alone");
+        // a multi-byte character where the colon would be must not slice inside it
+        assert_eq!(normalize_prefix("apps\u{4e2d}code"), "apps\u{4e2d}code");
+        assert_eq!(normalize_prefix("\u{5e94}\u{7528}\u{ff1a}code"), "\u{5e94}\u{7528}\u{ff1a}code", "Chinese prefix untouched");
+        assert_eq!(normalize_prefix("text\u{ff1a}needle"), "text\u{ff1a}needle", "content prefix is parsed elsewhere");
     }
     #[test]
     fn chips_rewrite_without_stacking() {

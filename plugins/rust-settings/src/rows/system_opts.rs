@@ -89,6 +89,7 @@ unsafe fn spi(action: u32, a: u32, b: *mut core::ffi::c_void) -> bool {
 pub(crate) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
     match id {
         44 => super::mouse_wheel::choices(),
+        47 => super::mouse_wheel::chars_choices(),
         0 => ((1..=20).map(|n| n.to_string()).collect(), Some((num(MOUSE, "MouseSensitivity", 10, 1, 20) - 1) as usize)),
         3 => ((0..=3).map(|n| n.to_string()).collect(), Some(num(KBD, "KeyboardDelay", 1, 0, 3) as usize)),
         4 => ((0..=31).map(|n| n.to_string()).collect(), Some(num(KBD, "KeyboardSpeed", 31, 0, 31) as usize)),
@@ -119,9 +120,10 @@ pub(crate) fn apply_choice(id: u8, i: usize) -> Option<String> {
         3 => with_rollback(&[(KBD, "KeyboardDelay", i as u32)], || unsafe { spi(SPI_SETKEYBOARDDELAY, i as u32, null_mut()) && spi_get(SPI_GETKEYBOARDDELAY) == Some(i as u32) }),
         4 => with_rollback(&[(KBD, "KeyboardSpeed", i as u32)], || unsafe { spi(SPI_SETKEYBOARDSPEED, i as u32, null_mut()) && spi_get(SPI_GETKEYBOARDSPEED) == Some(i as u32) }),
         44 => super::mouse_wheel::apply(i),
+        47 => super::mouse_wheel::apply_chars(i),
         _ => Ok(()),
     };
-    if matches!(id, 0 | 3 | 4 | 44) {
+    if matches!(id, 0 | 3 | 4 | 44 | 47) {
         return rolled.err().map(failed_rolled);
     }
     let ok = match id {
@@ -246,6 +248,7 @@ pub(crate) fn rows() -> Vec<Row> {
         Row::Cycle(t!("Скорость указателя мыши", "Mouse pointer speed", zh: "鼠标指针速度", tw: "滑鼠指標速度", uk: "Швидкість вказівника миші").into(), mouse_text, Op::SysOpt(0)),
         Row::Switch(t!("Основная кнопка — правая", "Right button is primary", zh: "将右键设为主按钮", tw: "將右鍵設為主要按鈕", uk: "Основна кнопка — права").into(), swap_on, Op::SysOpt(1)),
         super::mouse_wheel::row(),
+        super::mouse_wheel::chars_row(),
         Row::Switch(t!("Повышенная точность указателя", "Enhance pointer precision", zh: "提高指针精确度", tw: "增強指標精確度", uk: "Підвищена точність вказівника").into(), precision_on, Op::SysOpt(2)),
         Row::Cycle(t!("Задержка перед повтором клавиши (0–3)", "Keyboard repeat delay (0–3)", zh: "键盘重复延迟 (0–3)", tw: "鍵盤重複延遲 (0–3)", uk: "Затримка перед повтором клавіші (0–3)").into(), delay_text, Op::SysOpt(3)),
         Row::Cycle(t!("Скорость повтора клавиши (0–31)", "Keyboard repeat rate (0–31)", zh: "键盘重复速度 (0–31)", tw: "鍵盤重複速度 (0–31)", uk: "Швидкість повтору клавіші (0–31)").into(), rate_text, Op::SysOpt(4)),

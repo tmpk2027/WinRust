@@ -111,8 +111,11 @@ pub(super) unsafe fn finish_confirm(hwnd: HWND, keep: bool) {
             display::keep_scale();
         }
         match (keep, display::current()) {
-            (true, Some(m)) => {
-                display::apply(m, true);
+            (true, Some(m)) if display::apply(m, true) => {}
+            (true, _) => {
+                // saving to the registry was refused: go back rather than leave an unsaved mode
+                display::revert();
+                note(t!("Не удалось сохранить режим дисплея: возвращён прежний режим", "Could not save the display mode: the previous mode is back", zh: "无法保存显示模式：已恢复原模式", tw: "無法儲存顯示模式：已恢復原模式").into());
             }
             _ => display::revert(),
         }
@@ -123,9 +126,9 @@ pub(super) unsafe fn finish_confirm(hwnd: HWND, keep: bool) {
 /// The rows that act on a click (the others open a list, see `choose`).
 pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
     match op {
-        Op::Mute => audio::set_mute(false, !audio::muted(false).unwrap_or(false)),
-        Op::MicMute => audio::set_mute(true, !audio::muted(true).unwrap_or(false)),
-        Op::Primary => drop(display::make_primary()),
+        Op::Mute => if !audio::set_mute(false, !audio::muted(false).unwrap_or(false)) { note(t!("Не удалось изменить звук: устройство не приняло изменение", "Could not change the sound: the device refused it", zh: "无法更改声音：设备拒绝了这次更改", tw: "無法變更聲音：裝置拒絕了這次變更").into()); },
+        Op::MicMute => if !audio::set_mute(true, !audio::muted(true).unwrap_or(false)) { note(t!("Не удалось изменить микрофон: устройство не приняло изменение", "Could not change the microphone: the device refused it", zh: "无法更改麦克风：设备拒绝了这次更改", tw: "無法變更麥克風：裝置拒絕了這次變更").into()); },
+        Op::Primary => if !display::make_primary() { note(t!("Не удалось сделать этот дисплей основным (или он уже основной)", "Could not make this display the main one (or it already is)", zh: "无法将此显示器设为主显示器（或它已经是主显示器）", tw: "無法將此顯示器設為主顯示器（或它已經是主顯示器）").into()); },
         Op::BarHere => {
             // the topbar reads the list once a second
             if let (Some(key), Some(on)) = (display::selected_key(), bar_here_on()) {
@@ -133,11 +136,10 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
             }
             bar_here_changed();
         }
-        Op::Hdr => {
-            if let Some(on) = display::hdr() {
-                display::set_hdr(!on);
-            }
-        }
+        Op::Hdr => match display::hdr() {
+            Some(on) if display::set_hdr(!on) => {}
+            _ => note(t!("Не удалось изменить HDR на этом дисплее", "Could not change HDR on this display", zh: "无法更改此显示器的 HDR", tw: "無法變更此顯示器的 HDR").into()),
+        },
         Op::Bt => {
             if let Some(on) = bt::state().bt {
                 bt::set_bluetooth(!on, ping);

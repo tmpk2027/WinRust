@@ -143,26 +143,45 @@ pub fn volume(src: Src) -> Option<f32> {
     }
 }
 
-pub fn set_volume(src: Src, v: f32) {
+/// A written level counts only when the read-back lands within a step of it (drivers quantise).
+pub(crate) fn level_landed(want: f32, got: Option<f32>) -> bool {
+    got.is_some_and(|g| (g - want).abs() <= 0.02)
+}
+
+/// Sets the level and reads it back; false when there is no such device/app, the write was
+/// refused, or the level did not move as asked (a silent slider is a fake success).
+pub fn set_volume(src: Src, v: f32) -> bool {
     let v = v.clamp(0.0, 1.0);
-    unsafe {
+    let wrote = unsafe {
         match src {
-            Src::Out | Src::Mic => {
-                if let Some(e) = endpoint(src == Src::Mic) {
-                    let _ = e.SetMasterVolumeLevelScalar(v, null());
-                }
+            Src::Out | Src::Mic => endpoint(src == Src::Mic).is_some_and(|e| e.SetMasterVolumeLevelScalar(v, null()).is_ok()),
+            Src::App(pid) => {
+                let all = app_volumes(pid);
+                !all.is_empty() && all.iter().all(|a| a.SetMasterVolume(v, null()).is_ok())
             }
-            Src::App(pid) => app_volumes(pid).iter().for_each(|a| drop(a.SetMasterVolume(v, null()))),
         }
-    }
+    };
+    wrote && level_landed(v, volume(src))
 }
 
 pub fn muted(mic: bool) -> Option<bool> {
     unsafe { Some(endpoint(mic)?.GetMute().ok()?.as_bool()) }
 }
 
-pub fn set_mute(mic: bool, m: bool) {
-    if let Some(e) = endpoint(mic) {
-        let _ = unsafe { e.SetMute(m, null()) };
+/// Sets mute and reads it back; false when refused or unchanged.
+pub fn set_mute(mic: bool, m: bool) -> bool {
+    endpoint(mic).is_some_and(|e| unsafe { e.SetMute(m, null()) }.is_ok()) && muted(mic) == Some(m)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::level_landed;
+
+    #[test]
+    fn a_volume_write_counts_only_when_the_read_back_lands() {
+        assert!(level_landed(0.5, Some(0.5)));
+        assert!(level_landed(0.5, Some(0.51))); // a driver's own step
+        assert!(!level_landed(0.5, Some(0.9))); // refused: the old level stayed
+        assert!(!level_landed(0.5, None)); // no device to read back
     }
 }

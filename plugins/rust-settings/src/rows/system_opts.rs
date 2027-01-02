@@ -4,8 +4,9 @@
 
 use super::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SPI_SETKEYBOARDDELAY, SPI_SETKEYBOARDSPEED, SPI_SETMOUSE,
-    SPI_SETMOUSEBUTTONSWAP, SPI_SETMOUSESPEED, SystemParametersInfoW,
+    SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SPI_GETKEYBOARDDELAY, SPI_GETKEYBOARDSPEED, SPI_GETMOUSE,
+    SPI_GETMOUSESPEED, SPI_SETKEYBOARDDELAY, SPI_SETKEYBOARDSPEED, SPI_SETMOUSE, SPI_SETMOUSEBUTTONSWAP,
+    SPI_SETMOUSESPEED, SystemParametersInfoW,
 };
 
 const PUSH: &str = r"Software\Microsoft\Windows\CurrentVersion\PushNotifications";
@@ -17,7 +18,6 @@ const CONSENT: &str = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAcce
 const GAMEBAR: &str = r"Software\Microsoft\GameBar";
 const GAMEDVR: &str = r"Software\Microsoft\Windows\CurrentVersion\GameDVR";
 const GAMECFG: &str = r"System\GameConfigStore";
-const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 const TERMINAL: &str = r"SYSTEM\CurrentControlSet\Control\Terminal Server";
 
@@ -33,7 +33,13 @@ fn num(key: &str, name: &str, def: u32, lo: u32, hi: u32) -> u32 {
     sys::string(HKEY_CURRENT_USER, key, name).and_then(|s| s.trim().parse().ok()).unwrap_or(def).clamp(lo, hi)
 }
 fn set_num(key: &str, name: &str, v: u32) -> bool {
-    sys::set_hkcu_string(key, name, &v.to_string())
+    // written and read back: the registry and the live system parameter must agree
+    sys::set_hkcu_string(key, name, &v.to_string()) && num(key, name, u32::MAX, 0, u32::MAX) == v
+}
+/// A live system parameter as an integer (SPI_GET*), None when Windows refuses to say.
+unsafe fn spi_get(action: u32) -> Option<u32> {
+    let mut v = 0u32;
+    (unsafe { SystemParametersInfoW(action, 0, &mut v as *mut u32 as _, 0) } != 0).then_some(v)
 }
 unsafe fn spi(action: u32, a: u32, b: *mut core::ffi::c_void) -> bool {
     unsafe { SystemParametersInfoW(action, a, b, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE) != 0 }
@@ -65,13 +71,14 @@ pub(crate) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
         34 => super::pause_updates::choices(),
         35 => super::pen::choices(),
         38 => super::sound_scheme::choices(),
-        _ => (
+        9 => (
             vec![
                 t!("Этот компьютер", "This PC", zh: "此电脑", tw: "本機", uk: "Цей комп'ютер").into(),
                 t!("Быстрый доступ", "Quick access", zh: "快速访问", tw: "快速存取", uk: "Швидкий доступ").into(),
             ],
             Some(usize::from(sys::dword(HKEY_CURRENT_USER, ADV, "LaunchTo").unwrap_or(2) != 1)),
         ),
+        _ => (vec![], None), // an unknown option offers nothing instead of borrowing another row's list
     }
 }
 
@@ -81,16 +88,17 @@ pub(crate) fn apply_choice(id: u8, i: usize) -> Option<String> {
         return super::pause_updates::apply(i); // HKLM: its own UAC prompt and message
     }
     let ok = match id {
-        0 => set_num(MOUSE, "MouseSensitivity", i as u32 + 1) && unsafe { spi(SPI_SETMOUSESPEED, 0, (i + 1) as *mut _) },
-        3 => set_num(KBD, "KeyboardDelay", i as u32) && unsafe { spi(SPI_SETKEYBOARDDELAY, i as u32, null_mut()) },
-        4 => set_num(KBD, "KeyboardSpeed", i as u32) && unsafe { spi(SPI_SETKEYBOARDSPEED, i as u32, null_mut()) },
+        0 => set_num(MOUSE, "MouseSensitivity", i as u32 + 1) && unsafe { spi(SPI_SETMOUSESPEED, 0, (i + 1) as *mut _) && spi_get(SPI_GETMOUSESPEED) == Some(i as u32 + 1) },
+        3 => set_num(KBD, "KeyboardDelay", i as u32) && unsafe { spi(SPI_SETKEYBOARDDELAY, i as u32, null_mut()) && spi_get(SPI_GETKEYBOARDDELAY) == Some(i as u32) },
+        4 => set_num(KBD, "KeyboardSpeed", i as u32) && unsafe { spi(SPI_SETKEYBOARDSPEED, i as u32, null_mut()) && spi_get(SPI_GETKEYBOARDSPEED) == Some(i as u32) },
         27 => system_more::apply_text(i),
         29..=31 => storage_sense::apply(id, i),
         32 | 33 => touchpad::apply(id, i),
         35 => super::pen::apply_hand(i),
         38 => super::sound_scheme::apply(i),
         44 => super::mouse_wheel::apply(i),
-        _ => sys::set_hkcu_dword(ADV, "LaunchTo", if i == 0 { 1 } else { 2 }),
+        9 => { let v = if i == 0 { 1 } else { 2 }; sys::set_hkcu_dword(ADV, "LaunchTo", v) && sys::dword(HKEY_CURRENT_USER, ADV, "LaunchTo") == Some(v) }
+        _ => false, // unknown option: write nothing rather than another setting
     };
     (!ok).then(failed)
 }
@@ -103,7 +111,7 @@ pub(crate) fn consent(cap: &str) -> Option<bool> {
     Some(consent_on(sys::string(HKEY_CURRENT_USER, &format!(r"{CONSENT}\{cap}"), "Value").as_deref()))
 }
 pub(crate) fn set_consent(cap: &str, on: bool) -> bool {
-    sys::set_hkcu_string(&format!(r"{CONSENT}\{cap}"), "Value", if on { "Allow" } else { "Deny" })
+    sys::set_hkcu_string(&format!(r"{CONSENT}\{cap}"), "Value", if on { "Allow" } else { "Deny" }) && consent(cap) == Some(on)
 }
 fn cap(id: u8) -> &'static str {
     ["webcam", "microphone", "location"][(id - 5) as usize]
@@ -114,7 +122,7 @@ pub(crate) fn toggle(id: u8) -> Option<String> {
     let ok = match id {
         1 => {
             let on = num(MOUSE, "SwapMouseButtons", 0, 0, 1) == 0;
-            set_num(MOUSE, "SwapMouseButtons", u32::from(on)) && unsafe { spi(SPI_SETMOUSEBUTTONSWAP, u32::from(on), null_mut()) }
+            set_num(MOUSE, "SwapMouseButtons", u32::from(on)) && unsafe { spi(SPI_SETMOUSEBUTTONSWAP, u32::from(on), null_mut()) } && swap_on() == Some(on)
         }
         2 => {
             let on = num(MOUSE, "MouseSpeed", 1, 0, 1) == 0;
@@ -124,6 +132,7 @@ pub(crate) fn toggle(id: u8) -> Option<String> {
                 && set_num(MOUSE, "MouseThreshold1", t1 as u32)
                 && set_num(MOUSE, "MouseThreshold2", t2 as u32)
                 && unsafe { spi(SPI_SETMOUSE, 0, p.as_mut_ptr() as _) }
+                && { let mut q = [0i32; 3]; (unsafe { SystemParametersInfoW(SPI_GETMOUSE, 0, q.as_mut_ptr() as _, 0) } != 0) && q[2] == i32::from(on) }
         }
         5..=7 => set_consent(cap(id), !consent(cap(id)).unwrap_or(true)),
         11..=26 => system_more::toggle_cap(id),
@@ -132,10 +141,10 @@ pub(crate) fn toggle(id: u8) -> Option<String> {
         39..=41 => super::graphics::toggle(id),
         42 | 43 => return super::developer::toggle(id),
         45 => return super::autoplay::toggle(),
-        8 => sys::set_hkcu_dword(ADV, "Hidden", if hidden_on().unwrap_or(false) { 2 } else { 1 }),
+        8 => { let v = if hidden_on().unwrap_or(false) { 2 } else { 1 }; sys::set_hkcu_dword(ADV, "Hidden", v) && sys::dword(HKEY_CURRENT_USER, ADV, "Hidden") == Some(v) }
         // HKLM: a click asks for administrator rights by default (one UAC prompt, see admin_opts.rs)
-        10 => return super::admin_opts::remote(!remote_on().unwrap_or(false)),
-        _ => return None,
+        10 => return super::remote::toggle(remote_on().unwrap_or(false)), // on: preflight + risk confirmation first
+        _ => return Some(failed()), // unknown switch: said out loud, nothing written
     };
     (!ok).then(failed)
 }
@@ -156,32 +165,6 @@ fn launch_text() -> String { choices(9).0[choices(9).1.unwrap_or(1)].clone() }
 pub(crate) fn approved_on(flag: Option<&[u8]>) -> bool {
     flag.is_none_or(|b| b.first() != Some(&3))
 }
-/// One startup entry: (label, value text, Cmd key "u:name" / "m:name").
-fn startup_rows() -> Vec<Row> {
-    let mut rows = vec![];
-    for (root, scope) in [(HKEY_CURRENT_USER, 'u'), (HKEY_LOCAL_MACHINE, 'm')] {
-        let mut names = sys::value_names(root, RUN);
-        names.sort_by_key(|n| n.to_lowercase());
-        for name in names.into_iter().take(30) {
-            let on = approved_on(sys::binary(root, APPROVED, &name).as_deref());
-            let state = if on {
-                t!("включено · нажмите, чтобы выключить", "on · click to turn off", zh: "已启用 · 点击禁用", tw: "已啟用 · 點選停用", uk: "увімкнено · натисніть, щоб вимкнути")
-            } else {
-                t!("выключено · нажмите, чтобы включить", "off · click to turn on", zh: "已禁用 · 点击启用", tw: "已停用 · 點選啟用", uk: "вимкнено · натисніть, щоб увімкнути")
-            };
-            let scope_text = if scope == 'u' { "" } else { " · HKLM" };
-            rows.push(Row::Item(name.clone(), format!("{state}{scope_text}"), Cmd::Startup(format!("{scope}:{name}"))));
-        }
-    }
-    if rows.is_empty() {
-        rows.push(Row::Info(
-            t!("Программы автозагрузки", "Startup apps", zh: "开机启动应用", tw: "開機啟動應用程式", uk: "Програми автозавантаження").into(),
-            t!("нет", "none", zh: "无", tw: "無", uk: "немає").into(),
-        ));
-    }
-    rows
-}
-
 /// Toggles one startup entry by its Cmd key; the message for the bottom bar.
 pub(crate) fn toggle_startup(key: &str) -> String {
     let (root, name) = match key.split_once(':') {
@@ -189,14 +172,16 @@ pub(crate) fn toggle_startup(key: &str) -> String {
         Some((_, n)) => (HKEY_CURRENT_USER, n),
         None => return failed(),
     };
-    let on = approved_on(sys::binary(root, APPROVED, name).as_deref());
+    // a Startup-folder entry: its flag lives under StartupApproved\StartupFolder
+    let approved = if key.starts_with("f:") { r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder" } else { APPROVED };
+    let on = approved_on(sys::binary(root, approved, name).as_deref());
     // a machine (HKLM) entry asks for administrator rights by default (one UAC prompt, see admin_opts.rs)
     let done = if root == HKEY_LOCAL_MACHINE {
         super::admin_opts::startup(name, !on)
     } else {
         let mut flag = [0u8; 12];
         flag[0] = if on { 3 } else { 2 };
-        if sys::set_binary(root, APPROVED, name, &flag) { Ok(()) } else { Err(failed()) }
+        if sys::set_binary(root, approved, name, &flag) && approved_on(sys::binary(root, approved, name).as_deref()) != on { Ok(()) } else { Err(failed()) }
     };
     match done {
         Err(m) => m,
@@ -257,7 +242,7 @@ pub(crate) fn rows() -> Vec<Row> {
         Row::Cycle(t!("Проводник открывается в", "File Explorer opens to", zh: "文件资源管理器打开位置", tw: "檔案總管開啟位置", uk: "Провідник відкривається у").into(), launch_text, Op::SysOpt(9)),
         head(t!("Автозагрузка", "Startup apps", zh: "开机启动", tw: "開機啟動", uk: "Автозавантаження")),
     ]);
-    rows.extend(startup_rows());
+    rows.extend(super::startup_apps::rows());
     rows.extend([
         head(t!("Удалённый рабочий стол", "Remote Desktop", zh: "远程桌面", tw: "遠端桌面", uk: "Віддалений робочий стіл")),
         Row::Switch(t!("Разрешить удалённый рабочий стол", "Allow Remote Desktop", zh: "允许远程桌面", tw: "允許遠端桌面", uk: "Дозволити віддалений робочий стіл").into(), remote_on, Op::SysOpt(10)),
@@ -292,6 +277,13 @@ mod tests {
     #[test]
     fn consent_capabilities_are_the_documented_names() {
         assert_eq!((cap(5), cap(6), cap(7)), ("webcam", "microphone", "location"));
+    }
+
+    #[test]
+    fn unknown_options_offer_and_write_nothing() {
+        assert!(choices(200).0.is_empty());
+        assert!(apply_choice(200, 0).is_some());
+        assert!(toggle(200).is_some());
     }
 
     #[test]

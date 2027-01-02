@@ -57,11 +57,12 @@ impl Dial {
         }
     }
     pub(crate) fn set(self, v: f32) {
-        match self {
+        let landed = match self {
             Dial::Sound(src) => audio::set_volume(src, v),
-            Dial::Bright => bright::set(v),
-        }
-        if self == Dial::Sound(audio::Src::Out) {
+            Dial::Bright => { bright::set(v); true } // async: bright.rs restores the shown level on failure
+        };
+        // the overview must not show a level the device refused
+        if landed && self == Dial::Sound(audio::Src::Out) {
             overview::set_volume(v);
         }
     }

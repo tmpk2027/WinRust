@@ -13,6 +13,7 @@ use winrust_common::brightness;
 static LEVEL: AtomicI32 = AtomicI32::new(-1); // percent; -1: this display has no brightness to set
 /// (the writer is running, the level it has to write next)
 static NEXT: Mutex<(bool, Option<(Screen, u8)>)> = Mutex::new((false, None));
+static PREV: AtomicI32 = AtomicI32::new(-1); // shown level before the pending write, to restore on refusal
 
 #[derive(Clone, Copy)]
 enum Screen {
@@ -57,16 +58,20 @@ fn read(s: Screen) -> Option<u8> {
     }
 }
 
-fn write(s: Screen, v: u8) {
+fn write(s: Screen, v: u8) -> bool {
     match s {
-        Screen::Panel => _ = brightness::set_panel(v),
-        Screen::Monitor(m) => {
-            ddc(m, |pm, (min, _, max)| unsafe {
-                let h = std::ptr::addr_of!(pm.hPhysicalMonitor).read_unaligned();
-                (SetMonitorBrightness(h, min + (max - min) * u32::from(v) / 100) != 0).then_some(())
-            });
-        }
+        Screen::Panel => brightness::set_panel(v),
+        Screen::Monitor(m) => ddc(m, |pm, (min, _, max)| unsafe {
+            let h = std::ptr::addr_of!(pm.hPhysicalMonitor).read_unaligned();
+            (SetMonitorBrightness(h, min + (max - min) * u32::from(v) / 100) != 0).then_some(())
+        }).is_some(),
     }
+}
+
+/// The level to show after a write: the new one when it landed, else the one read back
+/// (or the previous shown level when even the read fails) — never a refused level.
+pub(crate) fn shown_after(want: u8, landed: bool, read_back: Option<u8>, previous: i32) -> i32 {
+    if landed { i32::from(want) } else { read_back.map_or(previous, i32::from) }
 }
 
 /// 0.0..=1.0 as last read or set; None: no such control.
@@ -88,9 +93,11 @@ pub fn refresh(done: impl FnOnce() + Send + 'static) {
 
 pub fn set(v: f32) {
     let v = (v * 100.0).round().clamp(1.0, 100.0) as u8; // never a black screen
-    if LEVEL.swap(i32::from(v), Relaxed) == i32::from(v) {
+    let previous = LEVEL.swap(i32::from(v), Relaxed);
+    if previous == i32::from(v) {
         return;
     }
+    PREV.store(previous, Relaxed);
     let Ok(mut n) = NEXT.lock() else { return };
     n.1 = Some((screen(), v));
     if !std::mem::replace(&mut n.0, true) {
@@ -101,7 +108,11 @@ pub fn set(v: f32) {
                     n.1.take()
                 });
                 let Some((s, v)) = job else { return };
-                write(s, v);
+                let landed = write(s, v);
+                if !landed && NEXT.lock().is_ok_and(|n| n.1.is_none()) {
+                    // refused and nothing newer queued: the slider goes back to the real level
+                    LEVEL.store(shown_after(v, false, read(s), PREV.load(Relaxed)), Relaxed);
+                }
             }
         });
     }
@@ -110,6 +121,14 @@ pub fn set(v: f32) {
 #[cfg(test)]
 mod tests {
     use super::percent;
+
+    #[test]
+    fn a_refused_brightness_write_restores_the_shown_level() {
+        assert_eq!(super::shown_after(80, true, Some(80), 40), 80);
+        assert_eq!(super::shown_after(80, false, Some(40), 40), 40);
+        assert_eq!(super::shown_after(80, false, None, 40), 40);
+        assert_eq!(super::shown_after(80, false, None, -1), -1);
+    }
 
     #[test]
     fn a_monitors_own_range_reads_in_percent() {

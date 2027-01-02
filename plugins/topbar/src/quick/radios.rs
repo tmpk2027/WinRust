@@ -111,7 +111,8 @@ pub fn has_hotspot() -> bool {
     hotspot_available(has_wifi(), has_bluetooth(), HOT.load(Relaxed))
 }
 
-/// Switches Bluetooth, or airplane mode (everything off; back from it Wi-Fi and Bluetooth come on).
+/// Switches Bluetooth, or airplane mode (everything off, remembering what was on; back
+/// from it exactly that comes back — Bluetooth that was off is not forced on).
 pub fn set(air: bool, on: bool) {
     if air {
         AIR.store(on as i8, Relaxed); // the tile follows the click at once; refresh() corrects it
@@ -120,14 +121,19 @@ pub fn set(air: bool, on: bool) {
     }
     crate::shared::spawn(move || {
         let rs = radios();
-        let hit = |r: &&Radio| {
-            let kind = r.Kind().ok();
-            if air { on || matches!(kind, Some(RadioKind::WiFi | RadioKind::Bluetooth)) } else { kind == Some(RadioKind::Bluetooth) }
-        };
-        let radio_on = if air { !on } else { on }; // airplane mode on: the radios go off
-        let state = if radio_on { RadioState::On } else { RadioState::Off };
         // a refusal would otherwise make the tile snap back with nothing said
-        DENIED.store(switch(rs.iter().filter(hit), state) == Some(false), Relaxed);
+        let denied = if air && on {
+            let is_on = |kind: RadioKind| rs.iter().any(|r| r.Kind().is_ok_and(|k| k == kind) && r.State().is_ok_and(|s| s == RadioState::On));
+            winrust_common::radios::remember_pre_airplane(winrust_common::radios::PreAirplane { wifi: is_on(RadioKind::WiFi), bluetooth: is_on(RadioKind::Bluetooth) });
+            switch(rs.iter(), RadioState::Off) == Some(false)
+        } else if air {
+            let (wifi, bt) = winrust_common::radios::restore_plan(winrust_common::radios::take_pre_airplane());
+            [(RadioKind::WiFi, wifi), (RadioKind::Bluetooth, bt)].into_iter().filter(|(_, back)| *back)
+                .any(|(kind, _)| switch(rs.iter().filter(|r| r.Kind().is_ok_and(|k| k == kind)), RadioState::On) == Some(false))
+        } else {
+            switch(rs.iter().filter(|r| r.Kind().is_ok_and(|k| k == RadioKind::Bluetooth)), if on { RadioState::On } else { RadioState::Off }) == Some(false)
+        };
+        DENIED.store(denied, Relaxed);
         BUSY.store(false, Relaxed);
         refresh();
         if air { crate::fly::wifi_changed(); }

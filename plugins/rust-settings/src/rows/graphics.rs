@@ -90,6 +90,23 @@ pub(crate) fn changes_for(id: u8, settings: &str) -> Option<Vec<(&'static str, b
     }
 }
 
+/// Hardware support as far as it can be read here: Auto HDR needs an HDR-capable display
+/// (`hdr()` is None without one), VRR needs a display that can go past 60 Hz. None: unknown,
+/// which is said as unknown, never as supported. Windowed-games optimizations have no
+/// readable hardware gate, so they stay unknown too.
+pub(crate) fn support(id: u8, hdr_capable: Option<bool>, max_hz: Option<u32>) -> Option<bool> {
+    match id {
+        AUTO_HDR_ID => hdr_capable,
+        VRR_ID => max_hz.map(|hz| hz > 60),
+        _ => None,
+    }
+}
+
+fn support_now(id: u8) -> Option<bool> {
+    let max_hz = crate::display::current().map(|c| crate::display::rates_at(&crate::display::modes(), c).into_iter().max().unwrap_or(c.hz));
+    support(id, Some(crate::display::hdr().is_some()), max_hz) // hdr() is None exactly when the display cannot do HDR
+}
+
 fn global() -> String {
     sys::string_long(HKEY_CURRENT_USER, KEY, GLOBAL).unwrap_or_default()
 }
@@ -100,6 +117,11 @@ fn vrr_on() -> Option<bool> { Some(flag_on(&global(), VRR)) }
 /// Flips one graphics switch and reads the write back; false when the
 /// write was refused or the value did not change as asked.
 pub(crate) fn toggle(id: u8) -> bool {
+    // turning ON without the hardware is refused out loud by the caller; turning off always works
+    let turning_on = changes_for(id, &global()).is_some_and(|c| c.iter().any(|(n, on)| *on && !flag_on(&global(), n)));
+    if turning_on && support_now(id) == Some(false) {
+        return false;
+    }
     let Some(changes) = changes_for(id, &global()) else { return false };
     let next = merged(&global(), &changes);
     sys::set_hkcu_string(KEY, GLOBAL, &next)
@@ -140,7 +162,12 @@ fn app_rows() -> Vec<Row> {
             t!("нет", "none", zh: "无", tw: "無", uk: "немає").into(),
         )];
     }
-    apps.into_iter().take(20).map(|(file, pref)| Row::Info(file, pref_text(pref))).collect()
+    let total = apps.len();
+    let mut rows: Vec<Row> = apps.into_iter().take(20).map(|(file, pref)| Row::Info(file, pref_text(pref))).collect();
+    if total > 20 {
+        rows.push(Row::Info(t!("Показаны первые 20", "First 20 shown", zh: "仅显示前 20 个", tw: "僅顯示前 20 個").into(), tf!("всего {}", "{} in all", zh: "共 {} 个", tw: "共 {} 個", total)));
+    }
+    rows
 }
 
 /// The graphics section: the three system-wide switches, the per-app
@@ -163,7 +190,7 @@ pub(crate) fn rows() -> Vec<Row> {
             auto_hdr_on, Op::SysOpt(AUTO_HDR_ID),
         )), t!(
             "Делает поддерживаемые игры ярче на HDR-дисплее (нужен включённый HDR); включение также включает оптимизации для оконных игр.",
-            "Brightens supported games on an HDR display (HDR must be on); turning it on also turns on optimizations for windowed games.",
+            "Brightens supported games on an HDR display (HDR must be on); turning it on also turns on optimizations for windowed games. Without an HDR display it cannot be turned on here.",
             zh: "在 HDR 显示器上让支持的游戏更亮（需先开 HDR）；打开时也会打开窗口化游戏优化。",
             tw: "在 HDR 顯示器上讓支援的遊戲更亮（需先開 HDR）；開啟時也會開啟視窗化遊戲最佳化。",
             uk: "Робить підтримувані ігри яскравішими на HDR-дисплеї (потрібен увімкнений HDR); увімкнення також вмикає оптимізації для віконних ігор."
@@ -173,7 +200,7 @@ pub(crate) fn rows() -> Vec<Row> {
             vrr_on, Op::SysOpt(VRR_ID),
         )), t!(
             "Для мониторов с FreeSync, G-SYNC или Adaptive-Sync: частота подстраивается под игру, меньше разрывов кадра.",
-            "For FreeSync, G-SYNC or Adaptive-Sync monitors: the refresh rate follows the game, with less tearing.",
+            "For FreeSync, G-SYNC or Adaptive-Sync monitors: the refresh rate follows the game, with less tearing. On a display that cannot go past 60 Hz it cannot be turned on here.",
             zh: "适用于 FreeSync、G-SYNC 或 Adaptive-Sync 显示器：刷新率跟随游戏，减少画面撕裂。",
             tw: "適用於 FreeSync、G-SYNC 或 Adaptive-Sync 顯示器：重新整理率跟隨遊戲，減少畫面撕裂。",
             uk: "Для моніторів із FreeSync, G-SYNC або Adaptive-Sync: частота підлаштовується під гру, менше розривів кадру."
@@ -224,6 +251,16 @@ mod tests {
         assert_eq!(changes_for(VRR_ID, "VRROptimizeEnable=0;"), Some(vec![(VRR, true)]));
         assert_eq!(changes_for(38, ""), None);
         assert!(!toggle(38));
+    }
+
+    #[test]
+    fn support_needs_the_hardware_and_unknown_stays_unknown() {
+        assert_eq!(support(AUTO_HDR_ID, Some(true), Some(60)), Some(true));
+        assert_eq!(support(AUTO_HDR_ID, Some(false), Some(144)), Some(false));
+        assert_eq!(support(AUTO_HDR_ID, None, Some(144)), None);
+        assert_eq!(support(VRR_ID, Some(true), Some(60)), Some(false));
+        assert_eq!(support(VRR_ID, None, Some(144)), Some(true));
+        assert_eq!(support(WINDOWED_ID, Some(true), Some(144)), None);
     }
 
     #[test]

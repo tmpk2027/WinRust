@@ -164,7 +164,8 @@ pub fn native_uri(page: &str) -> &'static str {
     }
 }
 
-/// A second call while the first still waits is harmless.
+/// A second call while the first still waits is harmless. False when nothing could be
+/// started at all, so the caller can say so instead of a dead click.
 pub fn open(uri: &str) {
     open_with(uri, !native());
 }
@@ -175,6 +176,12 @@ pub fn open_own(uri: &str) { open_with(uri, true); }
 /// Windows' own Settings at `uri`, whatever the "Win+I opens" choice is.
 pub fn open_native(uri: &str) {
     open_with(uri, false);
+}
+
+/// `open_native` reporting whether anything could be started, for callers that can
+/// show the failure instead of leaving a dead click.
+pub fn open_native_checked(uri: &str) -> bool {
+    open_with(uri, false)
 }
 
 /// Dispatches an `ms-settings:` URI to `rust-settings.exe` via `launch` (passing no args for home, or `[page]`).
@@ -196,21 +203,18 @@ fn open_own_with(
     }
 }
 
-fn open_with(uri: &str, own: bool) {
+fn open_with(uri: &str, own: bool) -> bool {
     // with the desktop user's normal token: topbar runs elevated, and an elevated rust-settings would skip UAC on
     // security changes, leak elevation to its children, and break drag-and-drop via UIPI (#2822)
     if open_own_with(uri, own, own_exe, crate::launch::executable_args) {
-        return;
+        return true;
     }
     // run() ends the desktop, so the desktop cannot run it itself: it died half way, with a black screen left (#412)
     if has_desktop(std::process::id()) {
-        if let Ok(me) = std::env::current_exe() {
-            let _ = Command::new(me).args(["--settings", uri]).stdin(Stdio::null()).spawn();
-            return;
-        }
+        return std::env::current_exe().is_ok_and(|me| Command::new(me).args(["--settings", uri]).stdin(Stdio::null()).spawn().is_ok());
     }
     let uri = uri.to_string();
-    let _ = std::thread::Builder::new().spawn(move || run(&uri)); // shortcut: dies with the host process, which is long-lived (reshell, topbar)
+    std::thread::Builder::new().spawn(move || run(&uri)).is_ok() // shortcut: dies with the host process, which is long-lived (reshell, topbar)
 }
 
 /// `rust-explorer --settings <address>`: the desktop's helper, lives until Settings is closed.

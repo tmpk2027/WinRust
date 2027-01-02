@@ -22,21 +22,22 @@ pub fn night_text() -> String {
 }
 
 /// Switches the filter: the helper starts (and starts with Windows) while it is on, and puts the colours back when it is off.
+/// Turning off also (re)starts the helper: if the running one was killed, its tint is still on screen and only a helper
+/// reading Kelvin=0 restores the saved calibration and clears the base file (a second copy exits when one is alive).
 pub fn set_night(k: u32) -> bool {
-    let mut ok = sys::set_hkcu_dword(NIGHT, "Kelvin", k);
+    let mut ok = sys::set_hkcu_dword(NIGHT, "Kelvin", k) && night_kelvin() == k;
     if k > 0 {
         // the strength chosen last: the bar's Night light tile turns the filter back on at it, not at a fixed 4800 K
         ok &= sys::set_hkcu_dword(NIGHT, "LastKelvin", k);
-        match std::env::current_exe() {
-            Ok(exe) => {
-                ok &= sys::set_hkcu_string(RUN, "WinRustNightLight", &format!("\"{}\" --nightlight", exe.display()));
-                use std::os::windows::process::CommandExt;
-                ok &= std::process::Command::new(exe).arg("--nightlight").creation_flags(0x0800_0000).spawn().is_ok();
-            }
-            Err(_) => ok = false,
+    }
+    match std::env::current_exe() {
+        Ok(exe) => {
+            let run_value = if k > 0 { format!("\"{}\" --nightlight", exe.display()) } else { String::new() };
+            ok &= sys::set_hkcu_string(RUN, "WinRustNightLight", &run_value);
+            use std::os::windows::process::CommandExt;
+            ok &= std::process::Command::new(exe).arg("--nightlight").creation_flags(0x0800_0000).spawn().is_ok();
         }
-    } else {
-        ok &= sys::set_hkcu_string(RUN, "WinRustNightLight", "");
+        Err(_) => ok = false,
     }
     ok
 }

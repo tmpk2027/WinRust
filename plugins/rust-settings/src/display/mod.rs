@@ -248,10 +248,11 @@ pub fn make_primary() -> bool {
         }
         moves.push((n, d, flags));
     }
-    for (n, d, flags) in &moves {
-        unsafe { ChangeDisplaySettingsExW(n.as_ptr(), d, null_mut(), *flags, null()) };
-    }
-    unsafe { ChangeDisplaySettingsExW(null(), null(), null_mut(), 0, null()) == DISP_CHANGE_SUCCESSFUL }
+    // every queued move must land, the commit must succeed, and the read-back must name this display primary
+    let queued = moves.iter().all(|(n, d, flags)| unsafe { ChangeDisplaySettingsExW(n.as_ptr(), d, null_mut(), *flags, null()) } == DISP_CHANGE_SUCCESSFUL);
+    queued
+        && unsafe { ChangeDisplaySettingsExW(null(), null(), null_mut(), 0, null()) == DISP_CHANGE_SUCCESSFUL }
+        && attached().iter().any(|(n, primary)| *primary && *n == name)
 }
 
 

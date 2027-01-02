@@ -65,28 +65,29 @@ pub(crate) unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
         APP.with_borrow_mut(|a| a.pending = CONFIRM_SECS);
         SetTimer(hwnd, 1, 1000, None);
     };
+    let refused = || note(t!("Дисплей не принял изменение: прежний режим остался", "The display refused the change: the previous mode stayed", zh: "显示器拒绝了这次更改：已保持原模式", tw: "顯示器拒絕了這次變更：已保持原模式").into());
     let (modes, cur) = (display::modes(), display::current());
     match (op, cur) {
         (Op::Res, Some(c)) => {
             if let Some(&(w, h)) = display::resolutions(&modes).get(i) {
                 let m = display::with_res(&modes, c, w, h);
-                if m != c && display::apply(m, false) {
-                    confirm();
+                if m != c {
+                    if display::apply(m, false) { confirm(); } else { refused(); }
                 }
             }
         }
         (Op::Hz, Some(c)) => {
             if let Some(&hz) = display::rates_at(&modes, c).get(i) {
-                if hz != c.hz && display::apply(display::Mode { hz, ..c }, false) {
-                    confirm();
+                if hz != c.hz {
+                    if display::apply(display::Mode { hz, ..c }, false) { confirm(); } else { refused(); }
                 }
             }
         }
-        (Op::Orient, _) if display::orientation() != Some(i as u32) && display::set_orientation(i as u32, false) => confirm(),
+        (Op::Orient, _) if display::orientation() != Some(i as u32) => {
+            if display::set_orientation(i as u32, false) { confirm(); } else { refused(); }
+        }
         (Op::Scale, _) => {
-            if display::set_scale_index(i) {
-                confirm();
-            }
+            if display::set_scale_index(i) { confirm(); } else { refused(); }
         }
         // not during the countdown: keep / revert act on the selected display
         (Op::Monitor, _) => if APP.with_borrow(|a| a.pending == 0) {
@@ -138,15 +139,14 @@ pub(crate) unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
             }
         }
         (Op::Topology, _) => {
-            if display::Topo::ALL.get(i).is_some_and(|&t| display::set_topology_to(t)) {
-                confirm();
-            }
+            if display::Topo::ALL.get(i).is_some_and(|&t| display::set_topology_to(t)) { confirm(); } else { refused(); }
         }
         (Op::OutDev | Op::InDev, _) => {
-            if let Some(d) = audio::devices(matches!(op, Op::InDev)).get(i) {
-                if !audio::set_default(&d.id) {
+            match audio::devices(matches!(op, Op::InDev)).get(i) {
+                Some(d) if !audio::set_default(&d.id) => {
                     note(t!("Не удалось сменить звуковое устройство", "Could not change the audio device", zh: "无法更改音频设备", tw: "無法變更音訊裝置").into());
                 }
+                _ => {}
             }
         }
         (Op::AppOut(pid), _) if !audio::app_out::choose(pid, i) => note(t!("Не удалось сменить устройство вывода программы.", "Could not change the app's output device.", ja: "アプリの出力デバイスを変更できませんでした。", pt: "Não foi possível mudar o dispositivo de saída do app.", zh: "无法更改该应用的输出设备。", es: "No se pudo cambiar el dispositivo de salida de la aplicación.", de: "Das Ausgabegerät der App konnte nicht geändert werden.", fr: "Impossible de changer le périphérique de sortie de l’application.", tr: "Uygulamanın çıkış aygıtı değiştirilemedi.", tw: "無法變更該應用程式的輸出裝置。", ko: "앱의 출력 장치를 변경할 수 없습니다.", uk: "Не вдалося змінити пристрій виводу програми.").to_string()),

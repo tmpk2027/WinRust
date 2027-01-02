@@ -37,15 +37,20 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
                 fly::toggle(fly::Kind::Start);
             }
         }
+        SEARCH if !left && !mid => fly::toggle_click(fly::Kind::Start), // right click: Start, not a dead field
         // virtual desktops (#83). Task View lives in explorer's shell: without it Win+Tab does nothing (#120), so the button
         // opens our window grid instead (the Alt+Tab one: click a card, arrows + Enter, Esc or the button again closes)
         TASKVIEW if left && !find_other("Shell_TrayWnd").is_null() => keys(&[VK_LWIN, VK_TAB]),
         // right click: the virtual desktops (#367). Windows' own shortcuts for them need Explorer, like Win+Tab above
         TASKVIEW if !left && !mid && !find_other("Shell_TrayWnd").is_null() => desktops_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), TASKVIEW)),
-        TASKVIEW if left => toggle_task_grid(),
+        TASKVIEW if left || (!mid && find_other("Shell_TrayWnd").is_null()) => toggle_task_grid(), // right click without Explorer: the grid, not a dead button
         // left: the language picker; right: straight to the next one (Win+Space is explorer's, gone under rs-shell)
         LANG if left => lang_menu(BAR.load(Relaxed) as HWND),
-        LANG => next_lang(BAR.load(Relaxed) as HWND, false),
+        LANG if mid => next_lang(BAR.load(Relaxed) as HWND, false),
+        LANG => { // right click: a menu, not a surprise language switch
+            let items = vec![fly::MItem::new(t!("Следующий язык", "Next language", zh: "下一个语言", tw: "下一個語言")), fly::MItem::new(t!("Выбрать язык…", "Choose language…", zh: "选择语言…", tw: "選擇語言…")), fly::MItem::new(t!("Параметры языка в Windows…", "Language settings in Windows…", zh: "Windows 语言设置…", tw: "Windows 語言設定…"))];
+            fly::menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), LANG), None, items, |i| match i { 0 => unsafe { next_lang(BAR.load(Relaxed) as HWND, false) }, 1 => unsafe { lang_menu(BAR.load(Relaxed) as HWND) }, _ => { winrust_common::settings::open_native("ms-settings:regionlanguage"); } });
+        }
         WIFI_I if left => fly::toggle_click(fly::Kind::Quick),
         // right click: a real menu, like Windows' own — the connection in use (by the default route,
         // so a cable in use is named even on a machine with Wi-Fi hardware), its Properties (that
@@ -85,7 +90,14 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
                 fly::speaker_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), VOL_I));
             }
         }
-        DEV_I if !left => fly::toggle_click(fly::Kind::Bt),
+        DEV_I if !left && !mid => { // right click: Bluetooth menu, not just the panel again
+            let items = vec![fly::MItem::new(t!("Устройства Bluetooth", "Bluetooth devices", zh: "蓝牙设备", tw: "藍牙裝置")), fly::MItem::new(t!("Параметры Bluetooth…", "Bluetooth settings…", zh: "蓝牙设置…", tw: "藍牙設定…"))];
+            fly::menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), DEV_I), None, items, |i| if i == 0 { fly::toggle_click(fly::Kind::Bt) } else { winrust_common::settings::open("ms-settings:bluetooth"); });
+        }
+        BAT_I if !left && !mid => { // right click: battery menu (was: the quick panel again)
+            let items = vec![fly::MItem::new(t!("Питание и батарея…", "Power & battery…", zh: "电源和电池…", tw: "電源和電池…")), fly::MItem::new(t!("Использование батареи по приложениям…", "Battery usage by app…", zh: "按应用查看电池用量…", tw: "依應用程式查看電池用量…"))];
+            fly::menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), BAT_I), None, items, |i| if i == 0 { winrust_common::settings::open("ms-settings:powersleep"); } else { winrust_common::settings::open_native("ms-settings:batterysaver-usagedetails"); });
+        }
         USB_I => {
             let items = vec![
                 fly::MItem::new(t!("Безопасное извлечение устройств…", "Safely remove hardware…", ja: "ハードウェアの安全な取り外し…", pt: "Remover hardware com segurança…", zh: "安全退出设备…", es: "Quitar hardware de forma segura…", de: "Hardware sicher entfernen…", fr: "Retirer le périphérique en toute sécurité…", tr: "Donanımı güvenle kaldır…", tw: "安全退出裝置…", uk: "Безпечне видалення обладнання…")),
@@ -99,7 +111,8 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
                 }
             });
         }
-        VOL_I | BAT_I | DEV_I => fly::toggle_click(fly::Kind::Quick),
+        VOL_I | BAT_I => fly::toggle_click(fly::Kind::Quick),
+        DEV_I => fly::toggle_click(fly::Kind::Bt),
         WIDGET | CPU_METER if left => open_task_manager(), // a CPU / RAM / network pill: straight to the task manager
         crate::widgets::DISK if left => open_disk_tool(), // the disk pill: WinRust Disk, else This PC
         crate::widgets::WEATHER => crate::widgets::weather_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), crate::widgets::WEATHER)),
@@ -121,10 +134,10 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
         crate::widgets::CATALOG if left => crate::widgets::open_extra_file(4),
         CLOCK | BELL if left => fly::toggle_click(fly::Kind::Cal), // the notifications are under the calendar
         CLOCK | BELL => clock_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), CLOCK)), // right click: date and time and notifications (#126)
-        SHOWDESK if left => winrust_common::desktop::toggle(),
+        SHOWDESK => winrust_common::desktop::toggle(), // right click too: no dead button
         POW_R | POW_S | POW_H if left => power_click(h),
-        POW_R => restart_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), POW_R)),
-        KEYB if left => fly::touch_keyboard(),
+        POW_R | POW_S | POW_H => restart_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), h)), // right click on any power button: the power menu
+        KEYB => fly::touch_keyboard(), // right click too: no dead button
         TRASH if left => { open(&wide("shell:RecycleBinFolder")); }
         TRASH => {
             let items = vec![fly::MItem::new(t!("Очистить корзину", "Empty Recycle Bin", ja: "ごみ箱を空にする", pt: "Esvaziar Lixeira", zh: "清空回收站", es: "Vaciar la Papelera", de: "Papierkorb leeren", fr: "Vider la Corbeille", tr: "Geri Dönüşüm Kutusunu boşalt", tw: "清理資源回收筒", ko: "휴지통 비우기", uk: "Очистити Кошик"))];

@@ -170,7 +170,7 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                             security::add_exclusion(folder);
                         }
                     }
-                    Cmd::DefaultApps(app, _) => default_apps::open(hwnd, &app),
+                    Cmd::DefaultApps(app, _) => if !default_apps::open(hwnd, &app) { say(t!("Не удалось открыть параметры Windows для этого приложения", "Could not open Windows Settings for this app", zh: "无法为此应用打开 Windows 设置", tw: "無法為此應用程式開啟 Windows 設定").into()); },
                     Cmd::OpenShortcuts(tool) => {
                         if !winrust_common::shortcuts::open_tool(tool) {
                             if winrust_common::shortcuts::open_file_in_notepad() {
@@ -211,7 +211,7 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                     Cmd::PrinterPrefs(name) => { if !printers::printui("/e", Some(&name)) { say(t!("Не удалось открыть настройки печати", "Could not open printing preferences", zh: "无法打开打印首选项", tw: "無法開啟列印喜好設定", uk: "Не вдалося відкрити параметри друку").into()); } }
                     Cmd::AddPrinter => { if !printers::printui("/il", None) { say(t!("Не удалось открыть мастер добавления принтера", "Could not open the add-printer wizard", zh: "无法打开添加打印机向导", tw: "無法開啟新增印表機精靈", uk: "Не вдалося відкрити майстер додавання принтера").into()); } }
                     Cmd::SysTool(key) => { if !printers::open_tool(key) { say(tf!("Не удалось открыть «{}»", "Could not open \"{}\"", zh: "无法打开“{}”", tw: "無法開啟「{}」", uk: "Не вдалося відкрити «{}»", label)); } }
-                    Cmd::NativeSettings(uri) => winrust_common::settings::open_native(uri),
+                    Cmd::NativeSettings(uri) => say(if winrust_common::settings::open_native_checked(uri) { t!("Открываю параметры Windows…", "Opening Windows Settings…", zh: "正在打开 Windows 设置…", tw: "正在開啟 Windows 設定…").into() } else { t!("Не удалось открыть параметры Windows", "Could not open Windows Settings", zh: "无法打开 Windows 设置", tw: "無法開啟 Windows 設定").into() }),
                     Cmd::Startup(key) => { say(rows::system_opts::toggle_startup(&key)); refresh_page(hwnd); }
                     Cmd::EnvVar(system, name) => rows::env_vars::open(hwnd, system, name),
                     Cmd::RestorePoint => rows::restore_point::run(note),

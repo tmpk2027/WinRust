@@ -129,7 +129,10 @@ pub(super) fn display_rows_for(monitors: usize) -> Vec<Row> {
         Row::Switch(t!("HDR", "HDR", ja: "HDR", pt: "HDR", zh: "HDR", es: "HDR", tw: "HDR", uk: "HDR", fr: "HDR", de: "HDR", tr: "HDR").into(), hdr_on, Op::Hdr),
     ]);
     if bright::level().is_some() {
-        rows.push(Row::Slider(brightness_text().into(), Dial::Bright));
+        // per selected display only: the other displays keep their own level
+        rows.push(Row::Hint(Box::new(Row::Slider(brightness_text().into(), Dial::Bright)), t!("Только выбранный дисплей: у остальных своя яркость. Выберите другой дисплей выше, чтобы изменить его.", "Selected display only: the others keep their own brightness. Pick another display above to change it.", zh: "仅所选显示器：其他显示器保持各自亮度。在上方选择其他显示器即可更改它。", tw: "僅所選顯示器：其他顯示器保持各自亮度。在上方選擇其他顯示器即可變更它。").into()));
+    } else {
+        rows.push(Row::Info(brightness_text().into(), t!("выбранный дисплей не поддерживает регулировку яркости", "the selected display does not support brightness control", zh: "所选显示器不支持调节亮度", tw: "所選顯示器不支援調節亮度").into()));
     }
     // the topbar's bar on a second display, or none there; the main display always keeps its own
     if multi && topbar_installed() {
@@ -157,6 +160,7 @@ pub(crate) fn sound_rows() -> Vec<Row> {
         Row::Switch(t!("Микрофон выключен", "Microphone muted", ja: "マイクをミュート中", pt: "Microfone silenciado", zh: "麦克风已静音", es: "Micrófono silenciado", de: "Mikrofon stummgeschaltet", fr: "Microphone coupé", tr: "Mikrofon sessizde", tw: "麥克風已靜音", ko: "마이크 음소거", uk: "Мікрофон вимкнено").into(), mic_muted, Op::MicMute),
         head(t!("Громкость приложений", "Volume per app", ja: "アプリごとの音量", pt: "Volume por app", zh: "应用音量", es: "Volumen por aplicación", de: "Lautstärke pro App", fr: "Volume par application", tr: "Uygulama başına ses düzeyi", tw: "應用程式音量", ko: "앱별 볼륨", uk: "Гучність програм")),
     ];
+    rows.push(Row::Info(t!("Диапазон громкости приложений", "Per-app volume range", zh: "每应用音量范围", tw: "每應用程式音量範圍").into(), t!("0–100% от общей громкости вывода", "0–100% of the overall output volume", zh: "为总输出音量的 0–100%", tw: "為總輸出音量的 0–100%").into()));
     audio::forget(); // read again: the timer asks before anything marked the values stale
     let apps = audio::apps();
     if apps.is_empty() {
@@ -271,6 +275,7 @@ pub(crate) fn bt_rows() -> Vec<Row> {
     let mut rows = vec![head("Bluetooth"), Row::Switch(label, bt_on, Op::Bt), Row::Switch(t!("Режим «в самолёте»", "Airplane mode", ja: "機内モード", pt: "Modo avião", zh: "飞行模式", es: "Modo avión", de: "Flugzeugmodus", fr: "Mode avion", tr: "Uçak modu", tw: "飛航模式", uk: "Режим польоту").into(), air_on, Op::Air)];
     if s.bt == Some(true) {
         rows.push(head(t!("Сопряжённые устройства", "Paired devices", ja: "ペアリング済みデバイス", pt: "Dispositivos pareados", zh: "已配对设备", es: "Dispositivos emparejados", de: "Gekoppelte Geräte", fr: "Appareils associés", tr: "Eşleştirilmiş aygıtlar", tw: "已配對裝置", uk: "Сполучені пристрої")));
+        rows.push(Row::Info(t!("Наушники и колонки", "Headsets and speakers", zh: "耳机和音箱", tw: "耳機和喇叭").into(), t!("нажмите, чтобы подключить или отключить; мыши и клавиатуры подключаются сами", "click to connect or disconnect; mice and keyboards connect by themselves", zh: "点击连接或断开；鼠标和键盘会自行连接", tw: "點選連線或中斷連線；滑鼠和鍵盤會自行連線").into()));
         if s.paired.is_empty() {
             rows.push(Row::Info(t!("Устройства", "Devices", ja: "デバイス", pt: "Dispositivos", zh: "设备", es: "Dispositivos", de: "Geräte", fr: "Appareils", tr: "Aygıtlar", tw: "裝置", uk: "Пристрої").into(), t!("нет", "none", ja: "なし", pt: "nenhum", zh: "无", es: "ninguno", de: "keine", fr: "aucun", tr: "yok", tw: "無", uk: "немає").into()));
         }
@@ -283,6 +288,7 @@ pub(crate) fn bt_rows() -> Vec<Row> {
         for d in s.nearby.iter().filter(|d| !s.paired.iter().any(|p| p.id == d.id)) {
             rows.push(Row::Item(d.name.clone(), t!("Сопрячь", "Pair", ja: "ペアリング", pt: "Parear", zh: "配对", es: "Emparejar", de: "Koppeln", fr: "Associer", tr: "Eşleştir", tw: "配對", uk: "Сполучити").into(), Cmd::BtPair(d.id.clone())));
         }
+        rows.push(Row::Item(t!("Устройство просит ввести PIN…", "A device asks for a PIN to type…", zh: "设备要求输入 PIN…", tw: "裝置要求輸入 PIN…").into(), t!("сопряжение с вводом PIN — в параметрах Windows (переход)", "pairing with a typed PIN is in Windows Settings (a jump there)", zh: "输入 PIN 配对在 Windows 设置中（跳转过去）", tw: "輸入 PIN 配對在 Windows 設定中（跳轉過去）").into(), Cmd::NativeSettings("ms-settings:bluetooth")));
         // Explorer's tray icon for this is gone without Explorer (#341)
         rows.push(head(t!("Передача файлов", "File transfer", ja: "ファイル転送", pt: "Transferência de arquivos", zh: "文件传输", es: "Transferencia de archivos", de: "Dateiübertragung", fr: "Transfert de fichiers", tr: "Dosya aktarımı", tw: "檔案傳輸", uk: "Передача файлів")));
         rows.push(Row::Item(t!("Отправить файлы", "Send files", ja: "ファイルを送信", pt: "Enviar arquivos", zh: "发送文件", es: "Enviar archivos", de: "Dateien senden", fr: "Envoyer des fichiers", tr: "Dosya gönder", tw: "傳送檔案", uk: "Надіслати файли").into(), String::new(), Cmd::BtFiles("-send")));

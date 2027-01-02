@@ -51,7 +51,7 @@ pub(crate) fn wu_status(s: &wu::State) -> String {
     match (&s.busy, &s.found) {
         (Some(b), _) => b.clone(),
         (_, None) => t!("Ещё не проверялось", "Not checked yet", ja: "まだ確認していません", pt: "Ainda não verificado", zh: "尚未检查", es: "Aún sin comprobar", de: "Noch nicht geprüft", fr: "Pas encore vérifié", tr: "Henüz kontrol edilmedi", tw: "尚未檢查", uk: "Ще не перевірялося").into(),
-        (_, Some(f)) if wu::available(f) == 0 => t!("Всё установлено", "Up to date", ja: "最新の状態です", pt: "Atualizado", zh: "已是最新", es: "Al día", de: "Auf dem neuesten Stand", fr: "À jour", tr: "Güncel", tw: "已是最新狀態", uk: "Усе встановлено").into(),
+        (_, Some(f)) if wu::available(f) == 0 => wu::check_note(0, f.len()), // optional ones waiting are named, not hidden under "up to date"
         (_, Some(f)) => tf!("Доступно обновлений: {}", "Updates available: {}", ja: "利用可能な更新プログラム: {}", pt: "Atualizações disponíveis: {}", zh: "可用更新：{}", es: "Actualizaciones disponibles: {}", de: "Verfügbare Updates: {}", fr: "Mises à jour disponibles\u{00a0}: {}", tr: "Mevcut güncellemeler: {}", tw: "有可用更新：{}", uk: "Доступно оновлень: {}", wu::available(f)),
     }
 }
@@ -68,6 +68,9 @@ pub(crate) fn wu_rows() -> Vec<Row> {
     for f in found.iter().filter(|f| !f.optional).take(30) {
         rows.push(Row::Info(t!("Обновление", "Update", ja: "更新", pt: "Atualizar", zh: "更新", es: "Actualizar", fr: "Mettre à jour", tr: "Güncelle", tw: "更新", uk: "Оновлення").into(), f.title.clone()));
     }
+    if wu::available(&found) > 30 {
+        rows.push(Row::Info(t!("Показаны первые 30", "First 30 shown", zh: "仅显示前 30 个", tw: "僅顯示前 30 個").into(), tf!("всего {}", "{} in all", zh: "共 {} 个", tw: "共 {} 個", wu::available(&found))));
+    }
     let idle = s.busy.is_none();
     if idle {
         rows.push(Row::Item(t!("Проверить наличие обновлений", "Check for updates", ja: "更新プログラムのチェック", pt: "Verificar atualizações", zh: "检查更新", es: "Buscar actualizaciones", de: "Nach Updates suchen", fr: "Rechercher des mises à jour", tr: "Güncellemeleri denetle", tw: "檢查更新", uk: "Перевірити наявність оновлень").into(), String::new(), Cmd::Check));
@@ -82,6 +85,9 @@ pub(crate) fn wu_rows() -> Vec<Row> {
         if n > 0 {
             rows.push(Row::Header(format!("{name} ({n})")));
             rows.extend(group(driver).take(30).map(|f| Row::Optional(f.id.clone(), f.title.clone(), s.picked.contains(&f.id))));
+            if n > 30 {
+                rows.push(Row::Info(t!("Показаны первые 30", "First 30 shown", zh: "仅显示前 30 个", tw: "僅顯示前 30 個").into(), tf!("всего {}", "{} in all", zh: "共 {} 个", tw: "共 {} 個", n)));
+            }
         }
     }
     if idle && found.iter().any(|f| f.optional) {

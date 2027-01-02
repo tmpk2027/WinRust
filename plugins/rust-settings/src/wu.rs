@@ -5,6 +5,10 @@
 //! Like the Settings app, the updates Windows installs by itself ("Available updates") are kept apart from the optional
 //! ones ("Optional updates": drivers, previews and the like), which are installed only when picked one by one (#335).
 use std::sync::Mutex;
+
+mod terms;
+pub(crate) use terms::check_note;
+use terms::{agrees, save_detail, take_detail};
 use windows::{
     Win32::System::{
         Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx},
@@ -140,11 +144,7 @@ pub fn check(done: impl FnOnce() + Send + 'static) {
         Ok(c) => {
             let t = list(&c);
             let n = available(&t);
-            let note = if t.is_empty() {
-                t!("Обновлений нет: установлены все", "You're up to date", ja: "最新の状態です", pt: "Você está atualizado", zh: "已安装所有更新", es: "Estás al día", de: "Sie sind auf dem neuesten Stand", fr: "Votre système est à jour", tr: "Her şey güncel", tw: "您的裝置已是最新狀態", uk: "Оновлень немає: усе встановлено").into()
-            } else {
-                tf!("Найдено обновлений: {}", "Updates found: {}", ja: "見つかった更新プログラム: {}", pt: "Atualizações encontradas: {}", zh: "找到更新：{}", es: "Actualizaciones encontradas: {}", de: "Gefundene Updates: {}", fr: "Mises à jour trouvées : {}", tr: "Bulunan güncellemeler: {}", tw: "找到更新：{}", uk: "Знайдено оновлень: {}", n) + &if n < t.len() { tf!(", необязательных: {}", ", optional: {}", ja: "、オプション: {}", pt: ", opcionais: {}", zh: "，可选：{}", es: ", opcionales: {}", tw: "，選用：{}", uk: ", необов'язкових: {}", fr: ", facultatives : {}", de: ", optional: {}", tr: ", isteğe bağlı: {}", t.len() - n) } else { String::new() }
-            };
+            let note = check_note(n, t.len() - n);
             with(|s| {
                 s.picked.retain(|p| t.iter().any(|f| f.optional && &f.id == p)); // a pick survives a new search
                 s.found = Some(t);
@@ -155,22 +155,12 @@ pub fn check(done: impl FnOnce() + Send + 'static) {
     });
 }
 
-/// Shows an update's licence terms; they are accepted only by the user's "Yes".
-fn agrees(title: &str, terms: &str) -> bool {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{IDYES, MB_DEFBUTTON2, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO, MessageBoxW};
-    // shortcut: a message box cannot scroll, long terms are cut; a scrolling dialog if real updates need it
-    let cut: String = terms.chars().take(2000).collect();
-    let text = tf!("{cut}\n\nПринять условия лицензии и установить?", "{cut}\n\nAccept the licence terms and install?", ja: "{cut}\n\nライセンス条項に同意してインストールしますか?", pt: "{cut}\n\nAceitar os termos de licença e instalar?", zh: "{cut}\n\n接受许可条款并安装吗？", es: "{cut}\n\n¿Aceptar los términos de licencia e instalar?", de: "{cut}\n\nLizenzbedingungen akzeptieren und installieren?", fr: "{cut}\n\nAccepter les termes de la licence et installer ?", tr: "{cut}\n\nLisans koşulları kabul edilip yüklensin mi?", tw: "{cut}\n\n接受授權條款並安裝嗎？", uk: "{cut}\n\nПрийняти умови ліцензії та встановити?");
-    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    let flags = MB_YESNO | MB_DEFBUTTON2 | MB_SETFOREGROUND | MB_TOPMOST;
-    unsafe { MessageBoxW(std::ptr::null_mut(), wide(&text).as_ptr(), wide(title).as_ptr(), flags) == IDYES }
-}
-
 /// Downloads and installs the updates Windows would install by itself (`picked` false), or the optional ones picked.
 /// The note, the helper exit code (0 all or nothing, 3 some not, 1 failed) and the ids that really got installed.
 fn install_job(picked: bool, ids: &[String]) -> (String, u32, Vec<String>) {
     let wanted = |f: &Found| if picked { f.optional && ids.contains(&f.id) } else { !f.optional };
     let mut done_ids = Vec::new();
+    let mut declined: Vec<String> = Vec::new(); // terms refused: named in the result, not silently skipped
     let mut run = || -> windows::core::Result<(String, u32)> {
         unsafe {
             let s = session()?;
@@ -181,6 +171,7 @@ fn install_job(picked: bool, ids: &[String]) -> (String, u32, Vec<String>) {
                 if let Some(f) = describe(&u).filter(|f| wanted(f)) {
                     if !u.EulaAccepted()?.as_bool() {
                         if !agrees(&f.title, &u.EulaText()?.to_string()) {
+                            declined.push(f.title.clone());
                             continue;
                         }
                         u.AcceptEula()?;
@@ -190,7 +181,11 @@ fn install_job(picked: bool, ids: &[String]) -> (String, u32, Vec<String>) {
                 }
             }
             if found.Count()? == 0 {
-                return Ok((t!("Нечего устанавливать", "Nothing to install", ja: "インストールするものはありません", pt: "Nada para instalar", zh: "没有要安装的内容", es: "Nada que instalar", tw: "沒有可安裝的項目", uk: "Немає чого встановлювати", fr: "Rien à installer", de: "Nichts zu installieren", tr: "Yüklenecek bir şey yok").into(), 0));
+                return Ok((if declined.is_empty() {
+                    t!("Нечего устанавливать", "Nothing to install", zh: "没有要安装的内容", tw: "沒有可安裝的項目").into()
+                } else {
+                    tf!("Не установлено: условия отклонены ({})", "Not installed: licence terms declined ({})", zh: "未安装：已拒绝许可条款（{}）", tw: "未安裝：已拒絕授權條款（{}）", declined.join("; "))
+                }, if declined.is_empty() { 0 } else { 3 }));
             }
             let d = s.CreateUpdateDownloader()?;
             d.SetUpdates(&found)?;
@@ -200,15 +195,28 @@ fn install_job(picked: bool, ids: &[String]) -> (String, u32, Vec<String>) {
             let r = inst.Install()?;
             // `done_ids` is in the order of `found`: keep only what really got installed
             let asked = done_ids.len();
+            let titles: Vec<String> = (0..found.Count()?).filter_map(|i| found.get_Item(i).ok()).filter_map(|u| describe(&u)).map(|f| f.title).collect();
+            let mut failed: Vec<String> = Vec::new();
             let mut i = 0;
             done_ids.retain(|_| {
-                let ok = r.GetUpdateResult(i).and_then(|u| u.ResultCode()).is_ok_and(|c| c == orcSucceeded);
+                let res = r.GetUpdateResult(i);
+                let ok = matches!(&res, Ok(u) if u.ResultCode().is_ok_and(|c| c == orcSucceeded));
+                if !ok {
+                    let hr = res.and_then(|u| u.HResult()).map(|h| format!("0x{:08X}", h as u32)).unwrap_or_else(|_| "?".into());
+                    failed.push(format!("{} ({hr})", titles.get(i as usize).cloned().unwrap_or_default()));
+                }
                 i += 1;
                 ok
             });
-            if done_ids.len() < asked {
-                return Ok((tf!("Не установлено обновлений: {} из {}", "{} of {} updates were not installed", ja: "{} / {} 件の更新プログラムをインストールできませんでした", pt: "{} de {} atualizações não foram instaladas", zh: "有 {} 个更新未安装（共 {} 个）", es: "No se instalaron {} de {} actualizaciones", de: "{} von {} Updates wurden nicht installiert", fr: "{} mises à jour sur {} n’ont pas été installées", tr: "{}/{} güncelleme yüklenemedi", tw: "有 {} 個更新未安裝（共 {} 個）", uk: "Не встановлено оновлень: {} із {}", asked - done_ids.len(), asked), 3));
+            let reboot = r.RebootRequired().is_ok_and(|b| b.as_bool());
+            if !failed.is_empty() || !declined.is_empty() {
+                let mut parts = vec![];
+                if !failed.is_empty() { parts.push(tf!("Не установлено: {}", "Not installed: {}", zh: "未安装：{}", tw: "未安裝：{}", failed.join("; "))); }
+                if !declined.is_empty() { parts.push(tf!("Условия отклонены: {}", "Licence terms declined: {}", zh: "已拒绝许可条款：{}", tw: "已拒絕授權條款：{}", declined.join("; "))); }
+                if reboot { parts.push(t!("Нужна перезагрузка", "Restart to finish", zh: "需要重启", tw: "需要重新啟動").into()); }
+                return Ok((parts.join(". "), 3));
             }
+            let _ = asked;
             Ok((if r.RebootRequired()?.as_bool() { t!("Установлено. Нужна перезагрузка", "Installed. Restart to finish", ja: "インストールしました。完了するには再起動してください", pt: "Instalado. Reinicie para concluir", zh: "安装完成，需要重启", es: "Instaladas. Reinicia para terminar", de: "Installiert. Neustart zum Abschließen", fr: "Installation terminée. Redémarrez pour terminer", tr: "Yüklendi. Tamamlamak için yeniden başlat", tw: "已安裝。請重新啟動以完成更新", uk: "Установлено. Потрібне перезавантаження").into() } else { t!("Обновления установлены", "Updates installed", ja: "更新プログラムをインストールしました", pt: "Atualizações instaladas", zh: "更新已安装", es: "Actualizaciones instaladas", de: "Updates installiert", fr: "Mises à jour installées", tr: "Güncellemeler yüklendi", tw: "更新已安裝", uk: "Оновлення встановлено").into() }, 0))
         }
     };
@@ -220,7 +228,9 @@ fn install_job(picked: bool, ids: &[String]) -> (String, u32, Vec<String>) {
 
 /// Entry point for the elevated helper: `rust-settings.exe --admin wu <0|1> [update id…]`.
 pub fn install_cli(picked: bool, ids: &[String]) -> i32 {
-    install_job(picked, ids).1 as i32
+    let (note, code, _) = install_job(picked, ids);
+    save_detail(&note); // the unelevated window reads the detail back; the code alone loses it
+    code as i32
 }
 
 /// A click on install: administrator rights by default (one UAC prompt
@@ -251,12 +261,14 @@ pub fn install(picked: bool, done: impl FnOnce() + Send + 'static) {
                         });
                     }
                 }
-                match code {
-                    0 => t!("Обновления установлены (или устанавливать было нечего)", "Updates installed (or there was nothing to install)", zh: "更新已安装（或没有需要安装的更新）", tw: "更新已安裝（或沒有需要安裝的更新）", uk: "Оновлення встановлено (або встановлювати було нічого)").into(),
-                    3 => t!("Часть обновлений не установилась; список обновлён, попробуйте ещё раз.", "Some updates were not installed; the list is refreshed, try again.", zh: "有部分更新没装上；列表已刷新，可以再试一次。", tw: "有部分更新沒裝上；清單已重新整理，可以再試一次。", uk: "Частина оновлень не встановилася; список оновлено, спробуйте ще раз.").into(),
-                    _ => t!("Не удалось установить обновления даже с правами администратора.", "Could not install the updates even with administrator rights.", zh: "即使有管理员权限更新也没装上，请重试。", tw: "即使有系統管理員權限更新也沒裝上，請重試。", uk: "Не вдалося встановити оновлення навіть із правами адміністратора.").into(),
-                }
+                // the helper's own words first (reboot needed, terms declined, failure codes)
+                take_detail().unwrap_or_else(|| match code {
+                    0 => t!("Обновления установлены (или устанавливать было нечего)", "Updates installed (or there was nothing to install)", zh: "更新已安装（或没有需要安装的更新）", tw: "更新已安裝（或沒有需要安裝的更新）").into(),
+                    3 => t!("Часть обновлений не установилась; список обновлён, попробуйте ещё раз.", "Some updates were not installed; the list is refreshed, try again.", zh: "有部分更新没装上；列表已刷新，可以再试一次。", tw: "有部分更新沒裝上；清單已重新整理，可以再試一次。").into(),
+                    _ => t!("Не удалось установить обновления даже с правами администратора.", "Could not install the updates even with administrator rights.", zh: "即使有管理员权限更新也没装上，请重试。", tw: "即使有系統管理員權限更新也沒裝上，請重試。").into(),
+                })
             }
         }
     });
 }
+

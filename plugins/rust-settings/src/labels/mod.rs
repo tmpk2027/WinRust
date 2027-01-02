@@ -203,11 +203,11 @@ pub(super) fn hot_pass() -> String {
 }
 
 pub(super) fn screen_text() -> String {
-    power::timeout_text(power::Timeout::Screen)
+    format!("{} · {}", power::timeout_text(power::Timeout::Screen), power::side_text())
 }
 
 pub(super) fn sleep_text() -> String {
-    power::timeout_text(power::Timeout::Sleep)
+    format!("{} · {}", power::timeout_text(power::Timeout::Sleep), power::side_text())
 }
 
 /// The Wi-Fi switch: None (drawn disabled) without an adapter or with the hardware switch off.

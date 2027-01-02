@@ -109,9 +109,10 @@ pub fn plans() -> (Vec<String>, Option<usize>) {
     (all.iter().map(name_of).collect(), cur)
 }
 
-pub fn set_plan(i: usize) -> bool {
-    schemes().get(i).is_some_and(|g| unsafe { PowerSetActiveScheme(null_mut(), g) == ERROR_SUCCESS })
-}
+/// Sets the plan and reads the active scheme back: a refused switch is not a success.
+pub fn set_plan(i: usize) -> bool { schemes().get(i).is_some_and(|g| unsafe { PowerSetActiveScheme(null_mut(), g) == ERROR_SUCCESS } && active().is_some_and(|a| same(&a, g))) }
+
+pub fn side_text() -> &'static str { if on_battery() { t!("от батареи", "on battery", zh: "使用电池时", tw: "使用電池時") } else { t!("от сети", "plugged in", zh: "接通电源时", tw: "接通電源時") } }
 
 /// The kind of plan the active one is or was made from: 0 power saver, 1 high performance, 2 balanced.
 pub fn plan_personality() -> Option<u32> {
@@ -198,10 +199,11 @@ pub fn set_timeout(t: Timeout, i: usize) -> bool {
 
 fn write_value((sub, set): (&GUID, &GUID), battery: bool, value: u32) -> bool {
     let Some(g) = active() else { return false };
-    unsafe {
+    let wrote = unsafe {
         let rc = if battery { PowerWriteDCValueIndex(null_mut(), &g, sub, set, value) } else { PowerWriteACValueIndex(null_mut(), &g, sub, set, value) };
         rc == ERROR_SUCCESS && PowerSetActiveScheme(null_mut(), &g) == ERROR_SUCCESS
-    }
+    };
+    wrote && read_value((sub, set), battery) == Some(value) // policy can accept the call and keep the old value
 }
 
 const BUTTONS: GUID = GUID::from_u128(0x4f971e89_eebd_4455_a8de_9e59040e7347);

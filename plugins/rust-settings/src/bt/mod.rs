@@ -113,11 +113,25 @@ pub fn set_bluetooth(on: bool, done: impl FnOnce() + Send + 'static) {
 }
 
 pub fn set_airplane(on: bool, done: impl FnOnce() + Send + 'static) {
-    // airplane mode: everything off; back from it: Wi-Fi and Bluetooth on (the radios that have a switch of their own)
+    // airplane mode: everything off, remembering what was on; back from it: exactly that
+    // comes back (Bluetooth that was off is not forced on)
     std::thread::spawn(move || {
-        let state = if on { RadioState::Off } else { RadioState::On };
         let rs = radios();
-        if switch(rs.iter().filter(|r| on || r.Kind().is_ok_and(|k| matches!(k, RadioKind::WiFi | RadioKind::Bluetooth))), state) == Some(false) {
+        let is_on = |kind: RadioKind| rs.iter().any(|r| r.Kind().is_ok_and(|k| k == kind) && r.State().is_ok_and(|s| s == RadioState::On));
+        let denied = if on {
+            winrust_common::radios::remember_pre_airplane(winrust_common::radios::PreAirplane { wifi: is_on(RadioKind::WiFi), bluetooth: is_on(RadioKind::Bluetooth) });
+            switch(rs.iter(), RadioState::Off) == Some(false)
+        } else {
+            let (wifi, bt) = winrust_common::radios::restore_plan(winrust_common::radios::take_pre_airplane());
+            let mut denied = false;
+            for (kind, back) in [(RadioKind::WiFi, wifi), (RadioKind::Bluetooth, bt)] {
+                if back && switch(rs.iter().filter(|r| r.Kind().is_ok_and(|k| k == kind)), RadioState::On) == Some(false) {
+                    denied = true;
+                }
+            }
+            denied
+        };
+        if denied {
             with(|s| s.note = denied_note());
         }
         BUSY.store(false, Relaxed);

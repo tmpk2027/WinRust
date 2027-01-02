@@ -68,10 +68,11 @@ fn app_label(app: &str) -> String {
 
 /// Opens Windows Settings on the app's Default apps page. Direct: common::settings::open swaps rust-explorer's desktop
 /// for Explorer, and security::open_uri only lets Defender links through.
-pub(super) unsafe fn open(hwnd: HWND, app: &str) {
+pub(super) unsafe fn open(hwnd: HWND, app: &str) -> bool {
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     let (op, uri) = (wide("open"), wide(&winrust_common::settings::default_apps_uri(app)));
-    unsafe { ShellExecuteW(hwnd, op.as_ptr(), uri.as_ptr(), null(), null(), SW_SHOWNORMAL) };
+    // ShellExecuteW returns <= 32 on failure: a dead click must not look like it worked
+    unsafe { ShellExecuteW(hwnd, op.as_ptr(), uri.as_ptr(), null(), null(), SW_SHOWNORMAL) as isize > 32 }
 }
 
 /// Every handler goes to the group it needs: needing setup first, then not installed, then already done.
@@ -99,8 +100,22 @@ pub(super) fn rows() -> Vec<Row> {
     }
     for exe in WT_REPLACES {
         let done = redirected(debugger(exe).as_deref());
-        let status = if !wt { not_installed() } else if done { default_text() } else { other_app() };
-        add(exe.to_string(), status, wt, done, None);
+        // the redirect is set by the installer, not here: the row is clickable to the
+        // Windows page and says who sets it, instead of a dead to-do that can never clear
+        let status = if !wt {
+            not_installed()
+        } else if done {
+            default_text()
+        } else {
+            t!("не перенаправлено · ставит установщик WinRust, нажмите для параметров Windows", "not redirected · set by the WinRust installer, click for Windows Settings", zh: "未重定向 · 由 WinRust 安装程序设置，点击打开 Windows 设置", tw: "未重新導向 · 由 WinRust 安裝程式設定，點選開啟 Windows 設定").into()
+        };
+        if !wt {
+            missing.push(Row::State(exe.to_string(), status, Tone::Off));
+        } else if done {
+            good.push(Row::Item(exe.to_string(), status, Cmd::NativeSettings("ms-settings:defaultapps")));
+        } else {
+            todo.push(Row::Item(exe.to_string(), status, Cmd::NativeSettings("ms-settings:defaultapps")));
+        }
     }
     let mut rows = vec![
         Row::Header(t!("Нажмите на строку приложения WinRust, чтобы открыть её в параметрах Windows.", "Click a WinRust app row to open it in Windows Settings.", ja: "WinRust アプリの行をクリックすると Windows の設定で開きます。", pt: "Clique em uma linha de aplicativo WinRust para abri-la nas Configurações do Windows.", zh: "点击 WinRust 应用行可在 Windows 设置中打开。", es: "Haz clic en una fila de aplicación WinRust para abrirla en Configuración de Windows.", de: "Klicke auf eine Zeile einer WinRust-App, um sie in den Windows-Einstellungen zu öffnen.", fr: "Cliquez sur une application WinRust pour l’ouvrir dans les paramètres Windows.", tr: "Bir WinRust uygulama satırına tıklayarak Windows Ayarları'nda açın.", tw: "按一下 WinRust 應用程式列即可在 Windows 設定中開啟。", ko: "WinRust 앱 행을 클릭하면 Windows 설정에서 열립니다.", uk: "Натисніть на рядок програми WinRust, щоб відкрити її в параметрах Windows.").into()),

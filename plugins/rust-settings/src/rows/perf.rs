@@ -5,19 +5,21 @@
 use super::optimize::{exe, journal};
 use super::*;
 
-/// CPU/memory/GPU group state: its undo journal, or the GPU-scheduling
-/// sentinel already set by hand.
-fn perf_on() -> bool {
-    journal("undo-perf.txt")
-        || sys::dword(HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "HwSchMode") == Some(2)
-}
+/// CPU/memory/GPU group state read back item by item — never its undo
+/// journal's existence or one sentinel value.
 fn perf_state_text() -> String {
     if exe(r"debloat\debloat.exe").is_none() {
-        t!("未安装", "Not installed", zh: "未安装", tw: "未安裝", uk: "Не встановлено").into()
-    } else if journal("undo-perf.txt") {
-        t!("已优化，可恢复", "Optimized, can restore", zh: "已优化，可恢复", tw: "已最佳化，可還原", uk: "Оптимізовано, можна відновити").into()
-    } else if perf_on() {
-        t!("部分已开", "Partly on", zh: "部分已开", tw: "部分已開", uk: "Частково увімкнено").into()
+        return t!("未安装", "Not installed", zh: "未安装", tw: "未安裝", uk: "Не встановлено").into();
+    }
+    let (done, total, _) = super::slim_state::summarize(&super::slim_state::perf_items());
+    if done == total {
+        if journal("undo-perf.txt") {
+            t!("已优化，可恢复", "Optimized, can restore", zh: "已优化，可恢复", tw: "已最佳化，可還原", uk: "Оптимізовано, можна відновити").into()
+        } else {
+            t!("已优化（外部设置，无恢复记录）", "Optimized (outside settings, no restore record)", zh: "已优化（外部设置，无恢复记录）", tw: "已最佳化（外部設定，無還原記錄）", uk: "Оптимізовано (зовнішні налаштування, без запису відновлення)").into()
+        }
+    } else if done > 0 {
+        tf!("部分优化 {done}/{total}", "Partly optimized {done}/{total}", zh: "部分优化 {done}/{total}", tw: "部分最佳化 {done}/{total}", uk: "Частково оптимізовано {done}/{total}")
     } else {
         t!("未优化", "Not optimized", zh: "未优化", tw: "未最佳化", uk: "Не оптимізовано").into()
     }

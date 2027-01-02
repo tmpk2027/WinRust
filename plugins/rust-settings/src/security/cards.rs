@@ -225,7 +225,9 @@ pub(crate) fn click_card(hwnd: HWND, idx: usize) -> bool {
             true
         }
         CardTarget::Uri(uri) => {
-            open_uri(hwnd, uri);
+            if !open_uri(hwnd, uri) {
+                super::defender::open_failed_note();
+            }
             false
         }
     }

@@ -55,17 +55,27 @@ pub(crate) fn choices() -> (Vec<String>, Option<usize>) {
     (items, wheel_index(current()))
 }
 
-/// Applies picker entry `i` (0 = one screen, n = n lines); true only when the
-/// value was written, applied, and read back as chosen.
-pub(crate) fn apply(i: usize) -> bool {
+/// Applies picker entry `i` (0 = one screen, n = n lines); Ok only when the
+/// value was written, applied, and read back as chosen. On failure the old
+/// registry value goes back (Err(true)); Err(false): rollback failed too.
+pub(crate) fn apply(i: usize) -> Result<(), bool> {
     let lines: i32 = if i == 0 { -1 } else { i as i32 };
     // WHEEL_PAGESCROLL (UINT_MAX) is how SPI says one screen at a time
     let spi_lines = if lines < 0 { u32::MAX } else { lines as u32 };
-    sys::set_hkcu_string(DESKTOP, "WheelScrollLines", &lines.to_string())
+    let old = sys::string(HKEY_CURRENT_USER, DESKTOP, "WheelScrollLines");
+    let ok = sys::set_hkcu_string(DESKTOP, "WheelScrollLines", &lines.to_string())
         && unsafe {
             SystemParametersInfoW(SPI_SETWHEELSCROLLLINES, spi_lines, null_mut(), SPIF_UPDATEINIFILE | SPIF_SENDCHANGE) != 0
         }
-        && current() == lines
+        && current() == lines;
+    if ok {
+        return Ok(());
+    }
+    let restored = match &old {
+        Some(v) => sys::set_hkcu_string(DESKTOP, "WheelScrollLines", v) && sys::string(HKEY_CURRENT_USER, DESKTOP, "WheelScrollLines").as_deref() == Some(v.as_str()),
+        None => sys::delete_hkcu_value(DESKTOP, "WheelScrollLines") && sys::string(HKEY_CURRENT_USER, DESKTOP, "WheelScrollLines").is_none(),
+    };
+    Err(restored)
 }
 
 #[cfg(test)]

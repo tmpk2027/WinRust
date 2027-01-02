@@ -5,6 +5,7 @@
 //! rights by default — one UAC prompt into this exe again (`--admin …`,
 //! an allowlist) — and the result is read back before it is shown done.
 
+use super::admin_parse::{args_of, parse};
 use super::*;
 
 const TERMINAL: &str = r"SYSTEM\CurrentControlSet\Control\Terminal Server";
@@ -13,78 +14,15 @@ const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Star
 const SYSTEM_ENV: &str = r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment";
 
 #[derive(Debug, PartialEq, Eq)]
-enum Op {
+pub(crate) enum Op {
     Remote(bool),
     Startup(String, bool),
     FastStartup(bool),
     Env(String, String),
-    Wu(bool, Vec<String>),
+    Wu(bool, Vec<String>, Option<std::path::PathBuf>), // picked, ids, this run's result file
     Service(String, String), // service name and action: start, stop, or a start mode (auto/delayed-auto/demand/disabled)
     Task(String, String),    // scheduled-task path and action: run, stop, enable, disable
     Unlock(String, bool),    // AppModelUnlock value name (developer.rs) and on/off
-}
-
-/// The service actions the helper takes; anything else is refused.
-const SERVICE_ACTIONS: [&str; 6] = ["start", "stop", "auto", "delayed-auto", "demand", "disabled"];
-
-/// The scheduled-task actions the helper takes; anything else is refused.
-const TASK_ACTIONS: [&str; 4] = ["run", "stop", "enable", "disable"];
-
-/// A scheduled-task path (`\Folder\Name`): rooted, no empty/`.`/`..`
-/// segments or controls; existence is checked again in the helper.
-fn valid_task_path(path: &str) -> bool {
-    path.len() > 1 && path.len() <= 1024 && path.starts_with('\\') && !path.ends_with('\\')
-        && !path.chars().any(|c| c.is_control())
-        && path[1..].split('\\').all(|seg| !seg.is_empty() && seg != "." && seg != "..")
-}
-
-/// A service name as the SCM spells it (no path separators or controls).
-fn valid_service_name(name: &str) -> bool { !name.is_empty() && name.len() <= 256 && !name.chars().any(|c| c.is_control() || c == '/' || c == '\\') }
-
-fn bit(s: &str) -> Option<bool> { match s { "0" => Some(false), "1" => Some(true), _ => None } }
-
-/// An update id as Windows reports it (a GUID, braced or not).
-fn valid_update_id(id: &str) -> bool {
-    let inner = id.strip_prefix('{').and_then(|s| s.strip_suffix('}')).unwrap_or(id);
-    inner.len() == 36 && inner.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
-}
-
-/// The helper's arguments, allowlisted. A trailing `--sid …` (elevate.rs)
-/// is not part of the request.
-fn parse(args: &[String]) -> Option<Op> {
-    let args = match args {
-        [.., flag, _] if flag == "--sid" => &args[..args.len() - 2],
-        _ => args,
-    };
-    match args {
-        [op, on] if op == "remote" => bit(on).map(Op::Remote),
-        [op, on] if op == "fast-startup" => bit(on).map(Op::FastStartup),
-        [op, on, name] if op == "startup" && !name.is_empty() && name.len() <= 512 => bit(on).map(|on| Op::Startup(name.clone(), on)),
-        [op, name, value] if op == "env" && super::env_vars::valid_name(name) && value.chars().count() <= 2047 => Some(Op::Env(name.clone(), value.clone())),
-        [op, picked, ids @ ..] if op == "wu" && ids.len() <= 64 && ids.iter().all(|id| valid_update_id(id)) => bit(picked).map(|picked| Op::Wu(picked, ids.to_vec())),
-        [op, action, name] if op == "service" && SERVICE_ACTIONS.contains(&action.as_str()) && valid_service_name(name) => Some(Op::Service(name.clone(), action.clone())),
-        [op, action, path] if op == "task" && TASK_ACTIONS.contains(&action.as_str()) && valid_task_path(path) => Some(Op::Task(path.clone(), action.clone())),
-        [op, name, on] if op == "developer" && [super::developer::DEV, super::developer::SIDELOAD].contains(&name.as_str()) => bit(on).map(|on| Op::Unlock(name.clone(), on)),
-        _ => None,
-    }
-}
-
-fn args_of(op: &Op) -> Vec<String> {
-    let b = |on: bool| if on { "1".into() } else { "0".into() };
-    match op {
-        Op::Remote(on) => vec!["--admin".into(), "remote".into(), b(*on)],
-        Op::FastStartup(on) => vec!["--admin".into(), "fast-startup".into(), b(*on)],
-        Op::Startup(name, on) => vec!["--admin".into(), "startup".into(), b(*on), name.clone()],
-        Op::Env(name, value) => vec!["--admin".into(), "env".into(), name.clone(), value.clone()],
-        Op::Wu(picked, ids) => {
-            let mut v = vec!["--admin".into(), "wu".into(), b(*picked)];
-            v.extend(ids.iter().cloned());
-            v
-        }
-        Op::Service(name, action) => vec!["--admin".into(), "service".into(), action.clone(), name.clone()],
-        Op::Task(path, action) => vec!["--admin".into(), "task".into(), action.clone(), path.clone()],
-        Op::Unlock(name, on) => vec!["--admin".into(), "developer".into(), name.clone(), b(*on)],
-    }
 }
 
 /// The stored name of a machine startup entry (any case), so the helper
@@ -177,14 +115,17 @@ fn apply_service(name: &str, action: &str) -> i32 {
 /// 3 some updates not installed, or a service/task not settled yet.
 pub(crate) fn run_cli(args: &[String]) -> i32 {
     let Some(op) = parse(args) else { return 2 };
-    if let Op::Wu(picked, ids) = &op {
-        return crate::wu::install_cli(*picked, ids);
+    if let Op::Wu(picked, ids, detail) = &op {
+        return crate::wu::install_cli(*picked, ids, detail.as_deref());
     }
     if let Op::Service(name, action) = &op {
         return apply_service(name, action);
     }
     if let Op::Task(path, action) = &op {
         return super::tasks::apply(path, action);
+    }
+    if let Op::Remote(true) = &op {
+        return super::remote::apply_on(); // switch + NLA + firewall + service, read back
     }
     i32::from(!(write(&op) && verified(&op)))
 }
@@ -222,8 +163,30 @@ fn run(op: Op) -> Option<String> {
     }
 }
 
-/// The Remote Desktop switch was clicked; Some(message) when it did not happen.
-pub(crate) fn remote(on: bool) -> Option<String> { run(Op::Remote(on)) }
+/// The Remote Desktop switch was clicked; Some(message) when it did not
+/// happen — or when the switch was written but the PC still cannot be
+/// connected to (Home edition, firewall, service), which is not success.
+pub(crate) fn remote(on: bool) -> Option<String> {
+    if !on {
+        return run(Op::Remote(false));
+    }
+    if winrust_common::proc::elevated() {
+        return match super::remote::apply_on() {
+            0 => None,
+            3 => Some(super::remote::blocked_text(&super::remote::preflight_now())),
+            _ => Some(failed()),
+        };
+    }
+    let Some(exe) = std::env::current_exe().ok() else { return Some(failed()) };
+    let owned = args_of(&Op::Remote(true));
+    let args: Vec<&str> = owned.iter().map(String::as_str).collect();
+    match super::elevate::execute(&exe, &args, false) {
+        super::elevate::Outcome::Done(0) if verified(&Op::Remote(true)) => None,
+        super::elevate::Outcome::Done(3) => Some(super::remote::blocked_text(&super::remote::preflight_now())),
+        super::elevate::Outcome::Cancelled => Some(cancelled()),
+        outcome => Some(failed_outcome(outcome)),
+    }
+}
 
 /// A machine (HKLM) startup entry was clicked; Err(message) when it did not happen.
 pub(crate) fn startup(name: &str, on: bool) -> Result<(), String> { run(Op::Startup(name.into(), on)).map_or(Ok(()), Err) }
@@ -272,18 +235,24 @@ pub(crate) fn service(name: &str, action: &str) -> Result<bool, String> { run_co
 pub(crate) fn task(path: &str, action: &str) -> Result<bool, String> { run_code(&Op::Task(path.into(), action.into()), &|| super::tasks::apply(path, action)) }
 
 /// Installing Windows updates: one UAC prompt into the helper, which
-/// downloads and installs there. Exit code, None when cancelled.
-pub(crate) fn install_updates(picked: bool, ids: &[String]) -> Option<u32> {
-    let exe = std::env::current_exe().ok()?;
-    let owned = args_of(&Op::Wu(picked, ids.to_vec()));
+/// downloads and installs there. (Exit code, this run's detail text);
+/// the code is None only when the user cancelled the prompt — a helper
+/// that never started (no exe path, launch refused) is code 5, not a
+/// cancellation the user never made.
+pub(crate) fn install_updates(picked: bool, ids: &[String]) -> (Option<u32>, Option<String>) {
+    let Some(exe) = std::env::current_exe().ok() else { return (Some(5), None) };
+    let owned = args_of(&Op::Wu(picked, ids.to_vec(), None));
     let args: Vec<&str> = owned.iter().map(String::as_str).collect();
-    match super::elevate::execute(&exe, &args, false) {
+    let report = super::elevate::execute_report(&exe, &args, false, Some("wu"));
+    let detail = (!report.lines.is_empty()).then(|| report.lines.join(" "));
+    let code = match report.outcome {
         super::elevate::Outcome::Done(code) => Some(code),
         super::elevate::Outcome::Cancelled => None,
         // internal codes the helper never returns: 5 launch refused, 6 timeout
         super::elevate::Outcome::LaunchFailed(_) => Some(5),
         super::elevate::Outcome::TimedOut => Some(6),
-    }
+    };
+    (code, detail)
 }
 
 #[cfg(test)]
@@ -302,7 +271,12 @@ mod tests {
         assert_eq!(parse(&args(&["startup", "0", "SecurityHealth"])), Some(Op::Startup("SecurityHealth".into(), false)));
         assert_eq!(parse(&args(&["env", "Path", r"C:\bin;%SystemRoot%"])), Some(Op::Env("Path".into(), r"C:\bin;%SystemRoot%".into())));
         assert_eq!(parse(&args(&["env", "Path", ""])), Some(Op::Env("Path".into(), String::new())));
-        assert_eq!(parse(&args(&["wu", "1", "{12345678-1234-1234-1234-1234567890AB}"])).map(|op| matches!(op, Op::Wu(true, _))), Some(true));
+        assert_eq!(parse(&args(&["wu", "1", "{12345678-1234-1234-1234-1234567890AB}"])).map(|op| matches!(op, Op::Wu(true, _, None))), Some(true));
+        // this run's result file rides along; an arbitrary path is refused
+        let rf = r"C:\Users\A\AppData\Local\WinRust\wu\result-12-34.txt";
+        assert_eq!(parse(&args(&["wu", "0", "--sid", "S-1-5-21-1", "--result-file", rf])).map(|op| matches!(op, Op::Wu(false, _, Some(_)))), Some(true));
+        assert_eq!(parse(&args(&["wu", "0", "--result-file", r"C:\Windows\evil.txt"])), None);
+        assert_eq!(parse(&args(&["wu", "0", "--result-file", r"C:\Users\A\WinRust\wu\..\result-1-2.txt"])), None);
         for bad in [
             args(&[]),
             args(&["remote", "2"]),

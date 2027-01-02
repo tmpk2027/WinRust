@@ -260,22 +260,23 @@ pub(super) fn dispatch_op(op: SecOp, ok_msg: String, blocked_msg: String) {
             Some(4) => note(t!("Не применено: записано, но при проверке значение вернулось — сработала защита от подделки или политика", "Not applied: written, but the value read back had been put back by Tamper Protection or policy", zh: "未应用：已写入，但回读时值被篡改防护或策略改回去了", tw: "未套用：已寫入，但回讀時值被竄改防護或原則改回去了", uk: "Не застосовано: записано, але при перевірці значення повернулося — спрацював захист від підробки або політика").into()),
             Some(5) => note(t!("Не запущено: Windows отказала в запуске помощника, ничего не изменено", "Never started: Windows refused to launch the helper, nothing was changed", zh: "没启动起来：Windows 拒绝启动辅助程序，没有做任何更改", tw: "沒啟動起來：Windows 拒絕啟動輔助程式，沒有做任何變更", uk: "Не запустилося: Windows відмовила в запуску помічника, нічого не змінено").into()),
             Some(6) => note(t!("Помощник не завершился за 2 минуты и может ещё работать в фоне: результат неизвестен, проверьте состояние позже", "The helper did not finish within 2 minutes and may still be running in the background: the result is unknown, check the state later", zh: "辅助程序 2 分钟还没结束，可能还在后台运行：结果不确定，稍后查看状态", tw: "輔助程式 2 分鐘還沒結束，可能還在背景執行：結果不確定，稍後查看狀態", uk: "Помічник не завершився за 2 хвилини і може ще працювати у фоні: результат невідомий, перевірте стан пізніше").into()),
+            Some(7) => note(t!("Не запущено: не удалось определить путь программы, ничего не изменено", "Never started: the program's own path could not be found, nothing was changed", zh: "没启动起来：找不到程序自身的路径，没有做任何更改", tw: "沒啟動起來：找不到程式自身的路徑，沒有做任何變更", uk: "Не запустилося: не вдалося визначити шлях програми, нічого не змінено").into()),
             Some(_) => note(blocked_msg),
             None => note(t!("Отменено", "Cancelled", ja: "キャンセルされました", pt: "Cancelado", zh: "已取消", es: "Cancelado", de: "Abgebrochen", fr: "Annulé", tr: "İptal edildi", tw: "已取消", ko: "취소됨", uk: "Скасовано").into()),
         }
     });
 }
 
-/// Runs `rust-settings.exe --sec ...` elevated via UAC. Returns None if
-/// cancelled, else the helper's exit code (WriteVerdict), 5 when Windows
-/// refused the launch and 6 on timeout — neither is a refused write.
+/// Runs `rust-settings.exe --sec ...` elevated via UAC. None only if the
+/// user cancelled; else the exit code, 5 launch refused, 6 timeout, 7 our
+/// own exe path not found — none of those is a cancellation.
 pub(super) fn run_elevated(op: &SecOp) -> Option<i32> {
     use windows_sys::Win32::{
         Foundation::{CloseHandle, ERROR_CANCELLED, GetLastError, WAIT_OBJECT_0},
         System::Threading::{GetExitCodeProcess, WaitForSingleObject},
         UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW},
     };
-    let me = std::env::current_exe().ok()?;
+    let Some(me) = std::env::current_exe().ok() else { return Some(7) };
     let args = encode_op(op).into_iter().map(|a| quote_win_arg(&a)).collect::<Vec<_>>().join(" ");
     let (verb, exe, params) = (wide("runas"), wide(&me.to_string_lossy()), wide(&args));
     let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };

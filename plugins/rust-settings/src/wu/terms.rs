@@ -1,5 +1,8 @@
-//! Windows Update words and licence terms: the check summary, the elevated helper's
-//! result detail, and showing licence terms in full before they can be accepted.
+//! Windows Update words and licence terms: the check summary, the
+//! required/optional classification, and showing licence terms in full
+//! before they can be accepted. (The helper's result detail rides the
+//! per-run result file of rows/elevate.rs — a fixed path was read stale
+//! when a run never wrote it.)
 
 /// The check result in words: "up to date" only when nothing at all waits — optional
 /// updates still listed must not sit under an "up to date" headline.
@@ -12,22 +15,12 @@ pub(crate) fn check_note(avail: usize, optional: usize) -> String {
     }
 }
 
-/// Where the elevated helper leaves the install detail (reboot / declined terms / failure
-/// reasons): the exit code alone used to throw all of that away.
-fn detail_file() -> Option<std::path::PathBuf> {
-    Some(std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join(r"WinRust\wu-result.txt"))
-}
-pub(super) fn save_detail(note: &str) {
-    if let Some(f) = detail_file() {
-        let _ = f.parent().map(std::fs::create_dir_all);
-        let _ = std::fs::write(f, note);
-    }
-}
-pub(super) fn take_detail() -> Option<String> {
-    let f = detail_file()?;
-    let s = std::fs::read_to_string(&f).ok()?;
-    let _ = std::fs::remove_file(f);
-    (!s.trim().is_empty()).then_some(s)
+/// Optional = Windows would not install it by itself (BrowseOnly, or not
+/// AutoSelectOnWebSites). A classification Windows refused to answer is
+/// optional too: unknown must never read as required and get installed
+/// by a plain "install" click the user never picked it in.
+pub(super) fn optional(browse_only: Option<bool>, auto_select: Option<bool>) -> bool {
+    browse_only != Some(false) || auto_select != Some(true)
 }
 
 /// Shows an update's licence terms; they are accepted only by the user's "Yes".
@@ -55,7 +48,17 @@ pub(super) fn agrees(title: &str, terms: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::check_note;
+    use super::{check_note, optional};
+
+    #[test]
+    fn an_unanswered_classification_is_optional_never_required() {
+        assert!(!optional(Some(false), Some(true)), "the one required shape");
+        assert!(optional(Some(true), Some(true)), "browse-only");
+        assert!(optional(Some(false), Some(false)), "not auto-selected");
+        assert!(optional(None, Some(true)), "BrowseOnly unreadable");
+        assert!(optional(Some(false), None), "AutoSelect unreadable");
+        assert!(optional(None, None));
+    }
 
     #[test]
     fn up_to_date_never_sits_over_waiting_optional_updates() {

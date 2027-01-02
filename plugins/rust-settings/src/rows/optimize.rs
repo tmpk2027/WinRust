@@ -17,18 +17,6 @@ pub(crate) fn exe(rel: &str) -> Option<PathBuf> {
     let p = winrust_common::install::component_path(rel);
     p.is_file().then_some(p)
 }
-/// This row's own undo journal (the background group only): the base group's
-/// journal is another feature's record and must not read as this row applied.
-fn applied() -> bool { journal("undo-background.txt") }
-fn state_text() -> String {
-    if exe(r"debloat\debloat.exe").is_none() {
-        t!("未安装", "Not installed", zh: "未安装", tw: "未安裝", uk: "Не встановлено").into()
-    } else if applied() {
-        t!("已优化，可恢复", "Optimized, can restore", zh: "已优化，可恢复", tw: "已最佳化，可還原", uk: "Оптимізовано, можна відновити").into()
-    } else {
-        t!("未优化", "Not optimized", zh: "未优化", tw: "未最佳化", uk: "Не оптимізовано").into()
-    }
-}
 /// The four slimming groups, in row order: debloat group name, undo file.
 const GROUPS: [(&str, &str); 4] = [("promo", "undo-promo.txt"), ("telemetry", "undo-telemetry.txt"), ("ai", "undo-ai.txt"), ("bing", "undo-bing.txt")];
 pub(crate) fn journal(file: &str) -> bool {
@@ -36,24 +24,15 @@ pub(crate) fn journal(file: &str) -> bool {
     let system = PathBuf::from(winrust_common::launch::program_data_dir()).join("winrust-debloat").join(file);
     [user, Some(system)].into_iter().flatten().any(|p| std::fs::metadata(&p).is_ok_and(|m| m.is_file() && m.len() > 0))
 }
+fn bg_state_text() -> String {
+    super::slim_state::background_text(exe(r"debloat\debloat.exe").is_some(), journal("undo-background.txt"))
+}
+fn slim_bg_state_text() -> String { super::slim_state::slim_text(exe(r"debloat\debloat.exe").is_some()) }
 /// A group reads as disabled only when every item of it really is (rows/slim_state.rs).
 use super::slim_state::group_on;
 fn slim_on(i: usize) -> Option<bool> { exe(r"debloat\debloat.exe").map(|_| group_on(i)) }
 fn promo_on() -> Option<bool> { slim_on(0) } fn telemetry_on() -> Option<bool> { slim_on(1) }
 fn ai_on() -> Option<bool> { slim_on(2) } fn bing_on() -> Option<bool> { slim_on(3) }
-fn slim_state_text() -> String {
-    if exe(r"debloat\debloat.exe").is_none() {
-        return t!("未安装", "Not installed", zh: "未安装", tw: "未安裝", uk: "Не встановлено").into();
-    }
-    let states: Vec<_> = (0..4).map(super::slim_state::state).collect();
-    let n = states.iter().filter(|(done, total, _)| done == total).count();
-    let partial = states.iter().filter(|(done, total, _)| *done > 0 && done < total).count();
-    if partial > 0 {
-        tf!("已禁用 {n}/4，{partial} 组部分完成", "{n}/4 disabled, {partial} partly", zh: "已禁用 {n}/4，{partial} 组部分完成", tw: "已停用 {n}/4，{partial} 組部分完成", uk: "Вимкнено {n}/4, {partial} частково")
-    } else {
-        tf!("已禁用 {n}/4", "{n}/4 disabled", zh: "已禁用 {n}/4", tw: "已停用 {n}/4", uk: "Вимкнено {n}/4")
-    }
-}
 /// Classic full right-click menu: on by default; only opting out leaves
 /// the short-menu marker rust-explorer reads.
 fn short_menu_marker() -> Option<PathBuf> {
@@ -80,7 +59,7 @@ pub(crate) fn rows() -> Vec<Row> {
         head(t!("系统精简", "System slimming", zh: "系统精简", tw: "系統精簡", uk: "Спрощення системи")),
         hint(
             t!("一键禁用（前四项）", "Disable all four in one click", zh: "一键禁用（前四项）", tw: "一鍵停用（前四項）", uk: "Вимкнути всі чотири в один клік").into(),
-            slim_state_text(),
+            slim_bg_state_text(),
             Cmd::Optimize(4),
             t!("预装推广、遥测追踪、Copilot/Recall/Click to Do、Bing 与 Edge AI 一起禁用；旧值先记录，可一键恢复；点击后默认请求管理员权限，点「是」后自动继续。已装的预装应用卸载在下面单独确认，不混进一键", "Disables promoted/preinstalled content, telemetry and tracking, Copilot/Recall/Click to Do, and Bing with Edge AI together; old values are journaled, one click restores them; clicking requests administrator rights by default and continues after Yes. Removing already-installed apps is confirmed separately below, never folded into one click", zh: "预装推广、遥测追踪、Copilot/Recall/Click to Do、Bing 与 Edge AI 一起禁用；旧值先记录，可一键恢复；点击后默认请求管理员权限，点「是」后自动继续。已装的预装应用卸载在下面单独确认，不混进一键", tw: "預裝推廣、遙測追蹤、Copilot/Recall/Click to Do、Bing 與 Edge AI 一起停用；舊值先記錄，可一鍵還原，系統項目彈一次系統管理員確認。已裝的預裝應用程式解除安裝在下面單獨確認，不混進一鍵", uk: "Вимикає рекламний/попередньо встановлений контент, телеметрію і стеження, Copilot/Recall/Click to Do та Bing з Edge AI разом; старі значення записуються, один клік відновлює, системні пункти раз запитають права адміністратора. Видалення вже встановлених програм підтверджується окремо нижче"),
         ),
@@ -109,7 +88,7 @@ pub(crate) fn rows() -> Vec<Row> {
     rows.extend(super::perf::rows()); rows.extend([head(t!("一键优化", "One-click optimization", zh: "一键优化", tw: "一鍵最佳化", uk: "Оптимізація в один клік")),
         hint(
             t!("一键优化（后台应用、更新分享、启动延迟）", "Optimize now (background apps, update sharing, startup delay)", zh: "一键优化（后台应用、更新分享、启动延迟）", tw: "一鍵最佳化（背景應用程式、更新分享、啟動延遲）", uk: "Оптимізувати (фонові програми, спільні оновлення, затримка запуску)").into(),
-            state_text(),
+            bg_state_text(),
             Cmd::Optimize(0),
             t!("只做这四样：商店应用不后台运行、Windows 更新不分享给其他电脑、开机启动延迟取消、Defender 计划扫描低优先级。广告追踪、Copilot、Recall 在上面「系统精简」里，不在这行。旧值先记录，可一键恢复；点击后默认请求管理员权限", "Only these four: Store apps do not run in the background, Windows Update is not shared with other PCs, startup delay removed, Defender scheduled scans at low priority. Ads, tracking, Copilot and Recall are in System slimming above, not here. Old values are journaled first; clicking requests administrator rights by default", zh: "只做这四样：商店应用不后台运行、Windows 更新不分享给其他电脑、开机启动延迟取消、Defender 计划扫描低优先级。广告追踪、Copilot、Recall 在上面「系统精简」里，不在这行。旧值先记录，可一键恢复；点击后默认请求管理员权限", tw: "只做這四樣：商店應用程式不背景執行、Windows 更新不分享給其他電腦、開機啟動延遲取消、Defender 排程掃描低優先順序。廣告追蹤、Copilot、Recall 在上面「系統精簡」裡，不在這行。舊值先記錄，可一鍵還原；點擊後預設請求系統管理員權限", uk: "Лише ці чотири: програми Store не працюють у фоні, оновлення Windows не роздаються іншим ПК, затримку запуску прибрано, планові сканування Defender з низьким пріоритетом. Реклама, стеження, Copilot і Recall — у «Спрощенні системи» вище, не тут. Старі значення записуються; клацання запитує права адміністратора"),
         ),
@@ -163,7 +142,7 @@ fn verdict(action: u8, on: [bool; 4], journaled: [bool; 4], bg: bool, perf: bool
         4 => on.iter().all(|&v| v), 5 => on.iter().all(|&v| !v),
         10..=13 => on[(action - 10) as usize],
         20..=23 => !on[(action - 20) as usize] && !journaled[(action - 20) as usize],
-        0 => bg, 1 => !bg, 6 => perf, 7 => !perf, _ => true, // purge: no journal to read back
+        0 => bg, 1 => !bg, 6 => perf, 7 => !perf, _ => true, // bg/perf are real read-backs now; purge verifies in purge.exe
     };
     if full { Verdict::Full } else { Verdict::Partial }
 }
@@ -202,13 +181,21 @@ pub(crate) fn run(action: u8, note: fn(String)) {
         let outcome = report.outcome;
         let parsed = super::opt_report::parse(&report.lines);
         let ok = outcome == super::elevate::Outcome::Done(0);
-        let partial = ok && verdict(action, [0, 1, 2, 3].map(group_on), [0, 1, 2, 3].map(|i| journal(GROUPS[i].1)), applied(), journal("undo-perf.txt")) == Verdict::Partial;
+        let bg_items = super::slim_state::background_items();
+        let perf_items = super::slim_state::perf_items();
+        let partial = ok && verdict(action, [0, 1, 2, 3].map(group_on), [0, 1, 2, 3].map(|i| journal(GROUPS[i].1)), super::slim_state::all_done(&bg_items), super::slim_state::all_done(&perf_items)) == Verdict::Partial;
         // name the items that did not take (apply) or are still held off (undo), per item
         let groups: &[usize] = match action { 4 | 5 => &[0, 1, 2, 3], 10..=13 => &[(action - 10) as usize], 20..=23 => &[(action - 20) as usize], _ => &[] };
-        let named: Vec<String> = groups.iter().flat_map(|&i| {
+        let mut named: Vec<String> = groups.iter().flat_map(|&i| {
             let undo = matches!(action, 5 | 20..=23);
             super::slim_state::items(i).into_iter().filter(|(_, done)| *done == undo).map(|(label, _)| label).collect::<Vec<_>>()
         }).collect();
+        // the background/perf groups name their unfinished items the same way
+        let extra = match action { 0 | 1 => Some(&bg_items), 6 | 7 => Some(&perf_items), _ => None };
+        if let Some(items) = extra {
+            let undo = matches!(action, 1 | 7);
+            named.extend(items.iter().filter(|(_, done)| *done == undo).map(|(label, _)| label.clone()));
+        }
         let named = super::slim_state::name_missing(&named);
         // failure first, each cause said separately (opt_report::failure); the
         // note refreshes the page, so the switch re-reads the real state

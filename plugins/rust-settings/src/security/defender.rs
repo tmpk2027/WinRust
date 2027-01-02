@@ -100,13 +100,14 @@ pub(super) fn read_threats() {
         ping();
     });
 }
-pub(crate) fn open_uri(hwnd: HWND, uri: &str) {
-    if !is_defender_uri(uri) {
-        return;
-    }
+/// False when not a Defender link or Windows refused: caller says so.
+pub(crate) fn open_uri(hwnd: HWND, uri: &str) -> bool {
+    if !is_defender_uri(uri) { return false; }
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
-    unsafe { ShellExecuteW(hwnd, wide("open").as_ptr(), wide(uri).as_ptr(), null(), null(), SW_SHOWNORMAL) };
+    unsafe { ShellExecuteW(hwnd, wide("open").as_ptr(), wide(uri).as_ptr(), null(), null(), SW_SHOWNORMAL) as isize > 32 }
 }
+pub(super) fn open_failed() -> String { t!("Не удалось открыть страницу Windows Defender", "Could not open the Windows Defender page", zh: "无法打开 Windows Defender 页面", tw: "無法開啟 Windows Defender 頁面").into() }
+pub(super) fn open_failed_note() { note(open_failed()); }
 pub(super) fn blocked_text() -> String {
     t!("Заблокировано политикой или защитой от подделки", "Blocked by policy or Tamper Protection", ja: "ポリシーまたは改ざん防止でブロックされました", pt: "Bloqueado por política ou proteção contra violação", zh: "被策略或篡改防护阻止", es: "Bloqueado por directiva o protección contra alteraciones", de: "Durch Richtlinie oder Manipulationsschutz blockiert", fr: "Bloqué par une stratégie ou la protection contre les falsifications", tr: "İlke veya kurcalama koruması tarafından engellendi", tw: "已遭原則或竄改防護封鎖", ko: "정책 또는 변조 방지로 차단됨", uk: "Заблоковано політикою або захистом від підробки").into()
 }
@@ -174,11 +175,11 @@ pub(crate) fn toggle(op: Op) {
 pub(crate) fn toggle_defender(hwnd: HWND, kind: &str) {
     let Some(def) = def_snapshot().filter(|d| d.available) else {
         unknown_note();
-        return open_uri(hwnd, "windowsdefender://threatsettings/");
+        if !open_uri(hwnd, "windowsdefender://threatsettings/") { note(open_failed()); } return;
     };
     if def.tamper {
         note(t!("Защита от подделки включена: откройте Безопасность Windows", "Tamper Protection is on: change it in Windows Security", ja: "改ざん防止がオンです: Windows セキュリティで変更してください", pt: "Proteção contra violação ativa: altere no Segurança do Windows", zh: "篡改防护已开启：请在 Windows 安全中心中更改", es: "Protección contra alteraciones activada: cámbialo en Seguridad de Windows", de: "Manipulationsschutz ist aktiv: in Windows-Sicherheit ändern", fr: "Protection contre les falsifications active : modifiez-la dans Sécurité Windows", tr: "Kurcalama koruması açık: Windows Güvenliği'nde değiştir", tw: "竄改防護已開啟：請在 Windows 安全性中變更", ko: "변조 방지가 켜져 있음: Windows 보안에서 변경하세요", uk: "Захист від підробки увімкнено: відкрийте Безпеку Windows").into());
-        return open_uri(hwnd, "windowsdefender://threatsettings/");
+        if !open_uri(hwnd, "windowsdefender://threatsettings/") { note(open_failed()); } return;
     }
     let applied = t!("Применено", "Applied", ja: "適用しました", pt: "Aplicado", zh: "已应用", es: "Aplicado", de: "Übernommen", fr: "Appliqué", tr: "Uygulandı", tw: "已套用", ko: "적용됨", uk: "Застосовано").to_string();
     let op = match kind {
@@ -194,7 +195,7 @@ pub(crate) fn toggle_defender(hwnd: HWND, kind: &str) {
         dispatch_op(op, applied, blocked_text());
     } else {
         unknown_note();
-        open_uri(hwnd, "windowsdefender://threatsettings/");
+        if !open_uri(hwnd, "windowsdefender://threatsettings/") { note(open_failed()); }
     }
 }
 pub(crate) fn add_exclusion(path: String) {

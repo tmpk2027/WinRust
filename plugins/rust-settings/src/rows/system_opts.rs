@@ -24,6 +24,32 @@ const TERMINAL: &str = r"SYSTEM\CurrentControlSet\Control\Terminal Server";
 fn in_windows() -> String {
     t!("в параметрах Windows", "in Windows Settings", zh: "在 Windows 设置中", tw: "在 Windows 設定中", uk: "у параметрах Windows", es: "en Configuración de Windows", de: "in den Windows-Einstellungen", fr: "dans les paramètres Windows", tr: "Windows Ayarları'nda").into()
 }
+/// Writes registry numbers + applies them live (SPI + read-back inside
+/// `apply`); on any failure the old registry values go back, so the next
+/// logon does not silently adopt a change Windows refused live. Err(true)
+/// = rolled back, Err(false) = rollback failed too (say so, don't hide it).
+fn with_rollback(pairs: &[(&str, &str, u32)], apply: impl FnOnce() -> bool) -> Result<(), bool> {
+    let old: Vec<(&str, &str, Option<String>)> = pairs.iter()
+        .map(|(k, n, _)| (*k, *n, sys::string(HKEY_CURRENT_USER, k, n))).collect();
+    let written = pairs.iter().all(|(k, n, v)| set_num(k, n, *v));
+    if written && apply() {
+        return Ok(());
+    }
+    let restored = old.iter().all(|(k, n, v)| match v {
+        Some(v) => sys::set_hkcu_string(k, n, v) && sys::string(HKEY_CURRENT_USER, k, n).as_deref() == Some(v.as_str()),
+        None => sys::delete_hkcu_value(k, n) && sys::string(HKEY_CURRENT_USER, k, n).is_none(),
+    });
+    Err(restored)
+}
+
+fn failed_rolled(rolled: bool) -> String {
+    if rolled {
+        t!("Не удалось сохранить настройку: прежнее значение возвращено", "Could not save the setting: the previous value is back", zh: "设置保存失败：已恢复原来的值", tw: "設定儲存失敗：已恢復原來的值").into()
+    } else {
+        t!("Не удалось сохранить настройку, и вернуть прежнее значение тоже не вышло: проверьте настройку вручную", "Could not save the setting, and restoring the previous value failed too: check it by hand", zh: "设置保存失败，恢复原来的值也没成功：请手动检查这项设置", tw: "設定儲存失敗，恢復原來的值也沒成功：請手動檢查這項設定").into()
+    }
+}
+
 fn failed() -> String {
     t!("Не удалось сохранить настройку", "Could not save the setting", zh: "设置保存失败", tw: "設定儲存失敗", uk: "Не вдалося зберегти налаштування").into()
 }
@@ -87,16 +113,22 @@ pub(crate) fn apply_choice(id: u8, i: usize) -> Option<String> {
     if id == 34 {
         return super::pause_updates::apply(i); // HKLM: its own UAC prompt and message
     }
+    let rolled = match id {
+        0 => with_rollback(&[(MOUSE, "MouseSensitivity", i as u32 + 1)], || unsafe { spi(SPI_SETMOUSESPEED, 0, (i + 1) as *mut _) && spi_get(SPI_GETMOUSESPEED) == Some(i as u32 + 1) }),
+        3 => with_rollback(&[(KBD, "KeyboardDelay", i as u32)], || unsafe { spi(SPI_SETKEYBOARDDELAY, i as u32, null_mut()) && spi_get(SPI_GETKEYBOARDDELAY) == Some(i as u32) }),
+        4 => with_rollback(&[(KBD, "KeyboardSpeed", i as u32)], || unsafe { spi(SPI_SETKEYBOARDSPEED, i as u32, null_mut()) && spi_get(SPI_GETKEYBOARDSPEED) == Some(i as u32) }),
+        44 => super::mouse_wheel::apply(i),
+        _ => Ok(()),
+    };
+    if matches!(id, 0 | 3 | 4 | 44) {
+        return rolled.err().map(failed_rolled);
+    }
     let ok = match id {
-        0 => set_num(MOUSE, "MouseSensitivity", i as u32 + 1) && unsafe { spi(SPI_SETMOUSESPEED, 0, (i + 1) as *mut _) && spi_get(SPI_GETMOUSESPEED) == Some(i as u32 + 1) },
-        3 => set_num(KBD, "KeyboardDelay", i as u32) && unsafe { spi(SPI_SETKEYBOARDDELAY, i as u32, null_mut()) && spi_get(SPI_GETKEYBOARDDELAY) == Some(i as u32) },
-        4 => set_num(KBD, "KeyboardSpeed", i as u32) && unsafe { spi(SPI_SETKEYBOARDSPEED, i as u32, null_mut()) && spi_get(SPI_GETKEYBOARDSPEED) == Some(i as u32) },
         27 => system_more::apply_text(i),
         29..=31 => storage_sense::apply(id, i),
         32 | 33 => touchpad::apply(id, i),
         35 => super::pen::apply_hand(i),
         38 => super::sound_scheme::apply(i),
-        44 => super::mouse_wheel::apply(i),
         9 => { let v = if i == 0 { 1 } else { 2 }; sys::set_hkcu_dword(ADV, "LaunchTo", v) && sys::dword(HKEY_CURRENT_USER, ADV, "LaunchTo") == Some(v) }
         _ => false, // unknown option: write nothing rather than another setting
     };
@@ -119,21 +151,27 @@ fn cap(id: u8) -> &'static str {
 
 /// A switch row of this page was clicked; Some(message) to show in the bottom bar.
 pub(crate) fn toggle(id: u8) -> Option<String> {
-    let ok = match id {
-        1 => {
+    if id == 1 || id == 2 {
+        let rolled = if id == 1 {
             let on = num(MOUSE, "SwapMouseButtons", 0, 0, 1) == 0;
-            set_num(MOUSE, "SwapMouseButtons", u32::from(on)) && unsafe { spi(SPI_SETMOUSEBUTTONSWAP, u32::from(on), null_mut()) } && swap_on() == Some(on)
-        }
-        2 => {
+            with_rollback(&[(MOUSE, "SwapMouseButtons", u32::from(on))], || {
+                (unsafe { spi(SPI_SETMOUSEBUTTONSWAP, u32::from(on), null_mut()) }) && swap_on() == Some(on)
+            })
+        } else {
             let on = num(MOUSE, "MouseSpeed", 1, 0, 1) == 0;
             let (t1, t2) = if on { (6, 10) } else { (0, 0) };
-            let mut p = [t1, t2, i32::from(on)];
-            set_num(MOUSE, "MouseSpeed", u32::from(on))
-                && set_num(MOUSE, "MouseThreshold1", t1 as u32)
-                && set_num(MOUSE, "MouseThreshold2", t2 as u32)
-                && unsafe { spi(SPI_SETMOUSE, 0, p.as_mut_ptr() as _) }
-                && { let mut q = [0i32; 3]; (unsafe { SystemParametersInfoW(SPI_GETMOUSE, 0, q.as_mut_ptr() as _, 0) } != 0) && q[2] == i32::from(on) }
-        }
+            with_rollback(
+                &[(MOUSE, "MouseSpeed", u32::from(on)), (MOUSE, "MouseThreshold1", t1 as u32), (MOUSE, "MouseThreshold2", t2 as u32)],
+                || {
+                    let mut p = [t1, t2, i32::from(on)];
+                    (unsafe { spi(SPI_SETMOUSE, 0, p.as_mut_ptr() as _) })
+                        && { let mut q = [0i32; 3]; (unsafe { SystemParametersInfoW(SPI_GETMOUSE, 0, q.as_mut_ptr() as _, 0) } != 0) && q[2] == i32::from(on) }
+                },
+            )
+        };
+        return rolled.err().map(failed_rolled);
+    }
+    let ok = match id {
         5..=7 => set_consent(cap(id), !consent(cap(id)).unwrap_or(true)),
         11..=26 => system_more::toggle_cap(id),
         28 => system_more::toggle_animation(),

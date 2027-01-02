@@ -13,8 +13,20 @@ pub(crate) const GROUPS: [&str; 4] = ["promo", "telemetry", "ai", "bing"];
 /// One item of a group as it stands now: its plain label and whether it is
 /// in the disabled state the group wants.
 pub(crate) fn items(i: usize) -> Vec<(String, bool)> {
-    let mut out: Vec<(String, bool)> = winrust_common::tweaks::slim_regs(GROUPS[i])
-        .into_iter()
+    let mut out = reg_items(winrust_common::tweaks::slim_regs(GROUPS[i]));
+    for svc in winrust_common::tweaks::slim_services(GROUPS[i]) {
+        // a service this Windows does not have needs no disabling
+        let done = matches!(winrust_common::svc::start_mode(svc), None | Some("disabled"));
+        out.push((svc.to_string(), done));
+    }
+    out
+}
+
+/// One registry list read back item by item (the slimming groups, and the
+/// background/perf one-click groups whose state used to rest on the mere
+/// existence of their undo journal file).
+pub(crate) fn reg_items(regs: Vec<winrust_common::tweaks::Reg>) -> Vec<(String, bool)> {
+    regs.into_iter()
         .map(|(key, value, data, why)| {
             let now = match key.split_once('\\') {
                 Some(("HKCU", rest)) => sys::dword(HKEY_CURRENT_USER, rest, value),
@@ -23,13 +35,16 @@ pub(crate) fn items(i: usize) -> Vec<(String, bool)> {
             };
             (why.to_string(), now == Some(data))
         })
-        .collect();
-    for svc in winrust_common::tweaks::slim_services(GROUPS[i]) {
-        // a service this Windows does not have needs no disabling
-        let done = matches!(winrust_common::svc::start_mode(svc), None | Some("disabled"));
-        out.push((svc.to_string(), done));
-    }
-    out
+        .collect()
+}
+
+/// The background one-click group (action 0) and the CPU/memory/GPU group
+/// (action 6), each item as it stands now.
+pub(crate) fn background_items() -> Vec<(String, bool)> { reg_items(winrust_common::tweaks::bg_regs()) }
+pub(crate) fn perf_items() -> Vec<(String, bool)> { reg_items(winrust_common::tweaks::perf_regs()) }
+pub(crate) fn all_done(items: &[(String, bool)]) -> bool {
+    let (done, total, _) = summarize(items);
+    total > 0 && done == total
 }
 
 /// (done, total, labels of the items not in the disabled state)
@@ -77,6 +92,42 @@ pub(crate) fn name_missing(missing: &[String]) -> String {
         s += &format!("… (+{})", missing.len() - SHOW);
     }
     s
+}
+
+
+/// The background group's real state, item by item — never the mere
+/// existence of its undo journal (a journal left by a half-applied or
+/// externally reverted run read as "optimized" while nothing was).
+pub(crate) fn background_text(installed: bool, journaled: bool) -> String {
+    if !installed {
+        return t!("未安装", "Not installed", zh: "未安装", tw: "未安裝", uk: "Не встановлено").into();
+    }
+    let (done, total, _) = summarize(&background_items());
+    if done == total {
+        if journaled {
+            t!("已优化，可恢复", "Optimized, can restore", zh: "已优化，可恢复", tw: "已最佳化，可還原", uk: "Оптимізовано, можна відновити").into()
+        } else {
+            t!("已优化（外部设置，无恢复记录）", "Optimized (outside settings, no restore record)", zh: "已优化（外部设置，无恢复记录）", tw: "已最佳化（外部設定，無還原記錄）", uk: "Оптимізовано (зовнішні налаштування, без запису відновлення)").into()
+        }
+    } else if done > 0 {
+        tf!("部分优化 {done}/{total}", "Partly optimized {done}/{total}", zh: "部分优化 {done}/{total}", tw: "部分最佳化 {done}/{total}", uk: "Частково оптимізовано {done}/{total}")
+    } else {
+        t!("未优化", "Not optimized", zh: "未优化", tw: "未最佳化", uk: "Не оптимізовано").into()
+    }
+}
+
+pub(crate) fn slim_text(installed: bool) -> String {
+    if !installed {
+        return t!("未安装", "Not installed", zh: "未安装", tw: "未安裝", uk: "Не встановлено").into();
+    }
+    let states: Vec<_> = (0..4).map(state).collect();
+    let n = states.iter().filter(|(done, total, _)| done == total).count();
+    let partial = states.iter().filter(|(done, total, _)| *done > 0 && done < total).count();
+    if partial > 0 {
+        tf!("已禁用 {n}/4，{partial} 组部分完成", "{n}/4 disabled, {partial} partly", zh: "已禁用 {n}/4，{partial} 组部分完成", tw: "已停用 {n}/4，{partial} 組部分完成", uk: "Вимкнено {n}/4, {partial} частково")
+    } else {
+        tf!("已禁用 {n}/4", "{n}/4 disabled", zh: "已禁用 {n}/4", tw: "已停用 {n}/4", uk: "Вимкнено {n}/4")
+    }
 }
 
 #[cfg(test)]

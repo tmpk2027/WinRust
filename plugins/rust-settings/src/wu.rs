@@ -8,7 +8,7 @@ use std::sync::Mutex;
 
 mod terms;
 pub(crate) use terms::check_note;
-use terms::{agrees, save_detail, take_detail};
+use terms::agrees;
 use windows::{
     Win32::System::{
         Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx},
@@ -87,8 +87,9 @@ pub fn last_check() -> Option<String> {
 /// offers, previews) or is offered only to someone who browses for it (`IUpdate3::BrowseOnly`).
 fn is_optional(u: &IUpdate) -> bool {
     unsafe {
-        let browse_only = u.cast::<IUpdate3>().and_then(|u| u.BrowseOnly()).is_ok_and(|b| b.as_bool());
-        browse_only || u.AutoSelectOnWebSites().is_ok_and(|b| !b.as_bool())
+        let browse_only = u.cast::<IUpdate3>().and_then(|u| u.BrowseOnly()).ok().map(|b| b.as_bool());
+        let auto_select = u.AutoSelectOnWebSites().ok().map(|b| b.as_bool());
+        terms::optional(browse_only, auto_select)
     }
 }
 
@@ -227,9 +228,13 @@ fn install_job(picked: bool, ids: &[String]) -> (String, u32, Vec<String>) {
 }
 
 /// Entry point for the elevated helper: `rust-settings.exe --admin wu <0|1> [update id…]`.
-pub fn install_cli(picked: bool, ids: &[String]) -> i32 {
+/// The detail (reboot / declined terms / failure reasons) is written to this
+/// run's own result file, never a fixed path a later run could read stale.
+pub fn install_cli(picked: bool, ids: &[String], detail: Option<&std::path::Path>) -> i32 {
     let (note, code, _) = install_job(picked, ids);
-    save_detail(&note); // the unelevated window reads the detail back; the code alone loses it
+    if let Some(f) = detail {
+        let _ = std::fs::write(f, &note);
+    }
     code as i32
 }
 
@@ -249,8 +254,8 @@ pub fn install(picked: bool, done: impl FnOnce() + Send + 'static) {
             return note;
         }
         match crate::rows::admin_opts::install_updates(picked, &ids) {
-            None => t!("Запрос прав администратора отменён, обновления не установлены; нажмите ещё раз, чтобы запросить снова.", "Administrator prompt cancelled, the updates were not installed; click again to request rights again.", zh: "已取消管理员确认，更新没有安装；再点一次会重新请求权限。", tw: "已取消系統管理員確認，更新沒有安裝；再點一次會重新請求權限。", uk: "Запит прав адміністратора скасовано, оновлення не встановлено; натисніть ще раз, щоб запитати знову.").into(),
-            Some(code) => {
+            (None, _) => t!("Запрос прав администратора отменён, обновления не установлены; нажмите ещё раз, чтобы запросить снова.", "Administrator prompt cancelled, the updates were not installed; click again to request rights again.", zh: "已取消管理员确认，更新没有安装；再点一次会重新请求权限。", tw: "已取消系統管理員確認，更新沒有安裝；再點一次會重新請求權限。", uk: "Запит прав адміністратора скасовано, оновлення не встановлено; натисніть ще раз, щоб запитати знову.").into(),
+            (Some(code), detail) => {
                 if code != 1 {
                     // read the waiting list again so installed updates leave it
                     if let Ok(c) = session().and_then(|s| search(&s)) {
@@ -261,8 +266,9 @@ pub fn install(picked: bool, done: impl FnOnce() + Send + 'static) {
                         });
                     }
                 }
-                // the helper's own words first (reboot needed, terms declined, failure codes)
-                take_detail().unwrap_or_else(|| match code {
+                // the helper's own words first (reboot needed, terms declined, failure codes);
+                // this run's result file only, so no stale detail can pose as this run's
+                detail.filter(|d| !d.trim().is_empty()).unwrap_or_else(|| match code {
                     0 => t!("Обновления установлены (или устанавливать было нечего)", "Updates installed (or there was nothing to install)", zh: "更新已安装（或没有需要安装的更新）", tw: "更新已安裝（或沒有需要安裝的更新）").into(),
                     3 => t!("Часть обновлений не установилась; список обновлён, попробуйте ещё раз.", "Some updates were not installed; the list is refreshed, try again.", zh: "有部分更新没装上；列表已刷新，可以再试一次。", tw: "有部分更新沒裝上；清單已重新整理，可以再試一次。").into(),
                     5 => t!("Не запущено: Windows отказала в запуске помощника, обновления не установлены.", "Never started: Windows refused to launch the helper, the updates were not installed.", zh: "没启动起来：Windows 拒绝启动辅助程序，更新没有安装。", tw: "沒啟動起來：Windows 拒絕啟動輔助程式，更新沒有安裝。").into(),

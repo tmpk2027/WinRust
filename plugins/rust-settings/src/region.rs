@@ -114,8 +114,8 @@ pub(crate) fn choose(i: usize) -> bool {
 
 /// Windows' own Language & region page, for the regional format and everything past the Geo location.
 /// Goes through the shared opener, which lends Explorer as shell when rust-explorer replaced it.
-pub(crate) fn open_system() {
-    winrust_common::settings::open_native("ms-settings:regionlanguage");
+pub(crate) fn open_system() -> bool {
+    winrust_common::settings::open_native_checked("ms-settings:regionlanguage")
 }
 
 #[cfg(test)]

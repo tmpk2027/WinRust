@@ -48,22 +48,21 @@ pub(crate) enum Dial {
     Bright,
 }
 
+pub(crate) fn sound_refused() -> String {
+    t!("Звук не изменился: устройство отклонило изменение, ползунок вернулся к реальному уровню", "The sound did not change: the device refused, the slider is back at the real level", zh: "声音没改成：设备拒绝了这次更改，滑杆已回到实际音量", tw: "聲音沒改成：裝置拒絕了這次更改，滑桿已回到實際音量").into()
+}
 impl Dial {
     pub(crate) fn level(self) -> Option<f32> {
-        match self {
-            Dial::Sound(src) => audio::volume(src),
-            Dial::Bright => bright::level(),
-        }
+        match self { Dial::Sound(src) => audio::volume(src), Dial::Bright => bright::level() }
     }
-    pub(crate) fn set(self, v: f32) {
+    /// False when the device refused (sound, read back at once); brightness is async (bright.rs notes + restores).
+    pub(crate) fn set(self, v: f32, note: fn(String)) -> bool {
         let landed = match self {
             Dial::Sound(src) => audio::set_volume(src, v),
-            Dial::Bright => { bright::set(v); true } // async: bright.rs restores the shown level on failure
+            Dial::Bright => { bright::set(v, note); true }
         };
-        // the overview must not show a level the device refused
-        if landed && self == Dial::Sound(audio::Src::Out) {
-            overview::set_volume(v);
-        }
+        if landed && self == Dial::Sound(audio::Src::Out) { overview::set_volume(v); } // never show a refused level
+        landed
     }
 }
 
@@ -72,6 +71,7 @@ pub(crate) struct Drag {
     pub(crate) dial: Dial,
     pub(crate) l: i32,
     pub(crate) r: i32,
+    pub(crate) failed: bool, // a refused step was already noted this drag
 }
 
 /// How a `Row::State` shows its value: good (green with a check), needs setup (accent), or not installed / inactive (dim).

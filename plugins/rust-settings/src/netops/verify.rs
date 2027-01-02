@@ -148,10 +148,13 @@ pub(crate) fn verify_parts(act: &Action, card: Option<&net::Adapter>, dns4: &str
                     }
                 }
                 _ => {
-                    if dns4.first().is_none_or(|d| *d != m.dns[0].to_string()) {
+                    // the whole list as typed (2-4 servers), in order: a third
+                    // DNS dropped or an extra one left is a failure, not success
+                    let want: Vec<String> = m.dns.iter().map(|d| d.to_string()).collect();
+                    if dns4.first().is_none_or(|d| *d != want[0]) {
                         bad.push(Part::Dns);
                     }
-                    if dns4.get(1).is_none_or(|d| *d != m.dns[1].to_string()) || dns4.len() != 2 {
+                    if dns4.len() != want.len() || dns4.iter().skip(1).zip(&want[1..]).any(|(got, want)| *got != want.as_str()) {
                         bad.push(Part::Dns2);
                     }
                 }

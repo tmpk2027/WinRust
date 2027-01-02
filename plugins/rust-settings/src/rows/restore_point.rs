@@ -197,14 +197,18 @@ pub(crate) fn run(note: fn(String)) {
         let outcome = if admin {
             Some(create())
         } else {
-            std::env::current_exe().ok().and_then(|exe| match super::elevate::execute(&exe, &["--restore-point"], false) {
+            // no exe path is a launch failure, not a cancellation
+            match std::env::current_exe() {
+                Err(_) => Some(Outcome::LaunchFailed(2)),
+                Ok(exe) => match super::elevate::execute(&exe, &["--restore-point"], false) {
                 super::elevate::Outcome::Done(code) => Some(Outcome::from_code(code)),
                 super::elevate::Outcome::Cancelled => None,
                 // never started / still running is not "creation failed":
                 // say which, instead of blaming protection or disk space
                 super::elevate::Outcome::LaunchFailed(code) => Some(Outcome::LaunchFailed(code)),
                 super::elevate::Outcome::TimedOut => Some(Outcome::TimedOut),
-            })
+                }
+            }
         };
         BUSY.store(false, Ordering::SeqCst);
         note(match outcome {

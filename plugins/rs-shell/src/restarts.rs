@@ -99,8 +99,12 @@ mod tests {
         assert!(g.may_kill(at(10), &mut log));
         assert!(!g.may_kill(at(19), &mut log));
         assert!(g.may_kill(at(20), &mut log));
-        assert!(!g.may_kill(at(49), &mut log), "capped at 30 s, not a kill loop");
-        assert!(g.may_kill(at(50), &mut log), "but never left visible for good");
+        assert!(!g.may_kill(at(39), &mut log), "the 20 s step before the cap");
+        assert!(g.may_kill(at(40), &mut log));
+        assert!(!g.may_kill(at(69), &mut log), "capped at 30 s, not a kill loop");
+        assert!(g.may_kill(at(70), &mut log), "but never left visible for good");
+        assert!(!g.may_kill(at(99), &mut log), "the cap holds, it does not keep growing");
+        assert!(g.may_kill(at(100), &mut log), "still ended every 30 s at most");
     }
 
     #[test]

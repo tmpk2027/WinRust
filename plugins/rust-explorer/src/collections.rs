@@ -57,7 +57,7 @@ fn decode(
     match lines.next() {
         Some(HEADER) => {}
         Some(line) if line.starts_with("# WinRust collections") => {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "Unsupported collections file version"));
+            return Err(io::Error::new(io::ErrorKind::Unsupported, "Unsupported collections file version; update WinRust to read it, the file was left untouched"));
         }
         _ => return Err(io::Error::new(io::ErrorKind::InvalidData, "Not a WinRust collections file")),
     }
@@ -65,11 +65,16 @@ fn decode(
     let mut dropped = Dropped::default();
     let mut current: Option<usize> = None;
     for line in lines {
-        if let Some(name) = line.strip_prefix("C\t").and_then(valid_name) {
-            current = match all.iter().position(|c| c.name.eq_ignore_ascii_case(&name)) {
-                Some(i) => Some(i),
-                None if all.len() < MAX_COLLECTIONS => { all.push(Collection { name, items: Vec::new() }); Some(all.len() - 1) }
+        if let Some(raw) = line.strip_prefix("C\t") {
+            // A name the file cannot hold starts no collection: its items are dropped and
+            // counted, never leaked into the collection above it.
+            current = match valid_name(raw) {
                 None => { dropped.collections += 1; None }
+                Some(name) => match all.iter().position(|c| c.name.eq_ignore_ascii_case(&name)) {
+                    Some(i) => Some(i),
+                    None if all.len() < MAX_COLLECTIONS => { all.push(Collection { name, items: Vec::new() }); Some(all.len() - 1) }
+                    None => { dropped.collections += 1; None }
+                },
             };
         } else if let Some(path) = line.strip_prefix("I\t") {
             match current {
@@ -186,8 +191,11 @@ fn read(file: &Path) -> io::Result<(Vec<Collection>, Dropped)> {
         Ok(t) => t,
         Err(_) => return Err(quarantine(file, "collections.txt is not valid UTF-8")),
     };
-    decode(&text, crate::pins::normalize, crate::pins::same_path)
-        .map_err(|e| quarantine(file, &e.to_string()))
+    decode(&text, crate::pins::normalize, crate::pins::same_path).map_err(|e| {
+        // A newer file version is not damage: leave it exactly where it is, or the newer
+        // WinRust and this one would fork the data into two files.
+        if e.kind() == io::ErrorKind::Unsupported { e } else { quarantine(file, &e.to_string()) }
+    })
 }
 
 fn write_all(file: &Path, all: &[Collection]) -> io::Result<()> {
@@ -206,16 +214,31 @@ fn write_all(file: &Path, all: &[Collection]) -> io::Result<()> {
 
 /// Reads under the shared edit lock (the Quick access lock), lets `change` edit, writes back atomically.
 /// A file over the caps is not edited at all: writing back what fits would silently erase the rest.
-fn update<R>(change: impl FnOnce(&mut Vec<Collection>) -> R) -> io::Result<R> {
+/// The whole original file copied aside before a shrinking edit rewrites an over-caps file:
+/// what the caps left out stays recoverable, never silently erased.
+fn preserve_over(file: &Path) -> io::Result<()> {
+    for n in 0..100 {
+        let aside = if n == 0 { file.with_extension("txt.over") } else { file.with_extension(format!("txt.over-{n}")) };
+        if !aside.exists() { fs::copy(file, &aside)?; return Ok(()); }
+    }
+    Err(io::Error::new(io::ErrorKind::AlreadyExists, "no free collections.txt.over name"))
+}
+
+fn update<R>(change: impl FnOnce(&mut Vec<Collection>) -> R) -> io::Result<R> { update_inner(change, false) }
+
+/// `shrink` edits (delete a collection, remove references) stay possible over the caps, so
+/// there is always a way back under them; the original file is preserved aside first.
+fn update_inner<R>(change: impl FnOnce(&mut Vec<Collection>) -> R, shrink: bool) -> io::Result<R> {
     let file = file()?;
     let _guard = crate::pins::EditLock::acquire()?;
     let (mut all, dropped) = read(&file)?;
-    if dropped != Dropped::default() {
+    if dropped != Dropped::default() && !shrink {
         return Err(io::Error::new(io::ErrorKind::InvalidData, format!(
-            "collections.txt holds more than {MAX_COLLECTIONS} collections or {MAX_ITEMS} items in one ({} collection(s) and {} item(s) over); trim it by hand first, nothing was changed",
+            "collections.txt holds more than {MAX_COLLECTIONS} collections or {MAX_ITEMS} items in one ({} collection(s) and {} item(s) over); delete a collection or remove references to get back under the limit (the original is kept aside), or trim it by hand first; nothing was changed",
             dropped.collections, dropped.items)));
     }
     let out = change(&mut all);
+    if dropped != Dropped::default() { preserve_over(&file)?; }
     write_all(&file, &all)?;
     Ok(out)
 }
@@ -238,15 +261,15 @@ pub(crate) fn create(name: &str) -> io::Result<CreateOutcome> { update(|all| cre
 pub(crate) fn rename(old: &str, new: &str) -> io::Result<bool> { update(|all| rename_in(all, old, new)) }
 
 pub(crate) fn delete(name: &str) -> io::Result<bool> {
-    update(|all| {
+    update_inner(|all| {
         let before = all.len();
         all.retain(|c| !c.name.eq_ignore_ascii_case(name));
         all.len() != before
-    })
+    }, true)
 }
 
 pub(crate) fn remove_items(name: &str, paths: &[PathBuf]) -> io::Result<usize> {
-    update(|all| remove_from(all, name, paths, crate::pins::same_path))
+    update_inner(|all| remove_from(all, name, paths, crate::pins::same_path), true)
 }
 
 pub(crate) fn relocate(name: &str, old: &Path, new: &Path) -> io::Result<bool> {
@@ -260,9 +283,7 @@ pub(crate) fn restore_all(all: &[Collection]) -> io::Result<()> {
     let file = file()?;
     let _guard = crate::pins::EditLock::acquire()?;
     let (_, dropped) = read(&file)?;
-    if dropped != Dropped::default() {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "collections.txt is over the caps; nothing was changed"));
-    }
+    if dropped != Dropped::default() { preserve_over(&file)?; }
     write_all(&file, all)
 }
 
@@ -282,7 +303,7 @@ mod tests {
         let (all, dropped) = decode(&text, normalize, same).unwrap();
         assert_eq!(all.len(), 1); // the second "work" merged into the first
         assert_eq!(all[0].items.len(), 3);
-        assert_eq!(dropped, Dropped::default());
+        assert_eq!(dropped, Dropped { collections: 1, items: 0 }, "the bad-name line is counted, not merged");
         assert_eq!(decode(&encode(&all), normalize, same).unwrap().0, all);
         assert!(decode("hello\n", normalize, same).is_err(), "a foreign file is an error, not empty");
         assert!(decode("", normalize, same).is_err(), "a truncated file is an error, not empty");
@@ -336,6 +357,33 @@ mod tests {
         all[0].items.pop();
         assert_eq!(add_to(&mut all, "Big", &[r"C:\new.txt".into(), r"C:\new2.txt".into()], normalize, same), AddOutcome::ItemLimit(1));
         assert_eq!(all[0].items.len(), 2048);
+    }
+
+    #[test]
+    fn bad_name_collection_items_do_not_leak_into_the_previous_one() {
+        let text = format!("{HEADER}\nC\tGood\nI\tC:\\a.txt\nC\tBad\tName\nI\tC:\\leak.txt\nC\t\nI\tC:\\leak2.txt\n");
+        let (all, dropped) = decode(&text, normalize, same).unwrap();
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].items, [PathBuf::from(r"C:\a.txt")], "items under a bad name stay out");
+        assert_eq!(dropped, Dropped { collections: 2, items: 2 });
+    }
+
+    #[test]
+    fn damaged_file_is_quarantined_and_newer_version_left_untouched() {
+        let dir = env::temp_dir().join(format!("winrust-collections-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("collections.txt");
+        fs::write(&file, [0xff, 0xfe, b'C', 0x80]).unwrap();
+        assert!(read(&file).is_err(), "bad UTF-8 is an error, not an empty list");
+        assert!(!file.exists(), "the damaged file moved aside");
+        assert_eq!(fs::read(dir.join("collections.txt.bad")).unwrap(), [0xff, 0xfe, b'C', 0x80], "kept byte for byte");
+        fs::write(&file, "# WinRust collections v2\nC\tWork\n").unwrap();
+        let err = read(&file).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::Unsupported);
+        assert_eq!(fs::read_to_string(&file).unwrap(), "# WinRust collections v2\nC\tWork\n", "a newer file is not moved or rewritten");
+        assert!(!dir.join("collections.txt.bad-1").exists(), "no quarantine copy for a newer version");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

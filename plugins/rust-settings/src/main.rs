@@ -367,6 +367,7 @@ mod tests {
         assert_eq!(page_for("ms-settings:fonts"), PERSONAL_PAGE);
         assert_eq!(page_for("ms-settings:devices-touchpad"), SYSTEM_PAGE); // touchpad rows are on the System page
         assert_eq!(page_for("ms-settings:autoplay"), DEVICES_PAGE); // the AutoPlay switch is on the Devices page
+        assert_eq!(page_for("ms-settings:usb"), DEVICES_PAGE); // the USB notification switches are on the Devices page
         assert_eq!((page_for("ms-settings:pen"), page_for("pen")), (SYSTEM_PAGE, SYSTEM_PAGE)); // pen rows too
         assert_eq!(page_for("ms-settings:developers"), SYSTEM_PAGE); // developer rows at the System page's end
         assert_eq!(page_for("ms-settings:dateandtime"), SYSTEM_PAGE); // date & time rows are on the System page

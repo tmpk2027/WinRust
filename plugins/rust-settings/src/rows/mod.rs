@@ -36,6 +36,7 @@ mod system;
 pub(crate) mod system_more;
 pub(crate) mod system_opts;
 pub(crate) mod touchpad;
+pub(crate) mod usb;
 mod winrust_apply;
 
 pub(super) use devices::{

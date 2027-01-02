@@ -42,9 +42,28 @@ pub(crate) struct App {
     pub(crate) pick: Option<Pick>,     // an open drop-down list of values
     pub(crate) arr: Option<ArrDrag>,   // a display of the arrangement picture is being dragged
     pub(crate) layout: Vec<display::Mon>, // the displays as the picture shows them
-    pub(crate) armed: Option<String>,  // the row (by label or a video's path) whose destructive action waits for a second click
+    pub(crate) armed: Option<winrust_common::confirm::Armed>, // the destructive action (by unique identity, 12 s) waiting for a second click
     pub(crate) apps: Option<Vec<ext::App>>, // the installed programs, read when the page opens
 }
+
+impl Cmd {
+    /// The identity a confirming second click must match for a destructive
+    /// row: never the display label (two programs can share a name).
+    /// None: the row is not a two-click destructive action.
+    pub(crate) fn arm_key(&self) -> Option<String> {
+        use winrust_common::confirm::key;
+        match self {
+            Cmd::Uninstall(cmd, _, reg) => Some(key("uninstall", &[reg, cmd])),
+            Cmd::Restore(path) => Some(key("restore", &[path])),
+            Cmd::RemoveExclusion(path) => Some(key("remove-exclusion", &[path])),
+            Cmd::RemoveVideo(path) => Some(key("remove-video", &[path])),
+            Cmd::Optimize(3) => Some(key("optimize", &["remove-junk-apps"])),
+            Cmd::BarAction(6) => Some(key("bar", &["reset"])),
+            _ => None,
+        }
+    }
+}
+
 
 thread_local! { pub(crate) static APP: RefCell<App> = RefCell::new(App::default()) }
 

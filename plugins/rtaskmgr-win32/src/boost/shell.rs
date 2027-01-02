@@ -54,7 +54,7 @@ pub(super) fn shell_set(on: bool) -> Result<String, String> {
             }
             let v = w(&noop_debugger());
             let rc = unsafe { RegSetKeyValueW(HKEY_LOCAL_MACHINE, key.as_ptr(), w("Debugger").as_ptr(), REG_SZ, v.as_ptr() as *const _, (v.len() * 2) as u32) };
-            processes().iter().filter(|p| p.1.eq_ignore_ascii_case(exe)).for_each(|p| { sys::kill(p.0); });
+            processes().iter().filter(|p| p.4 && p.1.eq_ignore_ascii_case(exe)).for_each(|p| { let _ = sys::end_checked(p.0, p.3, Some(&p.1)); });
             rc
         } else if cur.as_deref().is_some_and(ours) {
             unsafe { RegDeleteKeyValueW(HKEY_LOCAL_MACHINE, key.as_ptr(), w("Debugger").as_ptr()) }

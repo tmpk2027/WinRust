@@ -225,10 +225,10 @@ pub(crate) fn system_rows() -> Vec<Row> {
         (t!("Специальные возможности", "Accessibility", zh: "辅助功能", tw: "協助工具", uk: "Спеціальні можливості", es: "Accesibilidad", de: "Barrierefreiheit", fr: "Accessibilité", tr: "Erişilebilirlik"), "ms-settings:easeofaccess"),
         (t!("Конфиденциальность", "Privacy", zh: "隐私", tw: "隱私權", uk: "Конфіденційність", es: "Privacidad", de: "Datenschutz", fr: "Confidentialité", tr: "Gizlilik"), "ms-settings:privacy"),
         (t!("Восстановление", "Recovery", zh: "恢复", tw: "復原", uk: "Відновлення", es: "Recuperación", de: "Wiederherstellung", fr: "Récupération", tr: "Kurtarma"), "ms-settings:recovery"),
-        (t!("Активация", "Activation", zh: "激活", tw: "啟用", uk: "Активація", es: "Activación", de: "Aktivierung", fr: "Activation", tr: "Etkinleştirme"), "ms-settings:activation"),
     ] {
         rows.push(Row::Item(label.into(), t!("в параметрах Windows", "in Windows Settings", zh: "在 Windows 设置中", tw: "在 Windows 設定中", uk: "у параметрах Windows", es: "en Configuración de Windows", de: "in den Windows-Einstellungen", fr: "dans les paramètres Windows", tr: "Windows Ayarları'nda").into(), Cmd::NativeSettings(uri)));
     }
+    rows.extend(crate::rows::activation::rows());
     rows
 }
 

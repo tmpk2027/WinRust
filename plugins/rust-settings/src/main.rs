@@ -250,21 +250,21 @@ mod tests {
     fn program(name: &str, date: &str) -> ext::App {
         ext::App {
             name: name.into(), search_name: name.to_lowercase(), date: date.into(),
-            uninstall: format!("remove {name}"), version: String::new(), kb: 0, location: String::new(), icon: None,
+            uninstall: format!("remove {name}"), key: format!("HKLM\\Uninstall\\{name}"), version: String::new(), kb: 0, location: String::new(), icon: None,
         }
     }
 
     #[test]
     fn app_search_keeps_actions_with_their_names_and_resets_confirmation() {
         let apps = [program("Alpha Éditeur", "20240101"), program("Beta", ""), program("Éditeur Pro", "20250101")];
-        let mut a = App { scroll: 120, armed: Some("Beta".into()), hover: Some(2), ..App::default() };
+        let mut a = App { scroll: 120, armed: Some(winrust_common::confirm::Armed::new("uninstall|beta", 0)), hover: Some(2), ..App::default() };
         filter_apps(&mut a, "  ÉDIT  ");
         assert_eq!((a.scroll, a.armed, a.hover), (0, None, None));
         for (order, first) in [(AppOrder::Name, "Alpha Éditeur"), (AppOrder::Date, "Éditeur Pro")] {
             let rows = apps_rows(&apps, &a.app_query, order);
             assert_eq!(rows.len(), 4);
             assert!(matches!(&rows[0], Row::Header(s) if s.contains("2 / 3")));
-            assert!(matches!(&rows[2], Row::Item(name, _, Cmd::Uninstall(cmd, _)) if name == first && cmd == &format!("remove {first}")));
+            assert!(matches!(&rows[2], Row::Item(name, _, Cmd::Uninstall(cmd, _, _)) if name == first && cmd == &format!("remove {first}")));
         }
     }
 

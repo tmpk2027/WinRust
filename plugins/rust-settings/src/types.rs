@@ -150,8 +150,9 @@ pub(crate) enum Cmd {
     EmptyBin,
     /// Windows' own Language & region page, for the regional format.
     RegionSystem,
-    /// The uninstall command and the program's icon (file, index).
-    Uninstall(String, Option<(String, i32)>),
+    /// The uninstall command, the program's icon (file, index), and its
+    /// registry key: the identity a confirming second click must match.
+    Uninstall(String, Option<(String, i32)>, String),
     BtPair(String),
     BtDevice(String), // a paired device: click connects, right click offers to remove it
     BtScan,

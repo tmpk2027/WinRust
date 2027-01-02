@@ -1,7 +1,7 @@
 #![windows_subsystem = "windows"]
 #[macro_use]
 extern crate winrust_common;
-mod app;
+mod admin_helper; mod app;
 mod boost;
 mod data;
 mod draw;
@@ -34,7 +34,6 @@ use std::{
     time::{Duration, Instant},
 };
 use ui::*;
-use winapi::um::winuser::*;
 
 /// Самопроверка ETW: сессия + трафик через localhost + чтение счётчиков своего процесса. Результат — в файл.
 fn net_selftest(out: &str) {
@@ -69,32 +68,6 @@ fn net_selftest(out: &str) {
     let _ = std::fs::write(out, report.unwrap_or_else(|e| tf!("ОШИБКА: {e}", "ERROR: {e}", ja: "エラー: {e}", pt: "ERRO: {e}", zh: "错误：{e}", es: "ERROR: {e}", de: "FEHLER: {e}", fr: "ERREUR : {e}", tr: "HATA: {e}", tw: "錯誤：{e}", uk: "ПОМИЛКА: {e}")));
 }
 
-/// (Re)registers the global "show the task manager" hotkey from the shortcut settings (none = off).
-/// Если диспетчер уже запущен (именованный мьютекс жив), показывает его окно (даже спрятанное в трей) и возвращает true.
-/// Мьютекс держится до конца процесса: его хэндл намеренно не закрываем.
-fn bring_running_forward(hidden: bool) -> bool {
-    use winapi::um::{errhandlingapi::GetLastError, synchapi::CreateMutexW};
-    let w = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    unsafe {
-        CreateMutexW(std::ptr::null_mut(), 0, w("Local\\RTaskMgrWindow").as_ptr());
-        if GetLastError() != winapi::shared::winerror::ERROR_ALREADY_EXISTS {
-            return false;
-        }
-        if hidden {
-            return true; // автозагрузка, а диспетчер уже открыт: второй значок в трее не нужен
-        }
-        let title = w(t!("Диспетчер задач", "Task Manager", ja: "タスク マネージャー", pt: "Gerenciador de Tarefas", zh: "任务管理器", es: "Administrador de tareas", de: "Task-Manager", fr: "Gestionnaire des tâches", tr: "Görev Yöneticisi", tw: "工作管理員", uk: "Диспетчер завдань"));
-        let h = FindWindowW(w("NativeWindowsGuiWindow").as_ptr(), title.as_ptr());
-        if h.is_null() || IsHungAppWindow(h) != 0 {
-            return false; // окна не нашли или оно зависло: лучше второе окно, чем никакого
-        }
-        ShowWindow(h, if IsIconic(h) != 0 { SW_RESTORE } else { SW_SHOWNA }); // SW_SHOW: see single::activate_existing
-        single::ensure_on_screen(h);
-        winrust_common::fg::force(h as _); // a plain SetForegroundWindow is refused over another app's window (#272)
-        true
-    }
-}
-
 fn main() {
     if let Some(i) = winrust_common::launch::args().position(|a| a == "--net-selftest") {
         if let Some(out) = winrust_common::launch::args().nth(i + 1) {
@@ -111,6 +84,9 @@ fn main() {
         std::process::exit(!errs.is_empty() as i32);
     }
     // повторный вызов с правами администратора из start_real_taskmgr: только открыть системный диспетчер
+    if args.first().is_some_and(|a| a == "--winrust-admin") {
+        std::process::exit(admin_helper::run(&args[1..]));
+    }
     if args.first().is_some_and(|a| a == "--real-taskmgr") {
         sys::start_real_taskmgr(&args[1..].join(" "), false);
         return;
@@ -123,8 +99,21 @@ fn main() {
     // opening nothing. The --tray autostart never prompts at logon: silent task or plain.
     // "--tray" передаём файлом: у задачи нет аргументов.
     let tray_flag = store::dir().join("tray.flag");
+    // An instance already running is woken (or, from autostart, left
+    // alone) BEFORE any elevation: waking a window must not ask UAC.
+    let tray = args.iter().any(|a| a == "--tray");
+    if single::instance_exists() {
+        if tray {
+            return;
+        }
+        let title = t!("Диспетчер задач", "Task Manager", ja: "タスク マネージャー", pt: "Gerenciador de Tarefas", zh: "任务管理器", es: "Administrador de tareas", de: "Task-Manager", fr: "Gestionnaire des tâches", tr: "Görev Yöneticisi", tw: "工作管理員", uk: "Диспетчер завдань");
+        if single::activate_existing(title) {
+            return;
+        }
+        // it exists but has no window yet (still starting, or hung):
+        // fall through; the claim below sorts out who opens
+    }
     if !sys::is_admin() {
-        let tray = args.iter().any(|a| a == "--tray");
         if tray {
             let _ = std::fs::create_dir_all(store::dir());
             let _ = std::fs::write(&tray_flag, "");
@@ -133,8 +122,21 @@ fn main() {
             return;
         }
         let _ = std::fs::remove_file(&tray_flag);
-        if !tray && sys::relaunch_as_admin(&sys::quote_args(&args)) {
-            return;
+        // A cancelled prompt is not asked again on every launch: for
+        // ten minutes the window opens unelevated (ending a protected
+        // process then asks once, for that action), and the menu's
+        // "Restart as administrator" always asks when clicked.
+        let cancelled = store::dir().join("uac-cancelled.txt");
+        let cooling = std::fs::metadata(&cancelled).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e < Duration::from_secs(600)));
+        if !tray && !cooling {
+            let mut relaunch = args.clone();
+            relaunch.push("--winrust-relaunched".into());
+            if sys::relaunch_as_admin(&sys::quote_args(&relaunch)) {
+                let _ = std::fs::remove_file(&cancelled);
+                return;
+            }
+            let _ = std::fs::create_dir_all(store::dir());
+            let _ = std::fs::write(&cancelled, "");
         }
     }
     // Только один экземпляр: второй запуск (Ctrl+Shift+Esc, ярлык, «Параметры» → автозагрузка) поднимает уже
@@ -142,7 +144,9 @@ fn main() {
     // Мьютекс берём после перезапуска с правами администратора: иначе его держал бы промежуточный процесс.
     let title = t!("Диспетчер задач", "Task Manager", ja: "タスク マネージャー", pt: "Gerenciador de Tarefas", zh: "任务管理器", es: "Administrador de tareas", de: "Task-Manager", fr: "Gestionnaire des tâches", tr: "Görev Yöneticisi", tw: "工作管理員", uk: "Диспетчер завдань");
     let ifeo = sys::taskmgr_args(&args); // Some = нас запустили вместо taskmgr.exe
-    if !single::claim() {
+    // the copy that relaunched us elevated may still hold the mutex
+    let claimed = if args.iter().any(|a| a == "--winrust-relaunched") { single::claim_retry() } else { single::claim() };
+    if !claimed {
         // consumed here too: a flag left behind would keep every later launch hidden
         let from_tray = sys::is_admin() && std::fs::remove_file(&tray_flag).is_ok();
         if !args.iter().any(|a| a == "--tray") && !from_tray && !tray_flag.exists() {
@@ -167,7 +171,7 @@ fn main() {
         sys::start_real_taskmgr(&fallback_args, true);
     }));
     let hidden = args.iter().any(|a| a == "--tray") || (sys::is_admin() && std::fs::remove_file(&tray_flag).is_ok()); // запуск из автозагрузки: сразу в трей
-    if bring_running_forward(hidden) {
+    if single::bring_running_forward(hidden) {
         return; // одно окно, как у системного диспетчера: каждый Ctrl+Shift+Esc не плодит копии (#172)
     }
     nwg::enable_visual_styles();

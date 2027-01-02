@@ -133,33 +133,6 @@ impl App {
         self.invalidate();
     }
 
-    /// Ends the selected holder after confirmation, then asks again.
-    pub fn end_selected_owner(&self) {
-        let owner = {
-            let ui = self.ui.borrow();
-            ui.locate.as_ref().and_then(|p| p.owners.get(p.sel).cloned())
-        };
-        let Some(owner) = owner else { return };
-        if !owner.can_end {
-            return self.toast(t!("Системный процесс защищён: его нельзя завершить здесь", "A system process is protected: it cannot be ended here", zh: "系统进程受保护，不能在这里结束它", tw: "系統處理程序受到保護，無法在此結束它"));
-        }
-        let path = owner.path.clone().unwrap_or_default();
-        let (name, pid) = (owner.name.clone(), owner.pid);
-        let ask = tf!("Завершить «{name}» (PID {pid})?\n{path}\n\nНесохранённые данные в этой программе пропадут.", "End '{name}' (PID {pid})?\n{path}\n\nUnsaved data in this program will be lost.", zh: "结束「{name}」（PID {pid}）？\n{path}\n\n该程序中未保存的数据将丢失。", tw: "結束「{name}」（PID {pid}）？\n{path}\n\n該程式中未儲存的資料將會遺失。");
-        if !self.confirm(&ask) {
-            return;
-        }
-        if locate::end_owner(&owner) {
-            self.toast(&tf!("Завершено: {name} (PID {pid})", "Ended: {name} (PID {pid})", zh: "已结束：{name}（PID {pid}）", tw: "已結束：{name}（PID {pid}）"));
-        } else {
-            self.toast(&tf!("Не удалось завершить: {name} (PID {pid})", "Could not end: {name} (PID {pid})", zh: "无法结束：{name}（PID {pid}）", tw: "無法結束：{name}（PID {pid}）"));
-        }
-        let paths = self.ui.borrow().locate.as_ref().map(|p| p.paths.clone());
-        if let Some(paths) = paths {
-            self.open_owners(paths);
-        }
-    }
-
     pub fn locate_wheel(&self, delta: i16) -> bool {
         let mut ui = self.ui.borrow_mut();
         let Some(p) = &mut ui.locate else { return false };

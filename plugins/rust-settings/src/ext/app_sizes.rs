@@ -259,7 +259,7 @@ mod tests {
     fn app_at(name: &str, loc: String) -> App {
         App {
             name: name.into(), search_name: name.to_lowercase(), version: String::new(),
-            uninstall: String::new(), date: String::new(), kb: 0, location: loc, icon: None,
+            uninstall: String::new(), key: String::new(), date: String::new(), kb: 0, location: loc, icon: None,
         }
     }
 

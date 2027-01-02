@@ -215,7 +215,7 @@ fn cancelled() -> String {
     t!("Запрос прав администратора отменён, настройка не изменена; нажмите ещё раз, чтобы запросить снова.", "Administrator prompt cancelled, the setting was not changed; click again to request rights again.", zh: "已取消管理员确认，设置没有修改；再点一次会重新请求权限。", tw: "已取消系統管理員確認，設定沒有修改；再點一次會重新請求權限。", uk: "Запит прав адміністратора скасовано, налаштування не змінено; натисніть ще раз, щоб запитати знову.").into()
 }
 fn failed() -> String {
-    t!("Не удалось изменить настройку даже с правами администратора.", "Could not change the setting even with administrator rights.", zh: "即使有管理员权限也没改成，请重试。", tw: "即使有系統管理員權限也沒改成，請重試。", uk: "Не вдалося змінити налаштування навіть із правами адміністратора.").into()
+    t!("已用管理员权限重试仍没改成：可能是受保护的系统项或被策略锁定，不是再要一次管理员权限能解决的。", "Retried with administrator rights and it still did not change: a protected system item or a policy lock, not something another administrator prompt can fix.", zh: "已用管理员权限重试仍没改成：可能是受保护的系统项或被策略锁定，不是再要一次管理员权限能解决的。", tw: "已用系統管理員權限重試仍沒改成：可能是受保護的系統項目或被原則鎖定，不是再要一次系統管理員權限能解決的。", uk: "Повторено з правами адміністратора і все одно не змінено: захищений системний елемент або блокування політикою, а не те, що вирішить ще один запит прав.").into()
 }
 
 /// One click: administrator rights by default (one UAC prompt), or

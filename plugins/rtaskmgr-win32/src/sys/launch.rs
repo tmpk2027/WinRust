@@ -46,13 +46,6 @@ fn decode_task_xml(bytes: &[u8]) -> String {
     }
 }
 
-fn xml_text<'a>(xml: &'a str, tag: &str) -> Option<&'a str> {
-    let open = format!("<{tag}>");
-    let start = xml.find(&open)? + open.len();
-    let end = xml[start..].find(&format!("</{tag}>"))? + start;
-    Some(xml[start..end].trim())
-}
-
 fn xml_unescape(s: &str) -> String {
     s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
 }
@@ -64,8 +57,25 @@ fn xml_unescape(s: &str) -> String {
 /// opens unelevated right here (the menu still offers "Restart as administrator").
 fn task_will_elevate(xml: &str, exe: &str) -> bool {
     let norm = |p: &str| expand(p.trim().trim_matches('"')).replace('/', "\\").to_lowercase();
-    xml_text(xml, "RunLevel") == Some("HighestAvailable")
-        && xml_text(xml, "Command").is_some_and(|c| norm(&xml_unescape(c)) == norm(exe))
+    // every principal and every action, not just the first of each: a
+    // second LeastPrivilege principal or a second command must not ride
+    // along on the first one's check, and no arguments may be smuggled
+    let all = |tag: &str| {
+        let (open, close) = (format!("<{tag}>"), format!("</{tag}>"));
+        let mut out = vec![];
+        let mut rest = xml;
+        while let Some(i) = rest.find(&open) {
+            let Some(j) = rest[i + open.len()..].find(&close) else { break };
+            out.push(rest[i + open.len()..i + open.len() + j].trim());
+            rest = &rest[i + open.len() + j + close.len()..];
+        }
+        out
+    };
+    let levels = all("RunLevel");
+    let commands = all("Command");
+    !levels.is_empty() && levels.iter().all(|l| *l == "HighestAvailable")
+        && commands.len() == 1 && norm(&xml_unescape(commands[0])) == norm(exe)
+        && all("Arguments").iter().all(|a| a.is_empty())
 }
 
 /// Only a legacy Program Files copy may have a HighestAvailable task worth asking about; a
@@ -91,9 +101,13 @@ pub fn run_elevated_task() -> bool {
         return false;
     }
     let schtasks = winrust_common::launch::system_program("schtasks");
-    let query = std::process::Command::new(&schtasks).args(["/query", "/tn", "rtaskmgr", "/xml"]).creation_flags(0x0800_0000).output();
-    let trusted = query.is_ok_and(|o| o.status.success() && task_will_elevate(&decode_task_xml(&o.stdout), &exe.to_string_lossy()));
-    trusted && std::process::Command::new(&schtasks).args(["/run", "/tn", "rtaskmgr"]).creation_flags(0x0800_0000).status().is_ok_and(|s| s.success())
+    let query = super::run_output_timeout(std::process::Command::new(&schtasks).args(["/query", "/tn", "rtaskmgr", "/xml"]).creation_flags(0x0800_0000), 10);
+    let trusted = query.is_some_and(|o| o.success && task_will_elevate(&decode_task_xml(&o.stdout), &exe.to_string_lossy()));
+    // schtasks succeeding is not a window: only hand over when the
+    // elevated copy's window really appears, else the caller falls
+    // back (UAC once, or unelevated) instead of opening nothing
+    trusted && super::run_output_timeout(std::process::Command::new(&schtasks).args(["/run", "/tn", "rtaskmgr"]).creation_flags(0x0800_0000), 10).is_some_and(|o| o.success)
+        && crate::single::wait_window(5000)
 }
 
 /// The arguments as one command-line tail for an elevated relaunch: an IFEO start passes

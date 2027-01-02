@@ -89,10 +89,14 @@ pub(crate) fn rows() -> Vec<Row> {
 /// The task whose action list is open, and the one armed for a
 /// confirming second stop choice.
 static SELECTED: Mutex<Option<String>> = Mutex::new(None);
-static ARMED_STOP: Mutex<Option<String>> = Mutex::new(None);
+static ARMED_STOP: Mutex<Option<winrust_common::confirm::Armed>> = Mutex::new(None);
 
 /// A task row was clicked; its action list opens next.
 pub(crate) fn select(path: &str) {
+    // switching the selection disarms a pending stop of another task
+    if SELECTED.lock().is_ok_and(|s| s.as_deref() != Some(path)) {
+        if let Ok(mut armed) = ARMED_STOP.lock() { *armed = None; }
+    }
     if let Ok(mut selected) = SELECTED.lock() {
         *selected = Some(path.to_string());
     }
@@ -123,13 +127,20 @@ pub(crate) fn choices() -> Option<(Vec<String>, Option<usize>)> {
 pub(crate) fn choose(i: usize) -> Option<String> {
     let task = selected()?;
     let action = action_for(task.state, task.enabled, i)?;
-    if action == "stop" {
+    if matches!(action, "stop" | "disable") {
+        // one identity (task path + action), 12 s: a stale or another
+        // task's arm re-arms instead of confirming
+        let key = winrust_common::confirm::key("task", &[&task.path, action]);
         let mut armed = ARMED_STOP.lock().unwrap_or_else(|e| e.into_inner());
-        if armed.as_deref() != Some(task.path.as_str()) {
-            *armed = Some(task.path.clone());
-            return Some(tf!("Ещё раз выберите «Остановить», чтобы остановить «{}»", "Choose Stop once more to stop \"{}\"", zh: "再选一次“停止”才会停掉“{}”", tw: "再選一次「停止」才會停掉「{}」", uk: "Виберіть «Зупинити» ще раз, щоб зупинити «{}»", task.name));
+        if !winrust_common::confirm::arm(&mut armed, &key, winrust_common::confirm::now_ms()) {
+            return Some(if action == "stop" {
+                tf!("Ещё раз выберите «Остановить», чтобы остановить «{}»", "Choose Stop once more to stop \"{}\"", zh: "再选一次“停止”才会停掉“{}”", tw: "再選一次「停止」才會停掉「{}」", uk: "Виберіть «Зупинити» ще раз, щоб зупинити «{}»", task.name)
+            } else {
+                tf!("再选一次“禁用”才会禁用“{}”", "Choose Disable once more to disable \"{}\"", zh: "再选一次“禁用”才会禁用“{}”", tw: "再選一次「停用」才會停用「{}」", uk: "Виберіть «Вимкнути» ще раз, щоб вимкнути «{}»", task.name)
+            });
         }
-        *armed = None;
+    } else if let Ok(mut armed) = ARMED_STOP.lock() {
+        *armed = None; // another action disarms a pending stop/disable
     }
     if action == "run" && !task.enabled {
         return Some(tf!("«{}» отключена: сначала включите её", "\"{}\" is disabled: enable it first", zh: "“{}”已被禁用：先启用它再运行", tw: "「{}」已被停用：先啟用它再執行", uk: "«{}» вимкнено: спочатку увімкніть її", task.name));

@@ -232,6 +232,14 @@ fn main() {
         }
         return;
     }
+    // the de-elevated Run box (see run::run_box): dialog only, no bar,
+    // and never with administrator rights handed to what it starts
+    if args.first().is_some_and(|a| a == "--run-box-only") {
+        if !winrust_common::proc::elevated() {
+            run::run_dialog_blocking();
+        }
+        return;
+    }
     if std::env::args().len() == 1 && winrust_common::launch::leave_job() {
         return; // the bar of an account without admin rights, from its logon task
     }

@@ -169,15 +169,15 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                 }
                 Row::Item(label, value, cmd) => {
                     let mut inner = inner;
-                    if let Cmd::Uninstall(_, src) = cmd {
+                    if let Cmd::Uninstall(_, src, _) = cmd {
                         // the program's icon on the left, as in Windows' list
                         let sz = p(24);
                         let ic = program_icon(src, sz);
                         DrawIconEx(mem, inner.left, (inner.top + inner.bottom - sz) / 2, ic, sz, sz, 0, null_mut(), DI_NORMAL);
                         inner.left += sz + p(12);
                     }
-                    let armed = a.armed.as_deref() == Some(label.as_str());
-                    let value = if armed { t!("Нажмите ещё раз", "Click again", ja: "もう一度クリック", pt: "Clique de novo", zh: "再次点击", es: "Haz clic de nuevo", de: "Erneut klicken", fr: "Cliquez à nouveau", tr: "Tekrar tıkla", tw: "再按一下", uk: "Натисніть ще раз").to_string() } else { value.clone() };
+                    let armed = cmd.arm_key().is_some_and(|k| a.armed.as_ref().is_some_and(|x| x.is_for(&k, winrust_common::confirm::now_ms())));
+                    let value = if armed && matches!(cmd, Cmd::Uninstall(..)) { t!("再点一次确认卸载", "Click again to uninstall", zh: "再点一次确认卸载", tw: "再點一次確認解除安裝", uk: "Натисніть ще раз, щоб видалити").to_string() } else if armed { t!("Нажмите ещё раз", "Click again", ja: "もう一度クリック", pt: "Clique de novo", zh: "再次点击", es: "Haz clic de nuevo", de: "Erneut klicken", fr: "Cliquez à nouveau", tr: "Tekrar tıkla", tw: "再按一下", uk: "Натисніть ще раз").to_string() } else { value.clone() };
                     let avail = (inner.right - inner.left - p(38)).max(0);
                     let vw = text_width(mem, body, &value).min(avail / 2);
                     let lw = text_width(mem, body, label).min((avail - vw).max(avail / 2));

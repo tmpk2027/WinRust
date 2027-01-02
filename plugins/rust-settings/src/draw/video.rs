@@ -25,7 +25,7 @@ pub(super) unsafe fn walls_row(mem: HDC, a: &App, t: &Theme, ink: &mut Ink, r: R
             }
             picture(mem, view, rd(8), (v.preview.as_deref(), None));
             let own = live::in_own(&v.path);
-            let armed = own && a.armed.as_deref() == Some(v.path.as_str());
+            let armed = own && a.armed.as_ref().is_some_and(|x| x.is_for(&winrust_common::confirm::key("remove-video", &[&v.path]), winrust_common::confirm::now_ms()));
             if own {
                 // on a plate of its own: the picture below can have any colour
                 let bin = live::trash(view, a.dpi);

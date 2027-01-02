@@ -4,6 +4,7 @@
 use super::*;
 
 
+pub(crate) mod activation;
 pub(crate) mod admin_opts;
 pub(crate) mod autoplay;
 mod app_meta;

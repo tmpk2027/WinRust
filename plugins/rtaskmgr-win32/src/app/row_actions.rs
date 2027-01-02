@@ -30,8 +30,12 @@ impl App {
         };
         match act {
             Act::EndTask => {
-                let ok = pids.iter().filter(|&&p| sys::end(p)).count();
-                report(t!("Завершение", "Ending", ja: "終了中", pt: "Finalizando", zh: "正在结束", es: "Finalizando", de: "Beenden", fr: "Arrêt en cours", tr: "Sonlandırılıyor", tw: "正在結束", uk: "Завершення"), ok);
+                let targets = self.picked(&pids);
+                let (ok, note) = self.end_picked(&targets);
+                match note {
+                    Some(note) => self.toast(&format!("{}: {ok}/{} — {note}", t!("Завершение", "Ending", ja: "終了中", pt: "Finalizando", zh: "正在结束", es: "Finalizando", de: "Beenden", fr: "Arrêt en cours", tr: "Sonlandırılıyor", tw: "正在結束", uk: "Завершення"), pids.len())),
+                    None => report(t!("Завершение", "Ending", ja: "終了中", pt: "Finalizando", zh: "正在结束", es: "Finalizando", de: "Beenden", fr: "Arrêt en cours", tr: "Sonlandırılıyor", tw: "正在結束", uk: "Завершення"), ok),
+                }
             }
             Act::Restart => {
                 if crate::restart::start(row) {
@@ -40,8 +44,10 @@ impl App {
             }
             Act::EndTree => {
                 let all = tree_pids(&self.data.borrow().procs, &pids);
-                let ok = all.iter().filter(|&&p| sys::end(p)).count();
-                self.toast(&tf!("Завершено {ok} из {} (с потомками)", "Ended {ok} of {} (with children)", ja: "{} 件中 {ok} 件を終了しました (子プロセス含む)", pt: "Finalizados {ok} de {} (com os filhos)", zh: "已结束 {ok} 个，共 {} 个（含子进程）", es: "Finalizados {ok} de {} (con sus hijos)", de: "{ok} von {} beendet (mit untergeordneten Prozessen)", fr: "{ok} sur {} terminés (avec les enfants)", tr: "{ok} / {} işlem sonlandırıldı (alt işlemleriyle)", tw: "已結束 {ok}/{} 個（含子處理程序）", uk: "Завершено {ok} із {} (із дочірніми)", all.len()));
+                let targets = self.picked(&all);
+                let (ok, note) = self.end_picked(&targets);
+                let base = tf!("Завершено {ok} из {} (с потомками)", "Ended {ok} of {} (with children)", ja: "{} 件中 {ok} 件を終了しました (子プロセス含む)", pt: "Finalizados {ok} de {} (com os filhos)", zh: "已结束 {ok} 个，共 {} 个（含子进程）", es: "Finalizados {ok} de {} (con sus hijos)", de: "{ok} von {} beendet (mit untergeordneten Prozessen)", fr: "{ok} sur {} terminés (avec les enfants)", tr: "{ok} / {} işlem sonlandırıldı (alt işlemleriyle)", tw: "已結束 {ok}/{} 個（含子處理程序）", uk: "Завершено {ok} із {} (із дочірніми)", all.len());
+                self.toast(&match note { Some(note) => format!("{base} — {note}"), None => base });
             }
             Act::Prio(c) => report(t!("Приоритет", "Priority", ja: "優先度", pt: "Prioridade", zh: "优先级", es: "Prioridad", de: "Priorität", fr: "Priorité", tr: "Öncelik", tw: "優先順序", uk: "Пріоритет"), pids.iter().filter(|&&p| sys::set_priority(p, c)).count()),
             Act::Suspend(on) => {
@@ -144,11 +150,27 @@ impl App {
             _ => return,
         };
         let n = row.aux.clone();
-        self.toast(&match sys::service_ctl(&n, start) {
-            Ok(()) => tf!("Служба {n}: команда отправлена", "Service {n}: command sent", ja: "サービス {n}: コマンドを送信しました", pt: "Serviço {n}: comando enviado", zh: "服务 {n}：命令已发送", es: "Servicio {n}: orden enviada", de: "Dienst {n}: Befehl gesendet", fr: "Service {n} : commande envoyée", tr: "Hizmet {n}: komut gönderildi", tw: "服務 {n}：已傳送命令", uk: "Служба {n}: команду надіслано"),
-            Err(5) => tf!("Служба {n}: отказано в доступе — запустите от администратора", "Service {n}: access denied - run as administrator", ja: "サービス {n}: アクセスが拒否されました。管理者として実行してください", pt: "Serviço {n}: acesso negado - execute como administrador", zh: "服务 {n}：拒绝访问——请以管理员身份运行", es: "Servicio {n}: acceso denegado; ejecuta como administrador", de: "Dienst {n}: Zugriff verweigert - als Administrator ausführen", fr: "Service {n} : accès refusé — exécutez en tant qu’administrateur", tr: "Hizmet {n}: erişim reddedildi; yönetici olarak aç", tw: "服務 {n}：存取被拒——請以系統管理員身分執行", uk: "Служба {n}: відмовлено в доступі — запустіть від імені адміністратора"),
-            Err(e) => tf!("Служба {n}: ошибка Win32 {e}", "Service {n}: Win32 error {e}", ja: "サービス {n}: Win32 エラー {e}", pt: "Serviço {n}: erro Win32 {e}", zh: "服务 {n}：Win32 错误 {e}", es: "Servicio {n}: error de Win32 {e}", de: "Dienst {n}: Win32-Fehler {e}", fr: "Service {n} : erreur Win32 {e}", tr: "Hizmet {n}: Win32 hatası {e}", tw: "服務 {n}：Win32 錯誤 {e}", uk: "Служба {n}: помилка Win32 {e}"),
-        });
+        let done = |n: &str| if start {
+            tf!("服务 {n}：已启动", "Service {n}: running", zh: "服务 {n}：已启动", tw: "服務 {n}：已啟動", uk: "Служба {n}: працює")
+        } else {
+            tf!("服务 {n}：已停止", "Service {n}: stopped", zh: "服务 {n}：已停止", tw: "服務 {n}：已停止", uk: "Служба {n}: зупинено")
+        };
+        let msg = match sys::service_ctl(&n, start) {
+            Ok(()) => done(&n),
+            Err(1460) => tf!("服务 {n}：还在{}，稍后看列表更新", "Service {n}: still {}, the list refreshes shortly", zh: "服务 {n}：还在{}，稍后看列表更新", tw: "服務 {n}：還在{}，稍後看清單更新", uk: "Служба {n}: ще {}, список скоро оновиться", if start { t!("启动中", "starting", zh: "启动中", tw: "啟動中", uk: "запускається") } else { t!("停止中", "stopping", zh: "停止中", tw: "停止中", uk: "зупиняється") }),
+            Err(e) if winrust_common::confirm::may_elevate(winrust_common::confirm::classify(e, self.data.borrow().is_admin), self.data.borrow().is_admin, false) => {
+                // one UAC prompt, then the same start/stop elevated, read back
+                let args = vec!["--winrust-admin".into(), "service".into(), if start { "start".into() } else { "stop".into() }, n.clone()];
+                match sys::run_elevated_wait(&args) {
+                    sys::Elevate::Done(0) if winrust_common::svc::state(&n) == Some(if start { 4 } else { 1 }) => done(&n),
+                    sys::Elevate::Cancelled => tf!("已取消管理员确认，服务 {n} 没有{}", "Administrator prompt cancelled: service {n} was not {}", zh: "已取消管理员确认，服务 {n} 没有{}", tw: "已取消系統管理員確認，服務 {n} 沒有{}", uk: "Запит адміністратора скасовано: службу {n} не {}", if start { t!("启动", "started", zh: "启动", tw: "啟動", uk: "запущено") } else { t!("停止", "stopped", zh: "停止", tw: "停止", uk: "зупинено") }),
+                    _ => tf!("服务 {n}：已用管理员权限重试仍没{}，可能是受保护的系统服务", "Service {n}: retried with administrator rights and still not {} - a protected system service", zh: "服务 {n}：已用管理员权限重试仍没{}，可能是受保护的系统服务", tw: "服務 {n}：已用系統管理員權限重試仍沒{}，可能是受保護的系統服務", uk: "Служба {n}: повторено з правами адміністратора і все одно не {} — захищена системна служба", if start { t!("启动", "started", zh: "启动", tw: "啟動", uk: "запущено") } else { t!("停止", "stopped", zh: "停止", tw: "停止", uk: "зупинено") }),
+                }
+            }
+            Err(5) => tf!("服务 {n}：受保护的系统服务，即使有管理员权限也不能{}", "Service {n}: a protected system service, cannot be {} even with administrator rights", zh: "服务 {n}：受保护的系统服务，即使有管理员权限也不能{}", tw: "服務 {n}：受保護的系統服務，即使有系統管理員權限也不能{}", uk: "Служба {n}: захищена системна служба, не можна {} навіть із правами адміністратора", if start { t!("启动", "started", zh: "启动", tw: "啟動", uk: "запустити") } else { t!("停止", "stopped", zh: "停止", tw: "停止", uk: "зупинити") }),
+            Err(e) => tf!("Служба {n}: ошибка Win32 {e}", "Service {n}: Win32 error {e}", ja: "サービス {n}: Win32 エラー {e}", pt: "Serviço {n}: erro Win32 {e}", zh: "服务 {n}：Win32 错误 {e}", es: "Servicio {n}: error de Win32 {e}", de: "Dienst {n}: Win32-Fehler {e}", fr: "Service {n} : erreur Win32 {e}", tr: "Hizmet {n}: Win32 hatası {e}", tw: "服務 {n}：Win32 錯誤 {e}", uk: "Служба {n}: помилка Win32 {e}"),
+        };
+        self.toast(&msg);
     }
 
     pub(super) fn act_startup(&self, row: &Row, act: Act) {
@@ -161,16 +183,24 @@ impl App {
             }
             _ => return,
         };
-        let msg = {
+        let item = {
             let d = self.data.borrow();
-            match d.startup.iter().flatten().find(|s| s.key() == row.key) {
-                Some(it) => match startup::set_enabled(it, on) {
-                    Ok(()) => format!("«{}»: {}", it.name, if on { t!("включено", "enabled", ja: "有効", pt: "ativado", zh: "已启用", es: "habilitado", de: "aktiviert", fr: "activé", tr: "etkin", tw: "已啟用", uk: "увімкнено") } else { t!("отключено — не будет запускаться при входе в Windows", "disabled - will not start with Windows", ja: "無効 - Windows と同時に起動しません", pt: "desativado - não vai iniciar com o Windows", zh: "已禁用——不会随 Windows 启动", es: "deshabilitado: no se iniciará con Windows", de: "deaktiviert - startet nicht mit Windows", fr: "désactivé — ne démarrera pas avec Windows", tr: "devre dışı; Windows ile başlamayacak", tw: "已停用——不會隨 Windows 啟動", uk: "вимкнено — не запускатиметься під час входу до Windows") }),
-                    Err(5) => tf!("«{}»: нужны права администратора", "'{}': administrator rights needed", ja: "'{}': 管理者権限が必要です", pt: "'{}': direitos de administrador necessários", zh: "「{}」：需要管理员权限", es: "«{}»: se necesitan permisos de administrador", de: "„{}“: Administratorrechte erforderlich", fr: "« {} » : droits d’administrateur requis", tr: "'{}': yönetici izni gerekiyor", tw: "「{}」：需要系統管理員權限", uk: "«{}»: потрібні права адміністратора", it.name),
-                    Err(e) => tf!("«{}»: ошибка Win32 {e}", "'{}': Win32 error {e}", ja: "'{}': Win32 エラー {e}", pt: "'{}': erro Win32 {e}", zh: "「{}」：Win32 错误 {e}", es: "«{}»: error de Win32 {e}", de: "„{}“: Win32-Fehler {e}", fr: "« {} » : erreur Win32 {e}", tr: "'{}': Win32 hatası {e}", tw: "「{}」：Win32 錯誤 {e}", uk: "«{}»: помилка Win32 {e}", it.name),
-                },
-                None => return,
+            d.startup.iter().flatten().find(|s| s.key() == row.key).cloned()
+        };
+        let Some(it) = item else { return };
+        let done = |it: &startup::Item| format!("«{}»: {}", it.name, if on { t!("включено", "enabled", ja: "有効", pt: "ativado", zh: "已启用", es: "habilitado", de: "aktiviert", fr: "activé", tr: "etkin", tw: "已啟用", uk: "увімкнено") } else { t!("отключено — не будет запускаться при входе в Windows", "disabled - will not start with Windows", ja: "無効 - Windows と同時に起動しません", pt: "desativado - não vai iniciar com o Windows", zh: "已禁用——不会随 Windows 启动", es: "deshabilitado: no se iniciará con Windows", de: "deaktiviert - startet nicht mit Windows", fr: "désactivé — ne démarrera pas avec Windows", tr: "devre dışı; Windows ile başlamayacak", tw: "已停用——不會隨 Windows 啟動", uk: "вимкнено — не запускатиметься під час входу до Windows") });
+        let msg = match startup::set_enabled(&it, on) {
+            Ok(()) => done(&it),
+            Err(e) if winrust_common::confirm::may_elevate(winrust_common::confirm::classify(e, self.data.borrow().is_admin), self.data.borrow().is_admin, false) => {
+                let args = vec!["--winrust-admin".into(), "startup".into(), if on { "1".into() } else { "0".into() }, it.key()];
+                match sys::run_elevated_wait(&args) {
+                    sys::Elevate::Done(0) => done(&it),
+                    sys::Elevate::Cancelled => tf!("已取消管理员确认，「{}」没有更改", "Administrator prompt cancelled: '{}' was not changed", zh: "已取消管理员确认，「{}」没有更改", tw: "已取消系統管理員確認，「{}」沒有變更", uk: "Запит адміністратора скасовано: «{}» не змінено", it.name),
+                    _ => tf!("「{}」：已用管理员权限重试仍没改成，可能是受保护的系统项", "'{}': retried with administrator rights and still not changed - a protected system item", zh: "「{}」：已用管理员权限重试仍没改成，可能是受保护的系统项", tw: "「{}」：已用系統管理員權限重試仍沒改成，可能是受保護的系統項目", uk: "«{}»: повторено з правами адміністратора і все одно не змінено — захищений системний елемент", it.name),
+                }
             }
+            Err(5) => tf!("「{}」：受保护的系统项，即使有管理员权限也不能更改", "'{}': a protected system item, cannot be changed even with administrator rights", zh: "「{}」：受保护的系统项，即使有管理员权限也不能更改", tw: "「{}」：受保護的系統項目，即使有系統管理員權限也不能變更", uk: "«{}»: захищений системний елемент, не можна змінити навіть із правами адміністратора", it.name),
+            Err(e) => tf!("«{}»: ошибка Win32 {e}", "'{}': Win32 error {e}", ja: "'{}': Win32 エラー {e}", pt: "'{}': erro Win32 {e}", zh: "「{}」：Win32 错误 {e}", es: "«{}»: error de Win32 {e}", de: "„{}“: Win32-Fehler {e}", fr: "« {} » : erreur Win32 {e}", tr: "'{}': Win32 hatası {e}", tw: "「{}」：Win32 錯誤 {e}", uk: "«{}»: помилка Win32 {e}", it.name),
         };
         self.load_startup();
         self.toast(&msg);

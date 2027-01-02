@@ -1,12 +1,13 @@
 //! Command execution (`run_cmd`) and UI font picker helpers.
 
 use super::*;
+use winrust_common::confirm;
 
-/// Arms `key` for a second click (or confirms it); another key replaces the armed one.
-fn arm(armed: &mut Option<String>, key: &str) -> bool { let again = armed.as_deref() == Some(key); *armed = if again { None } else { Some(key.to_string()) }; again }
-
-pub(crate) fn once_more(label: &str) -> bool {
-    APP.with_borrow_mut(|a| arm(&mut a.armed, label))
+/// Arms `key` for a confirming second click on the same identity within
+/// 12 s (see `winrust_common::confirm`); another identity, or the same
+/// one after expiry, arms afresh instead of confirming.
+pub(crate) fn once_more(key: &str) -> bool {
+    APP.with_borrow_mut(|a| confirm::arm(&mut a.armed, key, confirm::now_ms()))
 }
 
 /// What a click on an `Item` row does.
@@ -18,26 +19,33 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
         };
         match cmd {
             // destructive ones need a second click on the same row
-            Cmd::Uninstall(c, _) => {
-                if once_more(label) {
-                    say(if ext::uninstall(&c) { tf!("Запущено удаление «{}»", "Uninstalling \"{}\"", ja: "「{}」をアンインストールしています", pt: "Desinstalando \"{}\"", zh: "正在卸载“{}”", es: "Desinstalando «{}»", de: "„{}“ wird deinstalliert", fr: "Désinstallation de « {} »", tr: "\"{}\" kaldırılıyor", tw: "正在解除安裝「{}」", uk: "Запущено видалення «{}»", label) } else { tf!("Не удалось запустить удаление «{}»", "Could not start uninstalling \"{}\"", ja: "「{}」のアンインストールを開始できませんでした", pt: "Não foi possível iniciar a desinstalação de \"{}\"", zh: "无法开始卸载“{}”", es: "No se pudo iniciar la desinstalación de «{}»", de: "Deinstallation von „{}“ konnte nicht gestartet werden", fr: "Impossible de démarrer la désinstallation de « {} »", tr: "\"{}\" kaldırma işlemi başlatılamadı", tw: "無法開始解除安裝「{}」", uk: "Не вдалося запустити видалення «{}»", label) });
+            Cmd::Uninstall(c, _, reg) => {
+                let key = confirm::key("uninstall", &[&reg, &c]);
+                if !once_more(&key) {
+                    say(tf!("再点一次确认卸载“{}”", "Click again to uninstall \"{}\"", zh: "再点一次确认卸载“{}”", tw: "再點一次確認解除安裝「{}」", uk: "Натисніть ще раз, щоб видалити «{}»", label));
+                } else {
+                    say(match ext::uninstall(&c) { Ok(()) => tf!("Запущено удаление «{}»", "Uninstalling \"{}\"", ja: "「{}」をアンインストールしています", pt: "Desinstalando \"{}\"", zh: "正在卸载“{}”", es: "Desinstalando «{}»", de: "„{}“ wird deinstalliert", fr: "Désinstallation de « {} »", tr: "\"{}\" kaldırılıyor", tw: "正在解除安裝「{}」", uk: "Запущено видалення «{}»", label), Err(1223) => tf!("已取消管理员确认，“{}”没有卸载", "Administrator prompt cancelled, \"{}\" was not uninstalled", zh: "已取消管理员确认，“{}”没有卸载", tw: "已取消系統管理員確認，「{}」沒有解除安裝", uk: "Запит адміністратора скасовано, «{}» не видалено", label), Err(_) => tf!("Не удалось запустить удаление «{}»", "Could not start uninstalling \"{}\"", ja: "「{}」のアンインストールを開始できませんでした", pt: "Não foi possível iniciar a desinstalação de \"{}\"", zh: "无法开始卸载“{}”", es: "No se pudo iniciar la desinstalación de «{}»", de: "Deinstallation von „{}“ konnte nicht gestartet werden", fr: "Impossible de démarrer la désinstallation de « {} »", tr: "\"{}\" kaldırma işlemi başlatılamadı", tw: "無法開始解除安裝「{}」", uk: "Не вдалося запустити видалення «{}»", label), });
                 }
             }
             Cmd::Restore(path) => {
-                if once_more(label) {
+                if once_more(&confirm::key("restore", &[&path])) {
                     security::restore(path);
+                } else {
+                    say(tf!("再点一次确认恢复“{}”", "Click again to restore \"{}\"", zh: "再点一次确认恢复“{}”", tw: "再點一次確認還原「{}」", uk: "Натисніть ще раз, щоб відновити «{}»", label));
                 }
             }
             Cmd::RemoveExclusion(path) => {
-                if once_more(label) {
+                if once_more(&confirm::key("remove-exclusion", &[&path])) {
                     security::remove_exclusion(path);
+                } else {
+                    say(tf!("再点一次确认移除排除项“{}”", "Click again to remove the exclusion \"{}\"", zh: "再点一次确认移除排除项“{}”", tw: "再點一次確認移除排除項目「{}」", uk: "Натисніть ще раз, щоб прибрати виняток «{}»", label));
                 }
             }
             // removing preinstalled apps needs a second click on the same row
-            Cmd::Optimize(3) if once_more(label) => rows::optimize::run(3, note),
+            Cmd::Optimize(3) if once_more(&confirm::key("optimize", &["remove-junk-apps"])) => rows::optimize::run(3, note),
             Cmd::Optimize(3) => say(t!("再点一次确认卸载预装垃圾软件（可从商店装回）", "Click again to remove preinstalled junk apps (they can be reinstalled from the Store)", zh: "再点一次确认卸载预装垃圾软件（可从商店装回）", tw: "再點一次確認解除安裝預裝垃圾軟體（可從商店裝回）", uk: "Клацніть ще раз, щоб видалити мотлох (можна повернути зі Store)").into()),
             Cmd::RemoveVideo(path) => {
-                if once_more(&path) {
+                if once_more(&confirm::key("remove-video", &[&path])) {
                     match live::remove(std::path::Path::new(&path)) {
                         Ok(()) => {
                             let p = pages(); // outside the borrow, as in refresh_page
@@ -82,7 +90,7 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
             return;
         }
         Cmd::BarAction(id) => {
-            if id == 6 && !once_more(label) { return; }
+            if id == 6 && !once_more(&confirm::key("bar", &["reset"])) { say(t!("再点一次确认重置", "Click again to reset", zh: "再点一次确认重置", tw: "再點一次確認重設", uk: "Натисніть ще раз, щоб скинути").into()); return; }
             if id == 1 {
                 topbar_opts::cards::open_bar_menu();
                 APP.with_borrow_mut(|a| { (a.scroll, a.hover, a.armed) = (0, None, None); });
@@ -235,80 +243,19 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
     }
 }
 
-/// Updates cached fonts and the `UI font…` row label without rebuilding all pages.
-pub(crate) unsafe fn sync_ui_font_row(hwnd: HWND) {
-    refresh_fonts();
-    let face = winrust_common::style::ui_face().to_string();
-    let (font, edit) = APP.with_borrow_mut(|a| {
-        for p in &mut a.pages {
-            for r in &mut p.rows {
-                let r = match r {
-                    Row::Hint(inner, _) => inner.as_mut(),
-                    r => r,
-                };
-                if let Row::Item(_, val, Cmd::UiFont) = r {
-                    *val = face.clone();
-                }
-            }
-        }
-        (a.fonts[0], a.edit)
-    });
-    // text fields already open keep the font they were made with unless told
-    unsafe {
-        for id in [APP_SEARCH, sidebar::NAV_SEARCH] {
-            let ed = GetDlgItem(hwnd, id);
-            if !ed.is_null() {
-                SendMessageW(ed, WM_SETFONT, font as usize, 1);
-            }
-        }
-        if edit != 0 {
-            SendMessageW(edit as HWND, WM_SETFONT, font as usize, 1);
-        }
-        InvalidateRect(hwnd, null(), 0);
-    }
-}
-
-/// Opens Windows' native font picker pre-seeded with `current` and returns the selected family name.
-unsafe fn pick_ui_font(hwnd: HWND, current: &str) -> Option<String> {
-    use windows_sys::Win32::{
-        Graphics::Gdi::LOGFONTW,
-        UI::Controls::Dialogs::{CF_INITTOLOGFONTSTRUCT, CF_SCREENFONTS, CHOOSEFONTW, ChooseFontW},
-    };
-    unsafe {
-        let mut lf: LOGFONTW = std::mem::zeroed();
-        lf.lfHeight = -16;
-        lf.lfWeight = 400;
-        for (dst, src) in lf.lfFaceName.iter_mut().zip(current.encode_utf16()) {
-            *dst = src;
-        }
-        let mut cf: CHOOSEFONTW = std::mem::zeroed();
-        cf.lStructSize = std::mem::size_of::<CHOOSEFONTW>() as u32;
-        cf.hwndOwner = hwnd;
-        cf.lpLogFont = &mut lf;
-        cf.Flags = CF_SCREENFONTS | CF_INITTOLOGFONTSTRUCT;
-        if ChooseFontW(&mut cf) == 0 {
-            return None;
-        }
-        let end = lf.lfFaceName.iter().position(|&c| c == 0).unwrap_or(lf.lfFaceName.len());
-        let name = String::from_utf16_lossy(&lf.lfFaceName[..end]).trim().to_string();
-        (!name.is_empty()).then_some(name)
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::arm;
+    use winrust_common::confirm::{ARM_MS, arm, key};
 
     #[test]
-    fn a_second_click_confirms_only_the_same_key() {
+    fn a_second_click_confirms_only_the_same_identity_in_time() {
+        let a = key("uninstall", &[r"HKLM\Uninstall\A", "remove A"]);
+        let b = key("uninstall", &[r"HKLM\Uninstall\B", "remove B"]); // same display name, another program
         let mut armed = None;
-        assert!(!arm(&mut armed, "a.mp4"));
-        assert_eq!(armed.as_deref(), Some("a.mp4"));
-        assert!(!arm(&mut armed, "b.mp4"), "another row disarms the first and arms itself");
-        assert_eq!(armed.as_deref(), Some("b.mp4"));
-        assert!(arm(&mut armed, "b.mp4"), "the same row confirms");
-        assert_eq!(armed, None);
-        assert!(!arm(&mut armed, "b.mp4"), "it starts over");
+        assert!(!arm(&mut armed, &a, 0));
+        assert!(!arm(&mut armed, &b, 1_000), "arming A must not confirm B");
+        assert!(arm(&mut armed, &b, 2_000));
+        assert!(!arm(&mut armed, &b, 3_000), "it starts over");
+        assert!(!arm(&mut armed, &b, 3_000 + ARM_MS + 1), "expired: re-arm, never confirm");
     }
 }
-

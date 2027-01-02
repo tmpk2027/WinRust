@@ -114,12 +114,18 @@ unsafe extern "system" fn run_cbt_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRE
 
 /// The Windows "Run" box. `rundll32 shell32.dll,#61` cannot do it: ordinal 61 is RunFileDlg(hwnd, icon, dir, title,
 /// prompt, flags) and rundll32 passes other arguments. Its own thread: the box runs a modal loop until closed.
-fn run_dialog() {
+pub(crate) fn run_dialog() {
+    crate::shared::spawn(run_dialog_blocking);
+}
+
+/// The Run box on this thread, until it closes (the de-elevated
+/// `--run-box-only` copy of the bar).
+pub(crate) fn run_dialog_blocking() {
     use windows_sys::Win32::{
         System::Threading::GetCurrentThreadId,
         UI::WindowsAndMessaging::WH_CBT,
     };
-    crate::shared::spawn(|| unsafe {
+    unsafe {
         let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
         AllowSetForegroundWindow(u32::MAX);
         let hook = SetWindowsHookExW(WH_CBT, Some(run_cbt_hook), null_mut(), GetCurrentThreadId());
@@ -139,7 +145,7 @@ fn run_dialog() {
         if com {
             windows::Win32::System::Com::CoUninitialize();
         }
-    });
+    }
 }
 
 /// Win+R and the Start menu's "Run": rs-launcher's own Run mode when it runs (history, folder completion, the WinRust
@@ -147,6 +153,16 @@ fn run_dialog() {
 pub(crate) unsafe fn run_box() {
     let h = launcher_hwnd();
     if h.is_null() {
+        // RunFileDlg runs in-process: from an elevated bar everything
+        // typed into it would inherit administrator rights. Hand it to
+        // a de-elevated copy of ourselves instead (session user token);
+        // if that cannot start, do not fall back to the elevated box.
+        if winrust_common::proc::elevated() {
+            if let Ok(exe) = std::env::current_exe() {
+                winrust_common::launch::executable_args(&exe, &["--run-box-only"]);
+            }
+            return;
+        }
         return run_dialog();
     }
     show_launcher(h, LAUNCHER_RUN);

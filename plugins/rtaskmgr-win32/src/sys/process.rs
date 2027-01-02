@@ -207,29 +207,72 @@ pub(super) fn filetime_u64(t: winapi::shared::minwindef::FILETIME) -> u64 {
     ((t.dwHighDateTime as u64) << 32) | t.dwLowDateTime as u64
 }
 
-/// Завершает процесс (TerminateProcess).
-pub fn kill(pid: u32) -> bool {
-    use winapi::um::{processthreadsapi::TerminateProcess, winnt::PROCESS_TERMINATE};
-    with_proc(pid, PROCESS_TERMINATE, |h| unsafe { TerminateProcess(h, 1) != 0 }).unwrap_or(false)
+/// A FILETIME creation time as Unix seconds (what sysinfo reports as
+/// a process's start_time), for identity checks before ending it.
+pub fn born_unix(filetime: u64) -> u64 {
+    (filetime / 10_000_000).saturating_sub(11_644_473_600)
+}
+
+/// The process behind the handle is the one that was picked: same
+/// creation time (within sysinfo's second rounding) and, when known,
+/// the same image name. A reused PID is a different process.
+pub fn same_identity(born_filetime: u64, picked_start_unix: u64, image: Option<&str>, picked_name: Option<&str>) -> bool {
+    let time_ok = picked_start_unix == 0 || born_unix(born_filetime).abs_diff(picked_start_unix) <= 2;
+    let name_ok = match (image, picked_name) {
+        (Some(image), Some(name)) if !name.is_empty() => image.eq_ignore_ascii_case(name),
+        _ => true, // unreadable image (protected): the creation time still decides
+    };
+    time_ok && name_ok
+}
+
+/// Ends a process and reads back that it is gone (wait up to 3 s).
+/// Identity is re-read through the very handle that terminates:
+/// `picked_start_unix` / `picked_name` (0 / None when unknown) must
+/// still match, and a critical process is refused. Err is the Win32
+/// code, classified by `winrust_common::confirm::classify` at the
+/// caller: 5 unelevated = ask UAC once and retry, 5 elevated =
+/// protected, 87 = already gone (or the PID was reused).
+pub fn end_checked(pid: u32, picked_start_unix: u64, picked_name: Option<&str>) -> Result<(), u32> {
+    use winapi::{shared::minwindef::FILETIME, um::{errhandlingapi::GetLastError, processthreadsapi::{GetProcessTimes, IsProcessCritical, TerminateProcess}, synchapi::WaitForSingleObject, winnt::{PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, SYNCHRONIZE}}};
+    if pid <= 4 || pid == std::process::id() {
+        return Err(5); // System/idle/ourselves: protected, never ended from here
+    }
+    winrust_common::mem::enable_privilege("SeDebugPrivilege"); // an administrator may end other accounts' processes, as taskkill /F does
+    with_proc(pid, PROCESS_TERMINATE | SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, |h| unsafe {
+        let zero = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+        let (mut created, mut exit, mut kernel, mut user) = (zero, zero, zero, zero);
+        let born = if GetProcessTimes(h, &mut created, &mut exit, &mut kernel, &mut user) != 0 { filetime_u64(created) } else { 0 };
+        if born != 0 && !same_identity(born, picked_start_unix, image_name(h).as_deref(), picked_name) {
+            return Err(87); // the picked process is gone; this PID is somebody else now
+        }
+        let mut critical = 0;
+        if IsProcessCritical(h, &mut critical) != 0 && critical != 0 {
+            return Err(5);
+        }
+        if TerminateProcess(h, 1) == 0 {
+            // already exited between the checks and here counts as ended
+            return if WaitForSingleObject(h, 0) == 0 { Ok(()) } else { Err(GetLastError()) };
+        }
+        if WaitForSingleObject(h, 3000) == 0 { Ok(()) } else { Err(1460) } // ERROR_TIMEOUT: still going, said as such
+    })
+    .unwrap_or_else(|| Err(unsafe { GetLastError() }))
 }
 
 /// Ends a process the user chose. One that has already gone (children leave with their parent) counts as ended.
+#[cfg(test)]
 pub fn end(pid: u32) -> bool {
-    use winapi::{shared::winerror::ERROR_INVALID_PARAMETER, um::{errhandlingapi::GetLastError, processthreadsapi::TerminateProcess, synchapi::WaitForSingleObject, winnt::{PROCESS_TERMINATE, SYNCHRONIZE}}};
-    winrust_common::mem::enable_privilege("SeDebugPrivilege"); // an administrator may end other accounts' processes, as taskkill /F does
-    with_proc(pid, PROCESS_TERMINATE | SYNCHRONIZE, |h| unsafe { TerminateProcess(h, 1) != 0 || WaitForSingleObject(h, 0) == 0 })
-        .unwrap_or_else(|| unsafe { GetLastError() } == ERROR_INVALID_PARAMETER) // no such PID
+    matches!(end_checked(pid, 0, None), Ok(()) | Err(87))
 }
 
 /// Ends a process and waits until it is gone, at most `ms` (not for the UI thread). Err is the Win32 error code.
 pub fn end_and_wait(pid: u32, ms: u32) -> Result<(), u32> {
     use winapi::{shared::winerror::WAIT_TIMEOUT, um::{errhandlingapi::GetLastError, processthreadsapi::TerminateProcess, synchapi::WaitForSingleObject, winnt::{PROCESS_TERMINATE, SYNCHRONIZE}}};
+    winrust_common::mem::enable_privilege("SeDebugPrivilege");
     with_proc(pid, PROCESS_TERMINATE | SYNCHRONIZE, |h| unsafe {
         if TerminateProcess(h, 1) == 0 {
-            return Err(GetLastError());
+            return if WaitForSingleObject(h, 0) == 0 { Ok(()) } else { Err(GetLastError()) };
         }
         if WaitForSingleObject(h, ms) == 0 { Ok(()) } else { Err(WAIT_TIMEOUT) }
     })
     .unwrap_or_else(|| Err(unsafe { GetLastError() }))
 }
-

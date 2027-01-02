@@ -10,13 +10,21 @@ use winapi::um::{
 mod affinity;
 mod desktops;
 mod diag;
+mod elevate;
+mod job;
+mod signer;
 mod launch;
 mod process;
 
 pub use diag::{Spi, cpu_times_each, core_load, dpc_share, fold_cpu_times, hung_windows, private_working_sets, totals, window_titles};
+pub use elevate::{Elevate, run_elevated_wait};
+pub use job::run_output_timeout;
+pub use signer::same_signer;
 pub use launch::{is_admin, properties, quote_args, relaunch_as_admin, run_elevated_task, run_task, run_unelevated, start_real_taskmgr, taskmgr_args};
 pub use affinity::{affinity_bits, apply_affinity, toggle_affinity_bit};
-pub use process::{PRIORITIES, apply_priority, end, end_and_wait, kill, priority_name, process_cpu_time, process_user, set_affinity, set_efficiency, set_priority, suspend};
+#[cfg(test)]
+pub use process::end;
+pub use process::{PRIORITIES, apply_priority, end_and_wait, end_checked, priority_name, process_cpu_time, process_user, set_affinity, set_efficiency, set_priority, suspend};
 
 pub(super) use winrust_common::utf16::wide;
 
@@ -74,8 +82,14 @@ pub fn services() -> Vec<Svc> {
     out
 }
 
-/// Запуск/остановка службы. Err — код ошибки Win32 (5 = нет прав).
+/// Запуск/остановка службы, read back: Ok only when the service is
+/// really running/stopped (waited up to ~5 s), Err is the Win32 code
+/// (5 = no rights, 1460 = still starting/stopping, said as such).
 pub fn service_ctl(name: &str, start: bool) -> Result<(), u32> {
+    let want = if start { 4 } else { 1 }; // SERVICE_RUNNING / SERVICE_STOPPED
+    if winrust_common::svc::state(name) == Some(want) {
+        return Ok(());
+    }
     unsafe {
         let scm = OpenSCManagerW(std::ptr::null(), std::ptr::null(), SC_MANAGER_CONNECT);
         if scm.is_null() {
@@ -92,15 +106,22 @@ pub fn service_ctl(name: &str, start: bool) -> Result<(), u32> {
                 let mut st: SERVICE_STATUS = std::mem::zeroed();
                 ControlService(svc, SERVICE_CONTROL_STOP, &mut st)
             };
-            let r = if ok != 0 { Ok(()) } else { Err(GetLastError()) };
+            // already running / not started: the read-back below decides
+            let r = if ok != 0 || matches!(GetLastError(), 1056 | 1062) { Ok(()) } else { Err(GetLastError()) };
             CloseServiceHandle(svc);
             r
         };
         CloseServiceHandle(scm);
-        res
+        res?;
     }
+    for _ in 0..20 {
+        if winrust_common::svc::state(name) == Some(want) {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    if winrust_common::svc::state(name) == Some(want) { Ok(()) } else { Err(1460) }
 }
-
 
 /// Включена ли тёмная тема приложений в Windows.
 pub fn system_dark() -> bool {

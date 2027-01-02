@@ -198,9 +198,11 @@ pub(super) fn note(s: String) {
 
 
 mod commands;
+mod font;
 mod nav;
 
-pub(super) use commands::{run_cmd, sync_ui_font_row};
+pub(super) use commands::run_cmd;
+pub(super) use font::{pick_ui_font, sync_ui_font_row};
 pub(super) use nav::{
     clamp_scroll, close_subview, expand_adapter_by_guid, go_home, fill, goto, net_arrived, queue_net_properties, refresh_page, start_drag, view_max,
 };

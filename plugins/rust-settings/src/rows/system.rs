@@ -37,7 +37,12 @@ pub(crate) fn apps_rows(apps: &[ext::App], query: &str, order: AppOrder) -> Vec<
         AppOrder::Date => list.sort_by_cached_key(|a| std::cmp::Reverse(super::app_meta::date_text(&a.date))), // newest first, undated last
         AppOrder::Size => list.sort_by_cached_key(|a| std::cmp::Reverse(app_size(a))), // largest first, unknown last
     }
-    rows.extend(list.into_iter().map(|a| Row::Item(a.name.clone(), app_info(a), Cmd::Uninstall(a.uninstall.clone(), a.icon.clone()))));
+    rows.extend(list.into_iter().map(|a| {
+        // the row says what a click does: uninstall, after a confirming second click
+        let info = app_info(a);
+        let value = if info.is_empty() { t!("Удалить", "Uninstall", zh: "卸载", tw: "解除安裝", uk: "Видалити").to_string() } else { format!("{} · {info}", t!("Удалить", "Uninstall", zh: "卸载", tw: "解除安裝", uk: "Видалити")) };
+        Row::Item(a.name.clone(), value, Cmd::Uninstall(a.uninstall.clone(), a.icon.clone(), a.key.clone()))
+    }));
     rows
 }
 

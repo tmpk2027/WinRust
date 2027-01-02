@@ -198,15 +198,16 @@ pub fn query_many(paths: &[PathBuf]) -> Result<Vec<Owner>, u32> {
 /// Ends one holder the user confirmed. The identity is re-read through the
 /// very handle that terminates: same PID, same creation time, still not
 /// critical, still endable — a process that exited and whose PID was reused
-/// is left alone. True when it is gone afterwards.
-pub fn end_owner(owner: &Owner) -> bool {
+/// is left alone. Ok when it is gone afterwards; Err is the Win32 code.
+pub fn end_owner(owner: &Owner) -> Result<(), u32> {
     if !owner.can_end || owner.born == 0 {
-        return false;
+        return Err(5);
     }
     unsafe {
+        winrust_common::mem::enable_privilege("SeDebugPrivilege");
         let h: HANDLE = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, 0, owner.pid);
         if h.is_null() {
-            return false;
+            return Err(winapi::um::errhandlingapi::GetLastError());
         }
         let zero = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
         let (mut created, mut exit, mut kernel, mut user) = (zero, zero, zero, zero);
@@ -215,8 +216,16 @@ pub fn end_owner(owner: &Owner) -> bool {
         let safe = IsProcessCritical(h, &mut flag) != 0 && flag == 0;
         let exe_name = owner.path.as_deref().and_then(|p| p.rsplit(['\\', '/']).next()).unwrap_or_default();
         let allowed = same && safe && endable(owner.pid, std::process::id(), exe_name, owner.kind, false, true);
-        let done = allowed && TerminateProcess(h, 1) != 0 && WaitForSingleObject(h, WAIT_MS) == 0;
+        let result = if !allowed {
+            Err(87) // gone or PID reused: not the holder that was picked
+        } else if TerminateProcess(h, 1) == 0 {
+            if WaitForSingleObject(h, 0) == 0 { Ok(()) } else { Err(winapi::um::errhandlingapi::GetLastError()) }
+        } else if WaitForSingleObject(h, WAIT_MS) == 0 {
+            Ok(())
+        } else {
+            Err(1460)
+        };
         CloseHandle(h);
-        done
+        result
     }
 }

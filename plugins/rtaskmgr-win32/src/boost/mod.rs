@@ -123,9 +123,26 @@ fn topbar_installed() -> bool {
 }
 
 /// debloat.exe: установленный плагин (per-user, legacy Program Files тоже) или копия рядом с диспетчером.
+/// With administrator rights only a copy signed by the same publisher
+/// as this exe may run (the folder is per-user writable: a replaced
+/// copy must not inherit our elevation, and there is no fallback to
+/// an unverified copy). Unelevated, the ordinary path stays: debloat
+/// asks UAC itself for its system items.
 fn debloat_exe() -> Option<PathBuf> {
     let near = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("debloat.exe")));
-    [Some(winrust_common::install::component_path(r"debloat\debloat.exe")), near].into_iter().flatten().find(|p| p.is_file())
+    let found = [Some(winrust_common::install::component_path(r"debloat\debloat.exe")), near].into_iter().flatten().find(|p| p.is_file())?;
+    if crate::sys::is_admin() && !crate::sys::same_signer(&found) {
+        return None;
+    }
+    Some(found)
+}
+
+/// A debloat.exe exists but may not run elevated (unsigned, tampered,
+/// or another publisher): said out loud instead of "not found".
+fn debloat_unverified() -> bool {
+    let near = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("debloat.exe")));
+    crate::sys::is_admin()
+        && [Some(winrust_common::install::component_path(r"debloat\debloat.exe")), near].into_iter().flatten().any(|p| p.is_file() && !crate::sys::same_signer(&p))
 }
 
 /// debloat's undo file: the per-user data folders, with the legacy %ProgramData% copy still read.
@@ -177,6 +194,7 @@ pub fn state(id: Id, is_admin: bool) -> State {
         _ => match (id.debloat_group(), debloat_exe()) {
             (Some(g), Some(_)) if !debloat_applied(g) && winrust_common::tweaks::already_set(g) => State::AlreadySet,
             (Some(g), Some(_)) => on(debloat_applied(g)),
+            _ if debloat_unverified() => State::Unavailable(t!("debloat.exe 签名无法验证（未签名或发布者不一致），已拒绝以管理员权限运行；请重新安装 WinRust", "debloat.exe signature cannot be verified (unsigned or another publisher); refused to run it as administrator - reinstall WinRust", zh: "debloat.exe 签名无法验证（未签名或发布者不一致），已拒绝以管理员权限运行；请重新安装 WinRust", tw: "debloat.exe 簽章無法驗證（未簽署或發行者不一致），已拒絕以系統管理員權限執行；請重新安裝 WinRust", uk: "Підпис debloat.exe не перевіряється (без підпису або інший видавець); відмовлено запускати від адміністратора — перевстановіть WinRust").into()),
             _ => State::Unavailable(t!("нет debloat.exe (переустановите диспетчер задач)", "no debloat.exe (reinstall the task manager)", ja: "debloat.exe がありません (タスク マネージャーを再インストールしてください)", pt: "sem debloat.exe (reinstale o gerenciador de tarefas)", zh: "找不到 debloat.exe（请重新安装任务管理器）", es: "falta debloat.exe (reinstala el administrador de tareas)", de: "debloat.exe fehlt (Task-Manager neu installieren)", fr: "debloat.exe introuvable (réinstallez le Gestionnaire des tâches)", tr: "debloat.exe yok (Görev Yöneticisi'ni yeniden yükle)", tw: "找不到 debloat.exe（請重新安裝工作管理員）", uk: "немає debloat.exe (перевстановіть диспетчер завдань)").into()),
         },
     }
@@ -237,10 +255,15 @@ fn run(id: Id, on: bool, donors: &[u32]) -> Result<String, String> {
         }
         Id::Shell => shell_set(on),
         _ => {
-            let exe = debloat_exe().ok_or("debloat.exe")?;
+            let exe = debloat_exe().ok_or_else(|| if debloat_unverified() {
+                t!("debloat.exe 签名无法验证，已拒绝以管理员权限运行", "debloat.exe signature cannot be verified; refused to run it as administrator", zh: "debloat.exe 签名无法验证，已拒绝以管理员权限运行", tw: "debloat.exe 簽章無法驗證，已拒絕以系統管理員權限執行", uk: "Підпис debloat.exe не перевіряється; відмовлено запускати від адміністратора").to_string()
+            } else {
+                "debloat.exe".to_string()
+            })?;
             let g = id.debloat_group().unwrap();
-            let o = Command::new(&exe).args([if on { "--apply" } else { "--undo" }, g]).creation_flags(0x0800_0000).output().map_err(|e| e.to_string())?;
-            if o.status.success() {
+            let o = crate::sys::run_output_timeout(Command::new(&exe).args([if on { "--apply" } else { "--undo" }, g]).creation_flags(0x0800_0000), 180)
+                .ok_or_else(|| t!("debloat.exe 超时未完成，已终止", "debloat.exe timed out and was terminated", zh: "debloat.exe 超时未完成，已终止", tw: "debloat.exe 逾時未完成，已終止", uk: "debloat.exe не завершився вчасно і був зупинений").to_string())?;
+            if o.success {
                 Ok(if on { t!("включено", "on", ja: "オン", pt: "ligado", zh: "开", es: "activado", de: "an", fr: "activé", tr: "açık", tw: "開啟", uk: "увімкнено") } else { t!("возвращено как было", "restored", ja: "復元しました", pt: "restaurado", zh: "已恢复", es: "restaurado", de: "wiederhergestellt", fr: "restauré", tr: "geri yüklendi", tw: "已還原", uk: "повернуто як було") }.into())
             } else {
                 let err = String::from_utf8_lossy(&o.stderr);

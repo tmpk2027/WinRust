@@ -204,10 +204,14 @@ pub(crate) fn rows() -> Vec<Row> {
 /// The service whose action list is open, and the one armed for a
 /// confirming second stop choice.
 static SELECTED: Mutex<Option<String>> = Mutex::new(None);
-static ARMED_STOP: Mutex<Option<String>> = Mutex::new(None);
+static ARMED_STOP: Mutex<Option<winrust_common::confirm::Armed>> = Mutex::new(None);
 
 /// A service row was clicked; its action list opens next.
 pub(crate) fn select(name: &str) {
+    // switching the selection disarms a pending stop of another service
+    if SELECTED.lock().is_ok_and(|s| s.as_deref() != Some(name)) {
+        if let Ok(mut armed) = ARMED_STOP.lock() { *armed = None; }
+    }
     if let Ok(mut selected) = SELECTED.lock() {
         *selected = Some(name.to_string());
     }
@@ -242,13 +246,20 @@ pub(crate) fn choose(i: usize) -> Option<String> {
     let Some(action) = action_for(svc.state, i) else {
         return Some(tf!("«{}» уже {}; подождите и откройте список снова", "\"{}\" is already {}; wait and open the list again", zh: "“{}”正在{}，稍等再打开列表看", tw: "「{}」正在{}，稍等再開啟清單看", uk: "«{}» уже {}; зачекайте і відкрийте список знову", svc.display, state_text(svc.state)));
     };
-    if action == "stop" {
+    if matches!(action, "stop" | "disabled") {
+        // one identity (service + action), 12 s: a stale or another
+        // service's arm re-arms instead of confirming
+        let key = winrust_common::confirm::key("service", &[&svc.name, action]);
         let mut armed = ARMED_STOP.lock().unwrap_or_else(|e| e.into_inner());
-        if armed.as_deref() != Some(svc.name.as_str()) {
-            *armed = Some(svc.name.clone());
-            return Some(tf!("Ещё раз выберите «Остановить», чтобы остановить «{}»; зависящие от неё службы и функции могут перестать работать", "Choose Stop once more to stop \"{}\"; services and features that depend on it may stop working", zh: "再选一次“停止”才会停掉“{}”；依赖它的服务和功能可能跟着不能用", tw: "再選一次「停止」才會停掉「{}」；依賴它的服務和功能可能跟著不能用", uk: "Виберіть «Зупинити» ще раз, щоб зупинити «{}»; залежні служби й функції можуть перестати працювати", svc.display));
+        if !winrust_common::confirm::arm(&mut armed, &key, winrust_common::confirm::now_ms()) {
+            return Some(if action == "stop" {
+                tf!("Ещё раз выберите «Остановить», чтобы остановить «{}»; зависящие от неё службы и функции могут перестать работать", "Choose Stop once more to stop \"{}\"; services and features that depend on it may stop working", zh: "再选一次“停止”才会停掉“{}”；依赖它的服务和功能可能跟着不能用", tw: "再選一次「停止」才會停掉「{}」；依賴它的服務和功能可能跟著不能用", uk: "Виберіть «Зупинити» ще раз, щоб зупинити «{}»; залежні служби й функції можуть перестати працювати", svc.display)
+            } else {
+                tf!("再选一次“已禁用”才会禁用“{}”", "Choose Disabled once more to disable \"{}\"", zh: "再选一次“已禁用”才会禁用“{}”", tw: "再選一次「已停用」才會停用「{}」", uk: "Виберіть «Вимкнено» ще раз, щоб вимкнути «{}»", svc.display)
+            });
         }
-        *armed = None;
+    } else if let Ok(mut armed) = ARMED_STOP.lock() {
+        *armed = None; // another action disarms a pending stop/disable
     }
     if action == "start" && svc.mode == Some("disabled") {
         return Some(tf!("«{}» отключена: сначала смените тип запуска на «Вручную» или «Автоматически»", "\"{}\" is disabled: change its start type to Manual or Automatic first", zh: "“{}”已被禁用：先把启动类型改成“手动”或“自动”再启动", tw: "「{}」已被停用：先把啟動類型改成「手動」或「自動」再啟動", uk: "«{}» вимкнено: спочатку змініть тип запуску на «Вручну» або «Автоматично»", svc.display));

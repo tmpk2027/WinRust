@@ -133,12 +133,21 @@ pub(super) fn active_profile() -> Option<Id> {
     read_profile().map(|p| p.0)
 }
 
-/// Все процессы: (PID, имя в нижнем регистре, путь к exe).
-pub(super) fn processes() -> Vec<(u32, String, Option<String>)> {
+/// Все процессы: (PID, имя в нижнем регистре, путь к exe, время старта, свой сеанс).
+/// The start time and session travel with the PID: ending by name alone
+/// could hit a reused PID or another user's same-named process.
+pub(super) fn processes() -> Vec<(u32, String, Option<String>, u64, bool)> {
     use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+    use winapi::um::processthreadsapi::ProcessIdToSessionId;
     let Ok(mut s) = System::new() else { return vec![] };
     s.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_exe(UpdateKind::Always));
-    s.processes().iter().map(|(pid, p)| (pid.as_u32(), p.name().to_string_lossy().to_lowercase(), p.exe().map(|e| e.display().to_string()))).collect()
+    let mut mine = u32::MAX;
+    unsafe { ProcessIdToSessionId(std::process::id(), &mut mine) };
+    s.processes().iter().map(|(pid, p)| {
+        let mut session = u32::MAX;
+        let own = unsafe { ProcessIdToSessionId(pid.as_u32(), &mut session) } != 0 && session == mine;
+        (pid.as_u32(), p.name().to_string_lossy().to_lowercase(), p.exe().map(|e| e.display().to_string()), p.start_time(), own)
+    }).collect()
 }
 
 pub(super) fn pick_donors<'a>(procs: impl IntoIterator<Item = (u32, &'a str)>) -> Vec<u32> {
@@ -158,7 +167,7 @@ pub(super) fn pick_donors<'a>(procs: impl IntoIterator<Item = (u32, &'a str)>) -
 /// Доноры токена без повышения для возврата приложений: сначала sihost.exe, затем explorer.exe.
 pub(super) fn donor_pids() -> Vec<u32> {
     let procs = processes();
-    pick_donors(procs.iter().map(|(pid, name, _)| (*pid, name.as_str())))
+    pick_donors(procs.iter().filter(|p| p.4).map(|(pid, name, ..)| (*pid, name.as_str())))
 }
 
 pub(super) fn profile_on(id: Id, donors: &[u32]) -> Result<String, String> {
@@ -169,13 +178,14 @@ pub(super) fn profile_on(id: Id, donors: &[u32]) -> Result<String, String> {
     let (svcs, procs) = if id == Id::Game { (GAME_SVCS, GAME_PROCS) } else { (WORK_SVCS, WORK_PROCS) };
     let running: Vec<String> = sys::services().into_iter().filter(|s| s.running).map(|s| s.name).collect();
     let svcs: Vec<&str> = svcs.iter().copied().filter(|s| running.iter().any(|r| r.eq_ignore_ascii_case(s))).collect();
-    // (pid, команда для запуска обратно)
-    let targets: Vec<(u32, Option<String>)> = processes()
+    // (pid, start, name, команда для запуска обратно); own session only
+    let targets: Vec<(u32, u64, String, Option<String>)> = processes()
         .into_iter()
-        .filter_map(|(pid, name, exe)| {
+        .filter(|p| p.4)
+        .filter_map(|(pid, name, exe, start, _)| {
             let (_, again) = procs.iter().find(|p| p.0 == name)?;
             let cmd = again.zip(exe).map(|(args, exe)| if args.is_empty() { format!("\"{exe}\"") } else { format!("\"{exe}\" {args}") });
-            Some((pid, cmd))
+            Some((pid, start, name, cmd))
         })
         .collect();
     let add = |runs: &mut Vec<String>, cmd: &String| {
@@ -185,13 +195,13 @@ pub(super) fn profile_on(id: Id, donors: &[u32]) -> Result<String, String> {
     };
     // файл отмены — до изменений: не записался (или нас прервали), значит, ничего не тронуто без следа
     let mut runs: Vec<String> = vec![];
-    targets.iter().filter_map(|t| t.1.as_ref()).for_each(|c| add(&mut runs, c));
+    targets.iter().filter_map(|t| t.3.as_ref()).for_each(|c| add(&mut runs, c));
     write_profile(&profile_text(id, &svcs, &runs))?;
     let stopped: Vec<&str> = svcs.into_iter().filter(|s| sys::service_ctl(s, false).is_ok()).collect();
     let mut closed = 0;
     runs.clear();
-    for (pid, cmd) in &targets {
-        if sys::kill(*pid) {
+    for (pid, start, name, cmd) in &targets {
+        if sys::end_checked(*pid, *start, Some(name)).is_ok() {
             closed += 1;
             if let Some(c) = cmd {
                 add(&mut runs, c);

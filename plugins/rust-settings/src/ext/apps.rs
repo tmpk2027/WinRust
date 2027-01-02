@@ -16,6 +16,9 @@ pub struct App {
     pub search_name: String,
     pub version: String,
     pub uninstall: String,
+    /// The registry key it came from (root and path): its unique identity,
+    /// since display names repeat and the uninstall command can change.
+    pub key: String,
     pub date: String, // "YYYYMMDD", empty when the program did not say
     pub kb: u32,
     /// InstallLocation as registered (may hold %VARS% or quotes); measured in a thread when EstimatedSize is missing.
@@ -124,9 +127,10 @@ pub(super) fn programs() -> Vec<App> {
     let base = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall";
     let wow = r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall";
     let mut out: Vec<App> = vec![];
-    for (root, path) in [(HKEY_LOCAL_MACHINE, base), (HKEY_LOCAL_MACHINE, wow), (HKEY_CURRENT_USER, base)] {
+    for (root_name, root, path) in [("HKLM", HKEY_LOCAL_MACHINE, base), ("HKLM", HKEY_LOCAL_MACHINE, wow), ("HKCU", HKEY_CURRENT_USER, base)] {
         for sub in sys::subkeys(root, path) {
             let mut h = null_mut();
+            let reg = format!(r"{root_name}\{path}\{sub}");
             let path = wide(&format!(r"{path}\{sub}"));
             if unsafe { RegOpenKeyExW(root, path.as_ptr(), 0, KEY_QUERY_VALUE, &mut h) } != ERROR_SUCCESS { continue; }
             let key = Key(h);
@@ -137,7 +141,7 @@ pub(super) fn programs() -> Vec<App> {
             }
             if !out.iter().any(|a| a.name == name) {
                 let icon = app_icon(key.0, "", &sub, &cmd);
-                out.push(App { date: sys::string(key.0, "", "InstallDate").unwrap_or_default(), kb: sys::dword(key.0, "", "EstimatedSize").unwrap_or(0), location: sys::string_long(key.0, "", "InstallLocation").unwrap_or_default(), version: sys::string_long(key.0, "", "DisplayVersion").unwrap_or_default(), search_name: name.to_lowercase(), name, uninstall: removal_cmd(cmd, &sub), icon });
+                out.push(App { key: reg, date: sys::string(key.0, "", "InstallDate").unwrap_or_default(), kb: sys::dword(key.0, "", "EstimatedSize").unwrap_or(0), location: sys::string_long(key.0, "", "InstallLocation").unwrap_or_default(), version: sys::string_long(key.0, "", "DisplayVersion").unwrap_or_default(), search_name: name.to_lowercase(), name, uninstall: removal_cmd(cmd, &sub), icon });
             }
         }
     }
@@ -208,9 +212,13 @@ pub(super) fn removal_cmd(cmd: String, key: &str) -> String {
 }
 
 /// Starts a program's own uninstaller (the command line it registered, see `removal_cmd` for Windows Installer's).
-pub fn uninstall(cmd: &str) -> bool {
+/// Ordinary rights first; only a rights refusal (ERROR_ELEVATION_REQUIRED
+/// or ERROR_ACCESS_DENIED) asks UAC once and retries the same command
+/// elevated. Err is the Win32 code: ERROR_CANCELLED (1223) means the user
+/// said no and nothing was uninstalled.
+pub fn uninstall(cmd: &str) -> Result<(), u32> {
     use windows_sys::Win32::{
-        Foundation::{ERROR_ELEVATION_REQUIRED, GetLastError},
+        Foundation::{ERROR_ACCESS_DENIED, ERROR_ELEVATION_REQUIRED, GetLastError},
         System::Threading::*,
         UI::{
             Shell::{SEE_MASK_FLAG_NO_UI, SHELLEXECUTEINFOW, ShellExecuteExW},
@@ -223,7 +231,8 @@ pub fn uninstall(cmd: &str) -> bool {
         let mut pi: PROCESS_INFORMATION = std::mem::zeroed();
         let mut line = wide(cmd);
         if CreateProcessW(null(), line.as_mut_ptr(), null(), null(), 0, 0, null(), null(), &si, &mut pi) == 0 {
-            if GetLastError() == ERROR_ELEVATION_REQUIRED {
+            let err = GetLastError();
+            if matches!(err, ERROR_ELEVATION_REQUIRED | ERROR_ACCESS_DENIED) {
                 let (exe, args) = split_uninstall_cmd(cmd);
                 if !exe.is_empty() {
                     let verb = wide("runas");
@@ -236,13 +245,13 @@ pub fn uninstall(cmd: &str) -> bool {
                     sei.lpFile = file.as_ptr();
                     sei.lpParameters = if args.is_empty() { null() } else { params.as_ptr() };
                     sei.nShow = SW_SHOWNORMAL;
-                    return ShellExecuteExW(&mut sei) != 0;
+                    return if ShellExecuteExW(&mut sei) != 0 { Ok(()) } else { Err(GetLastError()) };
                 }
             }
-            return false;
+            return Err(err);
         }
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
-        true
+        Ok(())
     }
 }

@@ -57,6 +57,60 @@ pub fn claim() -> bool {
     claim_named(MUTEX)
 }
 
+/// An instance already runs in this session (peek only: the mutex is
+/// not held). Checked BEFORE any elevation prompt, so waking the
+/// running window never asks UAC first.
+pub fn instance_exists() -> bool {
+    unsafe {
+        let h = CreateMutexW(ptr::null_mut(), FALSE, wide(MUTEX).as_ptr());
+        if h.is_null() {
+            return true; // created by a higher-integrity instance: it exists
+        }
+        let existed = GetLastError() == ERROR_ALREADY_EXISTS;
+        CloseHandle(h);
+        existed
+    }
+}
+
+/// Claims the single instance, waiting briefly for a predecessor that
+/// is on its way out (the unelevated copy that just relaunched us
+/// elevated): without the wait the new copy saw the old mutex, found
+/// no window to wake, and the launch opened nothing.
+pub fn claim_retry() -> bool {
+    for i in 0..12 {
+        if claim() {
+            return true;
+        }
+        if i < 11 {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+    }
+    false
+}
+
+/// The marked main window of another instance, if it is up.
+fn marked_window() -> HWND {
+    let me = unsafe { GetCurrentProcessId() };
+    let mut f = Find { me, found: ptr::null_mut() };
+    unsafe { EnumWindows(Some(find_cb), &mut f as *mut Find as LPARAM) };
+    f.found
+}
+
+/// Waits up to `ms` for another instance's window to appear (the
+/// elevated copy a scheduled task was asked to start).
+pub fn wait_window(ms: u64) -> bool {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(ms);
+    loop {
+        if !marked_window().is_null() {
+            return true;
+        }
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
 /// Помечает главное окно свойством: так его находит второй запуск, даже если первый работает с правами
 /// администратора (чужой процесс тогда недоступен, а свойство окна — доступно).
 pub fn mark_window(hwnd: HWND) {
@@ -160,6 +214,32 @@ pub fn ensure_on_screen(hwnd: HWND) {
         }
         let place = winrust_common::place::centered(r.right - r.left, r.bottom - r.top);
         SetWindowPos(hwnd, ptr::null_mut(), place.x, place.y, place.w, place.h, SWP_NOACTIVATE | SWP_NOZORDER);
+    }
+}
+
+/// (Re)registers the global "show the task manager" hotkey from the shortcut settings (none = off).
+/// Если диспетчер уже запущен (именованный мьютекс жив), показывает его окно (даже спрятанное в трей) и возвращает true.
+/// Мьютекс держится до конца процесса: его хэндл намеренно не закрываем.
+pub fn bring_running_forward(hidden: bool) -> bool {
+    use winapi::um::{errhandlingapi::GetLastError, synchapi::CreateMutexW};
+    let w = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    unsafe {
+        CreateMutexW(std::ptr::null_mut(), 0, w("Local\\RTaskMgrWindow").as_ptr());
+        if GetLastError() != winapi::shared::winerror::ERROR_ALREADY_EXISTS {
+            return false;
+        }
+        if hidden {
+            return true; // автозагрузка, а диспетчер уже открыт: второй значок в трее не нужен
+        }
+        let title = w(t!("Диспетчер задач", "Task Manager", ja: "タスク マネージャー", pt: "Gerenciador de Tarefas", zh: "任务管理器", es: "Administrador de tareas", de: "Task-Manager", fr: "Gestionnaire des tâches", tr: "Görev Yöneticisi", tw: "工作管理員", uk: "Диспетчер завдань"));
+        let h = FindWindowW(w("NativeWindowsGuiWindow").as_ptr(), title.as_ptr());
+        if h.is_null() || IsHungAppWindow(h) != 0 {
+            return false; // окна не нашли или оно зависло: лучше второе окно, чем никакого
+        }
+        ShowWindow(h, if IsIconic(h) != 0 { SW_RESTORE } else { SW_SHOWNA }); // SW_SHOW: see single::activate_existing
+        ensure_on_screen(h);
+        winrust_common::fg::force(h as _); // a plain SetForegroundWindow is refused over another app's window (#272)
+        true
     }
 }
 

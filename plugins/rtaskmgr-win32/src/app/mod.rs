@@ -10,11 +10,13 @@ use winapi::um::winuser::*;
 
 mod actions;
 mod clicks;
+mod end_picked;
 mod columns;
 mod keyboard;
 mod layout;
 mod lifecycle;
 mod locate;
+mod locate_end;
 mod menus;
 mod mouse;
 mod navigate;

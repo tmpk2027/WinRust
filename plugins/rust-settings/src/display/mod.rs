@@ -203,15 +203,49 @@ pub fn apply(m: Mode, save: bool) -> bool {
     change(&d, save)
 }
 
-/// Back to the saved mode (and the screen mode / scale from before an unconfirmed change).
-pub fn revert() {
-    unsafe { ChangeDisplaySettingsExW(null(), null(), null_mut(), 0, null()) };
-    if let Some(t) = PREV_TOPO.take() {
-        set_topology(t);
-    }
-    if let Some(rel) = PREV_SCALE.take() {
-        set_scale_rel(rel);
-    }
+/// What a revert really did, part by part — the caller must not promise
+/// "the previous mode is back" over a part Windows refused to restore.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Reverted {
+    pub mode: bool,     // back to the saved (registry) mode, read back
+    pub topology: bool, // screen mode restored (true when none was pending)
+    pub scale: bool,    // scale restored (true when none was pending)
+}
+impl Reverted {
+    pub fn all(self) -> bool { self.mode && self.topology && self.scale }
+}
+
+/// The mode saved in the registry for the selected display (what a restart
+/// would use, and what reverting returns to).
+pub fn saved_mode() -> Option<Mode> {
+    let mut d = blank();
+    (unsafe { EnumDisplaySettingsW(dev_ptr(&dev()), ENUM_REGISTRY_SETTINGS, &mut d) } != 0).then(|| mode_of(&d))
+}
+
+/// Back to the saved mode (and the screen mode / scale from before an
+/// unconfirmed change), each part verified by reading it back.
+pub fn revert() -> Reverted {
+    let called = unsafe { ChangeDisplaySettingsExW(null(), null(), null_mut(), 0, null()) } == DISP_CHANGE_SUCCESSFUL;
+    // the temporary mode is gone when the current mode is the saved one
+    let mode = called && match (current(), saved_mode()) {
+        (Some(cur), Some(saved)) => cur == saved,
+        _ => false, // unreadable is unverified, not "restored"
+    };
+    let topology = match PREV_TOPO.take() {
+        Some(t) => set_topology(t) && topology().is_some_and(|now| now.id() == t),
+        None => true,
+    };
+    let scale = match PREV_SCALE.take() {
+        Some(rel) => set_scale_rel(rel) && config::scale_step() == Some(rel),
+        None => true,
+    };
+    Reverted { mode, topology, scale }
+}
+
+/// Saving a confirmed mode counts only when the registry mode reads back
+/// as the mode on screen (CDS_UPDATEREGISTRY can be refused per display).
+pub fn saved_as(m: Mode) -> bool {
+    saved_mode() == Some(m) && current() == Some(m)
 }
 
 /// Keeps the scale of a change the user confirmed: it is no longer put back by `revert`.
@@ -303,6 +337,14 @@ mod tests {
         assert_eq!(with_res(&ALL, m(2560, 1440, 120), 1920, 1080), m(1920, 1080, 144)); // no 120 Hz at 1080p: its highest
         assert_eq!(with_res(&ALL, m(1920, 1080, 60), 2560, 1440), m(2560, 1440, 60));
         assert!(resolutions(&[]).is_empty());
+    }
+
+    #[test]
+    fn a_revert_is_all_only_when_every_part_landed() {
+        assert!(Reverted { mode: true, topology: true, scale: true }.all());
+        assert!(!Reverted { mode: false, topology: true, scale: true }.all());
+        assert!(!Reverted { mode: true, topology: false, scale: true }.all());
+        assert!(!Reverted { mode: true, topology: true, scale: false }.all());
     }
 
     #[test]

@@ -98,7 +98,9 @@ pub(super) unsafe fn press(hwnd: HWND, k: VIRTUAL_KEY) -> bool {
         match (k, dial, part) {
             (VK_LEFT | VK_RIGHT, Some(dial), _) => {
                 if let Some(v) = dial.level() {
-                    dial.set((v + if k == VK_LEFT { -0.05 } else { 0.05 }).clamp(0.0, 1.0));
+                    if !dial.set((v + if k == VK_LEFT { -0.05 } else { 0.05 }).clamp(0.0, 1.0), note) {
+                        note(crate::types::sound_refused());
+                    }
                     stale();
                 }
             }

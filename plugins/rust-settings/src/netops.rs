@@ -11,10 +11,11 @@ use crate::{
 };
 
 mod apply;
+mod elevated;
 mod manual;
 mod verify;
 pub(crate) use apply::run_cli;
-pub(crate) use manual::{Bad, Manual, ManualDraft};
+pub(crate) use manual::{Manual, ManualDraft, manual_bad_text, manual_step};
 pub(crate) use verify::Part;
 
 /// The public DNS choices offered, (primary, secondary): AliDNS, 114DNS, Google.
@@ -126,37 +127,7 @@ pub(crate) fn encode_cli(act: &Action) -> Vec<String> {
     out
 }
 
-/// The manual-IP prompt, prefilled with what the adapter has now (its address, gateway and DNS),
-/// so keeping the current numbers and changing one field is the easy path.
-pub(crate) fn manual_draft(act: &Action) -> ManualDraft {
-    let cur = fresh(act);
-    let ip = cur.as_ref().and_then(|a| a.ipv4.iter().find(|(ip, _)| ip.octets()[..2] != [169, 254]).map(|(ip, p)| format!("{ip}/{p}"))).unwrap_or_default();
-    let gateway = cur.as_ref().and_then(|a| a.gateway.iter().find(|g| g.parse::<std::net::Ipv4Addr>().is_ok()).cloned()).unwrap_or_default();
-    let dns4: Vec<&String> = cur.as_ref().map(|a| a.dns.iter().filter(|d| d.parse::<std::net::Ipv4Addr>().is_ok()).collect()).unwrap_or_default();
-    let dns = dns4.first().map(|d| (*d).clone()).unwrap_or_default();
-    let dns2 = dns4.get(1).map(|d| (*d).clone()).unwrap_or_default();
-    ManualDraft { step: 0, ip, gateway, dns, dns2 }
-}
-
-/// Validates one prompt field and builds the setup on the last one: Ok(Some) is ready to run.
-pub(crate) fn manual_step(draft: &ManualDraft, text: &str) -> Result<Option<Manual>, Bad> {
-    match draft.step {
-        0 => manual::parse_ip(text).map(|_| None),
-        1 => {
-            let (ip, prefix) = manual::parse_ip(&draft.ip)?;
-            manual::parse_gateway(text, ip, prefix).map(|_| None)
-        }
-        2 => manual::parse_dns_one(text).map(|_| None),
-        _ => {
-            // an alternate without a preferred would silently become the preferred: refuse it here
-            if draft.dns.trim().is_empty() && !text.trim().is_empty() {
-                return Err(Bad::Dns);
-            }
-            let dns = [draft.dns.trim(), text.trim()].into_iter().filter(|d| !d.is_empty()).collect::<Vec<_>>().join(", ");
-            manual::build(&draft.ip, &draft.gateway, &dns).map(Some)
-        }
-    }
-}
+pub(crate) fn manual_draft(act: &Action) -> ManualDraft { manual::draft(fresh(act).as_ref()) }
 
 /// The IP assignment selector, right under the expanded adapter (where the read-only "IP assignment"
 /// line used to be): two clickable rows, the current one marked. Automatic also returns DNS to
@@ -217,15 +188,6 @@ pub(crate) fn run(act: Action, note: fn(String)) {
     });
 }
 
-/// What the manual-IP prompt says when a field is refused.
-pub(crate) fn manual_bad_text(bad: Bad) -> &'static str {
-    match bad {
-        Bad::Ip => t!("Не IP/префикс: пишите как 192.168.1.10/24", "Not an IP/prefix: write it like 192.168.1.10/24", zh: "IP 格式不对：照 192.168.1.10/24 这样填", tw: "IP 格式不對：照 192.168.1.10/24 這樣填", uk: "Не IP/префікс: пишіть як 192.168.1.10/24"),
-        Bad::Gateway => t!("Шлюз должен быть в той же подсети, что и IP, или пустым", "Gateway must be in the same subnet as the IP, or empty", zh: "网关不对：要和 IP 同一网段，或留空", tw: "閘道不對：要和 IP 同一網段，或留空", uk: "Шлюз має бути в тій самій підмережі, що й IP, або порожній"),
-        Bad::Dns => t!("DNS: один адрес, или пусто (автоматически / нет)", "DNS: one address, or empty (automatic / none)", zh: "DNS 不对：填一个地址，或留空（自动/不设）", tw: "DNS 不對：填一個位址，或留空（自動/不設）", uk: "DNS: одна адреса, або порожньо (автоматично / немає)"),
-    }
-}
-
 /// The adapter as it is right now, by GUID.
 fn fresh(act: &Action) -> Option<net::Adapter> {
     net::adapters().into_iter().find(|a| a.guid.eq_ignore_ascii_case(&act.guid))
@@ -252,17 +214,17 @@ fn execute(act: &Action) -> String {
     // timed out, and the parts that read back different are four different messages
     let done: apply::Elev = if !act.op.needs_admin() {
         match act.op {
-            Op::Flush => if apply::flush_dns() { apply::Elev::Done } else { apply::Elev::Failed(vec![Part::Action], vec![]) },
+            Op::Flush => if apply::flush_dns() { apply::Elev::Done } else { apply::Elev::Failed(vec![Part::Action], vec![], None) },
             _ => match apply::renew(cur.index) {
                 0 => apply::Elev::Done,
                 5 => apply::elevated(act), // ERROR_ACCESS_DENIED: this Windows wants admin even for a renew
-                _ => apply::Elev::Failed(vec![Part::Action], vec![]),
+                _ => apply::Elev::Failed(vec![Part::Action], vec![], None),
             },
         }
     } else if apply::is_admin() {
         match apply::apply(act) {
             Ok(()) => apply::Elev::Done,
-            Err((bad, applied)) => apply::Elev::Failed(bad, applied),
+            Err((bad, applied, detail)) => apply::Elev::Failed(bad, applied, detail),
         }
     } else {
         apply::elevated(act)
@@ -272,7 +234,14 @@ fn execute(act: &Action) -> String {
         apply::Elev::Cancelled => t!("Отменено: запрос прав администратора отклонён", "Cancelled: the administrator prompt was declined", ja: "キャンセルされました: 管理者プロンプトが拒否されました", pt: "Cancelado: o prompt de administrador foi recusado", zh: "已取消：你拒绝了管理员权限请求", es: "Cancelado: se rechazó el aviso de administrador", de: "Abgebrochen: Die Administratorabfrage wurde abgelehnt", fr: "Annulé : la demande d’administrateur a été refusée", tr: "İptal edildi: yönetici istemi reddedildi", tw: "已取消：你拒絕了系統管理員權限請求", uk: "Скасовано: запит прав адміністратора відхилено").into(),
         apply::Elev::LaunchFailed(code) => tf!("Не удалось запустить помощника с правами администратора (ошибка {code})", "Could not start the administrator helper (error {code})", ja: "管理者ヘルパーを起動できませんでした (エラー {code})", pt: "Não foi possível iniciar o auxiliar de administrador (erro {code})", zh: "管理员助手没能启动（错误 {code}），不是你取消的", es: "No se pudo iniciar el auxiliar de administrador (error {code})", de: "Der Administrator-Helfer konnte nicht starten (Fehler {code})", fr: "Impossible de démarrer l’assistant administrateur (erreur {code})", tr: "Yönetici yardımcısı başlatılamadı (hata {code})", tw: "系統管理員助手沒能啟動（錯誤 {code}），不是你取消的", uk: "Не вдалося запустити помічника з правами адміністратора (помилка {code})"),
         apply::Elev::TimedOut => t!("Ожидание истекло: действие может ещё выполняться в фоне, обновите список позже", "Timed out waiting: the action may still be running in the background, refresh the list later", ja: "待機がタイムアウトしました: 操作はまだバックグラウンドで実行中の可能性があります。後で一覧を更新してください", pt: "Tempo de espera esgotado: a ação pode ainda estar em execução em segundo plano, atualize a lista depois", zh: "等待超时：操作可能还在后台进行，请稍后刷新列表查看", es: "Tiempo de espera agotado: la acción puede seguir en segundo plano, actualiza la lista después", de: "Zeitüberschreitung: Die Aktion läuft möglicherweise noch im Hintergrund, Liste später aktualisieren", fr: "Délai dépassé : l’action peut encore tourner en arrière-plan, actualisez la liste plus tard", tr: "Bekleme zaman aşımına uğradı: işlem arka planda hâlâ çalışıyor olabilir, listeyi sonra yenileyin", tw: "等待逾時：操作可能還在背景進行，請稍後重新整理清單查看", uk: "Очікування вичерпано: дія може ще виконуватися у фоні, оновіть список пізніше").into(),
-        apply::Elev::Failed(bad, applied) => verify::failed_text(&act.name, &bad, &applied),
+        apply::Elev::Failed(bad, applied, detail) => {
+            let text = verify::failed_text(&act.name, &bad, &applied);
+            // Windows' own words (netsh output), not swallowed
+            match detail.filter(|d| !d.trim().is_empty()) {
+                Some(d) => tf!("{text}。系统说：{d}", "{text}. Windows said: {d}", zh: "{text}。系统说：{d}", tw: "{text}。系統說：{d}", uk: "{text}. Windows повідомила: {d}"),
+                None => text,
+            }
+        }
     }
 }
 
@@ -298,6 +267,7 @@ fn done_text(act: &Action) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::manual::Bad;
     use super::*;
 
     fn act(op: Op) -> Action {
@@ -396,7 +366,7 @@ mod tests {
 
     #[test]
     fn manual_prompt_validates_each_field_and_builds_on_the_last() {
-        let mut draft = ManualDraft { step: 0, ip: String::new(), gateway: String::new(), dns: String::new(), dns2: String::new() };
+        let mut draft = ManualDraft { step: 0, ip: String::new(), gateway: String::new(), dns: String::new(), dns2: String::new(), dns_extra: vec!["1.1.1.1".into()] };
         assert_eq!(manual_step(&draft, "192.168.1.10/24"), Ok(None));
         assert_eq!(manual_step(&draft, "192.168.1.0/24"), Err(Bad::Ip));
         draft.ip = "192.168.1.10/24".into();
@@ -410,11 +380,13 @@ mod tests {
         draft.dns = "223.5.5.5".into();
         draft.step = 3;
         let built = manual_step(&draft, "223.6.6.6").unwrap().unwrap();
-        assert_eq!(built.dns.len(), 2);
+        assert_eq!(built.dns.len(), 3, "the card's third DNS is kept, not silently dropped");
+        assert_eq!(built.dns[2].to_string(), "1.1.1.1");
         assert_eq!(manual_step(&draft, "223.5.5.5"), Err(Bad::Dns), "no duplicates");
         draft.dns = String::new();
         assert_eq!(manual_step(&draft, "223.6.6.6"), Err(Bad::Dns), "alternate without preferred");
-        assert!(manual_step(&draft, "").unwrap().is_some(), "both empty: DNS automatic");
+        let auto = manual_step(&draft, "").unwrap().unwrap();
+        assert!(auto.dns.is_empty(), "both empty: DNS automatic, extras cleared too");
     }
 
     #[test]

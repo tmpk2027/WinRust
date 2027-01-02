@@ -188,8 +188,11 @@ pub(crate) unsafe fn start_drag(hwnd: HWND, dial: Dial, l: i32, r: i32, x: i32) 
     if dial.level().is_none() {
         return; // no such device: the bar is only a track
     }
-    dial.set(slider_value(x, l, r));
-    APP.with_borrow_mut(|a| a.drag = Some(Drag { dial, l, r }));
+    let failed = !dial.set(slider_value(x, l, r), note);
+    if failed {
+        note(crate::types::sound_refused());
+    }
+    APP.with_borrow_mut(|a| a.drag = Some(Drag { dial, l, r, failed }));
     unsafe { SetCapture(hwnd) };
 }
 

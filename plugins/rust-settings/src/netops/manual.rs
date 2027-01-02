@@ -9,7 +9,7 @@ pub(crate) struct Manual {
     pub(crate) ip: Ipv4Addr,
     pub(crate) prefix: u8, // 1..=30
     pub(crate) gateway: Option<Ipv4Addr>,
-    pub(crate) dns: Vec<Ipv4Addr>, // up to two; empty keeps DNS automatic (DHCP)
+    pub(crate) dns: Vec<Ipv4Addr>, // up to four; empty keeps DNS automatic (DHCP)
 }
 
 /// What the prompt collects, one field per Enter, prefilled with what the adapter has now.
@@ -20,6 +20,7 @@ pub(crate) struct ManualDraft {
     pub(crate) gateway: String,
     pub(crate) dns: String,  // preferred DNS; empty: automatic
     pub(crate) dns2: String, // alternate DNS; empty: none
+    pub(crate) dns_extra: Vec<String>, // 3rd/4th DNS the card already had: kept, never silently dropped
 }
 
 impl Manual {
@@ -74,7 +75,7 @@ pub(crate) fn parse_gateway(text: &str, ip: Ipv4Addr, prefix: u8) -> Result<Opti
     Ok(Some(gw))
 }
 
-/// "223.5.5.5, 223.6.6.6" (comma or space separated, at most two; empty = automatic).
+/// "223.5.5.5, 223.6.6.6" (comma or space separated, at most four; empty = automatic).
 pub(crate) fn parse_dns(text: &str) -> Result<Vec<Ipv4Addr>, Bad> {
     let mut out = vec![];
     for part in text.split([',', ' ', ';']).filter(|p| !p.trim().is_empty()) {
@@ -84,7 +85,7 @@ pub(crate) fn parse_dns(text: &str) -> Result<Vec<Ipv4Addr>, Bad> {
         }
         out.push(ip);
     }
-    if out.len() > 2 {
+    if out.len() > 4 {
         return Err(Bad::Dns);
     }
     Ok(out)
@@ -104,6 +105,58 @@ pub(crate) fn parse_dns_one(text: &str) -> Result<Option<Ipv4Addr>, Bad> {
 pub(crate) fn build(ip: &str, gateway: &str, dns: &str) -> Result<Manual, Bad> {
     let (ip, prefix) = parse_ip(ip)?;
     Ok(Manual { ip, prefix, gateway: parse_gateway(gateway, ip, prefix)?, dns: parse_dns(dns)? })
+}
+
+/// The manual-IP prompt, prefilled with what the adapter has now (its address, gateway and DNS),
+/// so keeping the current numbers and changing one field is the easy path.
+pub(crate) fn draft(cur: Option<&crate::net::Adapter>) -> ManualDraft {
+    let ip = cur.as_ref().and_then(|a| a.ipv4.iter().find(|(ip, _)| ip.octets()[..2] != [169, 254]).map(|(ip, p)| format!("{ip}/{p}"))).unwrap_or_default();
+    let gateway = cur.as_ref().and_then(|a| a.gateway.iter().find(|g| g.parse::<std::net::Ipv4Addr>().is_ok()).cloned()).unwrap_or_default();
+    let dns4: Vec<&String> = cur.as_ref().map(|a| a.dns.iter().filter(|d| d.parse::<std::net::Ipv4Addr>().is_ok()).collect()).unwrap_or_default();
+    let dns = dns4.first().map(|d| (*d).clone()).unwrap_or_default();
+    let dns2 = dns4.get(1).map(|d| (*d).clone()).unwrap_or_default();
+    // a 3rd/4th DNS the card already has rides along and is kept on save:
+    // prefill used to drop it silently, so saving removed it unannounced
+    let dns_extra = dns4.iter().skip(2).take(2).map(|d| (*d).clone()).collect();
+    ManualDraft { step: 0, ip, gateway, dns, dns2, dns_extra }
+}
+
+/// Validates one prompt field and builds the setup on the last one: Ok(Some) is ready to run.
+pub(crate) fn manual_step(draft: &ManualDraft, text: &str) -> Result<Option<Manual>, Bad> {
+    match draft.step {
+        0 => parse_ip(text).map(|_| None),
+        1 => {
+            let (ip, prefix) = parse_ip(&draft.ip)?;
+            parse_gateway(text, ip, prefix).map(|_| None)
+        }
+        2 => parse_dns_one(text).map(|_| None),
+        _ => {
+            // an alternate without a preferred would silently become the preferred: refuse it here
+            if draft.dns.trim().is_empty() && !text.trim().is_empty() {
+                return Err(Bad::Dns);
+            }
+            let mut typed: Vec<&str> = [draft.dns.trim(), text.trim()].into_iter().filter(|d| !d.is_empty()).collect();
+            if !typed.is_empty() {
+                // keep the card's existing 3rd/4th DNS (unless retyped above);
+                // clearing both fields still means automatic, extras included
+                for extra in &draft.dns_extra {
+                    if !typed.contains(&extra.trim()) {
+                        typed.push(extra.trim());
+                    }
+                }
+            }
+            build(&draft.ip, &draft.gateway, &typed.join(", ")).map(Some)
+        }
+    }
+}
+
+/// What the manual-IP prompt says when a field is refused.
+pub(crate) fn manual_bad_text(bad: Bad) -> &'static str {
+    match bad {
+        Bad::Ip => t!("Не IP/префикс: пишите как 192.168.1.10/24", "Not an IP/prefix: write it like 192.168.1.10/24", zh: "IP 格式不对：照 192.168.1.10/24 这样填", tw: "IP 格式不對：照 192.168.1.10/24 這樣填", uk: "Не IP/префікс: пишіть як 192.168.1.10/24"),
+        Bad::Gateway => t!("Шлюз должен быть в той же подсети, что и IP, или пустым", "Gateway must be in the same subnet as the IP, or empty", zh: "网关不对：要和 IP 同一网段，或留空", tw: "閘道不對：要和 IP 同一網段，或留空", uk: "Шлюз має бути в тій самій підмережі, що й IP, або порожній"),
+        Bad::Dns => t!("DNS: один адрес, или пусто (автоматически / нет)", "DNS: one address, or empty (automatic / none)", zh: "DNS 不对：填一个地址，或留空（自动/不设）", tw: "DNS 不對：填一個位址，或留空（自動/不設）", uk: "DNS: одна адреса, або порожньо (автоматично / немає)"),
+    }
 }
 
 #[cfg(test)]
@@ -142,7 +195,8 @@ mod tests {
         assert_eq!(build("192.168.1.10/24", "192.168.2.1", ""), Err(Bad::Gateway), "gateway outside the subnet");
         assert_eq!(build("192.168.1.10/24", "192.168.1.10", ""), Err(Bad::Gateway), "gateway is the address itself");
         assert_eq!(build("192.168.1.10/24", "router", ""), Err(Bad::Gateway));
-        assert_eq!(build("192.168.1.10/24", "", "8.8.8.8 8.8.4.4 1.1.1.1"), Err(Bad::Dns), "at most two");
+        assert_eq!(build("192.168.1.10/24", "", "8.8.8.8 8.8.4.4 1.1.1.1 9.9.9.9 1.0.0.1"), Err(Bad::Dns), "at most four");
+        assert_eq!(build("192.168.1.10/24", "", "8.8.8.8 8.8.4.4 1.1.1.1").unwrap().dns.len(), 3, "a third DNS is kept");
         assert_eq!(build("192.168.1.10/24", "", "8.8.8.8, 8.8.8.8"), Err(Bad::Dns), "no duplicates");
         assert_eq!(build("192.168.1.10/24", "", "dns.example"), Err(Bad::Dns));
     }

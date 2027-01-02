@@ -24,7 +24,8 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                 if !once_more(&key) {
                     say(tf!("再点一次确认卸载“{}”", "Click again to uninstall \"{}\"", zh: "再点一次确认卸载“{}”", tw: "再點一次確認解除安裝「{}」", uk: "Натисніть ще раз, щоб видалити «{}»", label));
                 } else {
-                    say(match ext::uninstall(&c) { Ok(()) => tf!("Запущено удаление «{}»", "Uninstalling \"{}\"", ja: "「{}」をアンインストールしています", pt: "Desinstalando \"{}\"", zh: "正在卸载“{}”", es: "Desinstalando «{}»", de: "„{}“ wird deinstalliert", fr: "Désinstallation de « {} »", tr: "\"{}\" kaldırılıyor", tw: "正在解除安裝「{}」", uk: "Запущено видалення «{}»", label), Err(1223) => tf!("已取消管理员确认，“{}”没有卸载", "Administrator prompt cancelled, \"{}\" was not uninstalled", zh: "已取消管理员确认，“{}”没有卸载", tw: "已取消系統管理員確認，「{}」沒有解除安裝", uk: "Запит адміністратора скасовано, «{}» не видалено", label), Err(code) => tf!("Не удалось запустить удаление «{}» (ошибка {})", "Could not start uninstalling \"{}\" (error {})", ja: "「{}」のアンインストールを開始できませんでした (エラー {})", pt: "Não foi possível iniciar a desinstalação de \"{}\" (erro {})", zh: "无法开始卸载“{}”（错误 {}）", es: "No se pudo iniciar la desinstalación de «{}» (error {})", de: "Deinstallation von „{}“ konnte nicht gestartet werden (Fehler {})", fr: "Impossible de démarrer la désinstallation de « {} » (erreur {})", tr: "\"{}\" kaldırma işlemi başlatılamadı (hata {})", tw: "無法開始解除安裝「{}」（錯誤 {}）", uk: "Не вдалося запустити видалення «{}» (помилка {})", label, code), });
+                    say(tf!("Запущено удаление «{}»", "Uninstalling \"{}\"", ja: "「{}」をアンインストールしています", pt: "Desinstalando \"{}\"", zh: "正在卸载“{}”", es: "Desinstalando «{}»", de: "„{}“ wird deinstalliert", fr: "Désinstallation de « {} »", tr: "\"{}\" kaldırılıyor", tw: "正在解除安裝「{}」", uk: "Запущено видалення «{}»", label));
+                    ext::uninstall_waited(c, reg, label.to_string(), note);
                 }
             }
             Cmd::Restore(path) => {
@@ -163,7 +164,7 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                             security::defender(["-Scan", "-ScanType", "3", "-File"].iter().map(|a| a.to_string()).chain([folder]).collect());
                         }
                     }
-                    Cmd::DefenderUri(uri) => security::open_uri(hwnd, uri),
+                    Cmd::DefenderUri(uri) => if !security::open_uri(hwnd, uri) { say(t!("Не удалось открыть страницу Windows Defender", "Could not open the Windows Defender page", zh: "无法打开 Windows Defender 页面", tw: "無法開啟 Windows Defender 頁面").into()); },
                     Cmd::SecToggle(kind) => security::toggle_defender(hwnd, kind),
                     Cmd::AddExclusion => {
                         if let Some(folder) = sys::pick_folder(hwnd) {
@@ -215,7 +216,7 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                     Cmd::Startup(key) => { say(rows::system_opts::toggle_startup(&key)); refresh_page(hwnd); }
                     Cmd::EnvVar(system, name) => rows::env_vars::open(hwnd, system, name),
                     Cmd::RestorePoint => rows::restore_point::run(note),
-                    Cmd::RegionSystem => region::open_system(),
+                    Cmd::RegionSystem => if !region::open_system() { say(t!("Не удалось открыть параметры Windows", "Could not open Windows Settings", zh: "无法打开 Windows 设置", tw: "無法開啟 Windows 設定").into()); },
                     Cmd::Optimize(action) => rows::optimize::run(action, note),
                     Cmd::Net(act) if act.op == netops::Op::Manual && act.manual.is_none() => {
                         let draft = netops::manual_draft(&act);

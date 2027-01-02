@@ -111,13 +111,24 @@ pub(super) unsafe fn finish_confirm(hwnd: HWND, keep: bool) {
             display::keep_scale();
         }
         match (keep, display::current()) {
-            (true, Some(m)) if display::apply(m, true) => {}
+            (true, Some(m)) if display::apply(m, true) && display::saved_as(m) => {}
             (true, _) => {
-                // saving to the registry was refused: go back rather than leave an unsaved mode
-                display::revert();
-                note(t!("Не удалось сохранить режим дисплея: возвращён прежний режим", "Could not save the display mode: the previous mode is back", zh: "无法保存显示模式：已恢复原模式", tw: "無法儲存顯示模式：已恢復原模式").into());
+                // saving was refused or did not read back as saved: go back
+                // rather than leave an unsaved mode — and say only what the
+                // revert really did, never promise the old mode is back
+                let back = display::revert();
+                note(if back.all() {
+                    t!("Не удалось сохранить режим дисплея: возвращён прежний режим", "Could not save the display mode: the previous mode is back", zh: "无法保存显示模式：已恢复原模式", tw: "無法儲存顯示模式：已恢復原模式").into()
+                } else {
+                    t!("Не удалось сохранить режим дисплея, и вернуть прежний полностью не вышло: проверьте разрешение, масштаб и режим экрана вручную", "Could not save the display mode, and going back did not fully work either: check the resolution, scale and screen mode by hand", zh: "显示模式保存失败，自动回退也没完全成功：请手动检查分辨率、缩放和屏幕模式", tw: "顯示模式儲存失敗，自動回退也沒完全成功：請手動檢查解析度、縮放和螢幕模式").into()
+                });
             }
-            _ => display::revert(),
+            _ => {
+                // Esc / timeout: the automatic revert itself can be refused
+                if !display::revert().all() {
+                    note(t!("Автоматический возврат прежнего режима не полностью удался: проверьте разрешение, масштаб и режим экрана вручную", "Going back to the previous mode did not fully work: check the resolution, scale and screen mode by hand", zh: "自动回退到原模式没完全成功：请手动检查分辨率、缩放和屏幕模式", tw: "自動回退到原模式沒完全成功：請手動檢查解析度、縮放和螢幕模式").into());
+                }
+            }
         }
         InvalidateRect(hwnd, null(), 0);
     }

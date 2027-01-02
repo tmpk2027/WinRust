@@ -46,26 +46,72 @@ impl Runner {
     }
 }
 
+/// A package's identity for the read-back: kind + full package name.
+fn identity(i: &Item) -> String {
+    match i {
+        Item::Appx { full, .. } => format!("appx|{full}"),
+        Item::Prov { pkg, .. } => format!("prov|{pkg}"),
+    }
+}
+
+/// Which of the removed packages are still listed afterwards (pure).
+pub(crate) fn still_present(removed: &[String], listed: &[Item]) -> Vec<String> {
+    let now: Vec<String> = listed.iter().map(identity).collect();
+    removed.iter().filter(|id| now.iter().any(|n| n.eq_ignore_ascii_case(id))).cloned().collect()
+}
+
 fn remove_items(runner: &mut Runner, items: Vec<Item>, admin: bool) {
-    for i in items {
-        match i {
+    // Remove first, report after the read-back: a Remove-* exit code alone
+    // used to print "removed" for packages still installed afterwards.
+    let mut done: Vec<(String, String, bool)> = vec![]; // label, identity, claimed ok
+    for i in &items {
+        let (label, ok) = match i {
             // unelevated: only the current user's package, no -AllUsers
-            Item::Appx { full, name } => runner.did(tf!("приложение {name}", "app {name}", ja: "アプリ {name}", pt: "app {name}", zh: "应用 {name}", es: "aplicación {name}", de: "App {name}", fr: "application {name}", tr: "uygulama {name}", tw: "應用程式 {name}", uk: "програма {name}"), ps(&format!("Remove-AppxPackage -Package '{full}'{} -ErrorAction Stop", if admin { " -AllUsers" } else { "" }), 180).0),
-            Item::Prov { pkg, name } => runner.did(tf!("подготовлено {name}", "provisioned {name}", ja: "プロビジョニング {name}", pt: "provisionado {name}", zh: "预置应用 {name}", es: "en imagen {name}", de: "bereitgestellt {name}", fr: "application préinstallée {name}", tr: "ön yüklü {name}", tw: "預載應用程式 {name}", uk: "підготовлено {name}"), ps(&format!("Remove-AppxProvisionedPackage -Online -PackageName '{pkg}' -ErrorAction Stop"), 180).0),
+            Item::Appx { full, name } => (tf!("приложение {name}", "app {name}", ja: "アプリ {name}", pt: "app {name}", zh: "应用 {name}", es: "aplicación {name}", de: "App {name}", fr: "application {name}", tr: "uygulama {name}", tw: "應用程式 {name}", uk: "програма {name}"), ps(&format!("Remove-AppxPackage -Package '{full}'{} -ErrorAction Stop", if admin { " -AllUsers" } else { "" }), 180).0),
+            Item::Prov { pkg, name } => (tf!("подготовлено {name}", "provisioned {name}", ja: "プロビジョニング {name}", pt: "provisionado {name}", zh: "预置应用 {name}", es: "en imagen {name}", de: "bereitgestellt {name}", fr: "application préinstallée {name}", tr: "ön yüklü {name}", tw: "預載應用程式 {name}", uk: "підготовлено {name}"), ps(&format!("Remove-AppxProvisionedPackage -Online -PackageName '{pkg}' -ErrorAction Stop"), 180).0),
+        };
+        done.push((label, identity(i), ok));
+    }
+    if done.is_empty() {
+        return;
+    }
+    match found(admin) {
+        Ok(listed) => {
+            let ids: Vec<String> = done.iter().map(|d| d.1.clone()).collect();
+            let still = still_present(&ids, &listed);
+            for (label, id, ok) in done {
+                let gone = !still.iter().any(|x| x.eq_ignore_ascii_case(&id));
+                if ok && !gone {
+                    runner.did(tf!("{label}：卸载命令说成功，但复查包还在", "{label}: the removal claimed success but the package is still there on re-check", zh: "{label}：卸载命令说成功，但复查包还在", tw: "{label}：解除安裝命令說成功，但複查套件還在", uk: "{label}: видалення заявило успіх, але пакет досі на місці при повторній перевірці"), false);
+                } else {
+                    runner.did(label, ok && gone);
+                }
+            }
+        }
+        Err(e) => {
+            // cannot re-list: unverified is not removed
+            for (label, _, _) in done {
+                runner.did(tf!("{label}：无法复查是否已卸载（{e}）", "{label}: could not re-check whether it is gone ({e})", zh: "{label}：无法复查是否已卸载（{e}）", tw: "{label}：無法複查是否已解除安裝（{e}）", uk: "{label}: не вдалося перевірити, чи видалено ({e})"), false);
+            }
         }
     }
 }
 
 fn remove_tasks(runner: &mut Runner, tasks: &[&str]) {
     for t in tasks {
-        runner.did(tf!("задача {t}", "task {t}", ja: "タスク {t}", pt: "tarefa {t}", zh: "任务 {t}", es: "tarea {t}", de: "Aufgabe {t}", fr: "tâche {t}", tr: "görev {t}", tw: "排程工作 {t}", uk: "завдання {t}"), run("schtasks.exe", &["/Delete", "/TN", t, "/F"], 30).0);
+        let ok = run("schtasks.exe", &["/Delete", "/TN", t, "/F"], 30).0;
+        // read back: the task must really be gone, not just claimed deleted
+        runner.did(tf!("задача {t}", "task {t}", ja: "タスク {t}", pt: "tarefa {t}", zh: "任务 {t}", es: "tarea {t}", de: "Aufgabe {t}", fr: "tâche {t}", tr: "görev {t}", tw: "排程工作 {t}", uk: "завдання {t}"), ok && !task_exists(t));
     }
 }
 
 fn remove_onedrive(runner: &mut Runner, setup: Option<PathBuf>) {
     let _ = run("taskkill", &["/f", "/im", "OneDrive.exe"], 15);
     match setup {
-        Some(p) => runner.did("OneDrive".into(), run(&p.display().to_string(), &["/uninstall"], 300).0),
+        Some(p) => {
+            let ok = run(&p.display().to_string(), &["/uninstall"], 300).0;
+            runner.did("OneDrive".into(), ok && onedrive_setup().is_none()); // read back: setup gone
+        }
         None => println!("{}", t!("пропуск  OneDrive: не найден", "skip     OneDrive: not present", ja: "スキップ OneDrive: 見つかりません", pt: "pular    OneDrive: não encontrado", zh: "跳过     OneDrive：未安装", es: "omite    OneDrive: no existe", de: "überspr. OneDrive: nicht vorhanden", fr: "ignoré     OneDrive : absent", tr: "atla     OneDrive: mevcut değil", tw: "略過     OneDrive：未安裝", uk: "пропуск  OneDrive: не знайдено")),
     }
     flush_out();
@@ -76,7 +122,8 @@ fn remove_edge(runner: &mut Runner, setup: Option<PathBuf>) {
         // Windows only lets Edge go outside the EU when this value exists
         Some(p) => {
             let _ = run("reg", &["add", r"HKLM\SOFTWARE\Microsoft\EdgeUpdateDev", "/v", "AllowUninstall", "/t", "REG_SZ", "/d", "", "/f"], 15);
-            runner.did(t!("Edge (по возможности, Windows может отказать)", "Edge (best effort, Windows may refuse)", ja: "Edge (可能な範囲で。Windows が拒否することがあります)", pt: "Edge (melhor esforço, o Windows pode recusar)", zh: "Edge（尽力而为，Windows 可能会拒绝）", es: "Edge (con lo que se pueda, Windows puede negarse)", de: "Edge (nach Möglichkeit, Windows kann es verweigern)", fr: "Edge (dans la mesure du possible, Windows peut refuser)", tr: "Edge (mümkünse kaldırılır, Windows reddedebilir)", tw: "Edge（盡力嘗試，Windows 可能會拒絕）", uk: "Edge (за можливості, Windows може відмовити)").into(), run(&p.display().to_string(), &["--uninstall", "--system-level", "--verbose-logging", "--force-uninstall"], 300).0)
+            let ok = run(&p.display().to_string(), &["--uninstall", "--system-level", "--verbose-logging", "--force-uninstall"], 300).0;
+            runner.did(t!("Edge (по возможности, Windows может отказать)", "Edge (best effort, Windows may refuse)", ja: "Edge (可能な範囲で。Windows が拒否することがあります)", pt: "Edge (melhor esforço, o Windows pode recusar)", zh: "Edge（尽力而为，Windows 可能会拒绝）", es: "Edge (con lo que se pueda, Windows puede negarse)", de: "Edge (nach Möglichkeit, Windows kann es verweigern)", fr: "Edge (dans la mesure du possible, Windows peut refuser)", tr: "Edge (mümkünse kaldırılır, Windows reddedebilir)", tw: "Edge（盡力嘗試，Windows 可能會拒絕）", uk: "Edge (за можливості, Windows може відмовити)").into(), ok && edge_setup().is_none()) // read back: no Edge setup left
         }
         None => println!("{}", t!("пропуск  Edge: не найден", "skip     Edge: not present", ja: "スキップ Edge: 見つかりません", pt: "pular    Edge: não encontrado", zh: "跳过     Edge：未安装", es: "omite    Edge: no existe", de: "überspr. Edge: nicht vorhanden", fr: "ignoré     Edge : absent", tr: "atla     Edge: mevcut değil", tw: "略過     Edge：未安裝", uk: "пропуск  Edge: не знайдено")),
     }
@@ -149,3 +196,16 @@ pub(crate) fn apply(od: bool, edge: bool) -> Result<(), String> {
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_package_still_listed_after_removal_is_not_gone() {
+        let removed = vec!["appx|Microsoft.BingNews_1_x64__x".to_string(), "prov|Clipchamp_1".to_string()];
+        let listed = vec![Item::Appx { full: "microsoft.bingnews_1_x64__x".into(), name: "Microsoft.BingNews".into() }];
+        assert_eq!(still_present(&removed, &listed), ["appx|Microsoft.BingNews_1_x64__x"]);
+        assert!(still_present(&removed, &[]).is_empty());
+    }
+}

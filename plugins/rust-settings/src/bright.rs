@@ -5,7 +5,7 @@
 use super::display;
 use std::sync::{
     Mutex,
-    atomic::{AtomicI32, Ordering::Relaxed},
+    atomic::{AtomicI32, AtomicIsize, Ordering::Relaxed},
 };
 use windows_sys::Win32::{Devices::Display::*, Graphics::Gdi::HMONITOR};
 use winrust_common::brightness;
@@ -14,6 +14,13 @@ static LEVEL: AtomicI32 = AtomicI32::new(-1); // percent; -1: this display has n
 /// (the writer is running, the level it has to write next)
 static NEXT: Mutex<(bool, Option<(Screen, u8)>)> = Mutex::new((false, None));
 static PREV: AtomicI32 = AtomicI32::new(-1); // shown level before the pending write, to restore on refusal
+/// Which screen LEVEL belongs to (0 panel, else HMONITOR, -1 none read yet):
+/// switching displays must not show — or restore onto — another screen's level.
+static OWNER: AtomicIsize = AtomicIsize::new(-1);
+
+fn key(s: Screen) -> isize {
+    match s { Screen::Panel => 0, Screen::Monitor(m) => m }
+}
 
 #[derive(Clone, Copy)]
 enum Screen {
@@ -74,8 +81,18 @@ pub(crate) fn shown_after(want: u8, landed: bool, read_back: Option<u8>, previou
     if landed { i32::from(want) } else { read_back.map_or(previous, i32::from) }
 }
 
+/// A write landed only when reading back lands within a few percent of the
+/// ask (DDC/CI rounds to the monitor's own steps); an unreadable level
+/// proves nothing — a bare write success used to count on its own.
+pub(crate) fn landed(wrote: bool, read_back: Option<u8>, want: u8) -> bool {
+    wrote && read_back.is_some_and(|v| v.abs_diff(want) <= 3)
+}
+
 /// 0.0..=1.0 as last read or set; None: no such control.
 pub fn level() -> Option<f32> {
+    if OWNER.load(Relaxed) != key(screen()) {
+        return None; // another screen's level is not this screen's
+    }
     u8::try_from(LEVEL.load(Relaxed)).ok().map(|v| f32::from(v) / 100.0)
 }
 
@@ -84,34 +101,46 @@ pub fn refresh(done: impl FnOnce() + Send + 'static) {
     let s = screen();
     std::thread::spawn(move || {
         let v = read(s).map_or(-1, i32::from);
-        // a level being written right now is newer than the one read
-        if !NEXT.lock().is_ok_and(|n| n.0) && LEVEL.swap(v, Relaxed) != v {
-            done();
+        // a level being written right now is newer than the one read; the
+        // result is tagged with its screen so a late refresh for the
+        // previous display cannot pose as this one's level
+        if !NEXT.lock().is_ok_and(|n| n.0) {
+            OWNER.store(key(s), Relaxed);
+            if LEVEL.swap(v, Relaxed) != v {
+                done();
+            }
         }
     });
 }
 
-pub fn set(v: f32) {
+pub fn set(v: f32, note: fn(String)) {
     let v = (v * 100.0).round().clamp(1.0, 100.0) as u8; // never a black screen
     let previous = LEVEL.swap(i32::from(v), Relaxed);
     if previous == i32::from(v) {
         return;
     }
     PREV.store(previous, Relaxed);
+    OWNER.store(key(screen()), Relaxed);
     let Ok(mut n) = NEXT.lock() else { return };
     n.1 = Some((screen(), v));
     if !std::mem::replace(&mut n.0, true) {
-        std::thread::spawn(|| {
+        std::thread::spawn(move || {
             loop {
                 let job = NEXT.lock().ok().and_then(|mut n| {
                     n.0 = n.1.is_some();
                     n.1.take()
                 });
                 let Some((s, v)) = job else { return };
-                let landed = write(s, v);
-                if !landed && NEXT.lock().is_ok_and(|n| n.1.is_none()) {
-                    // refused and nothing newer queued: the slider goes back to the real level
-                    LEVEL.store(shown_after(v, false, read(s), PREV.load(Relaxed)), Relaxed);
+                let wrote = write(s, v);
+                let back = read(s);
+                if !landed(wrote, back, v) && NEXT.lock().is_ok_and(|n| n.1.is_none()) {
+                    // refused/unconfirmed and nothing newer queued: the slider
+                    // goes back to the real level (only on its own screen)
+                    // and the user is told — it used to snap back in silence
+                    if OWNER.load(Relaxed) == key(s) {
+                        LEVEL.store(shown_after(v, false, back, PREV.load(Relaxed)), Relaxed);
+                    }
+                    note(t!("Яркость не изменилась: дисплей не принял или не подтвердил новое значение", "Brightness did not change: the display refused or did not confirm the new level", zh: "亮度没改成：显示器拒绝了或没有确认新亮度", tw: "亮度沒改成：顯示器拒絕了或沒有確認新亮度").into());
                 }
             }
         });
@@ -128,6 +157,15 @@ mod tests {
         assert_eq!(super::shown_after(80, false, Some(40), 40), 40);
         assert_eq!(super::shown_after(80, false, None, 40), 40);
         assert_eq!(super::shown_after(80, false, None, -1), -1);
+    }
+
+    #[test]
+    fn a_brightness_write_counts_only_when_read_back() {
+        assert!(super::landed(true, Some(80), 80));
+        assert!(super::landed(true, Some(78), 80), "DDC/CI rounding");
+        assert!(!super::landed(true, Some(40), 80), "write said ok, level never moved");
+        assert!(!super::landed(true, None, 80), "unreadable proves nothing");
+        assert!(!super::landed(false, Some(80), 80));
     }
 
     #[test]

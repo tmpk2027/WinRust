@@ -117,6 +117,23 @@ fn cache() -> &'static Mutex<HashMap<String, Option<String>>> {
 
 /// `name` as it should be shown: a mojibake run repaired, everything else exactly as it is. Display only —
 /// the caller keeps working on the real `name` for every file operation.
+/// A console program's output bytes as text: netsh and friends write in
+/// the OEM code page, not UTF-8 — lossy UTF-8 turned their reason lines
+/// into replacement characters. UTF-8 that already parses stays as is.
+pub fn decode_console(bytes: &[u8]) -> String {
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        return text.to_string();
+    }
+    use windows_sys::Win32::Globalization::{CP_OEMCP, MultiByteToWideChar};
+    let len = i32::try_from(bytes.len()).unwrap_or(i32::MAX);
+    let mut wide = vec![0u16; bytes.len()];
+    let written = unsafe { MultiByteToWideChar(CP_OEMCP, 0, bytes.as_ptr(), len, wide.as_mut_ptr(), len) };
+    if written <= 0 {
+        return String::from_utf8_lossy(bytes).into_owned();
+    }
+    String::from_utf16_lossy(&wide[..written as usize])
+}
+
 pub fn display_name(name: &str) -> Cow<'_, str> {
     if name.is_ascii() { return Cow::Borrowed(name); }
     if let Ok(map) = cache().lock() {

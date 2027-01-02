@@ -31,12 +31,24 @@ fn pin_matches(pin: &str) -> bool {
     unsafe { MessageBoxW(std::ptr::null_mut(), wide(&text).as_ptr(), wide("Bluetooth").as_ptr(), flags) == IDYES }
 }
 
+/// "Just works" pairing has no code to compare: the user still confirms the
+/// device by name (default No) — accepting silently would pair with whatever
+/// in range asked first.
+fn confirm_pair(name: &str) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{IDYES, MB_DEFBUTTON2, MB_ICONQUESTION, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO, MessageBoxW};
+    let text = tf!("Сопрячь с устройством «{}»?\n\nКод для сверки не требуется: убедитесь, что это ваше устройство.", "Pair with \"{}\"?\n\nNo code to compare: make sure this is your device.", zh: "与设备“{}”配对吗？\n\n没有可核对的代码：请确认这是你的设备。", tw: "與裝置「{}」配對嗎？\n\n沒有可核對的代碼：請確認這是你的裝置。", name);
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let flags = MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 | MB_SETFOREGROUND | MB_TOPMOST;
+    unsafe { MessageBoxW(std::ptr::null_mut(), wide(&text).as_ptr(), wide("Bluetooth").as_ptr(), flags) == IDYES }
+}
+
 /// Pairs a device from `nearby`: a matching code is confirmed by the user, a PIN to type on the device is shown in the note;
 /// a device that wants a PIN typed in here is reported.
 pub fn pair(id: String, done: impl FnOnce() + Send + 'static) {
     std::thread::spawn(move || {
         let msg = (|| -> windows::core::Result<String> {
             let info = DeviceInformation::CreateFromIdAsync(&HSTRING::from(&id))?.join()?;
+            let dev_name = info.Name().map(|n| n.to_string()).unwrap_or_default();
             let custom = info.Pairing()?.Custom()?;
             let declined = std::sync::Arc::new(AtomicBool::new(false));
             let no = declined.clone();
@@ -45,6 +57,11 @@ pub fn pair(id: String, done: impl FnOnce() + Send + 'static) {
                     let kind = a.PairingKind()?;
                     if kind == DevicePairingKinds::ConfirmPinMatch {
                         if !pin_matches(&a.Pin().map(|p| p.to_string()).unwrap_or_default()) {
+                            no.store(true, Relaxed);
+                            return Ok(()); // not accepted: the pairing fails
+                        }
+                    } else if kind == DevicePairingKinds::ConfirmOnly {
+                        if !confirm_pair(&dev_name) {
                             no.store(true, Relaxed);
                             return Ok(()); // not accepted: the pairing fails
                         }
@@ -142,7 +159,27 @@ fn toggle_connection(id: String, name: String, connect: bool, done: impl FnOnce(
         };
         with(|s| s.note = msg);
         if accepted {
-            std::thread::sleep(std::time::Duration::from_secs(2)); // the link takes a moment: then the list updates
+            // "connecting…" is not a verdict: poll the link state and say
+            // how it ended (connected / still not / disconnected / still on)
+            let mut state = None;
+            for _ in 0..12 {
+                std::thread::sleep(std::time::Duration::from_millis(500));
+                state = BluetoothDevice::FromIdAsync(&HSTRING::from(&id))
+                    .and_then(|a| a.join())
+                    .and_then(|b| b.ConnectionStatus())
+                    .ok().map(|c| c.0 == 1);
+                if state == Some(connect) {
+                    break;
+                }
+            }
+            let verdict = match (connect, state) {
+                (true, Some(true)) => tf!("«{}» подключено", "\"{}\" is connected", zh: "“{}”已连接", tw: "「{}」已連線", name),
+                (true, _) => tf!("«{}» пока не подключилось: проверьте, что устройство включено и рядом", "\"{}\" has not connected yet: check it is on and nearby", zh: "“{}”还没连上：请确认设备已开启且在附近", tw: "「{}」還沒連上：請確認裝置已開啟且在附近", name),
+                (false, Some(false)) => tf!("«{}» отключено", "\"{}\" is disconnected", zh: "“{}”已断开", tw: "「{}」已中斷連線", name),
+                (false, _) => tf!("«{}» всё ещё подключено", "\"{}\" is still connected", zh: "“{}”仍然连着", tw: "「{}」仍然連著", name),
+            };
+            with(|s| s.note = verdict);
+            crate::ping();
         }
         BUSY.store(false, Relaxed);
         refresh(done);
@@ -163,6 +200,12 @@ pub fn unpair(id: String, done: impl FnOnce() + Send + 'static) {
         let msg = (|| -> windows::core::Result<String> {
             let info = DeviceInformation::CreateFromIdAsync(&HSTRING::from(&id))?.join()?;
             let r = info.Pairing()?.UnpairAsync()?.join()?;
+            // status alone is not proof: read IsPaired back
+            let still = DeviceInformation::CreateFromIdAsync(&HSTRING::from(&id)).and_then(|a| a.join())
+                .and_then(|i| i.Pairing()).and_then(|p| p.IsPaired()).unwrap_or(false);
+            if still {
+                return Ok(t!("Устройство всё ещё сопряжено: удаление не подтвердилось", "The device is still paired: removal did not confirm", zh: "设备仍然处于配对状态：移除没有得到确认", tw: "裝置仍然處於配對狀態：移除沒有得到確認").into());
+            }
             Ok(if r.Status()? == DeviceUnpairingResultStatus::Unpaired { t!("Устройство удалено", "Device removed", ja: "デバイスを削除しました", pt: "Dispositivo removido", zh: "设备已移除", es: "Dispositivo quitado", de: "Gerät entfernt", fr: "Appareil supprimé", tr: "Cihaz kaldırıldı", tw: "裝置已移除", uk: "Пристрій видалено").into() } else { tf!("Не удалось удалить (код {})", "Could not remove (code {})", ja: "削除できませんでした (コード {})", pt: "Não foi possível remover (código {})", zh: "无法移除（代码 {}）", es: "No se pudo quitar (código {})", de: "Entfernen nicht möglich (Code {})", fr: "Impossible de supprimer (code {})", tr: "Kaldırılamadı (kod {})", tw: "無法移除（代碼 {}）", uk: "Не вдалося видалити (код {})", r.Status()?.0) })
         })()
         .unwrap_or_else(|e| tf!("Не удалось удалить: {}", "Could not remove: {}", ja: "削除できませんでした: {}", pt: "Não foi possível remover: {}", zh: "无法移除：{}", es: "No se pudo quitar: {}", de: "Entfernen nicht möglich: {}", fr: "Impossible de supprimer : {}", tr: "Kaldırılamadı: {}", tw: "無法移除：{}", uk: "Не вдалося видалити: {}", e.message()));

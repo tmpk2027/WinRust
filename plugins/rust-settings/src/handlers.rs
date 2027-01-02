@@ -9,9 +9,8 @@ pub(super) unsafe fn on_mousemove(hwnd: HWND, lp: LPARAM) -> LRESULT {
         let mut rc: RECT = std::mem::zeroed();
         GetClientRect(hwnd, &mut rc);
         if let Some((dial, v)) = APP.with_borrow(|a| a.drag.as_ref().map(|d| (d.dial, slider_value(x, d.l, d.r)))) {
-            dial.set(v);
-            stale();
-            InvalidateRect(hwnd, null(), 0);
+            if !dial.set(v, note) && APP.with_borrow_mut(|a| a.drag.as_mut().is_some_and(|d| !std::mem::replace(&mut d.failed, true))) { note(crate::types::sound_refused()); } // once per drag
+            stale(); InvalidateRect(hwnd, null(), 0);
             return 0;
         }
         if APP.with_borrow_mut(|a| {

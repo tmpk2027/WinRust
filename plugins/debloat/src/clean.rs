@@ -65,9 +65,21 @@ fn wipe_contents(dir: &Path) -> (u64, u32) {
 
 fn mb(bytes: u64) -> u64 { bytes / (1024 * 1024) }
 
-/// The cleanup itself. Err only when the standby purge (the part that
-/// needs administrator rights) is refused; shader-cache leftovers in
-/// use are reported, not fatal.
+/// Did the standby purge really drop the list? Read back after: what is
+/// left must be a small fraction of what was there (it rebuilds at once,
+/// so exact zero is not the bar), or already small before.
+pub(crate) fn standby_dropped(before: Option<u64>, after: Option<u64>) -> bool {
+    match (before, after) {
+        (Some(b), Some(a)) => a <= b / 4 || a < 64 * 1024 * 1024,
+        _ => false, // unreadable is unverified, never success
+    }
+}
+
+/// The cleanup itself, verified by reading back: the standby list must
+/// really have dropped and the shader caches must really be empty (or
+/// absent). Anything skipped, left behind or unverifiable is an Err
+/// naming it — the exit code alone used to claim "cleanup done" over
+/// in-use files and a profile folder that was never found.
 pub(crate) fn clean() -> Result<(), String> {
     let before = winrust_common::mem::lists().map(|l| l.standby);
     winrust_common::mem::purge_standby().map_err(|_| {
@@ -77,14 +89,17 @@ pub(crate) fn clean() -> Result<(), String> {
         Some(b) => { let n = mb(b); tf!("内存：待机缓存已释放（约 {n} MB，缓存会自己慢慢建回来）", "Memory: standby cache released (about {n} MB; it rebuilds itself)", zh: "内存：待机缓存已释放（约 {n} MB，缓存会自己慢慢建回来）", tw: "記憶體：待機快取已釋放（約 {n} MB，快取會自己慢慢建回來）", uk: "Пам'ять: резервний кеш звільнено (близько {n} МБ; він відновиться сам)") },
         None => t!("内存：待机缓存已释放（缓存会自己慢慢建回来）", "Memory: standby cache released (it rebuilds itself)", zh: "内存：待机缓存已释放（缓存会自己慢慢建回来）", tw: "記憶體：待機快取已釋放（快取會自己慢慢建回來）", uk: "Пам'ять: резервний кеш звільнено (він відновиться сам)").to_string(),
     });
-    let (mut bytes, mut skipped) = (0u64, 0u32);
-    if let Some(local) = local_app_data() {
+    let after = winrust_common::mem::lists().map(|l| l.standby);
+    let (mut bytes, mut skipped, mut left) = (0u64, 0u32, 0u64);
+    let local = local_app_data();
+    if let Some(local) = &local {
         for rel in SHADER_CACHES {
             let dir = local.join(rel);
             if fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink()) {
                 let (b, s) = wipe_contents(&dir);
                 bytes += b;
                 skipped += s;
+                left += dir_bytes(&dir); // read back: what is really still there
             }
         }
     }
@@ -92,7 +107,27 @@ pub(crate) fn clean() -> Result<(), String> {
     if skipped > 0 {
         { let n = skipped; println!("{}", tf!("有 {n} 项正在使用或为链接，已跳过未强删", "{n} item(s) were in use or links and were skipped, not force-deleted", zh: "有 {n} 项正在使用或为链接，已跳过未强删", tw: "有 {n} 項正在使用或為連結，已略過未強刪", uk: "{n} елемент(и) використовувалися або були посиланнями і пропущені, без примусового видалення")); }
     }
-    Ok(())
+    let mut problems: Vec<String> = vec![];
+    if !standby_dropped(before, after) {
+        problems.push(t!("待机缓存回读没降下来（或读不到），释放未证实", "the standby cache did not drop on read-back (or could not be read), so the release is unverified", zh: "待机缓存回读没降下来（或读不到），释放未证实", tw: "待機快取回讀沒降下來（或讀不到），釋放未證實", uk: "резервний кеш не зменшився при зворотному читанні (або не читається), звільнення не підтверджено").into());
+    }
+    if local.is_none() {
+        problems.push(t!("找不到登录用户的缓存目录，GPU 着色器缓存没清", "the signed-in user's cache folder was not found, so the GPU shader caches were not cleared", zh: "找不到登录用户的缓存目录，GPU 着色器缓存没清", tw: "找不到登入使用者的快取資料夾，GPU 著色器快取沒清", uk: "папку кешу користувача не знайдено, кеші шейдерів GPU не очищено").into());
+    } else if skipped > 0 || left > 0 {
+        let n = mb(left);
+        problems.push(tf!("着色器缓存还剩约 {n} MB（{skipped} 项正在使用或为链接），关掉游戏/应用后再清一次", "about {n} MB of shader cache is left ({skipped} item(s) in use or links); close the game/app and clean again", zh: "着色器缓存还剩约 {n} MB（{skipped} 项正在使用或为链接），关掉游戏/应用后再清一次", tw: "著色器快取還剩約 {n} MB（{skipped} 項正在使用或為連結），關掉遊戲/應用程式後再清一次", uk: "лишилося близько {n} МБ кешу шейдерів ({skipped} елемент(и) зайняті або посилання); закрийте гру/програму і очистіть ще раз"));
+    }
+    if problems.is_empty() { Ok(()) } else { Err(problems.join("；")) }
+}
+
+/// Bytes still under `dir` (links not followed): the cleanup read-back.
+fn dir_bytes(dir: &Path) -> u64 {
+    let Ok(entries) = fs::read_dir(dir) else { return 0 };
+    entries.flatten().map(|e| match fs::symlink_metadata(e.path()) {
+        Ok(m) if m.is_dir() && !m.file_type().is_symlink() => dir_bytes(&e.path()),
+        Ok(m) if m.is_file() => m.len(),
+        _ => 0,
+    }).sum()
 }
 
 #[cfg(test)]
@@ -110,6 +145,15 @@ mod tests {
         assert_eq!((bytes, skipped), (150, 0));
         assert!(dir.is_dir() && fs::read_dir(&dir).unwrap().next().is_none());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn standby_release_counts_only_when_read_back_dropped() {
+        assert!(super::standby_dropped(Some(4 << 30), Some(100 << 20)));
+        assert!(super::standby_dropped(Some(50 << 20), Some(40 << 20)), "already small");
+        assert!(!super::standby_dropped(Some(4 << 30), Some(3 << 30)), "barely moved");
+        assert!(!super::standby_dropped(None, Some(0)), "unreadable before");
+        assert!(!super::standby_dropped(Some(4 << 30), None), "unreadable after");
     }
 
     #[test]

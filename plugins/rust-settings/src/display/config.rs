@@ -236,6 +236,11 @@ pub fn set_hdr(on: bool) -> bool {
 }
 
 
+/// The selected display's current raw scale step, for read-back.
+pub(super) fn scale_step() -> Option<i32> {
+    dpi_steps(&selected_path()?).map(|(_, cur, _)| cur)
+}
+
 /// Sets the scale of the selected display to the raw step `rel` (relative to the recommended scale).
 pub(super) fn set_scale_rel(rel: i32) -> bool {
     let Some(p) = selected_path() else { return false };

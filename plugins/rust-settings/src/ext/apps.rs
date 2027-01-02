@@ -216,12 +216,14 @@ pub(super) fn removal_cmd(cmd: String, key: &str) -> String {
 /// or ERROR_ACCESS_DENIED) asks UAC once and retries the same command
 /// elevated. Err is the Win32 code: ERROR_CANCELLED (1223) means the user
 /// said no and nothing was uninstalled.
-pub fn uninstall(cmd: &str) -> Result<(), u32> {
+/// Ok(handle): the uninstaller process to wait on (0 when Windows gave no
+/// handle); the caller owns closing it.
+pub fn uninstall(cmd: &str) -> Result<isize, u32> {
     use windows_sys::Win32::{
         Foundation::{ERROR_ACCESS_DENIED, ERROR_ELEVATION_REQUIRED, GetLastError},
         System::Threading::*,
         UI::{
-            Shell::{SEE_MASK_FLAG_NO_UI, SHELLEXECUTEINFOW, ShellExecuteExW},
+            Shell::{SEE_MASK_FLAG_NO_UI, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW},
             WindowsAndMessaging::SW_SHOWNORMAL,
         },
     };
@@ -240,18 +242,17 @@ pub fn uninstall(cmd: &str) -> Result<(), u32> {
                     let params = wide(&args);
                     let mut sei: SHELLEXECUTEINFOW = std::mem::zeroed();
                     sei.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
-                    sei.fMask = SEE_MASK_FLAG_NO_UI;
+                    sei.fMask = SEE_MASK_FLAG_NO_UI | SEE_MASK_NOCLOSEPROCESS;
                     sei.lpVerb = verb.as_ptr();
                     sei.lpFile = file.as_ptr();
                     sei.lpParameters = if args.is_empty() { null() } else { params.as_ptr() };
                     sei.nShow = SW_SHOWNORMAL;
-                    return if ShellExecuteExW(&mut sei) != 0 { Ok(()) } else { Err(GetLastError()) };
+                    return if ShellExecuteExW(&mut sei) != 0 { Ok(sei.hProcess as isize) } else { Err(GetLastError()) };
                 }
             }
             return Err(err);
         }
         CloseHandle(pi.hThread);
-        CloseHandle(pi.hProcess);
-        Ok(())
+        Ok(pi.hProcess as isize)
     }
 }

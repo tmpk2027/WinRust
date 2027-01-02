@@ -2,8 +2,9 @@
 //! arrays (a system tool by its full System32 path, no shell), the Network List Manager category, and the
 //! two calls a signed-in user may make alone (DHCP renew, DNS flush). Each reads the adapter back first.
 
-use super::verify::{Part, applied_parts, exit_code, from_exit_code, verify_parts};
-use super::{Action, DNS, Op, encode_cli, parse_cli};
+use super::verify::{Part, applied_parts, exit_code, verify_parts};
+pub(crate) use super::elevated::{Elev, elevated, is_admin};
+use super::{Action, DNS, Op, parse_cli};
 use crate::net;
 use std::time::Duration;
 use windows_sys::Win32::NetworkManagement::IpHelper::*;
@@ -11,24 +12,61 @@ use windows_sys::Win32::NetworkManagement::IpHelper::*;
 /// Entry point for the elevated helper: `rust-settings.exe --net ...`. Exit code: 0 done and verified,
 /// 2 invalid arguments, `verify::exit_code` (parts that did not take / already in effect), 1 else.
 pub(crate) fn run_cli(args: &[String]) -> i32 {
+    // trailing --result-file <path>: this run's own file for Windows' own
+    // words (netsh output), validated like the update helper's
+    let (args, detail) = match args {
+        [rest @ .., flag, path] if flag == "--result-file" => {
+            if !valid_net_result(path) {
+                return 2;
+            }
+            (rest, Some(std::path::PathBuf::from(path)))
+        }
+        _ => (args, None),
+    };
     let Some(act) = parse_cli(args) else { return 2 };
-    apply(&act).map_or_else(|(bad, applied)| exit_code(&bad, &applied), |()| 0)
+    match apply(&act) {
+        Ok(()) => 0,
+        Err((bad, applied, said)) => {
+            if let (Some(f), Some(said)) = (&detail, &said) {
+                let _ = std::fs::write(f, said);
+            }
+            exit_code(&bad, &applied)
+        }
+    }
+}
+
+/// `result-<pid>-<stamp>.txt` inside a `WinRust\net` folder, nothing else.
+fn valid_net_result(path: &str) -> bool {
+    let p = std::path::Path::new(path);
+    p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+        n.strip_prefix("result-").and_then(|r| r.strip_suffix(".txt"))
+            .is_some_and(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_digit() || b == b'-'))
+    }) && p.parent().is_some_and(|d| {
+        d.file_name().is_some_and(|n| n == "net")
+            && d.parent().and_then(|g| g.file_name()).is_some_and(|n| n == "WinRust")
+    }) && !path.contains("..")
 }
 
 /// Does the action and verifies it by reading the adapter back, part by part; the card must still be
 /// the one the row was built for (same GUID, same name). Err is (parts not as asked, parts already in
 /// effect): a half-applied setup names both halves, the working half not rolled back (and said so).
-pub(crate) fn apply(act: &Action) -> Result<(), (Vec<Part>, Vec<Part>)> {
-    let Some(cur) = net::adapters().into_iter().find(|a| a.guid.eq_ignore_ascii_case(&act.guid)) else { return Err((vec![Part::Adapter], vec![])) };
-    if cur.name != act.name { return Err((vec![Part::Adapter], vec![])); }
+pub(crate) fn apply(act: &Action) -> Result<(), (Vec<Part>, Vec<Part>, Option<String>)> {
+    let Some(cur) = net::adapters().into_iter().find(|a| a.guid.eq_ignore_ascii_case(&act.guid)) else { return Err((vec![Part::Adapter], vec![], None)) };
+    if cur.name != act.name { return Err((vec![Part::Adapter], vec![], None)); }
     let plan = netsh_plan(act, &act.name);
     if !plan.is_empty() {
         // a refused must-succeed step stops the rest (no DNS piled onto an address that did not take),
         // but the card is still read back: earlier steps may already be in effect, and are named
         let mut refused = None;
+        let mut said: Option<String> = None; // Windows' own words for the refused step
         for (args, must, part) in &plan {
             let argv: Vec<&str> = args.iter().map(String::as_str).collect();
-            if !netsh(&argv) && *must { refused = Some(*part); break; }
+            let (ok, out) = netsh(&argv);
+            if !ok && *must {
+                refused = Some(*part);
+                said = (!out.trim().is_empty()).then(|| out.trim().chars().take(300).collect());
+                break;
+            }
         }
         // read back until every part reports as asked (enabling a card or taking a lease is not
         // instant); what is still different after the wait is the failure, named part by part
@@ -40,7 +78,7 @@ pub(crate) fn apply(act: &Action) -> Result<(), (Vec<Part>, Vec<Part>)> {
         }
         // Windows refused the step itself, even where the read-back looks right
         if let Some(part) = refused.filter(|p| !bad.contains(p)) { bad.push(part); }
-        return if bad.is_empty() { Ok(()) } else { Err((bad.clone(), applied_parts(act, &bad))) };
+        return if bad.is_empty() { Ok(()) } else { Err((bad.clone(), applied_parts(act, &bad), said)) };
     }
     let done = match act.op {
         Op::Flush => flush_dns(),
@@ -48,7 +86,7 @@ pub(crate) fn apply(act: &Action) -> Result<(), (Vec<Part>, Vec<Part>)> {
         Op::Private(on) => set_category(act, on),
         _ => false, // every other op has a netsh plan above
     };
-    if done { Ok(()) } else { Err((vec![Part::Action], vec![])) }
+    if done { Ok(()) } else { Err((vec![Part::Action], vec![], None)) }
 }
 
 /// The netsh commands of an action as (argument array, must succeed, the part it writes) steps, in
@@ -97,8 +135,8 @@ fn netsh_plan(act: &Action, adapter: &str) -> Vec<(Vec<String>, bool, Part)> {
                 steps.push((vec!["interface".into(), "ipv4".into(), "set".into(), "dnsservers".into(), name.clone(), "source=dhcp".into()], true, Part::Dns));
             } else {
                 steps.push((vec!["interface".into(), "ipv4".into(), "set".into(), "dnsservers".into(), name.clone(), "source=static".into(), format!("address={}", m.dns[0]), "register=primary".into(), "validate=no".into()], true, Part::Dns));
-                if let Some(second) = m.dns.get(1) {
-                    steps.push((vec!["interface".into(), "ipv4".into(), "add".into(), "dnsservers".into(), name, format!("address={second}"), "index=2".into(), "validate=no".into()], true, Part::Dns2));
+                for (i, extra) in m.dns.iter().enumerate().skip(1) {
+                    steps.push((vec!["interface".into(), "ipv4".into(), "add".into(), "dnsservers".into(), name.clone(), format!("address={extra}"), format!("index={}", i + 1), "validate=no".into()], true, Part::Dns2));
                 }
             }
             steps
@@ -119,14 +157,22 @@ fn dns_configured(act: &Action, ipv6: bool) -> String {
     winrust_common::reg::get_text(&key, "NameServer").unwrap_or_default()
 }
 
-/// netsh.exe by its full System32 path with a fixed argument array, hidden, waited for: its exit code.
-fn netsh(args: &[&str]) -> bool {
+/// netsh.exe by its full System32 path with a fixed argument array, hidden,
+/// waited for: (exit ok, its own output). The output is Windows' reason in
+/// its own words — it used to be discarded, leaving a bare part name.
+fn netsh(args: &[&str]) -> (bool, String) {
     use std::os::windows::process::CommandExt;
-    winrust_common::run::output(
+    match winrust_common::run::output(
         std::process::Command::new(winrust_common::launch::system_program("netsh.exe")).args(args).creation_flags(0x0800_0000), // CREATE_NO_WINDOW
         std::time::Duration::from_secs(60),
-    )
-    .is_ok_and(|o| o.status.success())
+    ) {
+        Ok(o) => {
+            let text = winrust_common::mojibake::decode_console(&o.stdout);
+            let err = winrust_common::mojibake::decode_console(&o.stderr);
+            (o.status.success(), if err.trim().is_empty() { text } else { err })
+        }
+        Err(e) => (false, e.to_string()),
+    }
 }
 
 /// Asks DHCP for a fresh lease on interface `index` (IpRenewAddress over the map GetInterfaceInfo gives,
@@ -197,109 +243,12 @@ fn guid_of(name: &str) -> Option<windows::core::GUID> {
     u128::from_str_radix(&h, 16).ok().filter(|_| h.len() == 32).map(windows::core::GUID::from_u128)
 }
 
-/// True when this process runs with an elevated administrator token (the bar starts settings elevated,
-/// so often no prompt is needed at all).
-pub(crate) fn is_admin() -> bool {
-    use windows_sys::Win32::{
-        Foundation::CloseHandle,
-        Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation},
-        System::Threading::{GetCurrentProcess, OpenProcessToken},
-    };
-    unsafe {
-        let mut tok: windows_sys::Win32::Foundation::HANDLE = std::ptr::null_mut();
-        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut tok) == 0 {
-            return false;
-        }
-        let (mut elev, mut len) = (TOKEN_ELEVATION { TokenIsElevated: 0 }, 0u32);
-        let ok = GetTokenInformation(tok, TokenElevation, &mut elev as *mut _ as *mut std::ffi::c_void, size_of::<TOKEN_ELEVATION>() as u32, &mut len) != 0;
-        CloseHandle(tok);
-        ok && elev.TokenIsElevated != 0
-    }
-}
-
-/// How an action ended, with its reason kept: never a bare "cancelled" for a helper that never
-/// started or a wait that timed out. The wait is bounded (the UAC prompt itself is the user's).
-pub(crate) enum Elev {
-    Done,              // done and read back as asked
-    Cancelled,         // the user declined the UAC prompt
-    LaunchFailed(u32), // the elevated helper never started (the Windows error)
-    TimedOut,          // the helper outlived the wait; it may still be running
-    Failed(Vec<Part>, Vec<Part>), // ran: these parts did not take, these are already in effect (not rolled back)
-}
-const ELEVATED_WAIT_MS: u32 = 120_000;
-
-/// Runs `rust-settings.exe --net ...` elevated through one UAC prompt and waits for it, bounded.
-pub(crate) fn elevated(act: &Action) -> Elev {
-    use windows_sys::Win32::{
-        Foundation::{CloseHandle, ERROR_CANCELLED, GetLastError, WAIT_OBJECT_0},
-        System::Threading::{GetExitCodeProcess, WaitForSingleObject},
-        UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW},
-    };
-    let Ok(me) = std::env::current_exe() else { return Elev::LaunchFailed(2) }; // ERROR_FILE_NOT_FOUND-ish: no exe to elevate, not a cancellation
-    let args = encode_cli(act).iter().map(|a| quote_win_arg(a)).collect::<Vec<_>>().join(" ");
-    let (verb, exe, params) = (crate::sys::wide("runas"), crate::sys::wide(&me.to_string_lossy()), crate::sys::wide(&args));
-    let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
-    info.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
-    info.fMask = SEE_MASK_NOCLOSEPROCESS;
-    (info.lpVerb, info.lpFile, info.lpParameters) = (verb.as_ptr(), exe.as_ptr(), params.as_ptr());
-    unsafe {
-        if ShellExecuteExW(&mut info) == 0 {
-            let error = GetLastError();
-            return if error == ERROR_CANCELLED { Elev::Cancelled } else { Elev::LaunchFailed(error) };
-        }
-        if info.hProcess.is_null() {
-            return Elev::LaunchFailed(0);
-        }
-        if WaitForSingleObject(info.hProcess, ELEVATED_WAIT_MS) != WAIT_OBJECT_0 {
-            CloseHandle(info.hProcess); // the helper keeps running; killing it mid-netsh could leave half a setup
-            return Elev::TimedOut;
-        }
-        let mut code = 1u32;
-        GetExitCodeProcess(info.hProcess, &mut code);
-        CloseHandle(info.hProcess);
-        match code {
-            0 => Elev::Done,
-            code => match from_exit_code(code) {
-                Some((bad, applied)) => Elev::Failed(bad, applied),
-                None => Elev::Failed(vec![Part::Action], vec![]),
-            },
-        }
-    }
-}
-
-/// Quotes one argument for Windows `CommandLineToArgvW` (escapes backslashes before quotes and the end).
-fn quote_win_arg(arg: &str) -> String {
-    if !arg.is_empty() && !arg.chars().any(|c| matches!(c, ' ' | '\t' | '"' | '\n' | '\r')) {
-        return arg.to_string();
-    }
-    let mut out = String::with_capacity(arg.len() + 2);
-    out.push('"');
-    let mut bs = 0usize;
-    for ch in arg.chars() {
-        match ch {
-            '\\' => bs += 1,
-            '"' => {
-                out.extend(std::iter::repeat_n('\\', bs * 2 + 1));
-                out.push('"');
-                bs = 0;
-            }
-            _ => {
-                out.extend(std::iter::repeat_n('\\', bs));
-                out.push(ch);
-                bs = 0;
-            }
-        }
-    }
-    out.extend(std::iter::repeat_n('\\', bs * 2));
-    out.push('"');
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::{Action, Op, manual};
     use super::super::verify::Part;
-    use super::{netsh_plan, quote_win_arg};
+    use super::super::elevated::quote_win_arg;
+    use super::netsh_plan;
 
     #[test]
     fn quote_win_arg_handles_spaces_quotes_and_trailing_backslashes() {

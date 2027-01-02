@@ -89,6 +89,10 @@ impl App {
 
     /// A key in the search box. True: not for the box itself.
     pub fn on_search_key(&self, hwnd: HWND, vk: u32) -> bool {
+        // composing in the search box: Enter/Esc/Down belong to the IME candidate list
+        if self.search.handle.hwnd().is_some_and(|e| winrust_common::ime::key_belongs_to_ime(unsafe { winrust_common::ime::composing(e as _) }, vk)) {
+            return true;
+        }
         let mods = winrust_common::shortcuts::current_mods();
         let to_list = || unsafe { SetFocus(hwnd) };
         match vk as i32 {

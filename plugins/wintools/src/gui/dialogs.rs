@@ -174,7 +174,11 @@ fn ask(owner: HWND, title: &str, initial: &str, lines: bool) -> Option<String> {
         send(edit, EM_SETSEL, 0, if lines { 0 } else { -1 }); // many lines: a stray key must not replace them all
         let mut m: MSG = std::mem::zeroed();
         while PROMPT.get() == 0 && winrust_common::msg::next(&mut m) {
-            if IsDialogMessageW(h, &m) == 0 {
+            // composing: Enter/Esc are the IME's, IsDialogMessage must not answer OK/Cancel with them
+            if winrust_common::ime::composing(edit) && m.message == WM_KEYDOWN {
+                TranslateMessage(&m);
+                DispatchMessageW(&m);
+            } else if IsDialogMessageW(h, &m) == 0 {
                 TranslateMessage(&m);
                 DispatchMessageW(&m);
             }

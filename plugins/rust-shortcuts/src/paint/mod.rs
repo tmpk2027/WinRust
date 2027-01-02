@@ -166,6 +166,12 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     DeleteObject(bgb);
 
     APP.with_borrow(|a| {
+        if a.search_focused {
+            // candidate list under the search box, not at the screen corner
+            let p = |v: i32| (v as f64 * a.dpi as f64 / 96.0).round() as i32;
+            let sr = crate::state::search_rect();
+            winrust_common::ime::place_candidate(hwnd, p(sr[0] + 32), p(sr[1] + 6), p(sr[3]));
+        }
         let cw_log = (cw as f64 * 96.0 / a.dpi as f64).round() as i32;
         let ch_log = (ch as f64 * 96.0 / a.dpi as f64).round() as i32;
 

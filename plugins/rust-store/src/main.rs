@@ -213,7 +213,8 @@ fn gui() {
         let mut msg: MSG = std::mem::zeroed();
         // not `> 0`: one failed call (a UAC prompt) must not end the program
         while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) != 0 {
-            if msg.message == WM_KEYDOWN && msg.wParam == VK_RETURN as usize {
+            // composing in the search box: Enter commits the candidate, it does not search yet
+            if msg.message == WM_KEYDOWN && msg.wParam == VK_RETURN as usize && !winrust_common::ime::composing(SEARCH_BOX) {
                 SendMessageW(hwnd, WM_COMMAND, ID_SEARCH, 0);
                 continue;
             }

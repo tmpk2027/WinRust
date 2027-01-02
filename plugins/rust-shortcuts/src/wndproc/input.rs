@@ -162,6 +162,10 @@ pub(super) unsafe fn on_char(hwnd: HWND, wp: WPARAM) -> LRESULT {
 }
 
 pub(super) unsafe fn on_keydown(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+            // composing in the search field: Enter/Esc/arrows are the IME's, not record/clear/pick
+            if msg == WM_KEYDOWN && winrust_common::ime::key_belongs_to_ime(winrust_common::ime::composing(hwnd), wp as u32) {
+                return DefWindowProcW(hwnd, msg, wp, lp);
+            }
             if let Some(act) = APP.with_borrow(|a| a.recording) {
                 if lp & (1 << 30) == 0 { // not the Enter that started it, still held
                     record_key(hwnd, act, wp as u32);

@@ -58,7 +58,7 @@ impl HangGuard {
         self.strikes = 0;
         if self.restarts >= MAX_RESTARTS {
             self.give_ups = self.give_ups.saturating_add(1);
-            self.cooldown = (6u32 << self.give_ups.saturating_sub(1).min(2)).min(24); // 30 s, 60 s, then 2 min at most
+            self.cooldown = (6u32 << self.give_ups.saturating_sub(1).min(4)).min(96); // 30 s, 60 s, 2, 4, then 8 min at most
             return HangAct::GiveUp;
         }
         self.restarts += 1;

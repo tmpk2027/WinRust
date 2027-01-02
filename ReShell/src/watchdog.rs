@@ -96,9 +96,12 @@ impl Guard {
             self.restarts = 0;
             self.restores = 0;
         }
-        if self.cooldown > 0 && broke {
+        if self.cooldown > 0 && broke && (stopped || self.restarts >= MAX_RESTARTS) {
             // the last restore did not take (the taskbar is still hidden): running
-            // --restore every 10 s forever helps nobody; wait, doubling to a cap
+            // --restore every 10 s forever helps nobody; wait, doubling to a cap.
+            // A crash that may still be recovered is not held back by this wait:
+            // after an end by hand the exit code is gone, so it reads as a crash
+            // and the bar comes back instead of leaving no taskbar at all.
             self.cooldown -= 1;
             self.strikes = 0;
             return Act::Nothing;
@@ -108,17 +111,18 @@ impl Guard {
         if self.strikes == 2 && (stopped || self.restarts >= MAX_RESTARTS) {
             self.strikes = 0;
             self.restores = self.restores.saturating_add(1);
-            self.cooldown = (2u32 << self.restores.saturating_sub(1).min(4)).min(60); // 10 s, 20 s, ... 5 min at most
+            self.cooldown = (2u32 << self.restores.saturating_sub(1).min(5)).min(60); // 10 s, 20 s, ... 5 min at most
             return Act::Restore; // uses no try: nothing is started
         }
         if self.strikes == 2 {
             self.strikes = 0;
             if self.restarts >= MAX_RESTARTS {
                 self.restores = self.restores.saturating_add(1);
-                self.cooldown = (2u32 << self.restores.saturating_sub(1).min(4)).min(60);
+                self.cooldown = (2u32 << self.restores.saturating_sub(1).min(5)).min(60);
                 return Act::Restore; // given up on the bar, never on the taskbar
             }
             self.restarts += 1;
+            self.cooldown = 0;
             return Act::Recover;
         }
         Act::Nothing
@@ -210,16 +214,19 @@ mod tests {
     #[test]
     fn a_bar_that_keeps_crashing_is_given_up() {
         let mut g = Guard::default();
-        let mut recovered = 0;
-        for _ in 0..40 {
-            // the bar starts, dies at once: broken again
-            if g.step(false, true, false) == Act::Recover {
-                recovered += 1;
+        let (mut recovered, mut restores) = (0, 0);
+        for _ in 0..240 {
+            // the bar starts, dies at once: broken again. After the tries run
+            // out only restores happen, spaced by the growing wait: the
+            // taskbar still comes back, the bar is not started again.
+            match g.step(false, true, false) {
+                Act::Recover => recovered += 1,
+                Act::Restore => restores += 1,
+                Act::Nothing => {}
             }
         }
         assert_eq!(recovered, MAX_RESTARTS);
-        g.step(false, true, false);
-        assert_eq!(g.step(false, true, false), Act::Restore, "the taskbar still comes back");
+        assert!((1..=8).contains(&restores), "restores={restores}");
     }
 
     #[test]
@@ -246,7 +253,7 @@ mod tests {
         }
         // 600 checks is 50 minutes of a taskbar that stays hidden: a handful of
         // restores with growing waits, not one every 10 s
-        assert!((3..=12).contains(&restores), "restores={restores}");
+        assert!((10..=14).contains(&restores), "restores={restores}");
         // the bar back up clears the wait at once
         g.step(true, false, false);
         assert_eq!(g.cooldown, 0);

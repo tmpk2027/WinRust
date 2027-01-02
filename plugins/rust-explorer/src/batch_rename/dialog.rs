@@ -1,6 +1,7 @@
-//! The window of a batch rename, made like "New file type…": two ways to name, a preview, Rename and Cancel.
-use super::layout::{Lay, ROW, in_view, lay};
-use super::plan::{Item, Plan, Problem, Rule, name_of, plan, split};
+//! The window of a batch rename, made like "New file type…": every rule at once, a preview, Rename and Cancel.
+use super::layout::{FIELDS, Lay, ROW, in_view, lay};
+use super::plan::{Case, Item, Numbering, Plan, Rules, name_of, plan, split};
+use super::texts::{case_text, labels, number_text, problem_text};
 use crate::*;
 use crate::wm::WM_KEYSTEP;
 use std::{cell::Cell, collections::HashSet};
@@ -9,14 +10,16 @@ use windows_sys::Win32::{Graphics::Gdi::*, UI::Input::KeyboardAndMouse::{EnableW
 const WM_MOUSELEAVE: u32 = 0x02A3; // not exported under the enabled features
 const EN_CHANGE: usize = 0x0300;
 const EM_LIMITTEXT: u32 = 0x00C5;
+const EM_SETCUEBANNER: u32 = 0x1501;
 
 #[derive(Clone, Copy, PartialEq)]
-enum Hot { None, Number, Replace, Cancel, Rename }
+enum Hot { None, Case, Number, Cancel, Rename }
 
 struct Dlg {
     win: HWND,
-    edits: [HWND; 2], // the name or what to find, what to put there
-    replace: bool, // "Find and replace", else "Name and number"
+    edits: [HWND; FIELDS], // base, find, replace with, prefix, suffix, extension, numbering start, digits
+    case: Case,
+    numbering: bool,
     items: Vec<Item>,
     taken: HashSet<String>,
     plan: Plan,
@@ -43,16 +46,7 @@ fn with<T>(f: impl FnOnce(&mut Dlg) -> T) -> Option<T> { DLG.with_borrow_mut(|d|
 unsafe fn lay_of(hw: HWND) -> Lay {
     let mut rc: RECT = std::mem::zeroed();
     GetClientRect(hw, &mut rc);
-    lay(rc.right, rc.bottom, with(|d| d.replace).unwrap_or(false))
-}
-
-fn problem_text(p: &Problem) -> String {
-    match p {
-        Problem::Bad { old, new } => tf!("«{}» нельзя переименовать в «{}»", "\"{}\" can't be renamed to \"{}\"", ja: "「{}」を「{}」に変更することはできません", pt: "\"{}\" não pode ser renomeado para \"{}\"", zh: "无法将“{}”重命名为“{}”", es: "No se puede cambiar el nombre de \"{}\" a \"{}\"", de: "\"{}\" kann nicht in \"{}\" umbenannt werden", fr: "Impossible de renommer « {} » en « {} »", tr: "\"{}\" adı \"{}\" olarak değiştirilemez", tw: "無法將「{}」重新命名為「{}」", ko: "\"{}\"의 이름을 \"{}\"(으)로 바꿀 수 없습니다", uk: "«{}» не можна перейменувати на «{}»", old, new),
-        Problem::Twice(name) => tf!("Одинаковое имя у нескольких объектов: {}", "Several items would get the same name: {}", ja: "複数の項目が同じ名前になります: {}", pt: "Vários itens ficariam com o mesmo nome: {}", zh: "多个项目将使用相同的名称：{}", es: "Varios elementos tendrían el mismo nombre: {}", de: "Mehrere Elemente bekämen denselben Namen: {}", fr: "Plusieurs éléments auraient le même nom : {}", tr: "Birden çok öğe aynı adı alırdı: {}", tw: "多個項目會使用相同的名稱：{}", ko: "여러 항목의 이름이 같아집니다: {}", uk: "Кілька елементів матимуть однакове ім'я: {}", name),
-        Problem::Taken(name) => already_exists_text(Path::new(name)),
-        Problem::Nested(name) => tf!("Папка, в которой лежит этот объект, тоже переименовывается: {}", "The folder of this item is being renamed too: {}", ja: "この項目のフォルダーも名前が変更されます: {}", pt: "A pasta deste item também está sendo renomeada: {}", zh: "此项目所在的文件夹也将被重命名：{}", es: "También se cambia el nombre de la carpeta de este elemento: {}", de: "Der Ordner dieses Elements wird ebenfalls umbenannt: {}", fr: "Le dossier de cet élément est aussi renommé : {}", tr: "Bu öğenin klasörü de yeniden adlandırılıyor: {}", tw: "此項目所在的資料夾也會重新命名：{}", ko: "이 항목이 있는 폴더의 이름도 바뀝니다: {}", uk: "Тека цього елемента теж перейменовується: {}", name),
-    }
+    lay(rc.right, rc.bottom)
 }
 
 /// Painted off screen first: the preview changes with every key.
@@ -78,30 +72,17 @@ unsafe fn draw(dc: HDC, rc: RECT, d: &Dlg, focus: bool) {
     use winrust_common::style::{mix, on_accent};
     let p = ui::pal();
     ui::fill(dc, rc, p.bg, 0);
-    let l = lay(rc.right, rc.bottom, d.replace);
-    let old = SelectObject(dc, d.fonts[1] as _);
-    let modes = [
-        t!("Имя и номер", "Name and number", ja: "名前と番号", pt: "Nome e número", zh: "名称和编号", es: "Nombre y número", de: "Name und Nummer", fr: "Nom et numéro", tr: "Ad ve numara", tw: "名稱和編號", ko: "이름과 번호", uk: "Ім'я та номер"),
-        t!("Найти и заменить", "Find and replace", ja: "検索と置換", pt: "Localizar e substituir", zh: "查找和替换", es: "Buscar y reemplazar", de: "Suchen und ersetzen", fr: "Rechercher et remplacer", tr: "Bul ve değiştir", tw: "尋找和取代", ko: "찾기 및 바꾸기", uk: "Знайти й замінити"),
-    ];
-    for (i, (r, label)) in l.modes.iter().zip(modes).enumerate() {
-        let on = d.replace == (i == 1);
-        let hot = d.hot == [Hot::Number, Hot::Replace][i];
-        ui::fill(dc, *r, mix(p.bg, p.text, if on { 0.16 } else if hot { 0.10 } else { 0.04 }), ui::sc(8));
-        // the keyboard is here: Left / Right pick the other one
-        if on && focus { ui::fill(dc, RECT { left: r.left + ui::sc(12), top: r.bottom - ui::sc(3), right: r.right - ui::sc(12), bottom: r.bottom - ui::sc(1) }, p.accent, 0); }
-        ui::text(dc, label, *r, if on { p.text } else { p.dim }, DT_CENTER);
+    let l = lay(rc.right, rc.bottom);
+    let old = SelectObject(dc, d.fonts[0] as _);
+    for ((label, r), pill) in labels().iter().zip(&l.labels).zip(&l.fields) {
+        ui::text(dc, label, *r, p.dim, DT_LEFT);
+        ui::fill(dc, *pill, ui::pill(), ui::sc(8));
     }
-    let labels = if d.replace {
-        [t!("Найти", "Find", ja: "検索する文字列", pt: "Localizar", zh: "查找内容", es: "Buscar", de: "Suchen nach", fr: "Rechercher", tr: "Bul", tw: "尋找", ko: "찾을 내용", uk: "Знайти"),
-            t!("Заменить на", "Replace with", ja: "置換後の文字列", pt: "Substituir por", zh: "替换为", es: "Reemplazar por", de: "Ersetzen durch", fr: "Remplacer par", tr: "Şununla değiştir", tw: "取代為", ko: "바꿀 내용", uk: "Замінити на")]
-    } else {
-        [t!("Новое имя", "New name", ja: "新しい名前", pt: "Novo nome", zh: "新名称", es: "Nuevo nombre", de: "Neuer Name", fr: "Nouveau nom", tr: "Yeni ad", tw: "新名稱", ko: "새 이름", uk: "Нове ім'я"), ""]
-    };
-    SelectObject(dc, d.fonts[0] as _);
-    for (r, label) in l.pills.iter().zip(labels).filter(|(_, label)| !label.is_empty()) {
-        ui::text(dc, label, RECT { top: r.top - ui::sc(22), bottom: r.top - ui::sc(2), ..*r }, p.dim, DT_LEFT);
-        ui::fill(dc, *r, ui::pill(), ui::sc(8));
+    // the chips: Left / Right change the case, Space switches the numbering, while the window itself has the keyboard
+    for (r, text, on, hot) in [(l.case, case_text(d.case), d.case != Case::Keep, Hot::Case), (l.number, number_text(d.numbering), d.numbering, Hot::Number)] {
+        ui::fill(dc, r, mix(p.bg, p.text, if on { 0.16 } else if d.hot == hot { 0.10 } else { 0.04 }), ui::sc(8));
+        if focus { ui::fill(dc, RECT { left: r.left + ui::sc(12), top: r.bottom - ui::sc(3), right: r.right - ui::sc(12), bottom: r.bottom - ui::sc(1) }, p.accent, 0); }
+        ui::text(dc, &text, r, if on { p.text } else { p.dim }, DT_CENTER);
     }
     // the preview: old name → new name, as many as fit
     let (pairs, row, mid) = (&d.plan.pairs, ui::sc(ROW), rc.right / 2);
@@ -135,11 +116,19 @@ unsafe fn typed(edit: HWND) -> String {
     String::from_utf16_lossy(&buf[..n])
 }
 
-/// The names again, after every change of the text or of the way to name.
+/// The names again, after every change of a field or a chip.
 unsafe fn refresh(hw: HWND) {
-    let Some([a, b]) = with(|d| d.edits) else { return };
-    let (first, second) = (typed(a), typed(b));
-    with(|d| d.plan = plan(&d.items, &if d.replace { Rule::Replace(&first, &second) } else { Rule::Number(first.trim()) }, &d.taken));
+    let Some((edits, case, numbering)) = with(|d| (d.edits, d.case, d.numbering)) else { return };
+    let text: Vec<String> = edits.iter().map(|&e| typed(e)).collect();
+    // extension: empty keeps it, "." alone takes it off, ".txt" and "txt" put that one on
+    let ext = text[5].trim();
+    let ext = (!ext.is_empty()).then(|| ext.trim_start_matches('.').to_string());
+    let number = numbering.then(|| Numbering {
+        start: text[6].trim().parse().unwrap_or(1).min(999_999),
+        pad: text[7].trim().parse().unwrap_or(0).min(10),
+    });
+    let rules = Rules { base: &text[0], find: &text[1], with: &text[2], prefix: &text[3], suffix: &text[4], case, ext: ext.as_deref(), number };
+    with(|d| d.plan = plan(&d.items, &rules, &d.taken));
     InvalidateRect(hw, ptr::null(), 0);
 }
 
@@ -153,21 +142,21 @@ unsafe fn scroll(hw: HWND, by: isize) {
     InvalidateRect(hw, ptr::null(), 0);
 }
 
-unsafe fn set_mode(hw: HWND, replace: bool) {
-    let Some((edits, was)) = with(|d| (d.edits, std::mem::replace(&mut d.replace, replace))) else { return };
-    if was == replace { return; }
-    ShowWindow(edits[1], if replace { SW_SHOW } else { SW_HIDE });
+unsafe fn toggle_numbering(hw: HWND) {
+    let Some((edits, on)) = with(|d| { d.numbering = !d.numbering; (d.edits, d.numbering) }) else { return };
+    for e in &edits[6..] { EnableWindow(*e, i32::from(on)); }
     refresh(hw);
 }
 
-/// Enter, Esc, Tab, Page Up and Page Down from a field (`from`), and every key while the window itself has the keyboard: then it picks the way to name.
+/// Enter, Esc, Tab, Page Up and Page Down from a field (`from`), and every key while the window itself has the keyboard: then it works the chips.
 unsafe fn key(hw: HWND, vk: u16, from: HWND) {
     match vk {
         VK_RETURN => _ = with(|d| if d.ready() { (d.ok, d.done) = (true, true) }),
         VK_ESCAPE => _ = with(|d| d.done = true),
         VK_TAB => {
-            let Some((edits, replace)) = with(|d| (d.edits, d.replace)) else { return };
-            let stops = if replace { vec![hw, edits[0], edits[1]] } else { vec![hw, edits[0]] };
+            let Some((edits, numbering)) = with(|d| (d.edits, d.numbering)) else { return };
+            let mut stops = vec![hw];
+            stops.extend(edits.iter().enumerate().filter(|(i, _)| numbering || *i < 6).map(|(_, &e)| e));
             let at = stops.iter().position(|&s| s == from).unwrap_or(0);
             let step = if GetKeyState(VK_SHIFT as i32) < 0 { stops.len() - 1 } else { 1 };
             let next = stops[(at + step) % stops.len()];
@@ -178,7 +167,11 @@ unsafe fn key(hw: HWND, vk: u16, from: HWND) {
             let page = lay_of(hw).lines().saturating_sub(1) as isize;
             scroll(hw, if vk == VK_NEXT { page } else { -page });
         }
-        VK_LEFT | VK_RIGHT | VK_SPACE if from == hw => if let Some(replace) = with(|d| d.replace) { set_mode(hw, !replace) },
+        VK_LEFT | VK_RIGHT if from == hw => {
+            with(|d| d.case = if vk == VK_RIGHT { d.case.next() } else { d.case.next().next().next() });
+            refresh(hw);
+        }
+        VK_SPACE if from == hw => toggle_numbering(hw),
         _ => {}
     }
 }
@@ -191,6 +184,8 @@ unsafe extern "system" fn edit_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id
         WM_KEYDOWN if matches!(wp as u16, VK_RETURN | VK_ESCAPE | VK_TAB | VK_PRIOR | VK_NEXT) => { SendMessageW(GetParent(h), WM_KEYSTEP, wp, h as isize); return 0; }
         WM_CHAR if wp == 9 || wp == 13 || wp == 27 => return 0, // no beep; the parent handles the key
         WM_CHAR if wp == winrust_common::edits::CTRL_BACKSPACE => { winrust_common::edits::delete_word(h); return 0; }
+        // the numbering start and digits take digits only (a paste is still read by `refresh`, which falls back)
+        WM_CHAR if wp >= 32 && !char::from_u32(wp as u32).is_some_and(|c| c.is_ascii_digit()) && with(|d| d.edits[6..].contains(&h)).unwrap_or(false) => return 0,
         _ => {}
     }
     DefSubclassProc(h, m, wp, lp)
@@ -200,7 +195,7 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: usize, lp: isize) -> LRES
     let hit = || {
         let (x, y, l) = (lp as i16 as i32, (lp >> 16) as i16 as i32, lay_of(hw));
         let inside = |r: &RECT| x >= r.left && x < r.right && y >= r.top && y < r.bottom;
-        [(&l.modes[0], Hot::Number), (&l.modes[1], Hot::Replace), (&l.cancel, Hot::Cancel), (&l.rename, Hot::Rename)].into_iter().find(|(r, _)| inside(r)).map_or(Hot::None, |(_, h)| h)
+        [(&l.case, Hot::Case), (&l.number, Hot::Number), (&l.cancel, Hot::Cancel), (&l.rename, Hot::Rename)].into_iter().find(|(r, _)| inside(r)).map_or(Hot::None, |(_, h)| h)
     };
     match msg {
         WM_PAINT => on_paint(hw),
@@ -232,10 +227,8 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: usize, lp: isize) -> LRES
         WM_LBUTTONUP => match hit() {
             Hot::Cancel => key(hw, VK_ESCAPE, hw),
             Hot::Rename => key(hw, VK_RETURN, hw),
-            mode @ (Hot::Number | Hot::Replace) => {
-                set_mode(hw, mode == Hot::Replace);
-                if let Some(e) = with(|d| d.edits[0]) { SetFocus(e); }
-            }
+            Hot::Case => { with(|d| d.case = d.case.next()); refresh(hw); }
+            Hot::Number => toggle_numbering(hw),
             Hot::None => {}
         },
         WM_CLOSE => key(hw, VK_ESCAPE, hw),
@@ -255,25 +248,29 @@ pub(super) unsafe fn ask(h: HWND, items: Vec<Item>, taken: HashSet<String>) -> O
     RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: inst, lpszClassName: class.as_ptr(), hCursor: LoadCursorW(0 as _, IDC_ARROW), ..std::mem::zeroed() });
     let owner = if desk() { ptr::null_mut() } else { GetAncestor(h, GA_ROOT) };
     let (style, ex) = (WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN, WS_EX_DLGMODALFRAME);
-    let mut r = RECT { left: 0, top: 0, right: ui::sc(520), bottom: ui::sc(430) };
+    let mut r = RECT { left: 0, top: 0, right: ui::sc(640), bottom: ui::sc(540) };
     AdjustWindowRectEx(&mut r, style, 0, ex);
     let (ww, wh) = (r.right - r.left, r.bottom - r.top);
     let (x, y) = appchooser::centred(owner, ww, wh);
     let win = CreateWindowExW(ex, class.as_ptr(), w(&title).as_ptr(), style, x, y, ww, wh, owner, ptr::null_mut(), inst, ptr::null());
     if win.is_null() { return None; }
     let (brush, fonts) = (CreateSolidBrush(ui::pill()), [ui::font(13, 400, ui::ui_face()), ui::font(14, 400, ui::ui_face())]);
-    DLG.set(Some(Dlg { win, edits: [ptr::null_mut(); 2], replace: false, items, taken, plan: Plan::default(), first: 0, ok: false, done: false, hot: Hot::None, tracking: false, brush, fonts }));
-    let edits = lay_of(win).pills.map(|r| {
-        let e = CreateWindowExW(0, w("EDIT").as_ptr(), ptr::null(), WS_CHILD | ES_AUTOHSCROLL as u32, r.left + ui::sc(10), r.top + ui::sc(5), r.right - r.left - ui::sc(20), r.bottom - r.top - ui::sc(10), win, 0 as _, inst, ptr::null());
+    DLG.set(Some(Dlg { win, edits: [ptr::null_mut(); FIELDS], case: Case::Keep, numbering: true, items, taken, plan: Plan::default(), first: 0, ok: false, done: false, hot: Hot::None, tracking: false, brush, fonts }));
+    let edits = lay_of(win).fields.map(|r| {
+        let e = CreateWindowExW(0, w("EDIT").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL as u32, r.left + ui::sc(10), r.top + ui::sc(5), r.right - r.left - ui::sc(20), r.bottom - r.top - ui::sc(10), win, 0 as _, inst, ptr::null());
         SendMessageW(e, WM_SETFONT, fonts[1] as usize, 1);
         SendMessageW(e, EM_LIMITTEXT, 255, 0);
         SetWindowSubclass(e, Some(edit_proc), 1, 0);
         e
     });
     with(|d| d.edits = edits);
-    SetWindowTextW(edits[0], w(&stem).as_ptr()); // EN_CHANGE makes the first preview
+    let cue = |e: HWND, text: &str| { SendMessageW(e, EM_SETCUEBANNER, 1, w(text).as_ptr() as isize); };
+    cue(edits[0], t!("пусто — свои имена", "empty keeps each name", ja: "空欄で元の名前", pt: "vazio mantém os nomes", zh: "留空保留原名", es: "vacío conserva los nombres", de: "leer behält die Namen", fr: "vide : noms conservés", tr: "boş: adlar kalır", tw: "留空保留原名", ko: "비우면 원래 이름", uk: "порожньо — свої імена"));
+    cue(edits[5], t!("пусто — без изменения, . — убрать", "empty keeps it, . removes it", ja: "空欄でそのまま、. で削除", pt: "vazio mantém, . remove", zh: "留空不变，. 去掉", es: "vacío lo conserva, . lo quita", de: "leer behält sie, . entfernt", fr: "vide : conservée, . la retire", tr: "boş korur, . kaldırır", tw: "留空不變，. 去掉", ko: "비우면 유지, . 제거", uk: "порожньо — без змін, . — прибрати"));
+    SetWindowTextW(edits[6], w("1").as_ptr());
+    SetWindowTextW(edits[7], w("0").as_ptr());
+    SetWindowTextW(edits[0], w(&stem).as_ptr()); // EN_CHANGE makes the first preview, as before: name and number
     SendMessageW(edits[0], EM_SETSEL, 0, -1);
-    ShowWindow(edits[0], SW_SHOW);
     ui::dark_title(win);
     if !owner.is_null() { EnableWindow(owner, 0); }
     ShowWindow(win, SW_SHOW);

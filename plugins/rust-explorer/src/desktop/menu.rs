@@ -2,9 +2,8 @@
 use crate::*;
 use super::{bin_hidden, bin_hidden_marker, desktop_arrow_shown, desktop_icon_style, desktop_label_lines, desktop_label_size, desktop_scale, desktop_spacing, icons_hidden, set_desktop_arrow_shown, set_desktop_icon_style, set_desktop_label_lines, set_desktop_label_size, set_desktop_scale, set_desktop_spacing_pct, set_icons_hidden, desktop_menu_theme, DESKTOP_LABEL_LINES, DESKTOP_SPACINGS, DESKTOP_STYLES, LABEL_SIZES};
 
-/// "Show the full Windows menu on right-click" replaces WinRust's background menu with Windows'
-/// on the desktop (#2584) and on right-clicked real folders (#2882); the 3-lines toolbar button
-/// (`!from_right_click`) always opens WinRust's own folder settings menu.
+/// "Show the full Windows menu on right-click" replaces WinRust's background menu with Windows' on the
+/// desktop (#2584) and on right-clicked real folders (#2882); the 3-lines button always opens our menu.
 fn use_shell_bg(desktop: bool, full_menu: bool, from_right_click: bool, real_dir: bool) -> bool {
     if desktop { full_menu } else { full_menu && from_right_click && real_dir }
 }
@@ -21,10 +20,11 @@ fn is_real_folder_bg(dir: &Path, searching: bool) -> bool {
 unsafe fn try_shell_bg(h: HWND, dir: &Path, desktop: bool, at: Option<POINT>) -> bool {
     if sh::is_busy() { return false; }
     if desktop { let _ = sync_desktop_settings_verbs(); } // a clean update may have swept the override
-    let extra = [(MENU_BG_FULL, full_menu_label())];
+    let extra = [(MENU_BG_FULL, full_menu_label()), (MENU_OCR_CLIP, ocr_menu::clipboard_label())];
     let picked = if desktop { sh::show(h, &[], &extra, at, false) } else { sh::show_folder_bg(h, dir, &extra, at) };
     match picked {
-        Ok(sh::MenuChoice::Custom(id)) if id == MENU_BG_FULL => flip_full_menu(),
+        Ok(sh::MenuChoice::Custom(id)) if id == MENU_BG_FULL || id == MENU_OCR_CLIP =>
+            if id == MENU_BG_FULL { flip_full_menu() } else { ocr_menu::start(h, None) },
         Ok(sh::MenuChoice::Custom(id)) if id == MENU_PROPERTIES => properties(&dir.to_path_buf()),
         Ok(sh::MenuChoice::Custom(id)) if id == MENU_DISPLAY => winrust_common::settings::open_own("ms-settings:display"),
         Ok(sh::MenuChoice::Custom(id)) if id == MENU_PERSONALIZE => winrust_common::settings::open_own("ms-settings:personalization"),
@@ -78,6 +78,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
     // Explorer's "Paste shortcut": a .lnk to each copied file or folder, right under Paste
     if sh::can_paste_link() && !in_zip() { menu::item(m, 48, "\u{E71B}", paste_shortcut_label(), false); }
     shelf_append_bg(m); // paste/clear the shelf, when it holds anything
+    menu::item(m, MENU_OCR_CLIP as usize, "\u{E8D2}", ocr_menu::clipboard_label(), false);
     super::undo::menu::append(m);
     if console_dir(&cur_dir()) {
         let term = CreatePopupMenu();
@@ -274,6 +275,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
             let drive: String = dir.to_string_lossy().chars().take(2).collect();
             if let Some(exe) = disk { let _ = std::process::Command::new(exe).arg(drive).spawn(); }
         }
+        id if id == MENU_OCR_CLIP as i32 => return ocr_menu::start(h, None),
         3 => return paste_here(h, &dir),
         92 => return shelf_paste_bg(h, &dir),
         93 => return shelf_clear_bg(h),

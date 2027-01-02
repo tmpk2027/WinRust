@@ -18,6 +18,9 @@ use windows_sys::Win32::{
     UI::{Controls::*, Shell::ShellExecuteW, WindowsAndMessaging::{IDCLOSE, SW_SHOWNORMAL, SendMessageW, SetForegroundWindow}},
 };
 
+/// The WIC-decodable picture set, shared with the OCR menu item so the two never drift.
+pub(crate) fn is_picture_name(name: &str) -> bool { plan::is_picture_name(name) }
+
 pub(crate) fn label() -> &'static str {
     t!("Сделать коллаж…", "Make a collage…", ja: "コラージュを作成…", pt: "Criar uma colagem…", zh: "拼图…", es: "Crear un collage…", de: "Collage erstellen…", fr: "Créer un collage…", tr: "Kolaj oluştur…", tw: "拼圖…", ko: "콜라주 만들기…", uk: "Створити колаж…")
 }

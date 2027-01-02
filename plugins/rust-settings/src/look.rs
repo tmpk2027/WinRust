@@ -50,7 +50,7 @@ pub(super) fn topbar_core_rows() -> Vec<Row> {
         Row::Cycle(label.into(), value, Op::Look(id))
     }
     let hinted = |r: Row, h: &str| Row::Hint(Box::new(r), h.into());
-    vec![
+    let mut rows = vec![
         Row::Header(t!("Положение панели задач", "Taskbar position", ja: "タスクバーの位置", pt: "Posição da barra", zh: "任务栏位置", es: "Posición de la barra", tw: "工作列位置", uk: "Положення панелі завдань", fr: "Position de la barre des tâches", de: "Position der Taskleiste", tr: "Görev çubuğunun konumu").into()),
         Row::BarPosition(0),
         Row::BarPosition(1),
@@ -68,12 +68,17 @@ pub(super) fn topbar_core_rows() -> Vec<Row> {
         hinted(row(t!("Выравнивание островов", "Island alignment", zh: "岛对齐", tw: "島對齊", es: "Alineación de islas", uk: "Вирівнювання островів"), value::<9>, 9),
             t!("Вся строка островов вместе и по ширине содержимого: по центру — одинаковый воздух слева и справа; распределённая — как раньше", "The whole island row together, as wide as its contents: centred keeps the same air on both sides; spread is the old layout", zh: "整排岛一起对齐，宽度随内容自适应：居中时左右空一样；分散是原来的样子", tw: "整排島一起對齊，寬度隨內容自適應：置中時左右空一樣；分散是原來的樣子", es: "Toda la fila de islas junta y del ancho de su contenido: centrada deja el mismo aire a ambos lados", uk: "Весь ряд островів разом і за шириною вмісту: по центру — однаковий простір з обох боків")),
         row(t!("Размер островов", "Island size", zh: "岛大小", tw: "島大小", es: "Tamaño de islas", uk: "Розмір островів"), value::<10>, 10),
-    ]
+    ];
+    rows.extend(crate::preset_rows::rows());
+    rows
 }
 
 pub(super) fn value<const N: u8>() -> String {
     if (20..=22).contains(&N) {
         return crate::preset_rows::value((N - 20) as usize);
+    }
+    if (23..=26).contains(&N) {
+        return crate::preset_rows::builtin_value((N - 23) as usize);
     }
     let (mut list, cur) = choices(N);
     cur.filter(|&i| i < list.len()).map(|i| list.swap_remove(i)).unwrap_or_default()
@@ -120,6 +125,7 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
         10 => (pct(&st::ISLAND_SIZES), st::ISLAND_SIZES.iter().position(|&v| v == st::island_size())),
         11 => (POPULAR.iter().map(|&(_, n)| n.to_string()).collect(), POPULAR.iter().position(|&(s, _)| s == st::style())),
         20..=22 => (crate::preset_rows::actions(), None),
+        23..=26 => (crate::preset_rows::builtin_actions(), None),
         _ => (vec![t!("Вместе с программами", "With the apps", ja: "アプリと一緒", pt: "Com os aplicativos", zh: "与应用在一起", es: "Con las apps", de: "Bei den Apps", fr: "Avec les applications", tr: "Uygulamalarla", tw: "與應用程式一起", ko: "앱과 함께", uk: "Разом із програмами").into(), t!("В самом углу", "In the corner", ja: "隅に配置", pt: "No canto", zh: "放在角落", es: "En la esquina", de: "In der Ecke", fr: "Dans le coin", tr: "Köşede", tw: "放在角落", ko: "모서리", uk: "У самому кутку").into()], Some(st::start_left() as usize)),
     }
 }
@@ -127,6 +133,10 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
 pub(super) fn choose(id: u8, i: usize) {
     if (20..=22).contains(&id) {
         crate::preset_rows::choose((id - 20) as usize, i);
+        return;
+    }
+    if (23..=26).contains(&id) {
+        crate::preset_rows::choose_builtin((id - 23) as usize, i);
         return;
     }
     let res = match id {

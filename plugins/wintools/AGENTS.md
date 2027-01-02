@@ -23,7 +23,7 @@ registry. Do not run those paths to try a change; test pure logic only. Every re
 | `devices.rs`, `devices/menu.rs`, `disks/` | Device Manager and its right-click menu, Disk Management (`disks/mod.rs`, `disks/ops.rs`, the picture in `disks/map.rs`, the right-click menu in `disks/menu.rs`) |
 | `player/` | audio and video through Media Foundation (MFPlay): `mod.rs`, `gdip.rs`, `icons.rs`, `layout.rs`, `media.rs`, `paint.rs`, `playlist.rs`, `state.rs`, `wndproc.rs` |
 | `notify/` | `notify <title> <text> [--open <file or link>]` card and history (`mod.rs`, `centre.rs`, `history.rs`, `toast.rs`) |
-| `ocr/` | `ocr [image file]`: offline recognition of the clipboard image or the file (`Windows.Media.Ocr`, `engine.rs` also decodes the DIB/GDI+ picture) |
+| `ocr/` | `ocr [image file]`: offline recognition of the clipboard image (DIB or PNG) or the file (`Windows.Media.Ocr` from the user's profile languages, language shown; `decode.rs` WIC-decodes upright incl. webp/heic with their codec, `engine.rs` shrinks to the engine limit and composites transparency over white) |
 | `translate/` | `translate [text…]`: translation window; the free MyMemory API over WinINet (`api.rs`: script detection, chunking, answer parsing) — the text leaves the PC, the window says so |
 | `flow/` | `flow`: user-built action flows (open/wait/type/keys/url/copy) in `%APPDATA%\WinRust\flows.txt` (`model.rs` format + key names, `run.rs` executor on its own thread) |
 | `redirect.rs` | standing in for Windows programs (IFEO) |

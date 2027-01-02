@@ -1,5 +1,6 @@
 //! `wintools ocr [image file]`: offline text recognition of the clipboard image (or the file) with Windows' own
 //! OCR engine. The recognized text lands in an editable box; nothing leaves the PC.
+mod decode;
 mod engine;
 
 use crate::gui::*;
@@ -20,7 +21,7 @@ thread_local! {
     static BUSY: Cell<bool> = const { Cell::new(false) };
     static SOURCE: RefCell<Option<PathBuf>> = const { RefCell::new(None) }; // the file being read; None = clipboard
 }
-static RESULT: Mutex<Option<Result<Option<String>, String>>> = Mutex::new(None);
+static RESULT: Mutex<Option<Result<engine::Read, String>>> = Mutex::new(None);
 
 pub fn run(file: Option<PathBuf>) {
     let h = window("wintools-ocr", t!("Распознавание текста", "Text recognition (OCR)", zh: "文字识别", tw: "文字辨識"), 640, 480, proc, MAIN, 0);
@@ -74,11 +75,16 @@ fn done() {
     }
     let Some(done) = RESULT.lock().ok().and_then(|mut r| r.take()) else { return };
     match done {
-        Ok(Some(text)) => {
+        Ok(engine::Read { text: Some(text), language }) => {
             set_text(item(EDIT), &text);
-            status(t!("Готово. Текст можно править и скопировать.", "Done. The text can be edited and copied.", zh: "完成。文字可以编辑和复制。", tw: "完成。文字可以編輯和複製。"));
+            // which language pack read it: the engine follows the user's profile languages
+            if language.is_empty() {
+                status(t!("Готово. Текст можно править и скопировать.", "Done. The text can be edited and copied.", zh: "完成。文字可以编辑和复制。", tw: "完成。文字可以編輯和複製。"));
+            } else {
+                status(&winrust_common::tf!("Готово (язык распознавания: {language}). Текст можно править и скопировать.", "Done (recognition language: {language}). The text can be edited and copied.", zh: "完成（识别语言：{language}）。文字可以编辑和复制。", tw: "完成（辨識語言：{language}）。文字可以編輯和複製。"));
+            }
         }
-        Ok(None) => {
+        Ok(engine::Read { text: None, .. }) => {
             set_text(item(EDIT), "");
             status(t!("Текст на картинке не найден.", "No text was found in the image.", zh: "图片里没有找到文字。", tw: "圖片裡找不到文字。"));
         }
@@ -128,7 +134,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                 start(h);
             }
             OPEN => {
-                if let Some(p) = open_file(h, "*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.webp|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.webp|*.*|*.*|") {
+                if let Some(p) = open_file(h, "*.png;*.jpg;*.jpeg;*.jfif;*.bmp;*.gif;*.tif;*.tiff;*.webp;*.heic;*.heif;*.avif|*.png;*.jpg;*.jpeg;*.jfif;*.bmp;*.gif;*.tif;*.tiff;*.webp;*.heic;*.heif;*.avif|*.*|*.*|") {
                     SOURCE.set(Some(p));
                     start(h);
                 }

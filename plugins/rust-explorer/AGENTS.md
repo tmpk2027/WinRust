@@ -7,7 +7,7 @@ The file manager, Recycle Bin and desktop. `main.rs` wires modules, re-exports s
 | `actions/` | open, new, rename, paste (`pasted.rs`: select what came), properties and ZIP handling (`mod.rs`, submodules). |
 | `appchooser/` | the "Choose an app" window of "Open with…" (#667): search field, handlers + Start menu programs, "Browse…" last. |
 | `ask_delete.rs` | the question before files go to the Recycle Bin, switched by Windows' own setting (#1931). |
-| `batch_rename/` | Rename (F2, toolbar, menus): the name box on one item, a window for several (`mod.rs`, `dialog.rs`; pure: `layout.rs` where its parts are, `plan.rs` new names and conflicts, `steps.rs` order and swaps). |
+| `batch_rename/` | Rename (F2, toolbar, menus): the name box on one item, a window for several with every rule at once — base name, find/replace, case, prefix/suffix, numbering (start/digits), extension — live preview, conflicts refused, undoable, never in a collection (`mod.rs`, `dialog.rs`, `texts.rs`; pure: `layout.rs` where its parts are, `plan.rs` new names and conflicts, `steps.rs` order and swaps). |
 | `checksum.rs` | "SHA-256 checksum" of one file: progress, result and the comparison with the checksum on the clipboard, in one task dialog on its own thread. |
 | `collage/` | "Make a collage…" (right-click 2-12 pictures): layout (row/column/grid) and spacing/background preset in two command-link boxes, WIC decode (EXIF-upright) + scale + PNG encode on its own thread (`mod.rs` boxes/orchestration, pure `plan.rs` geometry, `wic.rs` codec); PNG lands in the pictures' folder under a free name, skipped pictures are named in the result. Pictures only — no document/PDF/PPT merge. |
 | `clipcue.rs` | the cue on files waiting on the clipboard (#681): cut = dimmed icon, copy = outline. |
@@ -44,6 +44,7 @@ The file manager, Recycle Bin and desktop. `main.rs` wires modules, re-exports s
 | `preview.rs` | A bigger picture next to the pointer while it rests on a picture or a video (#139). |
 | `progress/` | Windows 11 style file-operation progress dialog and `panel.rs`. |
 | `recycle/` | rust-explorer --bin: the Recycle Bin window (reads `$Recycle.Bin\<SID>\$I*`; `follow.rs`: the open window follows the bin). |
+| `ocr_menu.rs` | "Extract text (OCR)" on one picture + "Extract text from clipboard image" on empty space (own and shell background menus): hands over to `wintools ocr [file]`, read-only so collections keep it; a missing wintools is named, never silent. |
 | `collections.rs` | virtual collections (Ctrl+Shift+L, View menu): named lists of references in `collections.txt`, shown like search hits; Delete/Shift+Delete only removes the reference, cut/rename/paste/new/drag/DNR-move are refused in a collection (`menus/collections_menu.rs`), missing references stay listed and are counted in the title. |
 | `shelf.rs` | the shelf: files picked in different folders (right-click, "Add to shelf"), pasted together from the folder menu; pure list logic (injected path rules, unit-tested) + text-file store beside Quick access, menu/clipboard adapter in `menus/shelf_menu.rs`, paste goes through the ordinary paste. |
 | `rowicons.rs` | the icons of the file list: the general icon at once, a file's own read by background threads, the row drawn last first. |

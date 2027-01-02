@@ -1,11 +1,17 @@
-//! "My presets": three saved looks the user can switch back to in one tap (after DeskGlaze's
-//! saved layouts). A preset is the whole shared appearance Settings can already read and write —
-//! style, bar edge, auto-hide, sizes, opacity, alignment, island alignment/size, corners, icon
-//! variant, floating, own colours — plus the pinned-apps order list (`topbar-pin-order.txt`) and
-//! the unpinned list (`topbar-taskband\unpinned.txt`) verbatim. It never creates or deletes the
-//! pinned shortcuts themselves: restoring writes those two lists back, so the pins that still
-//! exist return to the saved order and hidden state. Slots live in `look-presets.txt` next to
-//! the other shared files; a slot with no section is empty.
+//! Layout presets ("My presets" plus four built-ins): saved arrangements the user can switch
+//! back to in one tap (after DeskGlaze's saved layouts). A preset is the whole shared layout
+//! Settings can already read and write — style, bar edge, auto-hide, bar/icon sizes, opacity,
+//! alignment, island alignment/size, the top island's resting/expanded sizes, corners, icon
+//! variant, floating, own colours, the desktop icons (size, label, spacing, style, lines,
+//! arrow, smart grouping on/off) — plus the pinned-apps order list (`topbar-pin-order.txt`)
+//! and the unpinned list (`topbar-taskband\unpinned.txt`) verbatim. It never creates or
+//! deletes the pinned shortcuts themselves, and desktop grouping is only its on/off switch:
+//! custom group definitions stay in `desktop-groups.txt` untouched. Own slots live in
+//! `look-presets.txt` next to the other shared files; a slot with no section is empty, and a
+//! section that does not parse strictly is corrupt (see `text.rs`), never silently repaired.
+//! Applying writes through the same setters Settings uses, broadcasts so the bar, islands and
+//! desktop switch at once, then reads everything back: a value that did not land is named in
+//! the result instead of the switch being reported as a success.
 use super::{
     AutoHide, BarAlign, Corners, Side, Style, align_left, autohide_mode, bar_opacity, bar_size,
     corners, custom_colors, data_dir, floating, icon_size, island_align, island_size, read_or_missing,
@@ -14,7 +20,13 @@ use super::{
     try_set_island_align, try_set_island_size, try_set_side, try_set_start_left, try_set_style,
     write_atomic_bytes,
 };
+mod builtin;
+mod desktop;
 mod text;
+mod verify;
+
+pub use builtin::{BUILTIN_PRESETS, builtin_presets};
+pub use desktop::{DesktopLayout, TopIslandSizes};
 
 use std::{
     io,
@@ -25,8 +37,10 @@ use text::{parse_presets, presets_text};
 pub const PRESET_SLOTS: usize = 3;
 const FILE: &str = "look-presets.txt";
 
-/// One saved look. `pins`/`unpinned` are `None` when the list file did not exist at capture:
-/// applying then leaves the current list alone instead of clearing it.
+/// One saved layout. `pins`/`unpinned` are `None` when the list file did not exist at
+/// capture: applying then leaves the current list alone instead of clearing it. `desktop`
+/// and `top_island` are `None` in a preset saved before those keys existed, and applying
+/// such a preset leaves the desktop and top island as they are.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct LookPreset {
     pub style: Style,
@@ -45,6 +59,8 @@ pub struct LookPreset {
     pub colors: Option<[u32; 7]>,
     pub pins: Option<Vec<String>>,
     pub unpinned: Option<Vec<String>>,
+    pub desktop: Option<DesktopLayout>,
+    pub top_island: Option<TopIslandSizes>,
 }
 
 impl Default for LookPreset {
@@ -66,6 +82,36 @@ impl Default for LookPreset {
             colors: None,
             pins: None,
             unpinned: None,
+            desktop: None,
+            top_island: None,
+        }
+    }
+}
+
+/// One own slot as read from the file. A corrupt slot keeps its raw section so saving or
+/// clearing another slot does not throw it away; only overwriting or clearing it removes it.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum PresetSlot {
+    Empty,
+    Saved(LookPreset),
+    Corrupt { reason: &'static str, raw: String },
+}
+
+impl PresetSlot {
+    pub fn saved(&self) -> Option<&LookPreset> {
+        match self {
+            PresetSlot::Saved(p) => Some(p),
+            _ => None,
+        }
+    }
+    /// This slot as it is written back to the file (empty slots write nothing).
+    pub(super) fn raw_text(&self, slot: usize) -> String {
+        match self {
+            PresetSlot::Empty => String::new(),
+            PresetSlot::Saved(p) => format!("[{}]\n{}", slot + 1, text::preset_text(p)),
+            PresetSlot::Corrupt { raw, .. } => {
+                if raw.ends_with('\n') { raw.clone() } else { format!("{raw}\n") }
+            }
         }
     }
 }
@@ -92,7 +138,8 @@ fn read_list(path: &Path) -> io::Result<Option<Vec<String>>> {
     }
 }
 
-/// The appearance as it is now. Fails only when a pinned-apps list exists but cannot be read.
+/// The layout as it is now. Fails only when a pinned-apps list exists but cannot be read,
+/// or the shared folders cannot be found.
 pub fn capture_preset() -> io::Result<LookPreset> {
     Ok(LookPreset {
         style: style(),
@@ -111,20 +158,25 @@ pub fn capture_preset() -> io::Result<LookPreset> {
         colors: custom_colors(),
         pins: read_list(&pin_order_file()?)?,
         unpinned: read_list(&unpinned_file()?)?,
+        desktop: Some(desktop::capture_desktop()?),
+        top_island: Some(desktop::capture_top()?),
     })
 }
 
-/// What applying could not write, by setting key; empty means everything landed.
+/// What applying could not land, by setting key; empty means everything landed and the
+/// read-back matched the preset.
 pub struct PresetApplied {
     pub failed: Vec<&'static str>,
 }
 
-/// Writes the preset back through the same setters Settings uses, one by one: a refusal on one
-/// setting does not stop the rest, and every refusal is named in the result.
+/// Writes the preset back through the same setters Settings uses, one by one: a refusal on
+/// one setting does not stop the rest, every refusal is named, and a final read-back names
+/// anything that still does not match. The broadcasts make the bar, islands and desktop
+/// switch at once.
 pub fn apply_preset(p: &LookPreset) -> PresetApplied {
-    let mut failed = Vec::new();
+    let mut failed: Vec<&'static str> = Vec::new();
     let mut step = |key: &'static str, r: io::Result<()>| {
-        if r.is_err() {
+        if r.is_err() && !failed.contains(&key) {
             failed.push(key);
         }
     };
@@ -149,6 +201,12 @@ pub fn apply_preset(p: &LookPreset) -> PresetApplied {
     }
     step("colors", color_res);
     step("opacity", try_set_bar_opacity(p.opacity));
+    if let Some(t) = &p.top_island {
+        step("top-island", desktop::apply_top(t));
+    }
+    if let Some(d) = &p.desktop {
+        step("desktop", desktop::apply_desktop(d));
+    }
     if let Some(pins) = &p.pins {
         step("pins", pin_order_file().and_then(|f| write_atomic_bytes(&f, pins.join("\n").as_bytes())));
     }
@@ -156,6 +214,23 @@ pub fn apply_preset(p: &LookPreset) -> PresetApplied {
         step("unpinned", unpinned_file().and_then(|f| write_atomic_bytes(&f, unpinned.join("\n").as_bytes())));
     }
     super::broadcast();
+    // Read back with fresh caches: a setter that reported success but whose value did not
+    // land (a locked file, a style this build no longer offers) is named, not hidden.
+    super::reload();
+    match capture_preset() {
+        Ok(got) => {
+            for key in verify::mismatches(p, &got) {
+                if !failed.contains(&key) {
+                    failed.push(key);
+                }
+            }
+        }
+        Err(_) => {
+            if !failed.contains(&"read-back") {
+                failed.push("read-back");
+            }
+        }
+    }
     PresetApplied { failed }
 }
 
@@ -165,36 +240,46 @@ fn slots_path() -> io::Result<PathBuf> {
     Ok(dir.join(FILE))
 }
 
-/// The three slots. A file that exists but cannot be read is an error, never three empty
-/// slots: saving over it would throw the saved presets away.
-pub fn read_presets() -> io::Result<[Option<LookPreset>; PRESET_SLOTS]> {
+fn read_file() -> io::Result<([PresetSlot; PRESET_SLOTS], String)> {
     Ok(parse_presets(&read_or_missing(&slots_path()?)?))
 }
 
-fn write_slots(slots: &[Option<LookPreset>; PRESET_SLOTS]) -> io::Result<()> {
-    write_atomic_bytes(&slots_path()?, presets_text(slots).as_bytes())
+/// The three own slots. A file that exists but cannot be read is an error, never three
+/// empty slots: saving over it would throw the saved presets away. A slot whose section
+/// does not parse strictly reads as `Corrupt` with the offending key, not as a repaired
+/// preset and not as empty.
+pub fn read_presets() -> io::Result<[PresetSlot; PRESET_SLOTS]> {
+    Ok(read_file()?.0)
 }
 
-/// Saves `p` into slot `slot` (0-based), replacing what was there; the other slots stay.
+fn write_slots(slots: &[PresetSlot; PRESET_SLOTS], extra: &str) -> io::Result<()> {
+    write_atomic_bytes(&slots_path()?, presets_text(slots, extra).as_bytes())
+}
+
+/// Saves `p` into slot `slot` (0-based), replacing what was there — including a corrupt
+/// section, which is the explicit way to repair one. The other slots (corrupt ones too)
+/// and anything outside the slots stay as they were.
 pub fn save_preset(slot: usize, p: &LookPreset) -> io::Result<()> {
-    let mut slots = read_presets()?;
+    let (mut slots, extra) = read_file()?;
     let Some(cell) = slots.get_mut(slot) else {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "preset slot"));
     };
-    *cell = Some(p.clone());
-    write_slots(&slots)
+    *cell = PresetSlot::Saved(p.clone());
+    write_slots(&slots, &extra)
 }
 
-/// Empties slot `slot` (0-based); `false` when it was already empty.
+/// Empties slot `slot` (0-based); `false` when it was already empty. Clearing a corrupt
+/// slot removes its section.
 pub fn clear_preset(slot: usize) -> io::Result<bool> {
-    let mut slots = read_presets()?;
+    let (mut slots, extra) = read_file()?;
     let Some(cell) = slots.get_mut(slot) else {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "preset slot"));
     };
-    if cell.take().is_none() {
+    if matches!(cell, PresetSlot::Empty) {
         return Ok(false);
     }
-    write_slots(&slots)?;
+    *cell = PresetSlot::Empty;
+    write_slots(&slots, &extra)?;
     Ok(true)
 }
 

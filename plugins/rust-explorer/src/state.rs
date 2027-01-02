@@ -214,6 +214,8 @@ pub(crate) const MENU_PERSONALIZE: u32 = 0x9054; // desktop "Personalize" -> our
 pub(crate) const MENU_COLLECTION_ADD: u32 = 0x9055; // add the selection to a virtual collection (collections.rs)
 pub(crate) const MENU_COLLECTION_RELOCATE: u32 = 0x9056; // repoint a collection reference at the file's new place
 pub(crate) const MENU_FIX_NAME: u32 = 0x9057; // rename a mojibake name to the repaired one shown (menus/fix_name.rs)
+pub(crate) const MENU_OCR: u32 = 0x9058; // "Extract text (OCR)" on one picture (ocr_menu.rs -> wintools ocr)
+pub(crate) const MENU_OCR_CLIP: u32 = 0x9059; // "Extract text from clipboard image" on empty space (ocr_menu.rs)
 
 
 

@@ -10,6 +10,7 @@ mod dialog;
 mod layout;
 mod plan;
 mod steps;
+mod texts;
 use plan::{Item, key, name_of};
 
 pub(super) fn start(h: HWND) {
